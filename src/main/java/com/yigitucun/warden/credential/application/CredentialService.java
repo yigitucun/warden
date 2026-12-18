@@ -3,6 +3,7 @@ package com.yigitucun.warden.credential.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.credential.domain.Credential;
@@ -80,6 +81,15 @@ public class CredentialService {
 			return false;
 		}
 		return credentialRepository.existsByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD);
+	}
+
+	public Optional<String> findPasswordHash(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		if (userId == null) {
+			return Optional.empty();
+		}
+		return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+				.map(Credential::secretHash);
 	}
 
 	@Transactional

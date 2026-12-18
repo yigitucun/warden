@@ -1,0 +1,17 @@
+@import gg.jte.Content
+
+@param String title = "Warden"
+@param Content content
+
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="/css/main.css">
+    <title>${title}</title>
+</head>
+<body class="min-h-screen bg-background text-foreground font-sans antialiased">
+${content}
+</body>
+</html>
