@@ -64,7 +64,8 @@ class JwkKeyServiceTest {
 					input.encryptedPrivateJwk(),
 					input.active(),
 					input.createdAt(),
-					input.rotatedAt()
+					input.rotatedAt(),
+					input.revokedAt()
 			);
 		});
 
@@ -99,7 +100,7 @@ class JwkKeyServiceTest {
 	void getOrCreateActiveKeyReusesExistingActiveKeyWithoutGeneratingNewOne() {
 		JwkKey existing = new JwkKey(
 				UUID.randomUUID(), realmId, "existing-kid", "RS256",
-				"{}", "v1:encrypted", true, FIXED_NOW, null
+				"{}", "v1:encrypted", true, FIXED_NOW, null, null
 		);
 		when(jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId))
 				.thenReturn(Optional.of(existing));
@@ -127,7 +128,7 @@ class JwkKeyServiceTest {
 	void rotateKeyDeactivatesPreviousActiveKeysAndCreatesNewActiveKey() {
 		JwkKey previous = new JwkKey(
 				UUID.randomUUID(), realmId, "old-kid", "RS256",
-				"{}", "v1:old-encrypted", true, FIXED_NOW.minusSeconds(3600), null
+				"{}", "v1:old-encrypted", true, FIXED_NOW.minusSeconds(3600), null, null
 		);
 		when(jwkKeyRepository.findAllByRealmIdAndActiveTrue(realmId)).thenReturn(List.of(previous));
 		when(jwkKeyRepository.save(any(JwkKey.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -162,6 +163,29 @@ class JwkKeyServiceTest {
 		assertThat(jwkSet.getKeys()).allSatisfy(jwk -> assertThat(jwk.isPrivate()).isFalse());
 		assertThat(jwkSet.getKeys().stream().map(JWK::getKeyID))
 				.containsExactly(key1.kid(), key2.kid());
+	}
+
+	@Test
+	void revokeKeyDeactivatesAndMarksKeyRevokedAndExcludesFromPublicJwks() {
+		when(jwkKeyRepository.save(any(JwkKey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+		JwkKey activeKey = jwkKeyService.generateKey(realmId);
+		UUID keyId = UUID.randomUUID();
+		JwkKey persisted = new JwkKey(
+				keyId, realmId, activeKey.kid(), activeKey.algorithm(),
+				activeKey.publicJwk(), activeKey.encryptedPrivateJwk(),
+				true, FIXED_NOW.minusSeconds(600), null, null
+		);
+		when(jwkKeyRepository.findByRealmIdAndId(realmId, keyId)).thenReturn(Optional.of(persisted));
+
+		JwkKey revoked = jwkKeyService.revokeKey(realmId, keyId);
+
+		assertThat(revoked.active()).isFalse();
+		assertThat(revoked.isRevoked()).isTrue();
+		assertThat(revoked.revokedAt()).isEqualTo(FIXED_NOW);
+		assertThat(revoked.rotatedAt()).isEqualTo(FIXED_NOW);
+
+		when(jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId)).thenReturn(List.of(revoked));
+		assertThat(jwkKeyService.getPublicJwkSet(realmId).getKeys()).isEmpty();
 	}
 
 	@Test

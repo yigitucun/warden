@@ -16,7 +16,8 @@ public record JwkKey(
 		String encryptedPrivateJwk,
 		boolean active,
 		Instant createdAt,
-		Instant rotatedAt
+		Instant rotatedAt,
+		Instant revokedAt
 ) {
 
 	public static final String ALGORITHM_RS256 = "RS256";
@@ -38,8 +39,17 @@ public record JwkKey(
 				encryptedPrivateJwk,
 				true,
 				now,
+				null,
 				null
 		);
+	}
+
+	public boolean isRevoked() {
+		return this.revokedAt != null;
+	}
+
+	public boolean isPassive() {
+		return !this.active && !isRevoked();
 	}
 
 	public JwkKey deactivate(Instant rotatedAt) {
@@ -52,7 +62,23 @@ public record JwkKey(
 				this.encryptedPrivateJwk,
 				false,
 				this.createdAt,
-				rotatedAt
+				rotatedAt,
+				this.revokedAt
+		);
+	}
+
+	public JwkKey revoke(Instant revokedAt) {
+		return new JwkKey(
+				this.id,
+				this.realmId,
+				this.kid,
+				this.algorithm,
+				this.publicJwk,
+				this.encryptedPrivateJwk,
+				false,
+				this.createdAt,
+				this.rotatedAt != null ? this.rotatedAt : revokedAt,
+				revokedAt
 		);
 	}
 
@@ -66,6 +92,7 @@ public record JwkKey(
 				+ ", encryptedPrivateJwk=" + (encryptedPrivateJwk != null ? "[REDACTED]" : "null")
 				+ ", createdAt=" + createdAt
 				+ ", rotatedAt=" + rotatedAt
+				+ ", revokedAt=" + revokedAt
 				+ "]";
 	}
 

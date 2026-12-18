@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.nimbusds.jose.JWSAlgorithm;
@@ -92,9 +93,30 @@ public class JwkKeyService {
 		return generateKey(realmId);
 	}
 
+	@Transactional
+	public JwkKey revokeKey(UUID realmId, UUID keyId) {
+		requireRealmId(realmId);
+		requireId(keyId);
+		JwkKey existing = jwkKeyRepository.findByRealmIdAndId(realmId, keyId)
+				.orElseThrow(() -> new JwkKeyNotFoundException("JWK key not found: " + keyId));
+		if (existing.isRevoked()) {
+			return existing;
+		}
+		return jwkKeyRepository.save(existing.revoke(now()));
+	}
+
+	public Optional<JwkKey> findById(UUID realmId, UUID keyId) {
+		requireRealmId(realmId);
+		if (keyId == null) {
+			return Optional.empty();
+		}
+		return jwkKeyRepository.findByRealmIdAndId(realmId, keyId);
+	}
+
 	public JWKSet getPublicJwkSet(UUID realmId) {
 		requireRealmId(realmId);
 		List<JWK> publicJwks = jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId).stream()
+				.filter(key -> !key.isRevoked())
 				.map(this::parsePublicJwk)
 				.toList();
 		return new JWKSet(publicJwks);
@@ -138,6 +160,12 @@ public class JwkKeyService {
 	private static void requireRealmId(UUID realmId) {
 		if (realmId == null) {
 			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+	}
+
+	private static void requireId(UUID keyId) {
+		if (keyId == null) {
+			throw new IllegalArgumentException("JWK key ID must not be null");
 		}
 	}
 
