@@ -12,7 +12,7 @@
 <main class="min-h-screen bg-muted/40 flex flex-col items-center justify-center px-4 py-12">
     <div class="w-full max-w-sm space-y-6">
         <div class="flex items-center justify-center gap-2 text-foreground">
-            @template.tag.icon(name = "shield", className = "size-5 shrink-0")
+            @template.tag.icon(name = "logo", className = "size-5 shrink-0")
             <span class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
         </div>
 

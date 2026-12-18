@@ -1,0 +1,359 @@
+package com.yigitucun.warden.admin.web;
+
+import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/admin/realms")
+public class AdminRealmController {
+
+	private static final String HX_REQUEST_HEADER = "HX-Request";
+	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
+
+	private final RealmService realmService;
+	private final AdminLayoutSupport layoutSupport;
+	private final WardenLocalizer localizer;
+
+	public AdminRealmController(
+			RealmService realmService,
+			AdminLayoutSupport layoutSupport,
+			WardenLocalizer localizer
+	) {
+		this.realmService = realmService;
+		this.layoutSupport = layoutSupport;
+		this.localizer = localizer;
+	}
+
+	@GetMapping
+	public String list(
+			@RequestParam(name = "realm", required = false) String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realmName, authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realms", layout.realms());
+		return "pages/admin/realms/list";
+	}
+
+	@GetMapping("/new")
+	public String createForm(
+			@RequestParam(name = "realm", required = false) String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realmName, authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("name", "");
+		model.addAttribute("displayName", "");
+		model.addAttribute("errorMessage", null);
+		return "pages/admin/realms/create";
+	}
+
+	@PostMapping
+	public String create(
+			@RequestParam(name = "name", defaultValue = "") String name,
+			@RequestParam(name = "displayName", defaultValue = "") String displayName,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		String trimmedName = name.trim();
+		try {
+			Realm created = this.realmService.create(trimmedName, displayName);
+			String redirectTarget = "/admin/realms/" + created.name();
+			if (isHtmxRequest(hxRequest)) {
+				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				populateCreateModel(model, authentication, csrfToken, created.name(), created.displayName(), null);
+				return "pages/admin/realms/createForm";
+			}
+			return "redirect:" + redirectTarget;
+		}
+		catch (RealmAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.alreadyExists", trimmedName);
+			populateCreateModel(model, authentication, csrfToken, trimmedName, displayName, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/realms/createForm" : "pages/admin/realms/create";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveCreateValidationError(trimmedName, displayName);
+			populateCreateModel(model, authentication, csrfToken, trimmedName, displayName, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/realms/createForm" : "pages/admin/realms/create";
+		}
+	}
+
+	@GetMapping("/{name}")
+	public String detail(
+			@PathVariable("name") String name,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("displayName", realm.displayName());
+		if (!model.containsAttribute("editErrorMessage")) {
+			model.addAttribute("editErrorMessage", null);
+		}
+		if (!model.containsAttribute("editStatusMessage")) {
+			model.addAttribute("editStatusMessage", null);
+		}
+		if (!model.containsAttribute("statusErrorMessage")) {
+			model.addAttribute("statusErrorMessage", null);
+		}
+		if (!model.containsAttribute("statusUpdateMessage")) {
+			model.addAttribute("statusUpdateMessage", null);
+		}
+		if (!model.containsAttribute("deleteErrorMessage")) {
+			model.addAttribute("deleteErrorMessage", null);
+		}
+		return "pages/admin/realms/detail";
+	}
+
+	@PostMapping("/{name}")
+	public String update(
+			@PathVariable("name") String name,
+			@RequestParam(name = "displayName", defaultValue = "") String displayName,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		try {
+			Realm updated = this.realmService.update(realm.id(), displayName);
+			String statusMessage = this.localizer.text("admin.realms.status.updated");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", updated);
+				model.addAttribute("displayName", updated.displayName());
+				model.addAttribute("editErrorMessage", null);
+				model.addAttribute("editStatusMessage", statusMessage);
+				return "pages/admin/realms/editForm";
+			}
+			redirectAttributes.addFlashAttribute("editStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + updated.name();
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.displayNameRequired");
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			populateDetailModel(model, layout, realm, displayName, errorMessage, null, null, null, null);
+			return isHtmxRequest(hxRequest) ? "pages/admin/realms/editForm" : "pages/admin/realms/detail";
+		}
+	}
+
+	@PostMapping("/{name}/status")
+	public String setEnabled(
+			@PathVariable("name") String name,
+			@RequestParam("enabled") boolean enabled,
+			@RequestParam(name = "view", defaultValue = "detail") String view,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		try {
+			Realm updated = this.realmService.setEnabled(realm.id(), enabled);
+			String statusMessage = this.localizer.text(
+					updated.enabled() ? "admin.realms.status.enabled" : "admin.realms.status.disabled"
+			);
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", updated);
+				if ("row".equals(view)) {
+					return "pages/admin/realms/row";
+				}
+				model.addAttribute("statusErrorMessage", null);
+				model.addAttribute("statusUpdateMessage", statusMessage);
+				return "pages/admin/realms/statusSection";
+			}
+			if ("row".equals(view)) {
+				return "redirect:/admin/realms";
+			}
+			redirectAttributes.addFlashAttribute("statusUpdateMessage", statusMessage);
+			return "redirect:/admin/realms/" + updated.name();
+		}
+		catch (IllegalStateException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.masterProtected");
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				if ("row".equals(view)) {
+					return "pages/admin/realms/row";
+				}
+				model.addAttribute("statusErrorMessage", errorMessage);
+				model.addAttribute("statusUpdateMessage", null);
+				return "pages/admin/realms/statusSection";
+			}
+			populateDetailModel(model, layout, realm, realm.displayName(), null, null, errorMessage, null, null);
+			return "pages/admin/realms/detail";
+		}
+	}
+
+	@DeleteMapping("/{name}")
+	public String delete(
+			@PathVariable("name") String name,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		return performDelete(name, hxRequest, authentication, csrfToken, response, model);
+	}
+
+	@PostMapping("/{name}/delete")
+	public String deleteViaPost(
+			@PathVariable("name") String name,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		return performDelete(name, hxRequest, authentication, csrfToken, response, model);
+	}
+
+	private Realm getRealmOrNotFound(String name) {
+		return this.realmService.findByName(name)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + name));
+	}
+
+	private String performDelete(
+			String name,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		try {
+			this.realmService.delete(realm.id());
+			if (isHtmxRequest(hxRequest)) {
+				response.setHeader(HX_REDIRECT_HEADER, "/admin/realms");
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", null, authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("deleteErrorMessage", null);
+				return "pages/admin/realms/dangerSection";
+			}
+			return "redirect:/admin/realms";
+		}
+		catch (IllegalStateException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.masterProtected");
+			return renderDeleteError(realm, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
+		catch (DataIntegrityViolationException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.hasResources");
+			return renderDeleteError(realm, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
+	}
+
+	private String renderDeleteError(
+			Realm realm,
+			String errorMessage,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		if (isHtmxRequest(hxRequest)) {
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("deleteErrorMessage", errorMessage);
+			return "pages/admin/realms/dangerSection";
+		}
+		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, errorMessage);
+		return "pages/admin/realms/detail";
+	}
+
+	private void populateCreateModel(
+			Model model,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			String name,
+			String displayName,
+			String errorMessage
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", null, authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("name", name);
+		model.addAttribute("displayName", displayName);
+		model.addAttribute("errorMessage", errorMessage);
+	}
+
+	private void populateDetailModel(
+			Model model,
+			AdminLayoutModel layout,
+			Realm realm,
+			String displayName,
+			String editErrorMessage,
+			String editStatusMessage,
+			String statusErrorMessage,
+			String statusUpdateMessage,
+			String deleteErrorMessage
+	) {
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("displayName", displayName);
+		model.addAttribute("editErrorMessage", editErrorMessage);
+		model.addAttribute("editStatusMessage", editStatusMessage);
+		model.addAttribute("statusErrorMessage", statusErrorMessage);
+		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
+		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
+	}
+
+	private String resolveCreateValidationError(String trimmedName, String displayName) {
+		if (trimmedName.isEmpty()) {
+			return this.localizer.text("admin.realms.error.nameRequired");
+		}
+		if (displayName == null || displayName.isBlank()) {
+			return this.localizer.text("admin.realms.error.displayNameRequired");
+		}
+		return this.localizer.text("admin.realms.error.nameInvalid");
+	}
+
+	private static boolean isHtmxRequest(String hxRequest) {
+		return "true".equalsIgnoreCase(hxRequest);
+	}
+
+}

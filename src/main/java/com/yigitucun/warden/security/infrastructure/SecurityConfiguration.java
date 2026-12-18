@@ -20,7 +20,7 @@ public class SecurityConfiguration {
 		http
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-						.requestMatchers("/css/**", "/js/**", "/fonts/**").permitAll()
+						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers("/realms/{realm}/login").permitAll()
 						.requestMatchers("/admin", "/admin/**").authenticated()
 						.anyRequest().authenticated()

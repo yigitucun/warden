@@ -11,6 +11,7 @@
 @template.layout.main(
     title = localizer.text("admin.pageTitle", pageTitle),
     head = @`
+        <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
         <script src="/js/htmx.min.js" defer></script>
         <script src="/js/basecoat.min.js" defer></script>
         <script src="/js/sidebar.min.js" defer></script>
@@ -20,7 +21,7 @@
             <nav aria-label="${localizer.text("admin.nav.label")}">
                 <header class="border-b px-4 py-3 space-y-3">
                     <a href="/admin" class="flex items-center gap-2 font-semibold tracking-tight text-foreground">
-                        @template.tag.icon(name = "shield")
+                        @template.tag.icon(name = "logo", className = "size-5 shrink-0")
                         <span>${localizer.localize("app.name")}</span>
                         <span class="text-xs font-normal text-muted-foreground">${localizer.localize("admin.title")}</span>
                     </a>
@@ -91,7 +92,8 @@
                 </section>
             </nav>
         </aside>
-        <main class="min-h-screen flex flex-col bg-background">
+        <main class="min-h-screen flex flex-col bg-background"
+              hx-headers='{"${layout.csrfHeaderName()}": "${layout.csrfToken()}"}'>
             <header class="h-14 border-b px-6 flex items-center justify-between gap-4 bg-background">
                 <div class="flex items-center gap-3">
                     <button type="button"
