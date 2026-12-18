@@ -39,3 +39,7 @@ management:
       enabled: true
     readinessstate:
       enabled: true
+
+warden:
+  security:
+    master-key: ${WARDEN_SECURITY_MASTER_KEY:}
