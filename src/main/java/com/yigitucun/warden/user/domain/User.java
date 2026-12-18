@@ -39,4 +39,8 @@ public record User(
 		return new User(this.id, this.realmId, this.username, this.email, this.firstName, this.lastName, enabled, this.emailVerified, this.createdAt, now);
 	}
 
+	public User withEmailVerified(boolean emailVerified, Instant now) {
+		return new User(this.id, this.realmId, this.username, this.email, this.firstName, this.lastName, this.enabled, emailVerified, this.createdAt, now);
+	}
+
 }

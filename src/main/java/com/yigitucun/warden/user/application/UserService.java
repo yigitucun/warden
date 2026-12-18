@@ -1,0 +1,213 @@
+package com.yigitucun.warden.user.application;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.user.infrastructure.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class UserService {
+
+	private static final int MAX_USERNAME_LENGTH = 64;
+	private static final int MAX_EMAIL_LENGTH = 254;
+	private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
+	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+
+	private final UserRepository userRepository;
+	private final Clock clock;
+
+	@Autowired
+	public UserService(UserRepository userRepository) {
+		this(userRepository, Clock.systemUTC());
+	}
+
+	UserService(UserRepository userRepository, Clock clock) {
+		this.userRepository = userRepository;
+		this.clock = clock;
+	}
+
+	@Transactional
+	public User create(UUID realmId, String username, String email, String firstName, String lastName) {
+		requireRealmId(realmId);
+		String normalizedUsername = normalizeUsername(username);
+		String normalizedEmail = normalizeEmail(email);
+		String normalizedFirstName = normalizeOptionalText(firstName);
+		String normalizedLastName = normalizeOptionalText(lastName);
+
+		if (userRepository.existsByRealmIdAndUsername(realmId, normalizedUsername)) {
+			throw new UserAlreadyExistsException("User already exists with username: " + normalizedUsername);
+		}
+		if (normalizedEmail != null && userRepository.existsByRealmIdAndEmail(realmId, normalizedEmail)) {
+			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail);
+		}
+
+		try {
+			return userRepository.save(User.create(
+					realmId,
+					normalizedUsername,
+					normalizedEmail,
+					normalizedFirstName,
+					normalizedLastName,
+					now()
+			));
+		}
+		catch (DuplicateKeyException ex) {
+			throw new UserAlreadyExistsException("User already exists in realm", ex);
+		}
+	}
+
+	@Transactional
+	public User updateProfile(UUID realmId, UUID userId, String email, String firstName, String lastName) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		String normalizedEmail = normalizeEmail(email);
+		String normalizedFirstName = normalizeOptionalText(firstName);
+		String normalizedLastName = normalizeOptionalText(lastName);
+
+		User existing = getById(realmId, userId);
+		boolean emailChanged = !Objects.equals(existing.email(), normalizedEmail);
+		if (emailChanged && normalizedEmail != null && userRepository.existsByRealmIdAndEmail(realmId, normalizedEmail)) {
+			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail);
+		}
+
+		boolean emailVerified = !emailChanged && existing.emailVerified();
+		try {
+			return userRepository.save(existing.withProfile(
+					normalizedEmail,
+					normalizedFirstName,
+					normalizedLastName,
+					emailVerified,
+					now()
+			));
+		}
+		catch (DuplicateKeyException ex) {
+			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail, ex);
+		}
+	}
+
+	@Transactional
+	public User setEnabled(UUID realmId, UUID userId, boolean enabled) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		if (existing.enabled() == enabled) {
+			return existing;
+		}
+		return userRepository.save(existing.withEnabled(enabled, now()));
+	}
+
+	@Transactional
+	public User setEmailVerified(UUID realmId, UUID userId, boolean emailVerified) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		if (existing.emailVerified() == emailVerified) {
+			return existing;
+		}
+		return userRepository.save(existing.withEmailVerified(emailVerified, now()));
+	}
+
+	@Transactional
+	public void delete(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		userRepository.deleteByRealmIdAndId(realmId, existing.id());
+	}
+
+	public Optional<User> findById(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		if (userId == null) {
+			return Optional.empty();
+		}
+		return userRepository.findByRealmIdAndId(realmId, userId);
+	}
+
+	public User getById(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		return userRepository.findByRealmIdAndId(realmId, userId)
+				.orElseThrow(() -> new UserNotFoundException("User not found: " + userId));
+	}
+
+	public Optional<User> findByUsername(UUID realmId, String username) {
+		requireRealmId(realmId);
+		if (username == null || username.isBlank()) {
+			return Optional.empty();
+		}
+		return userRepository.findByRealmIdAndUsername(realmId, username.trim());
+	}
+
+	public Optional<User> findByEmail(UUID realmId, String email) {
+		requireRealmId(realmId);
+		if (email == null || email.isBlank()) {
+			return Optional.empty();
+		}
+		return userRepository.findByRealmIdAndEmail(realmId, email.trim().toLowerCase(Locale.ROOT));
+	}
+
+	public List<User> findAllByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return userRepository.findAllByRealmIdOrderByUsernameAsc(realmId);
+	}
+
+	private Instant now() {
+		return Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	private static void requireRealmId(UUID realmId) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+	}
+
+	private static void requireUserId(UUID userId) {
+		if (userId == null) {
+			throw new IllegalArgumentException("User ID must not be null");
+		}
+	}
+
+	private static String normalizeUsername(String username) {
+		if (username == null || username.isBlank()) {
+			throw new IllegalArgumentException("Username must not be blank");
+		}
+		String trimmed = username.trim();
+		if (trimmed.length() > MAX_USERNAME_LENGTH || !USERNAME_PATTERN.matcher(trimmed).matches()) {
+			throw new IllegalArgumentException(
+					"Username must be 1 to 64 characters and contain only letters, digits, dots, underscores, or hyphens");
+		}
+		return trimmed;
+	}
+
+	private static String normalizeEmail(String email) {
+		if (email == null || email.isBlank()) {
+			return null;
+		}
+		String normalized = email.trim().toLowerCase(Locale.ROOT);
+		if (normalized.length() > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matcher(normalized).matches()) {
+			throw new IllegalArgumentException("Email must be a valid email address");
+		}
+		return normalized;
+	}
+
+	private static String normalizeOptionalText(String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		return value.trim();
+	}
+
+}

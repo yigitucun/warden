@@ -21,4 +21,6 @@ public interface UserRepository extends CrudRepository<User, UUID> {
 
 	List<User> findAllByRealmIdOrderByUsernameAsc(UUID realmId);
 
+	void deleteByRealmIdAndId(UUID realmId, UUID id);
+
 }
