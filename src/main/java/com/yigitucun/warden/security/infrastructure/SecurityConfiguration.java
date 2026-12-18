@@ -22,6 +22,7 @@ public class SecurityConfiguration {
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers("/css/**", "/js/**", "/fonts/**").permitAll()
 						.requestMatchers("/realms/{realm}/login").permitAll()
+						.requestMatchers("/admin", "/admin/**").authenticated()
 						.anyRequest().authenticated()
 				)
 				.formLogin(form -> form

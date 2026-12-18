@@ -82,6 +82,8 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				WardenUserDetailsMixin.class,
 				WardenUserDetailsDeserializer.class
 		);
+
+		hints.resources().registerPattern("messages*.properties");
 	}
 
 	private static void registerSessionSerializable(RuntimeHints hints, Class<?>... types) {

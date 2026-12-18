@@ -1,6 +1,8 @@
 spring:
   application:
     name: warden
+  config:
+    import: optional:file:.env.local[.properties]
   main:
     banner-mode: off
   threads:

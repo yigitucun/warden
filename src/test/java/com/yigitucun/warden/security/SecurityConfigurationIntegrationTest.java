@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -91,6 +92,18 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/realms/unknown/login"))
 				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void unauthenticatedHtmlRequestToMasterLoginReturnsOkWithoutRedirectLoop() throws Exception {
+		if (realmService.findByName(Realm.MASTER_NAME).isEmpty()) {
+			realmService.create(Realm.MASTER_NAME, "Master");
+		}
+
+		mockMvc.perform(get("/realms/master/login").accept(MediaType.TEXT_HTML))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Master")))
+				.andExpect(content().string(containsString("action=\"/realms/master/login\"")));
 	}
 
 	@Test
