@@ -15,7 +15,7 @@
         ${head}
     @endif
 </head>
-<body class="min-h-screen bg-background text-foreground font-sans antialiased">
+<body class="min-h-screen antialiased bg-background text-foreground font-sans antialiased">
 ${content}
 </body>
 </html>

@@ -10,6 +10,12 @@
     font-style: normal;
     font-display: swap;
 }
+@layer base {
+    body {
+        @apply antialiased;
+    }
+}
+
 @layer components {
     .btn:not([data-size]) {
         @apply h-8 px-2.5 gap-1.5 text-sm;

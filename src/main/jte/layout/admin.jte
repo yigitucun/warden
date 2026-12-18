@@ -20,6 +20,7 @@
             <nav aria-label="${localizer.text("admin.nav.label")}">
                 <header class="border-b px-4 py-3 space-y-3">
                     <a href="/admin" class="flex items-center gap-2 font-semibold tracking-tight text-foreground">
+                        @template.tag.icon(name = "shield")
                         <span>${localizer.localize("app.name")}</span>
                         <span class="text-xs font-normal text-muted-foreground">${localizer.localize("admin.title")}</span>
                     </a>
@@ -41,12 +42,18 @@
                         <h3 id="admin-nav-management">${localizer.localize("admin.nav.section.management")}</h3>
                         <ul>
                             <li>
-                                <a href="/admin?realm=${layout.activeRealm().name()}" aria-current="${"overview".equals(layout.activeNav()) ? "page" : null}">
+                                <a href="/admin?realm=${layout.activeRealm().name()}"
+                                   class="flex items-center gap-2.5"
+                                   aria-current="${"overview".equals(layout.activeNav()) ? "page" : null}">
+                                    @template.tag.icon(name = "overview")
                                     <span>${localizer.localize("admin.nav.overview")}</span>
                                 </a>
                             </li>
                             <li>
-                                <a href="/admin/realms" aria-current="${"realms".equals(layout.activeNav()) ? "page" : null}">
+                                <a href="/admin/realms"
+                                   class="flex items-center gap-2.5"
+                                   aria-current="${"realms".equals(layout.activeNav()) ? "page" : null}">
+                                    @template.tag.icon(name = "realms")
                                     <span>${localizer.localize("admin.nav.realms")}</span>
                                 </a>
                             </li>
@@ -56,17 +63,26 @@
                         <h3 id="admin-nav-realm">${localizer.localize("admin.nav.section.realm")}</h3>
                         <ul>
                             <li>
-                                <a href="/admin/realms/${layout.activeRealm().name()}/users" aria-current="${"users".equals(layout.activeNav()) ? "page" : null}">
+                                <a href="/admin/realms/${layout.activeRealm().name()}/users"
+                                   class="flex items-center gap-2.5"
+                                   aria-current="${"users".equals(layout.activeNav()) ? "page" : null}">
+                                    @template.tag.icon(name = "users")
                                     <span>${localizer.localize("admin.nav.users")}</span>
                                 </a>
                             </li>
                             <li>
-                                <a href="/admin/realms/${layout.activeRealm().name()}/clients" aria-current="${"clients".equals(layout.activeNav()) ? "page" : null}">
+                                <a href="/admin/realms/${layout.activeRealm().name()}/clients"
+                                   class="flex items-center gap-2.5"
+                                   aria-current="${"clients".equals(layout.activeNav()) ? "page" : null}">
+                                    @template.tag.icon(name = "clients")
                                     <span>${localizer.localize("admin.nav.clients")}</span>
                                 </a>
                             </li>
                             <li>
-                                <a href="/admin/realms/${layout.activeRealm().name()}/keys" aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
+                                <a href="/admin/realms/${layout.activeRealm().name()}/keys"
+                                   class="flex items-center gap-2.5"
+                                   aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
+                                    @template.tag.icon(name = "keys")
                                     <span>${localizer.localize("admin.nav.keys")}</span>
                                 </a>
                             </li>
@@ -86,10 +102,7 @@
                             aria-expanded="true"
                             aria-label="${localizer.text("admin.header.toggleSidebar")}"
                             onclick="document.getElementById('sidebar').toggle()">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <rect width="18" height="18" x="3" y="3" rx="2"></rect>
-                            <path d="M9 3v18"></path>
-                        </svg>
+                        @template.tag.icon(name = "panel-left")
                     </button>
                     <span class="font-mono text-xs text-muted-foreground">${layout.activeRealm().name()}</span>
                 </div>

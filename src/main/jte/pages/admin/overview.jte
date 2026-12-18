@@ -23,44 +23,34 @@
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.totalRealms")}</p>
-                        <p class="text-2xl font-semibold tabular-nums">${totalRealmsCount}</p>
-                    </header>
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.totalRealms")}</p>
+                    <p class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">${totalRealmsCount}</p>
                 </div>
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.enabledRealms")}</p>
-                        <p class="text-2xl font-semibold tabular-nums">${enabledRealmsCount}</p>
-                    </header>
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.enabledRealms")}</p>
+                    <p class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">${enabledRealmsCount}</p>
                 </div>
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.activeRealm")}</p>
-                        <p class="text-2xl font-semibold tracking-tight">
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.activeRealm")}</p>
+                    <div class="flex items-baseline gap-2">
+                        <p class="text-2xl font-semibold tracking-tight text-foreground">
                             ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()}
                         </p>
-                        <p class="font-mono text-xs text-muted-foreground">${layout.activeRealm().name()}</p>
-                    </header>
+                        <span class="font-mono text-xs text-muted-foreground">${layout.activeRealm().name()}</span>
+                    </div>
                 </div>
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.realmUsers")}</p>
-                        <p class="text-2xl font-semibold tabular-nums">${activeRealmUsersCount}</p>
-                    </header>
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.realmUsers")}</p>
+                    <p class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">${activeRealmUsersCount}</p>
                 </div>
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.realmClients")}</p>
-                        <p class="text-2xl font-semibold tabular-nums">${activeRealmClientsCount}</p>
-                    </header>
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.realmClients")}</p>
+                    <p class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">${activeRealmClientsCount}</p>
                 </div>
-                <div class="card">
-                    <header>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.overview.realmKeys")}</p>
-                        <p class="text-2xl font-semibold tabular-nums">${activeRealmKeysCount}</p>
-                    </header>
+                <div class="rounded-xl border border-border bg-card p-5 space-y-1">
+                    <p class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.overview.realmKeys")}</p>
+                    <p class="text-2xl font-semibold tracking-tight text-foreground tabular-nums">${activeRealmKeysCount}</p>
                 </div>
             </div>
         </div>
