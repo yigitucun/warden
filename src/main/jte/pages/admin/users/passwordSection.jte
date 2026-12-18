@@ -1,0 +1,86 @@
+@import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.credential.application.CredentialService
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.user.domain.User
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param AdminLayoutModel layout
+@param Realm realm
+@param User user
+@param boolean hasPassword
+@param String passwordErrorMessage = null
+@param String passwordStatusMessage = null
+
+<section id="user-password-section" class="rounded-xl border border-border bg-card p-6 space-y-4">
+    <div class="space-y-1">
+        <div class="flex items-center gap-2">
+            <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.password.title")}</h2>
+            @if(hasPassword)
+                <span class="badge" data-variant="outline">${localizer.localize("admin.users.detail.password.badge.set")}</span>
+            @else
+                <span class="badge" data-variant="secondary">${localizer.localize("admin.users.detail.password.badge.notSet")}</span>
+            @endif
+        </div>
+        <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.password.description")}</p>
+    </div>
+
+    <form id="reset-password-form"
+          method="post"
+          action="/admin/realms/${realm.name()}/users/${user.id().toString()}/password"
+          hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/password"
+          hx-target="#user-password-section"
+          hx-swap="outerHTML"
+          class="form space-y-4">
+        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+        @if(passwordErrorMessage != null)
+            <div role="alert" class="alert" data-variant="destructive">
+                <section>${passwordErrorMessage}</section>
+            </div>
+        @endif
+
+        @if(passwordStatusMessage != null)
+            <div role="status" class="alert">
+                <section>${passwordStatusMessage}</section>
+            </div>
+        @endif
+
+        <div class="max-w-md space-y-4">
+            <div class="space-y-2">
+                <label for="user-new-password" class="label">${localizer.localize("admin.users.field.newPassword")}</label>
+                <input id="user-new-password"
+                       name="password"
+                       type="password"
+                       value=""
+                       class="input h-9 w-full"
+                       placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
+                       required
+                       minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
+                       maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
+                       autocomplete="new-password">
+                <p class="text-xs text-muted-foreground">
+                    ${localizer.localize("admin.users.field.newPasswordHelp", CredentialService.MIN_PASSWORD_LENGTH, CredentialService.MAX_PASSWORD_LENGTH)}
+                </p>
+            </div>
+
+            <div class="space-y-2">
+                <label for="user-confirm-new-password" class="label">${localizer.localize("admin.users.field.confirmPassword")}</label>
+                <input id="user-confirm-new-password"
+                       name="confirmPassword"
+                       type="password"
+                       value=""
+                       class="input h-9 w-full"
+                       placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
+                       required
+                       minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
+                       maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
+                       autocomplete="new-password">
+            </div>
+        </div>
+
+        <div class="flex items-center justify-end">
+            <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.users.detail.password.action")}</button>
+        </div>
+    </form>
+</section>

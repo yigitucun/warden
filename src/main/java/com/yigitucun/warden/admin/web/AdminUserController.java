@@ -1,0 +1,563 @@
+package com.yigitucun.warden.admin.web;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/admin/realms/{realm}/users")
+public class AdminUserController {
+
+	private static final String HX_REQUEST_HEADER = "HX-Request";
+	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
+
+	private final RealmService realmService;
+	private final UserService userService;
+	private final CredentialService credentialService;
+	private final AdminLayoutSupport layoutSupport;
+	private final WardenLocalizer localizer;
+
+	public AdminUserController(
+			RealmService realmService,
+			UserService userService,
+			CredentialService credentialService,
+			AdminLayoutSupport layoutSupport,
+			WardenLocalizer localizer
+	) {
+		this.realmService = realmService;
+		this.userService = userService;
+		this.credentialService = credentialService;
+		this.layoutSupport = layoutSupport;
+		this.localizer = localizer;
+	}
+
+	@GetMapping
+	public String list(
+			@PathVariable("realm") String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		List<User> users = this.userService.findAllByRealm(realm.id());
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("users", users);
+		return "pages/admin/users/list";
+	}
+
+	@GetMapping("/new")
+	public String createForm(
+			@PathVariable("realm") String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		populateCreateModel(model, realm, authentication, csrfToken, "", "", "", "", null);
+		return "pages/admin/users/create";
+	}
+
+	@PostMapping
+	public String create(
+			@PathVariable("realm") String realmName,
+			@RequestParam(name = "username", defaultValue = "") String username,
+			@RequestParam(name = "email", defaultValue = "") String email,
+			@RequestParam(name = "firstName", defaultValue = "") String firstName,
+			@RequestParam(name = "lastName", defaultValue = "") String lastName,
+			@RequestParam(name = "password", defaultValue = "") String password,
+			@RequestParam(name = "confirmPassword", defaultValue = "") String confirmPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		String trimmedUsername = username.trim();
+		String trimmedEmail = email.trim();
+		String trimmedFirstName = firstName.trim();
+		String trimmedLastName = lastName.trim();
+
+		boolean passwordProvided = !password.isEmpty() || !confirmPassword.isEmpty();
+		if (passwordProvided) {
+			String passwordError = validatePasswordInput(password, confirmPassword);
+			if (passwordError != null) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				populateCreateModel(model, realm, authentication, csrfToken,
+						trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, passwordError);
+				return isHtmxRequest(hxRequest) ? "pages/admin/users/createForm" : "pages/admin/users/create";
+			}
+		}
+
+		try {
+			User created = this.userService.create(
+					realm.id(), trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName);
+			if (passwordProvided) {
+				this.credentialService.setPassword(realm.id(), created.id(), password);
+			}
+			String redirectTarget = "/admin/realms/" + realm.name() + "/users/" + created.id();
+			if (isHtmxRequest(hxRequest)) {
+				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				populateCreateModel(model, realm, authentication, csrfToken, "", "", "", "", null);
+				return "pages/admin/users/createForm";
+			}
+			return "redirect:" + redirectTarget;
+		}
+		catch (UserAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = resolveDuplicateError(realm.id(), trimmedUsername, trimmedEmail);
+			populateCreateModel(model, realm, authentication, csrfToken,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/users/createForm" : "pages/admin/users/create";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveCreateValidationError(trimmedUsername, ex);
+			populateCreateModel(model, realm, authentication, csrfToken,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/users/createForm" : "pages/admin/users/create";
+		}
+	}
+
+	@GetMapping("/{id}")
+	public String detail(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User user = getUserOrNotFound(realm, userId);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", user);
+		model.addAttribute("hasPassword", hasPassword);
+		model.addAttribute("email", emptyIfNull(user.email()));
+		model.addAttribute("firstName", emptyIfNull(user.firstName()));
+		model.addAttribute("lastName", emptyIfNull(user.lastName()));
+		if (!model.containsAttribute("editErrorMessage")) {
+			model.addAttribute("editErrorMessage", null);
+		}
+		if (!model.containsAttribute("editStatusMessage")) {
+			model.addAttribute("editStatusMessage", null);
+		}
+		if (!model.containsAttribute("passwordErrorMessage")) {
+			model.addAttribute("passwordErrorMessage", null);
+		}
+		if (!model.containsAttribute("passwordStatusMessage")) {
+			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("statusUpdateMessage")) {
+			model.addAttribute("statusUpdateMessage", null);
+		}
+		if (!model.containsAttribute("deleteErrorMessage")) {
+			model.addAttribute("deleteErrorMessage", null);
+		}
+		return "pages/admin/users/detail";
+	}
+
+	@PostMapping("/{id}")
+	public String updateProfile(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "email", defaultValue = "") String email,
+			@RequestParam(name = "firstName", defaultValue = "") String firstName,
+			@RequestParam(name = "lastName", defaultValue = "") String lastName,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		String trimmedEmail = email.trim();
+		String trimmedFirstName = firstName.trim();
+		String trimmedLastName = lastName.trim();
+
+		try {
+			User updated = this.userService.updateProfile(
+					realm.id(), existing.id(), trimmedEmail, trimmedFirstName, trimmedLastName);
+			String statusMessage = this.localizer.text("admin.users.status.updated");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", updated);
+				model.addAttribute("email", emptyIfNull(updated.email()));
+				model.addAttribute("firstName", emptyIfNull(updated.firstName()));
+				model.addAttribute("lastName", emptyIfNull(updated.lastName()));
+				model.addAttribute("editErrorMessage", null);
+				model.addAttribute("editStatusMessage", statusMessage);
+				return "pages/admin/users/editForm";
+			}
+			redirectAttributes.addFlashAttribute("editStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + updated.id();
+		}
+		catch (UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
+		}
+		catch (UserAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text(
+					"admin.users.error.emailAlreadyExists", trimmedEmail.toLowerCase(Locale.ROOT));
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("email", trimmedEmail);
+				model.addAttribute("firstName", trimmedFirstName);
+				model.addAttribute("lastName", trimmedLastName);
+				model.addAttribute("editErrorMessage", errorMessage);
+				model.addAttribute("editStatusMessage", null);
+				return "pages/admin/users/editForm";
+			}
+			populateDetailModel(model, layout, realm, existing,
+					this.credentialService.hasPassword(realm.id(), existing.id()),
+					trimmedEmail, trimmedFirstName, trimmedLastName,
+					errorMessage, null, null, null, null, null);
+			return "pages/admin/users/detail";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("admin.users.error.emailInvalid");
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("email", trimmedEmail);
+				model.addAttribute("firstName", trimmedFirstName);
+				model.addAttribute("lastName", trimmedLastName);
+				model.addAttribute("editErrorMessage", errorMessage);
+				model.addAttribute("editStatusMessage", null);
+				return "pages/admin/users/editForm";
+			}
+			populateDetailModel(model, layout, realm, existing,
+					this.credentialService.hasPassword(realm.id(), existing.id()),
+					trimmedEmail, trimmedFirstName, trimmedLastName,
+					errorMessage, null, null, null, null, null);
+			return "pages/admin/users/detail";
+		}
+	}
+
+	@PostMapping("/{id}/status")
+	public String setEnabled(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam("enabled") boolean enabled,
+			@RequestParam(name = "view", defaultValue = "detail") String view,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			User updated = this.userService.setEnabled(realm.id(), existing.id(), enabled);
+			String statusMessage = this.localizer.text(
+					updated.enabled() ? "admin.users.status.enabled" : "admin.users.status.disabled"
+			);
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", updated);
+				if ("row".equals(view)) {
+					return "pages/admin/users/row";
+				}
+				model.addAttribute("statusUpdateMessage", statusMessage);
+				return "pages/admin/users/statusSection";
+			}
+			if ("row".equals(view)) {
+				return "redirect:/admin/realms/" + realm.name() + "/users";
+			}
+			redirectAttributes.addFlashAttribute("statusUpdateMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + updated.id();
+		}
+		catch (UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
+		}
+	}
+
+	@PostMapping("/{id}/password")
+	public String resetPassword(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "password", defaultValue = "") String password,
+			@RequestParam(name = "confirmPassword", defaultValue = "") String confirmPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+
+		String validationError = validatePasswordInput(password, confirmPassword);
+		if (validationError != null) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, existing, validationError, hxRequest, authentication, csrfToken, model);
+		}
+
+		try {
+			this.credentialService.setPassword(realm.id(), existing.id(), password);
+			String statusMessage = this.localizer.text("admin.users.status.passwordUpdated");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("hasPassword", true);
+				model.addAttribute("passwordErrorMessage", null);
+				model.addAttribute("passwordStatusMessage", statusMessage);
+				return "pages/admin/users/passwordSection";
+			}
+			redirectAttributes.addFlashAttribute("passwordStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+		}
+		catch (UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text(
+					"admin.users.error.passwordLength",
+					CredentialService.MIN_PASSWORD_LENGTH,
+					CredentialService.MAX_PASSWORD_LENGTH
+			);
+			return renderPasswordError(realm, existing, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
+	}
+
+	@DeleteMapping("/{id}")
+	public String delete(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, response, model);
+	}
+
+	@PostMapping("/{id}/delete")
+	public String deleteViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, response, model);
+	}
+
+	private String performDelete(
+			String realmName,
+			UUID userId,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			this.userService.delete(realm.id(), existing.id());
+			String redirectTarget = "/admin/realms/" + realm.name() + "/users";
+			if (isHtmxRequest(hxRequest)) {
+				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("deleteErrorMessage", null);
+				return "pages/admin/users/dangerSection";
+			}
+			return "redirect:" + redirectTarget;
+		}
+		catch (UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
+		}
+	}
+
+	private String renderPasswordError(
+			Realm realm,
+			User user,
+			String errorMessage,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+		if (isHtmxRequest(hxRequest)) {
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("user", user);
+			model.addAttribute("hasPassword", hasPassword);
+			model.addAttribute("passwordErrorMessage", errorMessage);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/admin/users/passwordSection";
+		}
+		populateDetailModel(model, layout, realm, user, hasPassword,
+				emptyIfNull(user.email()), emptyIfNull(user.firstName()), emptyIfNull(user.lastName()),
+				null, null, errorMessage, null, null, null);
+		return "pages/admin/users/detail";
+	}
+
+	private Realm getRealmOrNotFound(String realmName) {
+		return this.realmService.findByName(realmName)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));
+	}
+
+	private User getUserOrNotFound(Realm realm, UUID userId) {
+		return this.userService.findById(realm.id(), userId)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId));
+	}
+
+	private void populateCreateModel(
+			Model model,
+			Realm realm,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String errorMessage
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("username", username);
+		model.addAttribute("email", email);
+		model.addAttribute("firstName", firstName);
+		model.addAttribute("lastName", lastName);
+		model.addAttribute("errorMessage", errorMessage);
+	}
+
+	private void populateDetailModel(
+			Model model,
+			AdminLayoutModel layout,
+			Realm realm,
+			User user,
+			boolean hasPassword,
+			String email,
+			String firstName,
+			String lastName,
+			String editErrorMessage,
+			String editStatusMessage,
+			String passwordErrorMessage,
+			String passwordStatusMessage,
+			String statusUpdateMessage,
+			String deleteErrorMessage
+	) {
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", user);
+		model.addAttribute("hasPassword", hasPassword);
+		model.addAttribute("email", email);
+		model.addAttribute("firstName", firstName);
+		model.addAttribute("lastName", lastName);
+		model.addAttribute("editErrorMessage", editErrorMessage);
+		model.addAttribute("editStatusMessage", editStatusMessage);
+		model.addAttribute("passwordErrorMessage", passwordErrorMessage);
+		model.addAttribute("passwordStatusMessage", passwordStatusMessage);
+		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
+		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
+	}
+
+	private String validatePasswordInput(String password, String confirmPassword) {
+		if (password == null || password.isBlank()) {
+			return this.localizer.text("admin.users.error.passwordRequired");
+		}
+		if (password.length() < CredentialService.MIN_PASSWORD_LENGTH
+				|| password.length() > CredentialService.MAX_PASSWORD_LENGTH) {
+			return this.localizer.text(
+					"admin.users.error.passwordLength",
+					CredentialService.MIN_PASSWORD_LENGTH,
+					CredentialService.MAX_PASSWORD_LENGTH
+			);
+		}
+		if (!password.equals(confirmPassword)) {
+			return this.localizer.text("admin.users.error.passwordMismatch");
+		}
+		return null;
+	}
+
+	private String resolveDuplicateError(UUID realmId, String trimmedUsername, String trimmedEmail) {
+		if (!trimmedUsername.isEmpty() && this.userService.findByUsername(realmId, trimmedUsername).isPresent()) {
+			return this.localizer.text("admin.users.error.usernameAlreadyExists", trimmedUsername);
+		}
+		if (!trimmedEmail.isEmpty()) {
+			String normalizedEmail = trimmedEmail.toLowerCase(Locale.ROOT);
+			if (this.userService.findByEmail(realmId, normalizedEmail).isPresent()) {
+				return this.localizer.text("admin.users.error.emailAlreadyExists", normalizedEmail);
+			}
+		}
+		return this.localizer.text("admin.users.error.alreadyExists");
+	}
+
+	private String resolveCreateValidationError(String trimmedUsername, IllegalArgumentException ex) {
+		if (trimmedUsername.isEmpty()) {
+			return this.localizer.text("admin.users.error.usernameRequired");
+		}
+		String message = ex.getMessage();
+		if (message != null && message.toLowerCase(Locale.ROOT).contains("email")) {
+			return this.localizer.text("admin.users.error.emailInvalid");
+		}
+		return this.localizer.text("admin.users.error.usernameInvalid");
+	}
+
+	private static String emptyIfNull(String value) {
+		return value != null ? value : "";
+	}
+
+	private static boolean isHtmxRequest(String hxRequest) {
+		return "true".equalsIgnoreCase(hxRequest);
+	}
+
+}
