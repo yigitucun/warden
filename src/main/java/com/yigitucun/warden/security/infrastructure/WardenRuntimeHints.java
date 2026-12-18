@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
+import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
@@ -71,7 +73,14 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				Collections.emptySet().getClass(),
 				Collections.emptyMap().getClass(),
 				Collections.unmodifiableList(new ArrayList<>()).getClass(),
-				Collections.unmodifiableList(new LinkedList<>()).getClass()
+				Collections.unmodifiableList(new LinkedList<>()).getClass(),
+				Collections.unmodifiableMap(new HashMap<>()).getClass(),
+				Collections.unmodifiableSet(new HashSet<>()).getClass()
+		);
+
+		registerReflection(hints,
+				WardenUserDetailsMixin.class,
+				WardenUserDetailsDeserializer.class
 		);
 	}
 
@@ -79,6 +88,13 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		for (Class<?> type : types) {
 			hints.reflection().registerType(type, builder -> builder
 					.withJavaSerialization(true)
+					.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
+		}
+	}
+
+	private static void registerReflection(RuntimeHints hints, Class<?>... types) {
+		for (Class<?> type : types) {
+			hints.reflection().registerType(type, builder -> builder
 					.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
 		}
 	}

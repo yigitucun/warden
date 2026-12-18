@@ -1,0 +1,485 @@
+package com.yigitucun.warden.oauth2.infrastructure;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataRetrievalFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.security.jackson.SecurityJacksonModules;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2DeviceCode;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
+import org.springframework.security.oauth2.core.OAuth2Token;
+import org.springframework.security.oauth2.core.OAuth2UserCode;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.core.oidc.OidcIdToken;
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationCode;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.Assert;
+import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+
+@Service
+public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationService {
+
+	private static final String COLUMNS = """
+			id,
+			realm_id,
+			registered_client_id,
+			principal_name,
+			authorization_grant_type,
+			authorized_scopes,
+			attributes,
+			state,
+			authorization_code_value,
+			authorization_code_issued_at,
+			authorization_code_expires_at,
+			authorization_code_metadata,
+			access_token_value,
+			access_token_issued_at,
+			access_token_expires_at,
+			access_token_metadata,
+			access_token_type,
+			access_token_scopes,
+			oidc_id_token_value,
+			oidc_id_token_issued_at,
+			oidc_id_token_expires_at,
+			oidc_id_token_metadata,
+			refresh_token_value,
+			refresh_token_issued_at,
+			refresh_token_expires_at,
+			refresh_token_metadata,
+			user_code_value,
+			user_code_issued_at,
+			user_code_expires_at,
+			user_code_metadata,
+			device_code_value,
+			device_code_issued_at,
+			device_code_expires_at,
+			device_code_metadata
+			""";
+
+	private static final String SELECT_BASE = "SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND ";
+
+	private static final String INSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") VALUES ("
+			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+	private static final String UPDATE_SQL = """
+			UPDATE oauth2_authorizations SET
+				registered_client_id = ?,
+				principal_name = ?,
+				authorization_grant_type = ?,
+				authorized_scopes = ?,
+				attributes = ?,
+				state = ?,
+				authorization_code_value = ?,
+				authorization_code_issued_at = ?,
+				authorization_code_expires_at = ?,
+				authorization_code_metadata = ?,
+				access_token_value = ?,
+				access_token_issued_at = ?,
+				access_token_expires_at = ?,
+				access_token_metadata = ?,
+				access_token_type = ?,
+				access_token_scopes = ?,
+				oidc_id_token_value = ?,
+				oidc_id_token_issued_at = ?,
+				oidc_id_token_expires_at = ?,
+				oidc_id_token_metadata = ?,
+				refresh_token_value = ?,
+				refresh_token_issued_at = ?,
+				refresh_token_expires_at = ?,
+				refresh_token_metadata = ?,
+				user_code_value = ?,
+				user_code_issued_at = ?,
+				user_code_expires_at = ?,
+				user_code_metadata = ?,
+				device_code_value = ?,
+				device_code_issued_at = ?,
+				device_code_expires_at = ?,
+				device_code_metadata = ?
+			WHERE realm_id = ? AND id = ?
+			""";
+
+	private static final String EXISTS_SQL = "SELECT COUNT(1) FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
+
+	private static final String DELETE_SQL = "DELETE FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
+
+	private static final TypeReference<Map<String, Object>> MAP_TYPE_REFERENCE = new TypeReference<>() {
+	};
+
+	private final JdbcTemplate jdbcTemplate;
+	private final JsonMapper jsonMapper;
+	private final RowMapper<OAuth2Authorization> rowMapper;
+
+	public WardenOAuth2AuthorizationService(
+			JdbcTemplate jdbcTemplate,
+			RegisteredClientRepository registeredClientRepository
+	) {
+		this.jdbcTemplate = jdbcTemplate;
+		this.jsonMapper = createJsonMapper();
+		this.rowMapper = new AuthorizationRowMapper(registeredClientRepository, this.jsonMapper);
+	}
+
+	@Override
+	@Transactional
+	public void save(OAuth2Authorization authorization) {
+		Assert.notNull(authorization, "authorization cannot be null");
+		UUID realmId = RealmContext.current().id();
+		Integer count = jdbcTemplate.queryForObject(EXISTS_SQL, Integer.class, realmId, authorization.getId());
+		if (count != null && count > 0) {
+			update(realmId, authorization);
+		}
+		else {
+			insert(realmId, authorization);
+		}
+	}
+
+	@Override
+	@Transactional
+	public void remove(OAuth2Authorization authorization) {
+		Assert.notNull(authorization, "authorization cannot be null");
+		UUID realmId = RealmContext.current().id();
+		jdbcTemplate.update(DELETE_SQL, realmId, authorization.getId());
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public @Nullable OAuth2Authorization findById(String id) {
+		Assert.hasText(id, "id cannot be empty");
+		UUID realmId = RealmContext.current().id();
+		List<OAuth2Authorization> results = jdbcTemplate.query(
+				SELECT_BASE + "id = ?",
+				this.rowMapper,
+				realmId,
+				id
+		);
+		return results.isEmpty() ? null : results.getFirst();
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public @Nullable OAuth2Authorization findByToken(String token, @Nullable OAuth2TokenType tokenType) {
+		Assert.hasText(token, "token cannot be empty");
+		UUID realmId = RealmContext.current().id();
+
+		List<OAuth2Authorization> results;
+		if (tokenType == null) {
+			results = jdbcTemplate.query(
+					SELECT_BASE + "(state = ? OR authorization_code_value = ? OR access_token_value = ? "
+							+ "OR oidc_id_token_value = ? OR refresh_token_value = ? "
+							+ "OR user_code_value = ? OR device_code_value = ?)",
+					this.rowMapper,
+					realmId, token, token, token, token, token, token, token
+			);
+		}
+		else if (OAuth2ParameterNames.STATE.equals(tokenType.getValue())) {
+			results = jdbcTemplate.query(SELECT_BASE + "state = ?", this.rowMapper, realmId, token);
+		}
+		else if (OAuth2ParameterNames.CODE.equals(tokenType.getValue())) {
+			results = jdbcTemplate.query(SELECT_BASE + "authorization_code_value = ?", this.rowMapper, realmId, token);
+		}
+		else if (OAuth2TokenType.ACCESS_TOKEN.equals(tokenType)) {
+			results = jdbcTemplate.query(SELECT_BASE + "access_token_value = ?", this.rowMapper, realmId, token);
+		}
+		else if (OidcParameterNames.ID_TOKEN.equals(tokenType.getValue())) {
+			results = jdbcTemplate.query(SELECT_BASE + "oidc_id_token_value = ?", this.rowMapper, realmId, token);
+		}
+		else if (OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
+			results = jdbcTemplate.query(SELECT_BASE + "refresh_token_value = ?", this.rowMapper, realmId, token);
+		}
+		else if (OAuth2ParameterNames.USER_CODE.equals(tokenType.getValue())) {
+			results = jdbcTemplate.query(SELECT_BASE + "user_code_value = ?", this.rowMapper, realmId, token);
+		}
+		else if (OAuth2ParameterNames.DEVICE_CODE.equals(tokenType.getValue())) {
+			results = jdbcTemplate.query(SELECT_BASE + "device_code_value = ?", this.rowMapper, realmId, token);
+		}
+		else {
+			return null;
+		}
+		return results.isEmpty() ? null : results.getFirst();
+	}
+
+	private void insert(UUID realmId, OAuth2Authorization authorization) {
+		TokenFields authCode = extractTokenFields(authorization.getToken(OAuth2AuthorizationCode.class));
+		TokenFields accessToken = extractTokenFields(authorization.getAccessToken());
+		TokenFields oidcIdToken = extractTokenFields(authorization.getToken(OidcIdToken.class));
+		TokenFields refreshToken = extractTokenFields(authorization.getRefreshToken());
+		TokenFields userCode = extractTokenFields(authorization.getToken(OAuth2UserCode.class));
+		TokenFields deviceCode = extractTokenFields(authorization.getToken(OAuth2DeviceCode.class));
+
+		OAuth2Authorization.Token<OAuth2AccessToken> accessTokenWrapper = authorization.getAccessToken();
+		String accessTokenType = accessTokenWrapper != null ? accessTokenWrapper.getToken().getTokenType().getValue() : null;
+		String accessTokenScopes = accessTokenWrapper != null
+				&& !CollectionUtils.isEmpty(accessTokenWrapper.getToken().getScopes())
+				? StringUtils.collectionToDelimitedString(accessTokenWrapper.getToken().getScopes(), ",")
+				: null;
+
+		String authorizedScopes = !CollectionUtils.isEmpty(authorization.getAuthorizedScopes())
+				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
+				: null;
+
+		jdbcTemplate.update(
+				INSERT_SQL,
+				authorization.getId(),
+				realmId,
+				UUID.fromString(authorization.getRegisteredClientId()),
+				authorization.getPrincipalName(),
+				authorization.getAuthorizationGrantType().getValue(),
+				authorizedScopes,
+				writeMap(authorization.getAttributes()),
+				authorization.getAttribute(OAuth2ParameterNames.STATE),
+				authCode.value(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
+				accessToken.value(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
+				accessTokenType, accessTokenScopes,
+				oidcIdToken.value(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
+				refreshToken.value(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
+				userCode.value(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
+				deviceCode.value(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata()
+		);
+	}
+
+	private void update(UUID realmId, OAuth2Authorization authorization) {
+		TokenFields authCode = extractTokenFields(authorization.getToken(OAuth2AuthorizationCode.class));
+		TokenFields accessToken = extractTokenFields(authorization.getAccessToken());
+		TokenFields oidcIdToken = extractTokenFields(authorization.getToken(OidcIdToken.class));
+		TokenFields refreshToken = extractTokenFields(authorization.getRefreshToken());
+		TokenFields userCode = extractTokenFields(authorization.getToken(OAuth2UserCode.class));
+		TokenFields deviceCode = extractTokenFields(authorization.getToken(OAuth2DeviceCode.class));
+
+		OAuth2Authorization.Token<OAuth2AccessToken> accessTokenWrapper = authorization.getAccessToken();
+		String accessTokenType = accessTokenWrapper != null ? accessTokenWrapper.getToken().getTokenType().getValue() : null;
+		String accessTokenScopes = accessTokenWrapper != null
+				&& !CollectionUtils.isEmpty(accessTokenWrapper.getToken().getScopes())
+				? StringUtils.collectionToDelimitedString(accessTokenWrapper.getToken().getScopes(), ",")
+				: null;
+
+		String authorizedScopes = !CollectionUtils.isEmpty(authorization.getAuthorizedScopes())
+				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
+				: null;
+
+		jdbcTemplate.update(
+				UPDATE_SQL,
+				UUID.fromString(authorization.getRegisteredClientId()),
+				authorization.getPrincipalName(),
+				authorization.getAuthorizationGrantType().getValue(),
+				authorizedScopes,
+				writeMap(authorization.getAttributes()),
+				authorization.getAttribute(OAuth2ParameterNames.STATE),
+				authCode.value(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
+				accessToken.value(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
+				accessTokenType, accessTokenScopes,
+				oidcIdToken.value(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
+				refreshToken.value(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
+				userCode.value(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
+				deviceCode.value(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata(),
+				realmId,
+				authorization.getId()
+		);
+	}
+
+	private TokenFields extractTokenFields(OAuth2Authorization.@Nullable Token<? extends OAuth2Token> token) {
+		if (token == null) {
+			return TokenFields.EMPTY;
+		}
+		OAuth2Token value = token.getToken();
+		return new TokenFields(
+				value.getTokenValue(),
+				toTimestamp(value.getIssuedAt()),
+				toTimestamp(value.getExpiresAt()),
+				writeMap(token.getMetadata())
+		);
+	}
+
+	private String writeMap(Map<String, Object> data) {
+		try {
+			return this.jsonMapper.writeValueAsString(data);
+		}
+		catch (Exception ex) {
+			throw new IllegalArgumentException("Failed to serialize OAuth2 authorization metadata", ex);
+		}
+	}
+
+	private static @Nullable Timestamp toTimestamp(@Nullable Instant instant) {
+		return instant != null ? Timestamp.from(instant) : null;
+	}
+
+	static JsonMapper createJsonMapper() {
+		ClassLoader classLoader = WardenOAuth2AuthorizationService.class.getClassLoader();
+		BasicPolymorphicTypeValidator.Builder typeValidatorBuilder = BasicPolymorphicTypeValidator.builder()
+				.allowIfSubType(WardenUserDetails.class);
+		return JsonMapper.builder()
+				.addModules(SecurityJacksonModules.getModules(classLoader, typeValidatorBuilder))
+				.addMixIn(WardenUserDetails.class, WardenUserDetailsMixin.class)
+				.build();
+	}
+
+	private record TokenFields(
+			@Nullable String value,
+			@Nullable Timestamp issuedAt,
+			@Nullable Timestamp expiresAt,
+			@Nullable String metadata
+	) {
+
+		private static final TokenFields EMPTY = new TokenFields(null, null, null, null);
+
+	}
+
+	private static final class AuthorizationRowMapper implements RowMapper<OAuth2Authorization> {
+
+		private final RegisteredClientRepository registeredClientRepository;
+		private final JsonMapper jsonMapper;
+
+		private AuthorizationRowMapper(RegisteredClientRepository registeredClientRepository, JsonMapper jsonMapper) {
+			this.registeredClientRepository = registeredClientRepository;
+			this.jsonMapper = jsonMapper;
+		}
+
+		@Override
+		@SuppressWarnings("unchecked")
+		public OAuth2Authorization mapRow(ResultSet rs, int rowNum) throws SQLException {
+			String registeredClientId = rs.getObject("registered_client_id", UUID.class).toString();
+			RegisteredClient registeredClient = this.registeredClientRepository.findById(registeredClientId);
+			if (registeredClient == null) {
+				throw new DataRetrievalFailureException("The RegisteredClient with id '" + registeredClientId
+						+ "' was not found in the RegisteredClientRepository.");
+			}
+
+			OAuth2Authorization.Builder builder = OAuth2Authorization.withRegisteredClient(registeredClient)
+					.id(rs.getString("id"))
+					.principalName(rs.getString("principal_name"))
+					.authorizationGrantType(new AuthorizationGrantType(rs.getString("authorization_grant_type")));
+
+			String authorizedScopesString = rs.getString("authorized_scopes");
+			if (authorizedScopesString != null) {
+				builder.authorizedScopes(StringUtils.commaDelimitedListToSet(authorizedScopesString));
+			}
+
+			Map<String, Object> attributes = parseMap(rs.getString("attributes"));
+			builder.attributes(attrs -> attrs.putAll(attributes));
+
+			String state = rs.getString("state");
+			if (StringUtils.hasText(state)) {
+				builder.attribute(OAuth2ParameterNames.STATE, state);
+			}
+
+			String authCodeValue = rs.getString("authorization_code_value");
+			if (StringUtils.hasText(authCodeValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("authorization_code_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("authorization_code_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("authorization_code_metadata"));
+				OAuth2AuthorizationCode authCode = new OAuth2AuthorizationCode(authCodeValue, issuedAt, expiresAt);
+				builder.token(authCode, m -> m.putAll(metadata));
+			}
+
+			String accessTokenValue = rs.getString("access_token_value");
+			if (StringUtils.hasText(accessTokenValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("access_token_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("access_token_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("access_token_metadata"));
+				OAuth2AccessToken.TokenType tokenType = resolveAccessTokenType(rs.getString("access_token_type"));
+				Set<String> scopes = Collections.emptySet();
+				String accessTokenScopes = rs.getString("access_token_scopes");
+				if (accessTokenScopes != null) {
+					scopes = StringUtils.commaDelimitedListToSet(accessTokenScopes);
+				}
+				OAuth2AccessToken accessToken = new OAuth2AccessToken(
+						tokenType, accessTokenValue, issuedAt, expiresAt, scopes);
+				builder.token(accessToken, m -> m.putAll(metadata));
+			}
+
+			String oidcIdTokenValue = rs.getString("oidc_id_token_value");
+			if (StringUtils.hasText(oidcIdTokenValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("oidc_id_token_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("oidc_id_token_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("oidc_id_token_metadata"));
+				Map<String, Object> claims = (Map<String, Object>) metadata
+						.get(OAuth2Authorization.Token.CLAIMS_METADATA_NAME);
+				if (claims == null) {
+					claims = Collections.emptyMap();
+				}
+				OidcIdToken oidcIdToken = new OidcIdToken(oidcIdTokenValue, issuedAt, expiresAt, claims);
+				builder.token(oidcIdToken, m -> m.putAll(metadata));
+			}
+
+			String refreshTokenValue = rs.getString("refresh_token_value");
+			if (StringUtils.hasText(refreshTokenValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("refresh_token_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("refresh_token_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("refresh_token_metadata"));
+				OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(refreshTokenValue, issuedAt, expiresAt);
+				builder.token(refreshToken, m -> m.putAll(metadata));
+			}
+
+			String userCodeValue = rs.getString("user_code_value");
+			if (StringUtils.hasText(userCodeValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("user_code_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("user_code_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("user_code_metadata"));
+				OAuth2UserCode userCode = new OAuth2UserCode(userCodeValue, issuedAt, expiresAt);
+				builder.token(userCode, m -> m.putAll(metadata));
+			}
+
+			String deviceCodeValue = rs.getString("device_code_value");
+			if (StringUtils.hasText(deviceCodeValue)) {
+				Instant issuedAt = toInstant(rs.getTimestamp("device_code_issued_at"));
+				Instant expiresAt = toInstant(rs.getTimestamp("device_code_expires_at"));
+				Map<String, Object> metadata = parseMap(rs.getString("device_code_metadata"));
+				OAuth2DeviceCode deviceCode = new OAuth2DeviceCode(deviceCodeValue, issuedAt, expiresAt);
+				builder.token(deviceCode, m -> m.putAll(metadata));
+			}
+
+			return builder.build();
+		}
+
+		private Map<String, Object> parseMap(@Nullable String data) {
+			if (!StringUtils.hasText(data)) {
+				return Collections.emptyMap();
+			}
+			try {
+				return this.jsonMapper.readValue(data, MAP_TYPE_REFERENCE);
+			}
+			catch (Exception ex) {
+				throw new IllegalArgumentException("Failed to deserialize OAuth2 authorization metadata", ex);
+			}
+		}
+
+		private static @Nullable Instant toInstant(@Nullable Timestamp timestamp) {
+			return timestamp != null ? timestamp.toInstant() : null;
+		}
+
+		private static OAuth2AccessToken.TokenType resolveAccessTokenType(@Nullable String tokenType) {
+			if (OAuth2AccessToken.TokenType.BEARER.getValue().equalsIgnoreCase(tokenType)) {
+				return OAuth2AccessToken.TokenType.BEARER;
+			}
+			if (OAuth2AccessToken.TokenType.DPOP.getValue().equalsIgnoreCase(tokenType)) {
+				return OAuth2AccessToken.TokenType.DPOP;
+			}
+			throw new IllegalArgumentException("Unsupported access_token_type: " + tokenType);
+		}
+
+	}
+
+}
