@@ -1,6 +1,3 @@
-gg:
-  jte:
-    development-mode: true
 spring:
   application:
     name: warden
@@ -9,7 +6,36 @@ spring:
   threads:
     virtual:
       enabled: true
-  security:
-    user:
-      name: user
-      password: root
+  datasource:
+    url: ${WARDEN_DB_URL:jdbc:postgresql://localhost:5432/warden}
+    username: ${WARDEN_DB_USERNAME:warden}
+    password: ${WARDEN_DB_PASSWORD:}
+  flyway:
+    enabled: true
+  session:
+    jdbc:
+      initialize-schema: never
+
+server:
+  port: ${WARDEN_PORT:8080}
+
+gg:
+  jte:
+    development-mode: false
+    use-precompiled-templates: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: ${WARDEN_HEALTH_SHOW_DETAILS:never}
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true

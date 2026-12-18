@@ -1,0 +1,9 @@
+gg:
+  jte:
+    development-mode: true
+    use-precompiled-templates: false
+
+management:
+  endpoint:
+    health:
+      show-details: always
