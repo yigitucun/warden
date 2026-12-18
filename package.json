@@ -1,0 +1,11 @@
+{
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "basecoat-css": "^1.4.8",
+    "tailwindcss": "^4.3.5"
+  },
+  "scripts": {
+    "dev": "tailwindcss -i ./src/main/tailwind/input.css -o ./src/main/resources/static/css/main.css --watch",
+    "build": "tailwindcss -i ./src/main/tailwind/input.css -o ./src/main/resources/static/css/main.css --minify"
+  }
+}

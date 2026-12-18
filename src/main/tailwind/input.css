@@ -1,0 +1,17 @@
+@import "tailwindcss";
+@import "basecoat-css/vega";
+
+@source "../jte";
+
+@font-face {
+    font-family: "Geist";
+    src: url("/fonts/geist.woff2") format("woff2");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+@layer components {
+    .btn:not([data-size]) {
+        @apply h-8 px-2.5 gap-1.5 text-sm;
+    }
+}

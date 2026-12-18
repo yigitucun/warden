@@ -1,0 +1,15 @@
+gg:
+  jte:
+    development-mode: true
+spring:
+  application:
+    name: warden
+  main:
+    banner-mode: off
+  threads:
+    virtual:
+      enabled: true
+  security:
+    user:
+      name: user
+      password: root
