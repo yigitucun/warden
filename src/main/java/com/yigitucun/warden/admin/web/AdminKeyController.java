@@ -3,12 +3,15 @@ package com.yigitucun.warden.admin.web;
 import java.util.List;
 import java.util.UUID;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.jwk.domain.JwkKey;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -31,17 +34,20 @@ public class AdminKeyController {
 
 	private final RealmService realmService;
 	private final JwkKeyService jwkKeyService;
+	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
 	public AdminKeyController(
 			RealmService realmService,
 			JwkKeyService jwkKeyService,
+			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
 		this.jwkKeyService = jwkKeyService;
+		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -78,11 +84,14 @@ public class AdminKeyController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id());
+		this.auditLogService.recordForActor(
+				realm.id(), authentication, AuditAction.JWK_ROTATED, "JWK", rotated.kid(), request, rotated.algorithm());
 		String statusMessage = this.localizer.text("admin.keys.message.rotated", rotated.kid());
 
 		if (isHtmxRequest(hxRequest)) {
@@ -105,12 +114,15 @@ public class AdminKeyController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		try {
 			JwkKey revoked = this.jwkKeyService.revokeKey(realm.id(), keyId);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.JWK_REVOKED, "JWK", revoked.kid(), request, revoked.algorithm());
 			String statusMessage = this.localizer.text("admin.keys.message.revoked", revoked.kid());
 
 			if (isHtmxRequest(hxRequest)) {

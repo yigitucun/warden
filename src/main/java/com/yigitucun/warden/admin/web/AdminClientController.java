@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -43,17 +45,20 @@ public class AdminClientController {
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
+	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
 	public AdminClientController(
 			RealmService realmService,
 			OAuth2ClientService clientService,
+			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
 		this.clientService = clientService;
+		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -134,6 +139,8 @@ public class AdminClientController {
 		try {
 			OAuth2ClientSettings settings = buildSettings(submittedForm);
 			OAuth2ClientWithSecret created = this.clientService.create(realm.id(), trimmedClientId, settings);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_CREATED, "CLIENT", created.client().id().toString(), request, created.client().clientId());
 			String redirectTarget = "/admin/realms/" + realm.name() + "/clients/" + created.client().id();
 
 			if (isHtmxRequest(hxRequest)) {
@@ -221,6 +228,7 @@ public class AdminClientController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -248,6 +256,8 @@ public class AdminClientController {
 		try {
 			OAuth2ClientSettings settings = buildSettings(submittedForm);
 			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_UPDATED, "CLIENT", updated.id().toString(), request, updated.clientId());
 			String statusMessage = this.localizer.text("admin.clients.status.updated");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
@@ -293,6 +303,7 @@ public class AdminClientController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -300,6 +311,15 @@ public class AdminClientController {
 		OAuth2Client existing = getClientOrNotFound(realm, id);
 		try {
 			OAuth2Client updated = this.clientService.setEnabled(realm.id(), existing.id(), enabled);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					updated.enabled() ? AuditAction.CLIENT_ENABLED : AuditAction.CLIENT_DISABLED,
+					"CLIENT",
+					updated.id().toString(),
+					request,
+					updated.clientId()
+			);
 			String statusMessage = this.localizer.text(
 					updated.enabled() ? "admin.clients.status.enabled" : "admin.clients.status.disabled"
 			);
@@ -332,6 +352,7 @@ public class AdminClientController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -340,6 +361,8 @@ public class AdminClientController {
 		OAuth2Client existing = getClientOrNotFound(realm, id);
 		try {
 			OAuth2ClientWithSecret rotated = this.clientService.rotateSecret(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_SECRET_ROTATED, "CLIENT", rotated.client().id().toString(), request, rotated.client().clientId());
 			String statusMessage = this.localizer.text("admin.clients.status.secretRotated");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
@@ -384,10 +407,11 @@ public class AdminClientController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(realmName, id, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(realmName, id, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	@PostMapping("/{id}/delete")
@@ -397,10 +421,11 @@ public class AdminClientController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(realmName, id, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(realmName, id, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	private String performDelete(
@@ -409,6 +434,7 @@ public class AdminClientController {
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
@@ -416,6 +442,8 @@ public class AdminClientController {
 		OAuth2Client existing = getClientOrNotFound(realm, id);
 		try {
 			this.clientService.delete(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_DELETED, "CLIENT", existing.id().toString(), request, existing.clientId());
 			String redirectTarget = "/admin/realms/" + realm.name() + "/clients";
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);

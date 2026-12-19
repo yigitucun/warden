@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
@@ -12,6 +14,7 @@ import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -37,17 +40,20 @@ public class AdminRoleController {
 
 	private final RealmService realmService;
 	private final RoleService roleService;
+	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
 	public AdminRoleController(
 			RealmService realmService,
 			RoleService roleService,
+			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
 		this.roleService = roleService;
+		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -94,6 +100,7 @@ public class AdminRoleController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -104,6 +111,8 @@ public class AdminRoleController {
 
 		try {
 			Role created = this.roleService.create(realm.id(), trimmedName, trimmedDescription);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.ROLE_CREATED, "ROLE", created.id().toString(), request, created.name());
 			String redirectTarget = "/admin/realms/" + realm.name() + "/roles";
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
@@ -137,11 +146,12 @@ public class AdminRoleController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, response, redirectAttributes, model);
+		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/delete")
@@ -151,11 +161,12 @@ public class AdminRoleController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, response, redirectAttributes, model);
+		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	private String performDelete(
@@ -164,6 +175,7 @@ public class AdminRoleController {
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -174,6 +186,8 @@ public class AdminRoleController {
 
 		try {
 			this.roleService.delete(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.ROLE_DELETED, "ROLE", existing.id().toString(), request, existing.name());
 			String statusMessage = this.localizer.text("admin.roles.status.deleted", existing.name());
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("roles", realm.name(), authentication, csrfToken);

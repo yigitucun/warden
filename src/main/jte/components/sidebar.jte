@@ -65,6 +65,13 @@
                             <span>${localizer.localize("admin.nav.keys")}</span>
                         </a>
                     </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/audit-logs"
+                           aria-current="${"audit-logs".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "activity")
+                            <span>${localizer.localize("admin.nav.auditLogs")}</span>
+                        </a>
+                    </li>
                 </ul>
             </div>
         </section>

@@ -1,0 +1,139 @@
+package com.yigitucun.warden.audit.application;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.audit.domain.AuditLog;
+import com.yigitucun.warden.audit.infrastructure.AuditLogQueryRepository;
+import com.yigitucun.warden.audit.infrastructure.AuditLogRepository;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class AuditLogService {
+
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
+	private static final int MAX_USER_AGENT_LENGTH = 255;
+	private static final int MAX_DETAILS_LENGTH = 500;
+
+	private final AuditLogRepository auditLogRepository;
+	private final AuditLogQueryRepository queryRepository;
+	private final Clock clock;
+
+	@Autowired
+	public AuditLogService(AuditLogRepository auditLogRepository, AuditLogQueryRepository queryRepository) {
+		this(auditLogRepository, queryRepository, Clock.systemUTC());
+	}
+
+	AuditLogService(AuditLogRepository auditLogRepository, AuditLogQueryRepository queryRepository, Clock clock) {
+		this.auditLogRepository = auditLogRepository;
+		this.queryRepository = queryRepository;
+		this.clock = clock;
+	}
+
+	@Transactional
+	public AuditLog record(
+			UUID realmId,
+			UUID actorUserId,
+			String actorUsername,
+			AuditAction action,
+			String targetType,
+			String targetId,
+			String ipAddress,
+			String userAgent,
+			String details
+	) {
+		if (action == null) {
+			throw new IllegalArgumentException("Audit action must not be null");
+		}
+		return this.auditLogRepository.save(AuditLog.create(
+				realmId,
+				actorUserId,
+				trimToNull(actorUsername, 128),
+				action.name(),
+				trimToNull(targetType, 64),
+				trimToNull(targetId, 128),
+				trimToNull(ipAddress, 64),
+				trimToNull(userAgent, MAX_USER_AGENT_LENGTH),
+				trimToNull(details, MAX_DETAILS_LENGTH),
+				now()
+		));
+	}
+
+	@Transactional
+	public AuditLog recordForActor(
+			UUID realmId,
+			Authentication authentication,
+			AuditAction action,
+			String targetType,
+			String targetId,
+			HttpServletRequest request,
+			String details
+	) {
+		UUID actorUserId = null;
+		String actorUsername = null;
+		if (authentication != null) {
+			actorUsername = authentication.getName();
+			if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+				actorUserId = userDetails.getUserId();
+			}
+		}
+		String ipAddress = request != null ? request.getRemoteAddr() : null;
+		String userAgent = request != null ? request.getHeader("User-Agent") : null;
+		return record(realmId, actorUserId, actorUsername, action, targetType, targetId, ipAddress, userAgent, details);
+	}
+
+	public AuditLogPage findPageByRealm(UUID realmId, String actionFilter, int page, int pageSize) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedAction = normalizeActionFilter(actionFilter);
+
+		long totalItems = this.queryRepository.countByRealm(realmId, normalizedAction);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<AuditLog> items = totalItems == 0
+				? List.of()
+				: this.queryRepository.findByRealm(realmId, normalizedAction, safeSize, effectivePage * safeSize);
+
+		return new AuditLogPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	private Instant now() {
+		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	private static String normalizeActionFilter(String actionFilter) {
+		if (actionFilter == null || actionFilter.isBlank()) {
+			return null;
+		}
+		String trimmed = actionFilter.trim();
+		for (AuditAction action : AuditAction.values()) {
+			if (action.name().equals(trimmed)) {
+				return action.name();
+			}
+		}
+		return trimmed;
+	}
+
+	private static String trimToNull(String value, int maxLength) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		String trimmed = value.trim();
+		return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
+	}
+
+}

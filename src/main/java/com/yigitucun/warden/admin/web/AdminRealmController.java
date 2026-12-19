@@ -1,9 +1,12 @@
 package com.yigitucun.warden.admin.web;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -29,15 +32,18 @@ public class AdminRealmController {
 	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
 
 	private final RealmService realmService;
+	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
 	public AdminRealmController(
 			RealmService realmService,
+			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
+		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -77,12 +83,15 @@ public class AdminRealmController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
 		String trimmedName = name.trim();
 		try {
 			Realm created = this.realmService.create(trimmedName, displayName);
+			this.auditLogService.recordForActor(
+					created.id(), authentication, AuditAction.REALM_CREATED, "REALM", created.id().toString(), request, created.name());
 			String redirectTarget = "/admin/realms/" + created.name();
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
@@ -142,6 +151,7 @@ public class AdminRealmController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -149,6 +159,8 @@ public class AdminRealmController {
 		Realm realm = getRealmOrNotFound(name);
 		try {
 			Realm updated = this.realmService.update(realm.id(), displayName);
+			this.auditLogService.recordForActor(
+					updated.id(), authentication, AuditAction.REALM_UPDATED, "REALM", updated.id().toString(), request, updated.name());
 			String statusMessage = this.localizer.text("admin.realms.status.updated");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
@@ -179,6 +191,7 @@ public class AdminRealmController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -186,6 +199,15 @@ public class AdminRealmController {
 		Realm realm = getRealmOrNotFound(name);
 		try {
 			Realm updated = this.realmService.setEnabled(realm.id(), enabled);
+			this.auditLogService.recordForActor(
+					updated.id(),
+					authentication,
+					updated.enabled() ? AuditAction.REALM_ENABLED : AuditAction.REALM_DISABLED,
+					"REALM",
+					updated.id().toString(),
+					request,
+					updated.name()
+			);
 			String statusMessage = this.localizer.text(
 					updated.enabled() ? "admin.realms.status.enabled" : "admin.realms.status.disabled"
 			);
@@ -231,10 +253,11 @@ public class AdminRealmController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(name, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(name, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	@PostMapping("/{name}/delete")
@@ -243,10 +266,11 @@ public class AdminRealmController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(name, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(name, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	private Realm getRealmOrNotFound(String name) {
@@ -259,12 +283,15 @@ public class AdminRealmController {
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(name);
 		try {
 			this.realmService.delete(realm.id());
+			this.auditLogService.recordForActor(
+					null, authentication, AuditAction.REALM_DELETED, "REALM", realm.id().toString(), request, realm.name());
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, "/admin/realms");
 				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", null, authentication, csrfToken);

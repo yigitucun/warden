@@ -6,6 +6,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -17,6 +19,7 @@ import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -44,6 +47,7 @@ public class AdminUserController {
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final RoleService roleService;
+	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
@@ -52,6 +56,7 @@ public class AdminUserController {
 			UserService userService,
 			CredentialService credentialService,
 			RoleService roleService,
+			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
@@ -59,6 +64,7 @@ public class AdminUserController {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.roleService = roleService;
+		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -103,6 +109,7 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
@@ -129,6 +136,8 @@ public class AdminUserController {
 			if (passwordProvided) {
 				this.credentialService.setPassword(realm.id(), created.id(), password);
 			}
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_CREATED, "USER", created.id().toString(), request, created.username());
 			String redirectTarget = "/admin/realms/" + realm.name() + "/users/" + created.id();
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
@@ -211,6 +220,7 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -224,6 +234,8 @@ public class AdminUserController {
 		try {
 			User updated = this.userService.updateProfile(
 					realm.id(), existing.id(), trimmedEmail, trimmedFirstName, trimmedLastName);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_UPDATED, "USER", updated.id().toString(), request, updated.username());
 			String statusMessage = this.localizer.text("admin.users.status.updated");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
@@ -297,6 +309,7 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -304,6 +317,15 @@ public class AdminUserController {
 		User existing = getUserOrNotFound(realm, userId);
 		try {
 			User updated = this.userService.setEnabled(realm.id(), existing.id(), enabled);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					updated.enabled() ? AuditAction.USER_ENABLED : AuditAction.USER_DISABLED,
+					"USER",
+					updated.id().toString(),
+					request,
+					updated.username()
+			);
 			String statusMessage = this.localizer.text(
 					updated.enabled() ? "admin.users.status.enabled" : "admin.users.status.disabled"
 			);
@@ -338,6 +360,7 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
@@ -353,6 +376,8 @@ public class AdminUserController {
 
 		try {
 			this.credentialService.setPassword(realm.id(), existing.id(), password);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_PASSWORD_RESET, "USER", existing.id().toString(), request, existing.username());
 			String statusMessage = this.localizer.text("admin.users.status.passwordUpdated");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
@@ -389,6 +414,7 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -397,6 +423,8 @@ public class AdminUserController {
 		try {
 			Role role = this.roleService.getById(realm.id(), roleId);
 			this.roleService.assignRoleToUser(realm.id(), existing.id(), role.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_ROLE_ASSIGNED, "USER", existing.id().toString(), request, role.name());
 			String statusMessage = this.localizer.text("admin.users.detail.roles.assigned", role.name());
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
@@ -424,10 +452,11 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/roles/{roleId}/delete")
@@ -438,10 +467,11 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	private String performRemoveRole(
@@ -451,6 +481,7 @@ public class AdminUserController {
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -459,6 +490,8 @@ public class AdminUserController {
 		try {
 			Role role = this.roleService.getById(realm.id(), roleId);
 			this.roleService.removeRoleFromUser(realm.id(), existing.id(), role.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_ROLE_REVOKED, "USER", existing.id().toString(), request, role.name());
 			String statusMessage = this.localizer.text("admin.users.detail.roles.removed", role.name());
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
@@ -485,10 +518,11 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	@PostMapping("/{id}/delete")
@@ -498,10 +532,11 @@ public class AdminUserController {
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
-		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, response, model);
+		return performDelete(realmName, userId, hxRequest, authentication, csrfToken, request, response, model);
 	}
 
 	private String performDelete(
@@ -510,6 +545,7 @@ public class AdminUserController {
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
@@ -517,6 +553,8 @@ public class AdminUserController {
 		User existing = getUserOrNotFound(realm, userId);
 		try {
 			this.userService.delete(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.USER_DELETED, "USER", existing.id().toString(), request, existing.username());
 			String redirectTarget = "/admin/realms/" + realm.name() + "/users";
 			if (isHtmxRequest(hxRequest)) {
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
