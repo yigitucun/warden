@@ -13,7 +13,7 @@
                 aria-controls="sidebar"
                 aria-expanded="true"
                 aria-label="${localizer.text("admin.header.toggleSidebar")}"
-                onclick="document.getElementById('sidebar').toggle()">
+                data-sidebar-toggle="true">
             @template.tag.icon(name = "panel-left")
         </button>
         <span class="badge font-mono truncate" data-variant="secondary">${layout.activeRealm().name()}</span>

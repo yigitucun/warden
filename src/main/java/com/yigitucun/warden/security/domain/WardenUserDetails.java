@@ -24,6 +24,7 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 	private final String username;
 	private String passwordHash;
 	private final boolean enabled;
+	private final boolean accountNonLocked;
 	private final ArrayList<SimpleGrantedAuthority> authorities;
 
 	public WardenUserDetails(
@@ -34,11 +35,24 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 			boolean enabled,
 			Collection<String> roles
 	) {
+		this(realmId, userId, username, passwordHash, enabled, true, roles);
+	}
+
+	public WardenUserDetails(
+			UUID realmId,
+			UUID userId,
+			String username,
+			String passwordHash,
+			boolean enabled,
+			boolean accountNonLocked,
+			Collection<String> roles
+	) {
 		this.realmId = Objects.requireNonNull(realmId, "realmId must not be null");
 		this.userId = Objects.requireNonNull(userId, "userId must not be null");
 		this.username = Objects.requireNonNull(username, "username must not be null");
 		this.passwordHash = passwordHash;
 		this.enabled = enabled;
+		this.accountNonLocked = accountNonLocked;
 		this.authorities = new ArrayList<>();
 		if (roles != null) {
 			for (String role : roles) {
@@ -76,6 +90,11 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 	@Override
 	public boolean isEnabled() {
 		return this.enabled;
+	}
+
+	@Override
+	public boolean isAccountNonLocked() {
+		return this.accountNonLocked;
 	}
 
 	@Override

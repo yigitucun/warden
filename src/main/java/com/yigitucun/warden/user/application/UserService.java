@@ -121,6 +121,50 @@ public class UserService {
 	}
 
 	@Transactional
+	public User recordFailedLogin(UUID realmId, UUID userId, int maxLoginFailures, int lockoutDurationSeconds) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		if (maxLoginFailures < 1) {
+			throw new IllegalArgumentException("Max login failures must be at least 1");
+		}
+		if (lockoutDurationSeconds < 1) {
+			throw new IllegalArgumentException("Lockout duration must be positive");
+		}
+		User existing = getById(realmId, userId);
+		Instant now = now();
+		int baseAttempts = existing.lockedUntil() != null && !existing.lockedUntil().isAfter(now)
+				? 0
+				: existing.failedLoginAttempts();
+		int nextAttempts = baseAttempts + 1;
+		Instant lockedUntil = nextAttempts >= maxLoginFailures
+				? now.plusSeconds(lockoutDurationSeconds)
+				: null;
+		return userRepository.save(existing.withLoginFailure(nextAttempts, lockedUntil, now));
+	}
+
+	@Transactional
+	public User resetFailedLoginAttempts(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null) {
+			return existing;
+		}
+		return userRepository.save(existing.withLoginReset(now()));
+	}
+
+	@Transactional
+	public User unlock(UUID realmId, UUID userId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null) {
+			return existing;
+		}
+		return userRepository.save(existing.withLoginReset(now()));
+	}
+
+	@Transactional
 	public void delete(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireUserId(userId);

@@ -59,6 +59,48 @@ public class RealmService {
 	}
 
 	@Transactional
+	public Realm updateSecurityPolicy(
+			UUID id,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds
+	) {
+		if (passwordMinLength < Realm.MIN_PASSWORD_MIN_LENGTH || passwordMinLength > Realm.MAX_PASSWORD_MIN_LENGTH) {
+			throw new IllegalArgumentException(
+					"Password minimum length must be between " + Realm.MIN_PASSWORD_MIN_LENGTH
+							+ " and " + Realm.MAX_PASSWORD_MIN_LENGTH);
+		}
+		if (maxLoginFailures < Realm.MIN_MAX_LOGIN_FAILURES || maxLoginFailures > Realm.MAX_MAX_LOGIN_FAILURES) {
+			throw new IllegalArgumentException(
+					"Max login failures must be between " + Realm.MIN_MAX_LOGIN_FAILURES
+							+ " and " + Realm.MAX_MAX_LOGIN_FAILURES);
+		}
+		if (lockoutDurationSeconds < Realm.MIN_LOCKOUT_DURATION_SECONDS
+				|| lockoutDurationSeconds > Realm.MAX_LOCKOUT_DURATION_SECONDS) {
+			throw new IllegalArgumentException(
+					"Lockout duration must be between " + Realm.MIN_LOCKOUT_DURATION_SECONDS
+							+ " and " + Realm.MAX_LOCKOUT_DURATION_SECONDS + " seconds");
+		}
+		Realm existing = getById(id);
+		return realmRepository.save(existing.withSecurityPolicy(
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				Instant.now(clock)
+		));
+	}
+
+	@Transactional
 	public Realm setEnabled(UUID id, boolean enabled) {
 		Realm existing = getById(id);
 		if (!enabled && existing.isMaster()) {

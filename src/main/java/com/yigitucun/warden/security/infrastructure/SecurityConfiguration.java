@@ -9,11 +9,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -21,6 +24,12 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfiguration {
 
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
+	public static final String CONTENT_SECURITY_POLICY =
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+					+ "font-src 'self'; img-src 'self' data:; connect-src 'self'; "
+					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
+	public static final String PERMISSIONS_POLICY =
+			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, RealmService realmService) throws Exception {
@@ -54,6 +63,14 @@ public class SecurityConfiguration {
 							String realmName = currentRealmNameOrMaster();
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login");
 						})
+				)
+				.headers(headers -> headers
+						.contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
+						.referrerPolicy(referrer -> referrer
+								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+						.contentTypeOptions(Customizer.withDefaults())
+						.frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
+						.permissionsPolicyHeader(permissions -> permissions.policy(PERMISSIONS_POLICY))
 				)
 				.sessionManagement(session -> session
 						.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId)

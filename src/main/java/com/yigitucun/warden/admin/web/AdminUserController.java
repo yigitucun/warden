@@ -1,5 +1,6 @@
 package com.yigitucun.warden.admin.web;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -9,6 +10,7 @@ import java.util.stream.Collectors;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
@@ -121,7 +123,7 @@ public class AdminUserController {
 
 		boolean passwordProvided = !password.isEmpty() || !confirmPassword.isEmpty();
 		if (passwordProvided) {
-			String passwordError = validatePasswordInput(password, confirmPassword);
+			String passwordError = validatePasswordInput(realm, password, confirmPassword);
 			if (passwordError != null) {
 				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 				populateCreateModel(model, realm, authentication, csrfToken,
@@ -131,6 +133,9 @@ public class AdminUserController {
 		}
 
 		try {
+			if (passwordProvided) {
+				this.credentialService.validatePassword(realm.id(), password);
+			}
 			User created = this.userService.create(
 					realm.id(), trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName);
 			if (passwordProvided) {
@@ -149,6 +154,13 @@ public class AdminUserController {
 		catch (UserAlreadyExistsException ex) {
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = resolveDuplicateError(realm.id(), trimmedUsername, trimmedEmail);
+			populateCreateModel(model, realm, authentication, csrfToken,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/users/createForm" : "pages/admin/users/create";
+		}
+		catch (PasswordPolicyViolationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolvePasswordPolicyError(ex);
 			populateCreateModel(model, realm, authentication, csrfToken,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
 			return isHtmxRequest(hxRequest) ? "pages/admin/users/createForm" : "pages/admin/users/create";
@@ -351,6 +363,47 @@ public class AdminUserController {
 		}
 	}
 
+	@PostMapping("/{id}/unlock")
+	public String unlock(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			User updated = this.userService.unlock(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.USER_UNLOCKED,
+					"USER",
+					updated.id().toString(),
+					request,
+					updated.username()
+			);
+			String statusMessage = this.localizer.text("admin.users.status.unlocked");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", updated);
+				model.addAttribute("statusUpdateMessage", statusMessage);
+				return "pages/admin/users/statusSection";
+			}
+			redirectAttributes.addFlashAttribute("statusUpdateMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + updated.id();
+		}
+		catch (UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
+		}
+	}
+
 	@PostMapping("/{id}/password")
 	public String resetPassword(
 			@PathVariable("realm") String realmName,
@@ -368,7 +421,7 @@ public class AdminUserController {
 		Realm realm = getRealmOrNotFound(realmName);
 		User existing = getUserOrNotFound(realm, userId);
 
-		String validationError = validatePasswordInput(password, confirmPassword);
+		String validationError = validatePasswordInput(realm, password, confirmPassword);
 		if (validationError != null) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			return renderPasswordError(realm, existing, validationError, hxRequest, authentication, csrfToken, model);
@@ -395,11 +448,16 @@ public class AdminUserController {
 		catch (UserNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
 		}
+		catch (PasswordPolicyViolationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolvePasswordPolicyError(ex);
+			return renderPasswordError(realm, existing, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = this.localizer.text(
 					"admin.users.error.passwordLength",
-					CredentialService.MIN_PASSWORD_LENGTH,
+					realm.passwordMinLength(),
 					CredentialService.MAX_PASSWORD_LENGTH
 			);
 			return renderPasswordError(realm, existing, errorMessage, hxRequest, authentication, csrfToken, model);
@@ -663,15 +721,14 @@ public class AdminUserController {
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
 	}
 
-	private String validatePasswordInput(String password, String confirmPassword) {
+	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {
 		if (password == null || password.isBlank()) {
 			return this.localizer.text("admin.users.error.passwordRequired");
 		}
-		if (password.length() < CredentialService.MIN_PASSWORD_LENGTH
-				|| password.length() > CredentialService.MAX_PASSWORD_LENGTH) {
+		if (password.length() > CredentialService.MAX_PASSWORD_LENGTH) {
 			return this.localizer.text(
 					"admin.users.error.passwordLength",
-					CredentialService.MIN_PASSWORD_LENGTH,
+					realm.passwordMinLength(),
 					CredentialService.MAX_PASSWORD_LENGTH
 			);
 		}
@@ -679,6 +736,28 @@ public class AdminUserController {
 			return this.localizer.text("admin.users.error.passwordMismatch");
 		}
 		return null;
+	}
+
+	private String resolvePasswordPolicyError(PasswordPolicyViolationException ex) {
+		if (ex.getViolations().size() == 1
+				&& ex.getViolations().contains(PasswordPolicyViolationException.Violation.TOO_SHORT)) {
+			return this.localizer.text(
+					"admin.users.error.passwordLength",
+					ex.getMinLength(),
+					CredentialService.MAX_PASSWORD_LENGTH
+			);
+		}
+		List<String> parts = new ArrayList<>();
+		for (PasswordPolicyViolationException.Violation violation : ex.getViolations()) {
+			switch (violation) {
+				case TOO_SHORT -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.tooShort", ex.getMinLength()));
+				case MISSING_UPPERCASE -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.uppercase"));
+				case MISSING_LOWERCASE -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.lowercase"));
+				case MISSING_DIGIT -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.digit"));
+				case MISSING_SPECIAL -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.special"));
+			}
+		}
+		return this.localizer.text("admin.users.error.passwordPolicy.prefix", String.join(", ", parts));
 	}
 
 	private String resolveDuplicateError(UUID realmId, String trimmedUsername, String trimmedEmail) {

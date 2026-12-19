@@ -132,6 +132,12 @@ public class AdminRealmController {
 		if (!model.containsAttribute("editStatusMessage")) {
 			model.addAttribute("editStatusMessage", null);
 		}
+		if (!model.containsAttribute("policyErrorMessage")) {
+			model.addAttribute("policyErrorMessage", null);
+		}
+		if (!model.containsAttribute("policyStatusMessage")) {
+			model.addAttribute("policyStatusMessage", null);
+		}
 		if (!model.containsAttribute("statusErrorMessage")) {
 			model.addAttribute("statusErrorMessage", null);
 		}
@@ -178,8 +184,80 @@ public class AdminRealmController {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = this.localizer.text("admin.realms.error.displayNameRequired");
 			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
-			populateDetailModel(model, layout, realm, displayName, errorMessage, null, null, null, null);
+			populateDetailModel(model, layout, realm, displayName, errorMessage, null, null, null, null, null, null);
 			return isHtmxRequest(hxRequest) ? "pages/admin/realms/editForm" : "pages/admin/realms/detail";
+		}
+	}
+
+	@PostMapping("/{name}/security-policy")
+	public String updateSecurityPolicy(
+			@PathVariable("name") String name,
+			@RequestParam(name = "passwordMinLength", defaultValue = "") String passwordMinLengthRaw,
+			@RequestParam(name = "passwordRequireUppercase", defaultValue = "false") boolean passwordRequireUppercase,
+			@RequestParam(name = "passwordRequireLowercase", defaultValue = "false") boolean passwordRequireLowercase,
+			@RequestParam(name = "passwordRequireDigit", defaultValue = "false") boolean passwordRequireDigit,
+			@RequestParam(name = "passwordRequireSpecial", defaultValue = "false") boolean passwordRequireSpecial,
+			@RequestParam(name = "bruteForceEnabled", defaultValue = "false") boolean bruteForceEnabled,
+			@RequestParam(name = "maxLoginFailures", defaultValue = "") String maxLoginFailuresRaw,
+			@RequestParam(name = "lockoutDurationSeconds", defaultValue = "") String lockoutDurationSecondsRaw,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		try {
+			int passwordMinLength = Integer.parseInt(passwordMinLengthRaw.trim());
+			int maxLoginFailures = Integer.parseInt(maxLoginFailuresRaw.trim());
+			int lockoutDurationSeconds = Integer.parseInt(lockoutDurationSecondsRaw.trim());
+			Realm updated = this.realmService.updateSecurityPolicy(
+					realm.id(),
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds
+			);
+			this.auditLogService.recordForActor(
+					updated.id(),
+					authentication,
+					AuditAction.REALM_UPDATED,
+					"REALM",
+					updated.id().toString(),
+					request,
+					"security-policy"
+			);
+			String statusMessage = this.localizer.text("admin.realms.status.securityPolicyUpdated");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", updated);
+				model.addAttribute("policyErrorMessage", null);
+				model.addAttribute("policyStatusMessage", statusMessage);
+				return "pages/admin/realms/securityPolicyForm";
+			}
+			redirectAttributes.addFlashAttribute("policyStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + updated.name();
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("admin.realms.error.securityPolicyInvalid");
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("policyErrorMessage", errorMessage);
+				model.addAttribute("policyStatusMessage", null);
+				return "pages/admin/realms/securityPolicyForm";
+			}
+			populateDetailModel(model, layout, realm, realm.displayName(), null, null, errorMessage, null, null, null, null);
+			return "pages/admin/realms/detail";
 		}
 	}
 
@@ -242,7 +320,7 @@ public class AdminRealmController {
 				model.addAttribute("statusUpdateMessage", null);
 				return "pages/admin/realms/statusSection";
 			}
-			populateDetailModel(model, layout, realm, realm.displayName(), null, null, errorMessage, null, null);
+			populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, errorMessage, null, null);
 			return "pages/admin/realms/detail";
 		}
 	}
@@ -329,7 +407,7 @@ public class AdminRealmController {
 			model.addAttribute("deleteErrorMessage", errorMessage);
 			return "pages/admin/realms/dangerSection";
 		}
-		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, errorMessage);
+		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, null, null, errorMessage);
 		return "pages/admin/realms/detail";
 	}
 
@@ -355,6 +433,8 @@ public class AdminRealmController {
 			String displayName,
 			String editErrorMessage,
 			String editStatusMessage,
+			String policyErrorMessage,
+			String policyStatusMessage,
 			String statusErrorMessage,
 			String statusUpdateMessage,
 			String deleteErrorMessage
@@ -364,6 +444,8 @@ public class AdminRealmController {
 		model.addAttribute("displayName", displayName);
 		model.addAttribute("editErrorMessage", editErrorMessage);
 		model.addAttribute("editStatusMessage", editStatusMessage);
+		model.addAttribute("policyErrorMessage", policyErrorMessage);
+		model.addAttribute("policyStatusMessage", policyStatusMessage);
 		model.addAttribute("statusErrorMessage", statusErrorMessage);
 		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);

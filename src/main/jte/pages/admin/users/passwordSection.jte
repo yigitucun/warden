@@ -62,11 +62,11 @@
                        placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
                        aria-describedby="user-new-password-help"
                        required
-                       minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
+                       minlength="${realm.passwordMinLength()}"
                        maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                        autocomplete="new-password">
                 <p id="user-new-password-help" class="text-xs text-muted-foreground">
-                    ${localizer.localize("admin.users.field.newPasswordHelp", CredentialService.MIN_PASSWORD_LENGTH, CredentialService.MAX_PASSWORD_LENGTH)}
+                    ${localizer.localize("admin.users.field.newPasswordHelp", realm.passwordMinLength(), CredentialService.MAX_PASSWORD_LENGTH)}
                 </p>
             </div>
 
@@ -79,7 +79,7 @@
                        class="input w-full"
                        placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
                        required
-                       minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
+                       minlength="${realm.passwordMinLength()}"
                        maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                        autocomplete="new-password">
             </div>

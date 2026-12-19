@@ -93,7 +93,7 @@
                    maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                    autocomplete="new-password">
             <p id="user-password-help" class="text-xs text-muted-foreground">
-                ${localizer.localize("admin.users.field.initialPasswordHelp", CredentialService.MIN_PASSWORD_LENGTH, CredentialService.MAX_PASSWORD_LENGTH)}
+                ${localizer.localize("admin.users.field.initialPasswordHelp", realm.passwordMinLength(), CredentialService.MAX_PASSWORD_LENGTH)}
             </p>
         </div>
 

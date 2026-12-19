@@ -3,6 +3,7 @@ package com.yigitucun.warden.audit.domain;
 public enum AuditAction {
 	LOGIN_SUCCESS,
 	LOGIN_FAILURE,
+	LOGIN_LOCKED,
 	REALM_CREATED,
 	REALM_UPDATED,
 	REALM_ENABLED,
@@ -12,6 +13,7 @@ public enum AuditAction {
 	USER_UPDATED,
 	USER_ENABLED,
 	USER_DISABLED,
+	USER_UNLOCKED,
 	USER_DELETED,
 	USER_PASSWORD_RESET,
 	ROLE_CREATED,

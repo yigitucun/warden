@@ -8,6 +8,8 @@
 @param String displayName
 @param String editErrorMessage = null
 @param String editStatusMessage = null
+@param String policyErrorMessage = null
+@param String policyStatusMessage = null
 @param String statusErrorMessage = null
 @param String statusUpdateMessage = null
 @param String deleteErrorMessage = null
@@ -53,8 +55,7 @@
                                     data-copy-value="${realm.name()}"
                                     data-copied-label="${localizer.text("common.copied")}"
                                     aria-label="${localizer.text("common.copy")} ${localizer.text("admin.realms.field.name")}"
-                                    title="${localizer.text("common.copy")}"
-                                    onclick="wardenCopy(this)">
+                                    title="${localizer.text("common.copy")}">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
@@ -70,8 +71,7 @@
                                     data-copy-value="${realm.id().toString()}"
                                     data-copied-label="${localizer.text("common.copied")}"
                                     aria-label="${localizer.text("common.copy")} ${localizer.text("admin.realms.field.id")}"
-                                    title="${localizer.text("common.copy")}"
-                                    onclick="wardenCopy(this)">
+                                    title="${localizer.text("common.copy")}">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
@@ -99,6 +99,20 @@
                     displayName = displayName,
                     editErrorMessage = editErrorMessage,
                     editStatusMessage = editStatusMessage
+                )
+            </section>
+
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+                <div class="space-y-1">
+                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.realms.detail.security.title")}</h2>
+                    <p class="text-sm text-muted-foreground">${localizer.localize("admin.realms.detail.security.description")}</p>
+                </div>
+                @template.pages.admin.realms.securityPolicyForm(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    policyErrorMessage = policyErrorMessage,
+                    policyStatusMessage = policyStatusMessage
                 )
             </section>
 

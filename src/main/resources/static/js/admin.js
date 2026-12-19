@@ -17,6 +17,18 @@ function wardenCopy(btn) {
     });
 }
 
+document.addEventListener('click', function (e) {
+    const copyBtn = e.target?.closest?.('[data-copy-value]');
+    if (copyBtn) {
+        wardenCopy(copyBtn);
+        return;
+    }
+    const toggleBtn = e.target?.closest?.('[data-sidebar-toggle]');
+    if (toggleBtn) {
+        document.getElementById('sidebar')?.toggle?.();
+    }
+});
+
 document.addEventListener('htmx:afterSwap', function () {
     if (window.basecoat && typeof window.basecoat.initAll === 'function') {
         window.basecoat.initAll();

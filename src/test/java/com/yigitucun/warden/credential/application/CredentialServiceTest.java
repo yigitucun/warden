@@ -9,6 +9,8 @@ import java.util.UUID;
 import com.yigitucun.warden.credential.domain.Credential;
 import com.yigitucun.warden.credential.domain.CredentialType;
 import com.yigitucun.warden.credential.infrastructure.CredentialRepository;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -25,6 +27,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,15 +47,21 @@ class CredentialServiceTest {
 	private UserService userService;
 
 	@Mock
+	private RealmService realmService;
+
+	@Mock
 	private PasswordEncoder passwordEncoder;
 
 	private CredentialService credentialService;
 
 	@BeforeEach
 	void setUp() {
+		lenient().when(realmService.getById(REALM_ID))
+				.thenReturn(new Realm(REALM_ID, "acme", "Acme", true, FIXED_NOW, FIXED_NOW));
 		credentialService = new CredentialService(
 				credentialRepository,
 				userService,
+				realmService,
 				passwordEncoder,
 				Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
 		);
@@ -88,6 +97,7 @@ class CredentialServiceTest {
 		CredentialService laterService = new CredentialService(
 				credentialRepository,
 				userService,
+				realmService,
 				passwordEncoder,
 				Clock.fixed(LATER, ZoneOffset.UTC)
 		);
@@ -132,6 +142,33 @@ class CredentialServiceTest {
 		assertThatThrownBy(() -> credentialService.setPassword(REALM_ID, USER_ID, tooLong))
 				.isInstanceOf(IllegalArgumentException.class)
 				.satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(tooLong));
+
+		verify(passwordEncoder, never()).encode(any());
+		verify(credentialRepository, never()).save(any());
+	}
+
+	@Test
+	void enforcesRealmPasswordComplexityPolicy() {
+		Realm strictRealm = new Realm(
+				REALM_ID, "acme", "Acme", true,
+				12, true, true, true, true,
+				true, 5, 900,
+				FIXED_NOW, FIXED_NOW
+		);
+		when(realmService.getById(REALM_ID)).thenReturn(strictRealm);
+
+		assertThatThrownBy(() -> credentialService.setPassword(REALM_ID, USER_ID, "weakpass"))
+				.isInstanceOf(PasswordPolicyViolationException.class)
+				.satisfies(ex -> {
+					PasswordPolicyViolationException violation = (PasswordPolicyViolationException) ex;
+					assertThat(violation.getMinLength()).isEqualTo(12);
+					assertThat(violation.getViolations()).containsExactlyInAnyOrder(
+							PasswordPolicyViolationException.Violation.TOO_SHORT,
+							PasswordPolicyViolationException.Violation.MISSING_UPPERCASE,
+							PasswordPolicyViolationException.Violation.MISSING_DIGIT,
+							PasswordPolicyViolationException.Violation.MISSING_SPECIAL
+					);
+				});
 
 		verify(passwordEncoder, never()).encode(any());
 		verify(credentialRepository, never()).save(any());

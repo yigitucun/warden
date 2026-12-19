@@ -3,12 +3,16 @@ package com.yigitucun.warden.credential.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.credential.domain.Credential;
 import com.yigitucun.warden.credential.domain.CredentialType;
 import com.yigitucun.warden.credential.infrastructure.CredentialRepository;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,6 +28,7 @@ public class CredentialService {
 
 	private final CredentialRepository credentialRepository;
 	private final UserService userService;
+	private final RealmService realmService;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
 
@@ -31,19 +36,22 @@ public class CredentialService {
 	public CredentialService(
 			CredentialRepository credentialRepository,
 			UserService userService,
+			RealmService realmService,
 			PasswordEncoder passwordEncoder
 	) {
-		this(credentialRepository, userService, passwordEncoder, Clock.systemUTC());
+		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC());
 	}
 
 	CredentialService(
 			CredentialRepository credentialRepository,
 			UserService userService,
+			RealmService realmService,
 			PasswordEncoder passwordEncoder,
 			Clock clock
 	) {
 		this.credentialRepository = credentialRepository;
 		this.userService = userService;
+		this.realmService = realmService;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
 	}
@@ -52,7 +60,7 @@ public class CredentialService {
 	public Credential setPassword(UUID realmId, UUID userId, String rawPassword) {
 		requireRealmId(realmId);
 		requireUserId(userId);
-		validatePassword(rawPassword);
+		validatePassword(realmId, rawPassword);
 
 		userService.getById(realmId, userId);
 
@@ -63,6 +71,19 @@ public class CredentialService {
 				.map(existing -> credentialRepository.save(existing.withSecretHash(secretHash, now)))
 				.orElseGet(() -> credentialRepository.save(
 						Credential.create(realmId, userId, CredentialType.PASSWORD, secretHash, now)));
+	}
+
+	public void validatePassword(UUID realmId, String rawPassword) {
+		requireRealmId(realmId);
+		if (rawPassword == null || rawPassword.isBlank()) {
+			throw new IllegalArgumentException("Password must not be blank");
+		}
+		if (rawPassword.length() > MAX_PASSWORD_LENGTH) {
+			throw new IllegalArgumentException(
+					"Password must not exceed " + MAX_PASSWORD_LENGTH + " characters");
+		}
+		Realm realm = realmService.getById(realmId);
+		validateAgainstPolicy(realm, rawPassword);
 	}
 
 	public boolean verifyPassword(UUID realmId, UUID userId, String rawPassword) {
@@ -134,13 +155,26 @@ public class CredentialService {
 		}
 	}
 
-	private static void validatePassword(String rawPassword) {
-		if (rawPassword == null || rawPassword.isBlank()) {
-			throw new IllegalArgumentException("Password must not be blank");
+	private static void validateAgainstPolicy(Realm realm, String rawPassword) {
+		int minLength = Math.max(MIN_PASSWORD_LENGTH, realm.passwordMinLength());
+		List<PasswordPolicyViolationException.Violation> violations = new ArrayList<>();
+		if (rawPassword.length() < minLength) {
+			violations.add(PasswordPolicyViolationException.Violation.TOO_SHORT);
 		}
-		if (rawPassword.length() < MIN_PASSWORD_LENGTH || rawPassword.length() > MAX_PASSWORD_LENGTH) {
-			throw new IllegalArgumentException(
-					"Password must be between " + MIN_PASSWORD_LENGTH + " and " + MAX_PASSWORD_LENGTH + " characters");
+		if (realm.passwordRequireUppercase() && rawPassword.chars().noneMatch(Character::isUpperCase)) {
+			violations.add(PasswordPolicyViolationException.Violation.MISSING_UPPERCASE);
+		}
+		if (realm.passwordRequireLowercase() && rawPassword.chars().noneMatch(Character::isLowerCase)) {
+			violations.add(PasswordPolicyViolationException.Violation.MISSING_LOWERCASE);
+		}
+		if (realm.passwordRequireDigit() && rawPassword.chars().noneMatch(Character::isDigit)) {
+			violations.add(PasswordPolicyViolationException.Violation.MISSING_DIGIT);
+		}
+		if (realm.passwordRequireSpecial() && rawPassword.chars().noneMatch(ch -> !Character.isLetterOrDigit(ch))) {
+			violations.add(PasswordPolicyViolationException.Violation.MISSING_SPECIAL);
+		}
+		if (!violations.isEmpty()) {
+			throw new PasswordPolicyViolationException(violations, minLength);
 		}
 	}
 

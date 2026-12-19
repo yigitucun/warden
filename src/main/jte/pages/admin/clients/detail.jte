@@ -55,8 +55,7 @@
                                     data-copy-value="${client.clientId()}"
                                     data-copied-label="${localizer.text("common.copied")}"
                                     aria-label="${localizer.text("common.copy")} ${localizer.text("admin.clients.field.clientId")}"
-                                    title="${localizer.text("common.copy")}"
-                                    onclick="wardenCopy(this)">
+                                    title="${localizer.text("common.copy")}">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
@@ -72,8 +71,7 @@
                                     data-copy-value="${client.id().toString()}"
                                     data-copied-label="${localizer.text("common.copied")}"
                                     aria-label="${localizer.text("common.copy")} ${localizer.text("admin.clients.field.id")}"
-                                    title="${localizer.text("common.copy")}"
-                                    onclick="wardenCopy(this)">
+                                    title="${localizer.text("common.copy")}">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
