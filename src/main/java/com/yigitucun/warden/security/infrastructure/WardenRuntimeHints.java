@@ -1,5 +1,7 @@
 package com.yigitucun.warden.security.infrastructure;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -9,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.Locale;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
@@ -19,6 +22,7 @@ import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
+import org.springframework.aot.hint.TypeReference;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.AccountExpiredException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -66,20 +70,38 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				UsernameNotFoundException.class,
 				UUID.class,
 				Locale.class,
+				Instant.class,
+				Duration.class,
 				ArrayList.class,
+				LinkedList.class,
 				HashMap.class,
 				LinkedHashMap.class,
 				TreeMap.class,
 				HashSet.class,
 				LinkedHashSet.class,
+				TreeSet.class,
 				String.CASE_INSENSITIVE_ORDER.getClass(),
 				Collections.emptyList().getClass(),
 				Collections.emptySet().getClass(),
 				Collections.emptyMap().getClass(),
+				Collections.singletonList("").getClass(),
 				Collections.unmodifiableList(new ArrayList<>()).getClass(),
 				Collections.unmodifiableList(new LinkedList<>()).getClass(),
 				Collections.unmodifiableMap(new HashMap<>()).getClass(),
 				Collections.unmodifiableSet(new HashSet<>()).getClass()
+		);
+
+		registerSerializationTypeNames(hints,
+				"java.util.Collections$UnmodifiableCollection",
+				"java.util.Collections$UnmodifiableList",
+				"java.util.Collections$UnmodifiableRandomAccessList",
+				"java.util.Collections$UnmodifiableSet",
+				"java.util.Collections$UnmodifiableMap",
+				"java.util.Collections$EmptyList",
+				"java.util.Collections$EmptySet",
+				"java.util.Collections$EmptyMap",
+				"java.util.Collections$SingletonList",
+				"org.springframework.security.core.authority.FactorGrantedAuthority"
 		);
 
 		registerReflection(hints,
@@ -92,10 +114,22 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 
 	private static void registerSessionSerializable(RuntimeHints hints, Class<?>... types) {
 		for (Class<?> type : types) {
-			hints.reflection().registerType(type, builder -> builder
-					.withJavaSerialization(true)
-					.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
+			registerSerializationType(hints, TypeReference.of(type));
 		}
+	}
+
+	private static void registerSerializationTypeNames(RuntimeHints hints, String... typeNames) {
+		for (String typeName : typeNames) {
+			registerSerializationType(hints, TypeReference.of(typeName));
+		}
+	}
+
+	@SuppressWarnings("removal")
+	private static void registerSerializationType(RuntimeHints hints, TypeReference typeRef) {
+		hints.serialization().registerType(typeRef);
+		hints.reflection().registerType(typeRef, builder -> builder
+				.withJavaSerialization(true)
+				.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
 	}
 
 	private static void registerReflection(RuntimeHints hints, Class<?>... types) {
