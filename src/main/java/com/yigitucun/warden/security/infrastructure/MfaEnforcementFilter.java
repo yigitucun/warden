@@ -1,0 +1,70 @@
+package com.yigitucun.warden.security.infrastructure;
+
+import java.io.IOException;
+import java.util.Optional;
+
+import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+public class MfaEnforcementFilter extends OncePerRequestFilter {
+
+	private final RealmService realmService;
+	private final TotpMfaService totpMfaService;
+
+	public MfaEnforcementFilter(RealmService realmService, TotpMfaService totpMfaService) {
+		this.realmService = realmService;
+		this.totpMfaService = totpMfaService;
+	}
+
+	@Override
+	protected void doFilterInternal(
+			HttpServletRequest request,
+			HttpServletResponse response,
+			FilterChain filterChain
+	) throws ServletException, IOException {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication != null
+				&& authentication.isAuthenticated()
+				&& authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+			String path = request.getRequestURI().substring(request.getContextPath().length());
+			if (!isStaticOrHealthPath(path)) {
+				Optional<Realm> realmOpt = this.realmService.findById(userDetails.getRealmId());
+				if (realmOpt.isPresent() && realmOpt.get().mfaRequired()) {
+					Realm userRealm = realmOpt.get();
+					if (!isAllowedDuringMandatoryEnrollment(path, userRealm.name())
+							&& !this.totpMfaService.isMfaEnabled(userRealm.id(), userDetails.getUserId())) {
+						response.sendRedirect(
+								request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
+						return;
+					}
+				}
+			}
+		}
+		filterChain.doFilter(request, response);
+	}
+
+	private static boolean isStaticOrHealthPath(String path) {
+		return path.startsWith("/css/")
+				|| path.startsWith("/js/")
+				|| path.startsWith("/fonts/")
+				|| path.startsWith("/images/")
+				|| path.startsWith("/actuator/health");
+	}
+
+	private static boolean isAllowedDuringMandatoryEnrollment(String path, String realmName) {
+		String prefix = "/realms/" + realmName;
+		return path.equals(prefix + "/account/security")
+				|| path.startsWith(prefix + "/account/mfa/")
+				|| path.equals(prefix + "/logout");
+	}
+
+}

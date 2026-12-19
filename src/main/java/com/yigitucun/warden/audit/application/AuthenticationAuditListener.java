@@ -3,6 +3,7 @@ package com.yigitucun.warden.audit.application;
 import java.util.UUID;
 
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -20,15 +21,20 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class AuthenticationAuditListener {
 
 	private final AuditLogService auditLogService;
+	private final TotpMfaService totpMfaService;
 
-	public AuthenticationAuditListener(AuditLogService auditLogService) {
+	public AuthenticationAuditListener(AuditLogService auditLogService, TotpMfaService totpMfaService) {
 		this.auditLogService = auditLogService;
+		this.totpMfaService = totpMfaService;
 	}
 
 	@EventListener
 	public void onAuthenticationSuccess(AuthenticationSuccessEvent event) {
 		Authentication authentication = event.getAuthentication();
 		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return;
+		}
+		if (this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
 			return;
 		}
 		HttpServletRequest request = currentRequest();

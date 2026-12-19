@@ -203,6 +203,7 @@ public class AdminRealmController {
 			@RequestParam(name = "bruteForceEnabled", defaultValue = "false") boolean bruteForceEnabled,
 			@RequestParam(name = "maxLoginFailures", defaultValue = "") String maxLoginFailuresRaw,
 			@RequestParam(name = "lockoutDurationSeconds", defaultValue = "") String lockoutDurationSecondsRaw,
+			@RequestParam(name = "mfaRequired", defaultValue = "false") boolean mfaRequired,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -225,7 +226,8 @@ public class AdminRealmController {
 					passwordRequireSpecial,
 					bruteForceEnabled,
 					maxLoginFailures,
-					lockoutDurationSeconds
+					lockoutDurationSeconds,
+					mfaRequired
 			);
 			this.auditLogService.recordForActor(
 					updated.id(),

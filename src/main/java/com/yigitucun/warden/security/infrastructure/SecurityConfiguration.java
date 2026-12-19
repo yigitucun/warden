@@ -1,9 +1,13 @@
 package com.yigitucun.warden.security.infrastructure;
 
+import java.time.Instant;
+
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import jakarta.servlet.http.HttpSession;
@@ -17,10 +21,15 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
 import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 @Configuration(proxyBeanMethods = false)
@@ -40,7 +49,8 @@ public class SecurityConfiguration {
 	SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
 			RealmService realmService,
-			UserSessionService userSessionService
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService
 	) throws Exception {
 		http
 				.authorizeHttpRequests(authorize -> authorize
@@ -48,6 +58,7 @@ public class SecurityConfiguration {
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers(
 								"/realms/{realm}/login",
+								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/register",
 								"/realms/{realm}/verify-email",
 								"/realms/{realm}/forgot-password",
@@ -65,7 +76,7 @@ public class SecurityConfiguration {
 				.formLogin(form -> form
 						.loginPage("/realms/{realm}/login")
 						.loginProcessingUrl("/realms/{realm}/login")
-						.successHandler(sessionTrackingSuccessHandler(userSessionService))
+						.successHandler(sessionTrackingSuccessHandler(realmService, userSessionService, totpMfaService))
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?error");
@@ -92,6 +103,7 @@ public class SecurityConfiguration {
 						})
 				)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
+				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
 							String realmName = currentRealmNameOrMaster();
@@ -113,10 +125,41 @@ public class SecurityConfiguration {
 		return http.build();
 	}
 
-	private static AuthenticationSuccessHandler sessionTrackingSuccessHandler(UserSessionService userSessionService) {
+	private static AuthenticationSuccessHandler sessionTrackingSuccessHandler(
+			RealmService realmService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService
+	) {
 		SavedRequestAwareAuthenticationSuccessHandler delegate = new SavedRequestAwareAuthenticationSuccessHandler();
+		SecurityContextRepository securityContextRepository = new DelegatingSecurityContextRepository(
+				new RequestAttributeSecurityContextRepository(),
+				new HttpSessionSecurityContextRepository()
+		);
 		return (request, response, authentication) -> {
 			if (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+				Realm realm = realmService.findById(userDetails.getRealmId())
+						.orElseGet(() -> RealmContext.currentOptional().orElse(null));
+				String realmName = realm != null ? realm.name() : currentRealmNameOrMaster();
+
+				if (totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
+					SecurityContextHolder.clearContext();
+					securityContextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
+
+					HttpSession session = request.getSession(true);
+					session.setAttribute(
+							PendingMfaAuthentication.SESSION_ATTRIBUTE,
+							PendingMfaAuthentication.create(
+									userDetails.getRealmId(),
+									realmName,
+									userDetails.getUserId(),
+									userDetails.getUsername(),
+									Instant.now()
+							)
+					);
+					response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login/mfa");
+					return;
+				}
+
 				HttpSession session = request.getSession(false);
 				if (session != null) {
 					userSessionService.recordSession(
@@ -126,6 +169,11 @@ public class SecurityConfiguration {
 							request.getRemoteAddr(),
 							request.getHeader("User-Agent")
 					);
+				}
+
+				if (realm != null && realm.mfaRequired()) {
+					response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired");
+					return;
 				}
 			}
 			delegate.onAuthenticationSuccess(request, response, authentication);

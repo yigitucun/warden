@@ -1,3 +1,5 @@
+@import java.util.List
+@import com.yigitucun.warden.mfa.application.TotpSetupData
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -13,6 +15,13 @@
 @param String csrfToken
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
+@param boolean mfaEnabled = false
+@param boolean mfaSetupRequired = false
+@param TotpSetupData mfaSetupData = null
+@param long unusedRecoveryCodes = 0
+@param List<String> oneTimeRecoveryCodes = List.of()
+@param String mfaErrorMessage = null
+@param String mfaStatusMessage = null
 
 @template.layout.account(
     localizer = localizer,
@@ -30,6 +39,27 @@
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("account.security.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.security.description")}</p>
             </div>
+
+            @if(mfaSetupRequired)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-triangle")
+                    <h2>${localizer.localize("account.mfa.requiredTitle")}</h2>
+                    <section>${localizer.localize("account.mfa.requiredDescription")}</section>
+                </div>
+            @endif
+
+            @template.pages.account.mfaSection(
+                localizer = localizer,
+                realmName = realmName,
+                csrfParameterName = csrfParameterName,
+                csrfToken = csrfToken,
+                mfaEnabled = mfaEnabled,
+                mfaSetupData = mfaSetupData,
+                unusedRecoveryCodes = unusedRecoveryCodes,
+                oneTimeRecoveryCodes = oneTimeRecoveryCodes,
+                mfaErrorMessage = mfaErrorMessage,
+                mfaStatusMessage = mfaStatusMessage
+            )
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 @template.pages.account.passwordForm(

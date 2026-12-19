@@ -70,6 +70,34 @@ public class RealmService {
 			int maxLoginFailures,
 			int lockoutDurationSeconds
 	) {
+		Realm existing = getById(id);
+		return updateSecurityPolicy(
+				id,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				existing.mfaRequired()
+		);
+	}
+
+	@Transactional
+	public Realm updateSecurityPolicy(
+			UUID id,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired
+	) {
 		if (passwordMinLength < Realm.MIN_PASSWORD_MIN_LENGTH || passwordMinLength > Realm.MAX_PASSWORD_MIN_LENGTH) {
 			throw new IllegalArgumentException(
 					"Password minimum length must be between " + Realm.MIN_PASSWORD_MIN_LENGTH
@@ -96,6 +124,7 @@ public class RealmService {
 				bruteForceEnabled,
 				maxLoginFailures,
 				lockoutDurationSeconds,
+				mfaRequired,
 				Instant.now(clock)
 		));
 	}
@@ -149,8 +178,15 @@ public class RealmService {
 				.orElseThrow(() -> new RealmNotFoundException("Realm not found: " + name));
 	}
 
+	public Optional<Realm> findById(UUID id) {
+		if (id == null) {
+			return Optional.empty();
+		}
+		return realmRepository.findById(id);
+	}
+
 	public Realm getById(UUID id) {
-		return realmRepository.findById(id)
+		return findById(id)
 				.orElseThrow(() -> new RealmNotFoundException("Realm not found: " + id));
 	}
 

@@ -11,6 +11,7 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
@@ -53,6 +54,7 @@ public class AdminUserController {
 	private final CredentialService credentialService;
 	private final RoleService roleService;
 	private final UserSessionService userSessionService;
+	private final TotpMfaService totpMfaService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -63,6 +65,7 @@ public class AdminUserController {
 			CredentialService credentialService,
 			RoleService roleService,
 			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -72,6 +75,7 @@ public class AdminUserController {
 		this.credentialService = credentialService;
 		this.roleService = roleService;
 		this.userSessionService = userSessionService;
+		this.totpMfaService = totpMfaService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -197,6 +201,7 @@ public class AdminUserController {
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
+		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
 		populateRoleAttributes(model, realm, user);
 		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
 		model.addAttribute("email", emptyIfNull(user.email()));
@@ -213,6 +218,9 @@ public class AdminUserController {
 		}
 		if (!model.containsAttribute("passwordStatusMessage")) {
 			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("mfaStatusMessage")) {
+			model.addAttribute("mfaStatusMessage", null);
 		}
 		if (!model.containsAttribute("rolesErrorMessage")) {
 			model.addAttribute("rolesErrorMessage", null);
@@ -494,6 +502,43 @@ public class AdminUserController {
 			return "pages/admin/users/sessionsSection";
 		}
 		redirectAttributes.addFlashAttribute("sessionsStatusMessage", statusMessage);
+		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+	}
+
+	@PostMapping("/{id}/mfa/reset")
+	public String resetMfa(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		this.totpMfaService.disableMfa(realm.id(), existing.id());
+		this.auditLogService.recordForActor(
+				realm.id(),
+				authentication,
+				AuditAction.MFA_RESET_BY_ADMIN,
+				"USER",
+				existing.id().toString(),
+				request,
+				existing.username()
+		);
+		String statusMessage = this.localizer.text("admin.users.status.mfaReset");
+		if (isHtmxRequest(hxRequest)) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("user", existing);
+			model.addAttribute("mfaEnabled", false);
+			model.addAttribute("mfaStatusMessage", statusMessage);
+			return "pages/admin/users/mfaSection";
+		}
+		redirectAttributes.addFlashAttribute("mfaStatusMessage", statusMessage);
 		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
 	}
 
@@ -800,6 +845,8 @@ public class AdminUserController {
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
+		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+		model.addAttribute("mfaStatusMessage", null);
 		populateRoleAttributes(model, realm, user);
 		model.addAttribute("rolesErrorMessage", null);
 		model.addAttribute("rolesStatusMessage", null);

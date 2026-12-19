@@ -13,6 +13,9 @@ import com.yigitucun.warden.credential.application.PasswordPolicyViolationExcept
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.TotpSetupData;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -59,6 +62,7 @@ public class AccountController {
 	private final CredentialService credentialService;
 	private final UserSessionService userSessionService;
 	private final ActionTokenService actionTokenService;
+	private final TotpMfaService totpMfaService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
 	private final AuditLogService auditLogService;
@@ -69,6 +73,7 @@ public class AccountController {
 			CredentialService credentialService,
 			UserSessionService userSessionService,
 			ActionTokenService actionTokenService,
+			TotpMfaService totpMfaService,
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
 			AuditLogService auditLogService,
@@ -78,6 +83,7 @@ public class AccountController {
 		this.credentialService = credentialService;
 		this.userSessionService = userSessionService;
 		this.actionTokenService = actionTokenService;
+		this.totpMfaService = totpMfaService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
 		this.auditLogService = auditLogService;
@@ -186,6 +192,7 @@ public class AccountController {
 		User user = this.userService.getById(realm.id(), principal.getUserId());
 
 		populateCommon(model, realm, user, "security", csrfToken);
+		populateMfaAttributes(model, realm, user);
 		if (!model.containsAttribute("passwordErrorMessage")) {
 			model.addAttribute("passwordErrorMessage", null);
 		}
@@ -193,6 +200,170 @@ public class AccountController {
 			model.addAttribute("passwordStatusMessage", null);
 		}
 		return "pages/account/security";
+	}
+
+	@PostMapping("/mfa/setup")
+	public String beginMfaSetup(
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		if (!this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+			TotpSetupData setupData = this.totpMfaService.beginEnrollment(realm, user);
+			model.addAttribute("mfaSetupData", setupData);
+		}
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			return "pages/account/mfaSection";
+		}
+		return "redirect:/realms/" + realm.name() + "/account/security";
+	}
+
+	@PostMapping("/mfa/cancel")
+	public String cancelMfaSetup(
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		this.totpMfaService.cancelPendingEnrollment(realm.id(), user.id());
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			return "pages/account/mfaSection";
+		}
+		return "redirect:/realms/" + realm.name() + "/account/security";
+	}
+
+	@PostMapping("/mfa/confirm")
+	public String confirmMfaSetup(
+			@RequestParam(name = "code", defaultValue = "") String code,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		try {
+			List<String> recoveryCodes = this.totpMfaService.confirmEnrollment(realm.id(), user.id(), code);
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.MFA_ENABLED,
+					"USER",
+					user.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					null
+			);
+			String statusMessage = this.localizer.text("account.mfa.status.enabled");
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, user, "security", csrfToken);
+				model.addAttribute("mfaEnabled", true);
+				model.addAttribute("mfaSetupRequired", false);
+				model.addAttribute("mfaSetupData", null);
+				model.addAttribute("unusedRecoveryCodes", (long) recoveryCodes.size());
+				model.addAttribute("oneTimeRecoveryCodes", recoveryCodes);
+				model.addAttribute("mfaErrorMessage", null);
+				model.addAttribute("mfaStatusMessage", statusMessage);
+				return "pages/account/mfaSection";
+			}
+			redirectAttributes.addFlashAttribute("oneTimeRecoveryCodes", recoveryCodes);
+			redirectAttributes.addFlashAttribute("mfaStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account/security";
+		}
+		catch (InvalidMfaCodeException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("account.mfa.error.invalidCode");
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("mfaErrorMessage", errorMessage);
+			model.addAttribute("mfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/mfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
+	}
+
+	@PostMapping("/mfa/disable")
+	public String disableMfa(
+			@RequestParam(name = "currentPassword", defaultValue = "") String currentPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		String passwordError = null;
+		if (currentPassword.isEmpty()) {
+			passwordError = this.localizer.text("account.security.error.currentPasswordRequired");
+		}
+		else if (!this.credentialService.verifyPassword(realm.id(), user.id(), currentPassword)) {
+			passwordError = this.localizer.text("account.security.error.currentPasswordInvalid");
+		}
+
+		if (passwordError != null) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("mfaErrorMessage", passwordError);
+			model.addAttribute("mfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/mfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
+
+		this.totpMfaService.disableMfa(realm.id(), user.id());
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.MFA_DISABLED,
+				"USER",
+				user.id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				null
+		);
+
+		String statusMessage = this.localizer.text("account.mfa.status.disabled");
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("mfaStatusMessage", statusMessage);
+			return "pages/account/mfaSection";
+		}
+		redirectAttributes.addFlashAttribute("mfaStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account/security";
 	}
 
 	@PostMapping("/password")
@@ -404,7 +575,32 @@ public class AccountController {
 		populateCommon(model, realm, user, "security", csrfToken);
 		model.addAttribute("passwordErrorMessage", errorMessage);
 		model.addAttribute("passwordStatusMessage", null);
-		return isHtmxRequest(hxRequest) ? "pages/account/passwordForm" : "pages/account/security";
+		if (isHtmxRequest(hxRequest)) {
+			return "pages/account/passwordForm";
+		}
+		populateMfaAttributes(model, realm, user);
+		return "pages/account/security";
+	}
+
+	private void populateMfaAttributes(Model model, Realm realm, User user) {
+		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		model.addAttribute("mfaEnabled", mfaEnabled);
+		model.addAttribute("mfaSetupRequired", realm.mfaRequired() && !mfaEnabled);
+		model.addAttribute("unusedRecoveryCodes",
+				mfaEnabled ? this.totpMfaService.countUnusedRecoveryCodes(realm.id(), user.id()) : 0L);
+		if (!model.containsAttribute("mfaSetupData")) {
+			model.addAttribute("mfaSetupData",
+					!mfaEnabled ? this.totpMfaService.findPendingEnrollment(realm, user).orElse(null) : null);
+		}
+		if (!model.containsAttribute("oneTimeRecoveryCodes")) {
+			model.addAttribute("oneTimeRecoveryCodes", List.of());
+		}
+		if (!model.containsAttribute("mfaErrorMessage")) {
+			model.addAttribute("mfaErrorMessage", null);
+		}
+		if (!model.containsAttribute("mfaStatusMessage")) {
+			model.addAttribute("mfaStatusMessage", null);
+		}
 	}
 
 	private void sendVerificationEmailIfEnabled(Realm realm, User user, String rawToken, String baseUrl) {

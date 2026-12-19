@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -27,16 +28,27 @@ public class LoginBruteForceListener {
 
 	private final UserService userService;
 	private final AuditLogService auditLogService;
+	private final TotpMfaService totpMfaService;
 	private final Clock clock;
 
 	@Autowired
-	public LoginBruteForceListener(UserService userService, AuditLogService auditLogService) {
-		this(userService, auditLogService, Clock.systemUTC());
+	public LoginBruteForceListener(
+			UserService userService,
+			AuditLogService auditLogService,
+			TotpMfaService totpMfaService
+	) {
+		this(userService, auditLogService, totpMfaService, Clock.systemUTC());
 	}
 
-	LoginBruteForceListener(UserService userService, AuditLogService auditLogService, Clock clock) {
+	LoginBruteForceListener(
+			UserService userService,
+			AuditLogService auditLogService,
+			TotpMfaService totpMfaService,
+			Clock clock
+	) {
 		this.userService = userService;
 		this.auditLogService = auditLogService;
+		this.totpMfaService = totpMfaService;
 		this.clock = clock;
 	}
 
@@ -89,6 +101,9 @@ public class LoginBruteForceListener {
 	public void onAuthenticationSuccess(AuthenticationSuccessEvent event) {
 		Authentication authentication = event.getAuthentication();
 		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return;
+		}
+		if (this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
 			return;
 		}
 		this.userService.resetFailedLoginAttempts(userDetails.getRealmId(), userDetails.getUserId());

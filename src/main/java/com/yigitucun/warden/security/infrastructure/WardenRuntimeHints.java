@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
@@ -45,6 +46,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 	public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
 		registerSessionSerializable(hints,
 				WardenUserDetails.class,
+				PendingMfaAuthentication.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
 				UsernamePasswordAuthenticationToken.class,

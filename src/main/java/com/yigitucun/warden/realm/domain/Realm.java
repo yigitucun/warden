@@ -24,6 +24,7 @@ public record Realm(
 		boolean registrationEnabled,
 		boolean emailVerificationRequired,
 		boolean passwordResetEnabled,
+		boolean mfaRequired,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -46,6 +47,7 @@ public record Realm(
 	public static final boolean DEFAULT_REGISTRATION_ENABLED = false;
 	public static final boolean DEFAULT_EMAIL_VERIFICATION_REQUIRED = false;
 	public static final boolean DEFAULT_PASSWORD_RESET_ENABLED = true;
+	public static final boolean DEFAULT_MFA_REQUIRED = false;
 
 	@PersistenceCreator
 	public Realm {
@@ -75,6 +77,7 @@ public record Realm(
 				DEFAULT_REGISTRATION_ENABLED,
 				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
 				DEFAULT_PASSWORD_RESET_ENABLED,
+				DEFAULT_MFA_REQUIRED,
 				createdAt,
 				updatedAt
 		);
@@ -112,6 +115,7 @@ public record Realm(
 				DEFAULT_REGISTRATION_ENABLED,
 				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
 				DEFAULT_PASSWORD_RESET_ENABLED,
+				DEFAULT_MFA_REQUIRED,
 				createdAt,
 				updatedAt
 		);
@@ -142,6 +146,7 @@ public record Realm(
 				this.registrationEnabled,
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
+				this.mfaRequired,
 				this.createdAt,
 				now
 		);
@@ -164,6 +169,7 @@ public record Realm(
 				this.registrationEnabled,
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
+				this.mfaRequired,
 				this.createdAt,
 				now
 		);
@@ -178,6 +184,7 @@ public record Realm(
 			boolean bruteForceEnabled,
 			int maxLoginFailures,
 			int lockoutDurationSeconds,
+			boolean mfaRequired,
 			Instant now
 	) {
 		return new Realm(
@@ -196,6 +203,7 @@ public record Realm(
 				this.registrationEnabled,
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
+				mfaRequired,
 				this.createdAt,
 				now
 		);
@@ -223,6 +231,7 @@ public record Realm(
 				registrationEnabled,
 				emailVerificationRequired,
 				passwordResetEnabled,
+				this.mfaRequired,
 				this.createdAt,
 				now
 		);

@@ -141,6 +141,24 @@
         </fieldset>
     </div>
 
+    <div class="border-t pt-4">
+        <fieldset class="space-y-4">
+            <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.mfaSection")}</legend>
+
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
+                <input type="checkbox"
+                       class="input shrink-0 mt-0.5"
+                       name="mfaRequired"
+                       value="true"
+                       checked="${realm.mfaRequired()}">
+                <span>
+                    <span class="block font-medium">${localizer.localize("admin.realms.field.mfaRequired")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.mfaRequiredHelp")}</span>
+                </span>
+            </label>
+        </fieldset>
+    </div>
+
     <div class="flex items-center justify-end pt-2">
         <button type="submit" class="btn" data-variant="outline">${localizer.localize("common.save")}</button>
     </div>

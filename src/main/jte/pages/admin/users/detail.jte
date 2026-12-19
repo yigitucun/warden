@@ -11,6 +11,7 @@
 @param Realm realm
 @param User user
 @param boolean hasPassword
+@param boolean mfaEnabled = false
 @param List<Role> assignedRoles = List.of()
 @param List<Role> availableRoles = List.of()
 @param List<UserSession> activeSessions = List.of()
@@ -21,6 +22,7 @@
 @param String editStatusMessage = null
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
+@param String mfaStatusMessage = null
 @param String rolesErrorMessage = null
 @param String rolesStatusMessage = null
 @param String sessionsStatusMessage = null
@@ -116,6 +118,15 @@
                 hasPassword = hasPassword,
                 passwordErrorMessage = passwordErrorMessage,
                 passwordStatusMessage = passwordStatusMessage
+            )
+
+            @template.pages.admin.users.mfaSection(
+                localizer = localizer,
+                layout = layout,
+                realm = realm,
+                user = user,
+                mfaEnabled = mfaEnabled,
+                mfaStatusMessage = mfaStatusMessage
             )
 
             @template.pages.admin.users.rolesSection(
