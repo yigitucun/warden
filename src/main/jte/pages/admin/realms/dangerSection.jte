@@ -35,6 +35,7 @@
                   hx-delete="/admin/realms/${realm.name()}"
                   hx-target="#realm-danger-section"
                   hx-swap="outerHTML"
+                  hx-disinherit="hx-target hx-swap"
                   hx-confirm="${localizer.text("admin.realms.detail.danger.confirm", realm.name())}"
                   class="shrink-0">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">

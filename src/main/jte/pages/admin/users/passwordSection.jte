@@ -31,6 +31,7 @@
           hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/password"
           hx-target="#user-password-section"
           hx-swap="outerHTML"
+          hx-disinherit="hx-target hx-swap"
           hx-disabled-elt="find button[type='submit']"
           class="space-y-4">
         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">

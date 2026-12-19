@@ -5,6 +5,8 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.session.application.UserSessionService;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
@@ -16,6 +18,9 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 @Configuration(proxyBeanMethods = false)
@@ -32,7 +37,11 @@ public class SecurityConfiguration {
 			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, RealmService realmService) throws Exception {
+	SecurityFilterChain securityFilterChain(
+			HttpSecurity http,
+			RealmService realmService,
+			UserSessionService userSessionService
+	) throws Exception {
 		http
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
@@ -46,6 +55,7 @@ public class SecurityConfiguration {
 				.formLogin(form -> form
 						.loginPage("/realms/{realm}/login")
 						.loginProcessingUrl("/realms/{realm}/login")
+						.successHandler(sessionTrackingSuccessHandler(userSessionService))
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?error");
@@ -53,11 +63,25 @@ public class SecurityConfiguration {
 				)
 				.logout(logout -> logout
 						.logoutUrl("/realms/{realm}/logout")
+						.invalidateHttpSession(false)
+						.addLogoutHandler((request, response, authentication) -> {
+							HttpSession session = request.getSession(false);
+							if (session != null) {
+								userSessionService.revokeBySessionId(session.getId());
+								try {
+									session.invalidate();
+								}
+								catch (IllegalStateException ignored) {
+									// Session already invalidated
+								}
+							}
+						})
 						.logoutSuccessHandler((request, response, authentication) -> {
 							String realmName = currentRealmNameOrMaster();
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?logout");
 						})
 				)
+				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
 							String realmName = currentRealmNameOrMaster();
@@ -77,6 +101,25 @@ public class SecurityConfiguration {
 				);
 
 		return http.build();
+	}
+
+	private static AuthenticationSuccessHandler sessionTrackingSuccessHandler(UserSessionService userSessionService) {
+		SavedRequestAwareAuthenticationSuccessHandler delegate = new SavedRequestAwareAuthenticationSuccessHandler();
+		return (request, response, authentication) -> {
+			if (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+				HttpSession session = request.getSession(false);
+				if (session != null) {
+					userSessionService.recordSession(
+							userDetails.getRealmId(),
+							userDetails.getUserId(),
+							session.getId(),
+							request.getRemoteAddr(),
+							request.getHeader("User-Agent")
+					);
+				}
+			}
+			delegate.onAuthenticationSuccess(request, response, authentication);
+		};
 	}
 
 	private static boolean isMasterAdmin(Authentication authentication, RealmService realmService) {

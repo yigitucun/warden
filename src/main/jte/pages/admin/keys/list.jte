@@ -28,6 +28,7 @@
                       hx-post="/admin/realms/${realm.name()}/keys/rotate"
                       hx-target="#keys-section"
                       hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
                       hx-disabled-elt="find button[type='submit']"
                       hx-confirm="${localizer.text("admin.keys.action.rotateConfirm", realm.name())}"
                       class="shrink-0 self-start sm:self-auto">

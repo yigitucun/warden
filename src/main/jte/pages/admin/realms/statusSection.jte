@@ -45,6 +45,7 @@
                   hx-post="/admin/realms/${realm.name()}/status"
                   hx-target="#realm-status-section"
                   hx-swap="outerHTML"
+                  hx-disinherit="hx-target hx-swap"
                   class="shrink-0">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                 <input type="hidden" name="enabled" value="${!realm.enabled()}">

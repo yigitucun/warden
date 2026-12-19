@@ -30,6 +30,7 @@
                       hx-post="/admin/realms/${realm.name()}/keys/rotate"
                       hx-target="#keys-section"
                       hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
                       hx-disabled-elt="find button[type='submit']">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                     <button type="submit" class="btn" data-variant="outline">

@@ -46,7 +46,8 @@
                       action="/admin/realms/${realm.name()}/users/${user.id().toString()}/unlock"
                       hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/unlock"
                       hx-target="#user-status-section"
-                      hx-swap="outerHTML">
+                      hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                     <button type="submit" class="btn" data-variant="outline">
                         @template.tag.icon(name = "unlock", dataIcon = "inline-start")
@@ -59,7 +60,8 @@
                   action="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
                   hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
                   hx-target="#user-status-section"
-                  hx-swap="outerHTML">
+                  hx-swap="outerHTML"
+                  hx-disinherit="hx-target hx-swap">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                 <input type="hidden" name="enabled" value="${!user.enabled()}">
                 <input type="hidden" name="view" value="detail">

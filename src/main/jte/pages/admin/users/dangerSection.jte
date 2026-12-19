@@ -21,6 +21,7 @@
               hx-delete="/admin/realms/${realm.name()}/users/${user.id().toString()}"
               hx-target="#user-danger-section"
               hx-swap="outerHTML"
+              hx-disinherit="hx-target hx-swap"
               hx-confirm="${localizer.text("admin.users.detail.danger.confirm", user.username())}"
               class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">

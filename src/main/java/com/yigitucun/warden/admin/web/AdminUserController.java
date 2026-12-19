@@ -16,6 +16,9 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.session.application.UserSessionNotFoundException;
+import com.yigitucun.warden.session.application.UserSessionService;
+import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
@@ -49,6 +52,7 @@ public class AdminUserController {
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final RoleService roleService;
+	private final UserSessionService userSessionService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -58,6 +62,7 @@ public class AdminUserController {
 			UserService userService,
 			CredentialService credentialService,
 			RoleService roleService,
+			UserSessionService userSessionService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -66,6 +71,7 @@ public class AdminUserController {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.roleService = roleService;
+		this.userSessionService = userSessionService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -192,6 +198,7 @@ public class AdminUserController {
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
 		populateRoleAttributes(model, realm, user);
+		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
@@ -212,6 +219,9 @@ public class AdminUserController {
 		}
 		if (!model.containsAttribute("rolesStatusMessage")) {
 			model.addAttribute("rolesStatusMessage", null);
+		}
+		if (!model.containsAttribute("sessionsStatusMessage")) {
+			model.addAttribute("sessionsStatusMessage", null);
 		}
 		if (!model.containsAttribute("statusUpdateMessage")) {
 			model.addAttribute("statusUpdateMessage", null);
@@ -402,6 +412,89 @@ public class AdminUserController {
 		catch (UserNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found: " + userId, ex);
 		}
+	}
+
+	@PostMapping("/{id}/sessions/{sessionId}/revoke")
+	public String revokeUserSession(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("sessionId") UUID sessionId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			UserSession revoked = this.userSessionService.revokeSession(realm.id(), sessionId);
+			if (!revoked.userId().equals(existing.id())) {
+				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found for user: " + sessionId);
+			}
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.SESSION_REVOKED,
+					"SESSION",
+					revoked.id().toString(),
+					request,
+					existing.username()
+			);
+			String statusMessage = this.localizer.text("admin.users.detail.sessions.revokedOne");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), existing.id()));
+				model.addAttribute("sessionsStatusMessage", statusMessage);
+				return "pages/admin/users/sessionsSection";
+			}
+			redirectAttributes.addFlashAttribute("sessionsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+		}
+		catch (UserSessionNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found: " + sessionId, ex);
+		}
+	}
+
+	@PostMapping("/{id}/sessions/revoke-all")
+	public String revokeAllUserSessions(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		this.userSessionService.revokeAllUserSessions(realm.id(), existing.id());
+		this.auditLogService.recordForActor(
+				realm.id(),
+				authentication,
+				AuditAction.USER_SESSIONS_REVOKED,
+				"USER",
+				existing.id().toString(),
+				request,
+				existing.username()
+		);
+		String statusMessage = this.localizer.text("admin.users.detail.sessions.revokedAll");
+		if (isHtmxRequest(hxRequest)) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("user", existing);
+			model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), existing.id()));
+			model.addAttribute("sessionsStatusMessage", statusMessage);
+			return "pages/admin/users/sessionsSection";
+		}
+		redirectAttributes.addFlashAttribute("sessionsStatusMessage", statusMessage);
+		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
 	}
 
 	@PostMapping("/{id}/password")
@@ -710,6 +803,8 @@ public class AdminUserController {
 		populateRoleAttributes(model, realm, user);
 		model.addAttribute("rolesErrorMessage", null);
 		model.addAttribute("rolesStatusMessage", null);
+		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+		model.addAttribute("sessionsStatusMessage", null);
 		model.addAttribute("email", email);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);

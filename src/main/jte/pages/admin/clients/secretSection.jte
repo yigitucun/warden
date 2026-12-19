@@ -24,6 +24,7 @@
                   hx-post="/admin/realms/${realm.name()}/clients/${client.id().toString()}/secret/rotate"
                   hx-target="#client-secret-section"
                   hx-swap="outerHTML"
+                  hx-disinherit="hx-target hx-swap"
                   hx-disabled-elt="find button[type='submit']"
                   hx-confirm="${localizer.text("admin.clients.detail.secret.rotateConfirm", client.clientId())}"
                   class="shrink-0">

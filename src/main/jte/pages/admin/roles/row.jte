@@ -45,6 +45,7 @@
                       hx-delete="/admin/realms/${realm.name()}/roles/${role.id().toString()}"
                       hx-target="#roles-section"
                       hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
                       hx-confirm="${localizer.text("admin.roles.delete.confirm", role.name())}"
                       class="inline">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">

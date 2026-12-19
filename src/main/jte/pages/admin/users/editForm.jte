@@ -19,6 +19,7 @@
       hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}"
       hx-target="#edit-user-form"
       hx-swap="outerHTML"
+      hx-disinherit="hx-target hx-swap"
       class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 

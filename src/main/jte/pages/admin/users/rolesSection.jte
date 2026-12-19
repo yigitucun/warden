@@ -53,6 +53,7 @@
                           hx-delete="/admin/realms/${realm.name()}/users/${user.id().toString()}/roles/${role.id().toString()}"
                           hx-target="#user-roles-section"
                           hx-swap="outerHTML"
+                          hx-disinherit="hx-target hx-swap"
                           class="shrink-0">
                         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                         <button type="submit" class="btn" data-variant="ghost">
@@ -70,6 +71,7 @@
               hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/roles"
               hx-target="#user-roles-section"
               hx-swap="outerHTML"
+              hx-disinherit="hx-target hx-swap"
               class="flex flex-col gap-2 sm:flex-row sm:items-center pt-1">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
             <select name="roleId" class="select w-full sm:max-w-xs" required aria-label="${localizer.text("admin.users.detail.roles.selectPlaceholder")}">

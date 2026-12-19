@@ -34,6 +34,7 @@
               hx-post="/admin/realms/${realm.name()}/clients/${client.id().toString()}/status"
               hx-target="#client-status-section"
               hx-swap="outerHTML"
+              hx-disinherit="hx-target hx-swap"
               class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
             <input type="hidden" name="enabled" value="${!client.enabled()}">

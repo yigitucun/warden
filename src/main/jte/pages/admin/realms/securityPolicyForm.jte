@@ -14,6 +14,7 @@
       hx-post="/admin/realms/${realm.name()}/security-policy"
       hx-target="#realm-security-policy-form"
       hx-swap="outerHTML"
+      hx-disinherit="hx-target hx-swap"
       class="space-y-6">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 

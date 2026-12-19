@@ -50,6 +50,7 @@
                       hx-post="/admin/realms/${realm.name()}/keys/${key.id().toString()}/revoke"
                       hx-target="#keys-section"
                       hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
                       hx-disabled-elt="find button[type='submit']"
                       hx-confirm="${localizer.text("admin.keys.action.revokeConfirm", key.kid())}"
                       class="inline">
