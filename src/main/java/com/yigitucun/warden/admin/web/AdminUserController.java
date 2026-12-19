@@ -2,11 +2,16 @@ package com.yigitucun.warden.admin.web;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
@@ -38,6 +43,7 @@ public class AdminUserController {
 	private final RealmService realmService;
 	private final UserService userService;
 	private final CredentialService credentialService;
+	private final RoleService roleService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
@@ -45,12 +51,14 @@ public class AdminUserController {
 			RealmService realmService,
 			UserService userService,
 			CredentialService credentialService,
+			RoleService roleService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.credentialService = credentialService;
+		this.roleService = roleService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
 	}
@@ -162,6 +170,7 @@ public class AdminUserController {
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
+		populateRoleAttributes(model, realm, user);
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
@@ -176,6 +185,12 @@ public class AdminUserController {
 		}
 		if (!model.containsAttribute("passwordStatusMessage")) {
 			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("rolesErrorMessage")) {
+			model.addAttribute("rolesErrorMessage", null);
+		}
+		if (!model.containsAttribute("rolesStatusMessage")) {
+			model.addAttribute("rolesStatusMessage", null);
 		}
 		if (!model.containsAttribute("statusUpdateMessage")) {
 			model.addAttribute("statusUpdateMessage", null);
@@ -366,6 +381,103 @@ public class AdminUserController {
 		}
 	}
 
+	@PostMapping("/{id}/roles")
+	public String assignRole(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			Role role = this.roleService.getById(realm.id(), roleId);
+			this.roleService.assignRoleToUser(realm.id(), existing.id(), role.id());
+			String statusMessage = this.localizer.text("admin.users.detail.roles.assigned", role.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				populateRoleAttributes(model, realm, existing);
+				model.addAttribute("rolesErrorMessage", null);
+				model.addAttribute("rolesStatusMessage", statusMessage);
+				return "pages/admin/users/rolesSection";
+			}
+			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+		}
+		catch (UserNotFoundException | RoleNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	@DeleteMapping("/{id}/roles/{roleId}")
+	public String removeRole(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/roles/{roleId}/delete")
+	public String removeRoleViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, redirectAttributes, model);
+	}
+
+	private String performRemoveRole(
+			String realmName,
+			UUID userId,
+			UUID roleId,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			Role role = this.roleService.getById(realm.id(), roleId);
+			this.roleService.removeRoleFromUser(realm.id(), existing.id(), role.id());
+			String statusMessage = this.localizer.text("admin.users.detail.roles.removed", role.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				populateRoleAttributes(model, realm, existing);
+				model.addAttribute("rolesErrorMessage", null);
+				model.addAttribute("rolesStatusMessage", statusMessage);
+				return "pages/admin/users/rolesSection";
+			}
+			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+		}
+		catch (UserNotFoundException | RoleNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
 	@DeleteMapping("/{id}")
 	public String delete(
 			@PathVariable("realm") String realmName,
@@ -499,6 +611,9 @@ public class AdminUserController {
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
+		populateRoleAttributes(model, realm, user);
+		model.addAttribute("rolesErrorMessage", null);
+		model.addAttribute("rolesStatusMessage", null);
 		model.addAttribute("email", email);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
@@ -550,6 +665,16 @@ public class AdminUserController {
 			return this.localizer.text("admin.users.error.emailInvalid");
 		}
 		return this.localizer.text("admin.users.error.usernameInvalid");
+	}
+
+	private void populateRoleAttributes(Model model, Realm realm, User user) {
+		List<Role> assignedRoles = this.roleService.findRolesByUser(realm.id(), user.id());
+		Set<UUID> assignedIds = assignedRoles.stream().map(Role::id).collect(Collectors.toSet());
+		List<Role> availableRoles = this.roleService.findAllByRealm(realm.id()).stream()
+				.filter(role -> !assignedIds.contains(role.id()))
+				.toList();
+		model.addAttribute("assignedRoles", assignedRoles);
+		model.addAttribute("availableRoles", availableRoles);
 	}
 
 	private static String emptyIfNull(String value) {

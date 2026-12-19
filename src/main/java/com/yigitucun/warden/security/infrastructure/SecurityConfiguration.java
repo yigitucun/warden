@@ -1,13 +1,18 @@
 package com.yigitucun.warden.security.infrastructure;
 
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration(proxyBeanMethods = false)
@@ -15,14 +20,18 @@ import org.springframework.security.web.SecurityFilterChain;
 @ImportRuntimeHints(WardenRuntimeHints.class)
 public class SecurityConfiguration {
 
+	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
+
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, RealmService realmService) throws Exception {
 		http
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers("/realms/{realm}/login").permitAll()
-						.requestMatchers("/admin", "/admin/**").authenticated()
+						.requestMatchers("/admin", "/admin/**").access((authenticationSupplier, context) ->
+								new AuthorizationDecision(isMasterAdmin(authenticationSupplier.get(), realmService))
+						)
 						.anyRequest().authenticated()
 				)
 				.formLogin(form -> form
@@ -51,6 +60,23 @@ public class SecurityConfiguration {
 				);
 
 		return http.build();
+	}
+
+	private static boolean isMasterAdmin(Authentication authentication, RealmService realmService) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return false;
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return false;
+		}
+		boolean hasAdminRole = authentication.getAuthorities().stream()
+				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+		if (!hasAdminRole) {
+			return false;
+		}
+		return realmService.findByName(Realm.MASTER_NAME)
+				.map(master -> master.id().equals(userDetails.getRealmId()))
+				.orElse(false);
 	}
 
 	private static String currentRealmNameOrMaster() {

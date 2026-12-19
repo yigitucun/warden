@@ -45,6 +45,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/roles"
+                           aria-current="${"roles".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield")
+                            <span>${localizer.localize("admin.nav.roles")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/clients"
                            aria-current="${"clients".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "clients")

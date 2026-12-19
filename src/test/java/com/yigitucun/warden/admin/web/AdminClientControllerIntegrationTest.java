@@ -13,6 +13,9 @@ import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.role.infrastructure.RoleRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.Cookie;
@@ -58,6 +61,13 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	@Autowired
 	private OAuth2ClientService clientService;
 
+	@Autowired
+	private RoleService roleService;
+
+	@Autowired
+	private RoleRepository roleRepository;
+
+	private Realm masterRealm;
 	private Realm acmeRealm;
 	private Realm globexRealm;
 	private OAuth2Client acmeConfidentialClient;
@@ -67,8 +77,14 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 
 	@BeforeEach
 	void setUp() {
-		realmService.findByName(Realm.MASTER_NAME)
+		masterRealm = realmService.findByName(Realm.MASTER_NAME)
 				.orElseGet(() -> realmService.create(Realm.MASTER_NAME, "Master"));
+		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User admin = userService.findByUsername(masterRealm.id(), "admin")
+				.orElseGet(() -> userService.create(masterRealm.id(), "admin", "admin@master.test", "Master", "Admin"));
+		credentialService.setPassword(masterRealm.id(), admin.id(), VALID_PASSWORD);
+		roleService.assignRoleToUser(masterRealm.id(), admin.id(), adminRole.id());
+
 		acmeRealm = realmService.create("acme", "Acme Corp");
 		globexRealm = realmService.create("globex", "Globex Inc");
 
@@ -142,6 +158,11 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				realmService.delete(realm.id());
 			}
 		}
+		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
+			credentialService.deleteAllForUser(masterRealm.id(), user.id());
+			userService.delete(masterRealm.id(), user.id());
+		});
+		roleRepository.deleteAll();
 	}
 
 	@Test
@@ -403,9 +424,9 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private Cookie loginAsAlice() throws Exception {
-		MvcResult loginResult = mockMvc.perform(post("/realms/acme/login")
+		MvcResult loginResult = mockMvc.perform(post("/realms/master/login")
 						.with(csrf())
-						.param("username", "alice")
+						.param("username", "admin")
 						.param("password", VALID_PASSWORD))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();

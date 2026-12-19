@@ -1,9 +1,13 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -11,7 +15,11 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
@@ -62,6 +70,26 @@ public class AuthorizationServerConfiguration {
 		return AuthorizationServerSettings.builder()
 				.multipleIssuersAllowed(true)
 				.build();
+	}
+
+	@Bean
+	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(RoleService roleService) {
+		return context -> {
+			boolean isAccessToken = OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType());
+			boolean isIdToken = context.getTokenType() != null
+					&& OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
+			if (!isAccessToken && !isIdToken) {
+				return;
+			}
+			if (context.getPrincipal() != null
+					&& context.getPrincipal().getPrincipal() instanceof WardenUserDetails userDetails) {
+				List<String> roles = roleService.findRoleNamesByUser(
+						userDetails.getRealmId(),
+						userDetails.getUserId()
+				);
+				context.getClaims().claim("roles", new ArrayList<>(roles));
+			}
+		};
 	}
 
 	private static RequestMatcher createHtmlRequestMatcher() {

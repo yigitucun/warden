@@ -1,5 +1,7 @@
+@import java.util.List
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.role.domain.Role
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -8,6 +10,8 @@
 @param Realm realm
 @param User user
 @param boolean hasPassword
+@param List<Role> assignedRoles = List.of()
+@param List<Role> availableRoles = List.of()
 @param String email = ""
 @param String firstName = ""
 @param String lastName = ""
@@ -15,6 +19,8 @@
 @param String editStatusMessage = null
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
+@param String rolesErrorMessage = null
+@param String rolesStatusMessage = null
 @param String statusUpdateMessage = null
 @param String deleteErrorMessage = null
 
@@ -109,6 +115,17 @@
                 hasPassword = hasPassword,
                 passwordErrorMessage = passwordErrorMessage,
                 passwordStatusMessage = passwordStatusMessage
+            )
+
+            @template.pages.admin.users.rolesSection(
+                localizer = localizer,
+                layout = layout,
+                realm = realm,
+                user = user,
+                assignedRoles = assignedRoles,
+                availableRoles = availableRoles,
+                rolesErrorMessage = rolesErrorMessage,
+                rolesStatusMessage = rolesStatusMessage
             )
 
             @template.pages.admin.users.statusSection(

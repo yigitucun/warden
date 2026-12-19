@@ -9,6 +9,8 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.infrastructure.WardenRuntimeHints;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -59,17 +61,29 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 	private JwkKeyService jwkKeyService;
 
 	@Autowired
+	private RoleService roleService;
+
+	@Autowired
 	private WardenLocalizer localizer;
 
 	@Autowired
 	private JdbcClient jdbcClient;
 
+	private Realm masterRealm;
 	private Realm acmeRealm;
 	private Realm globexRealm;
 	private User alice;
 
 	@BeforeEach
 	void setUp() {
+		masterRealm = realmService.findByName(Realm.MASTER_NAME)
+				.orElseGet(() -> realmService.create(Realm.MASTER_NAME, "Master"));
+		Role masterAdminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User masterAdmin = userService.findByUsername(masterRealm.id(), "admin")
+				.orElseGet(() -> userService.create(masterRealm.id(), "admin", "admin@master.test", "Master", "Admin"));
+		credentialService.setPassword(masterRealm.id(), masterAdmin.id(), VALID_PASSWORD);
+		roleService.assignRoleToUser(masterRealm.id(), masterAdmin.id(), masterAdminRole.id());
+
 		acmeRealm = realmService.create("acme", "Acme Corp");
 		globexRealm = realmService.create("globex", "Globex Inc");
 		alice = userService.create(acmeRealm.id(), "alice", "alice@acme.test", "Alice", "Smith");
@@ -96,6 +110,9 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				jdbcClient.sql("DELETE FROM jwk_keys WHERE realm_id = :realmId")
 						.param("realmId", realm.id())
 						.update();
+				jdbcClient.sql("DELETE FROM roles WHERE realm_id = :realmId")
+						.param("realmId", realm.id())
+						.update();
 				oauth2ClientService.findAllByRealm(realm.id())
 						.forEach(client -> oauth2ClientService.delete(realm.id(), client.id()));
 				userService.findAllByRealm(realm.id()).forEach(user -> {
@@ -105,6 +122,11 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				realmService.delete(realm.id());
 			}
 		}
+		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
+			credentialService.deleteAllForUser(masterRealm.id(), user.id());
+			userService.delete(masterRealm.id(), user.id());
+		});
+		jdbcClient.sql("DELETE FROM roles").update();
 	}
 
 	@Test
@@ -138,10 +160,29 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void authenticatedUserRendersAdminLayoutAndOverviewMetrics() throws Exception {
-		Cookie sessionCookie = loginAsAlice();
+	void nonAdminUsersReceiveForbiddenOnAdminEndpoints() throws Exception {
+		Role acmeAdminRole = roleService.create(acmeRealm.id(), Role.ADMIN_ROLE_NAME, "Acme admin");
+		roleService.assignRoleToUser(acmeRealm.id(), alice.id(), acmeAdminRole.id());
+		Cookie aliceCookie = login("acme", "alice");
 
-		mockMvc.perform(get("/admin").cookie(sessionCookie))
+		mockMvc.perform(get("/admin").cookie(aliceCookie))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(get("/admin/realms/acme/roles").cookie(aliceCookie))
+				.andExpect(status().isForbidden());
+
+		User regularMasterUser = userService.create(masterRealm.id(), "viewer", "viewer@master.test", "Master", "Viewer");
+		credentialService.setPassword(masterRealm.id(), regularMasterUser.id(), VALID_PASSWORD);
+		Cookie viewerCookie = login("master", "viewer");
+
+		mockMvc.perform(get("/admin").cookie(viewerCookie))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void authenticatedUserRendersAdminLayoutAndOverviewMetrics() throws Exception {
+		Cookie sessionCookie = loginAsMasterAdmin();
+
+		mockMvc.perform(get("/admin").param("realm", acmeRealm.name()).cookie(sessionCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("<title>Overview - Warden Admin</title>")))
 				.andExpect(content().string(containsString("src=\"/js/htmx.min.js\"")))
@@ -156,12 +197,13 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("id=\"active-realm-select\"")))
 				.andExpect(content().string(containsString("Realms")))
 				.andExpect(content().string(containsString("Users")))
+				.andExpect(content().string(containsString("Roles")))
 				.andExpect(content().string(containsString("Clients")))
 				.andExpect(content().string(containsString("Keys")))
 				.andExpect(content().string(containsString("aria-current=\"page\"")))
 				.andExpect(content().string(containsString("h-14 border-b px-6")))
-				.andExpect(content().string(containsString("alice")))
-				.andExpect(content().string(containsString("action=\"/realms/acme/logout\"")))
+				.andExpect(content().string(containsString("admin")))
+				.andExpect(content().string(containsString("action=\"/realms/master/logout\"")))
 				.andExpect(content().string(containsString("id=\"main-content\"")))
 				.andExpect(content().string(containsString("max-w-6xl mx-auto px-6 py-6")))
 				.andExpect(content().string(containsString("Total realms")))
@@ -209,9 +251,17 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private Cookie loginAsAlice() throws Exception {
-		MvcResult loginResult = mockMvc.perform(post("/realms/acme/login")
+		return loginAsMasterAdmin();
+	}
+
+	private Cookie loginAsMasterAdmin() throws Exception {
+		return login("master", "admin");
+	}
+
+	private Cookie login(String realmName, String username) throws Exception {
+		MvcResult loginResult = mockMvc.perform(post("/realms/" + realmName + "/login")
 						.with(csrf())
-						.param("username", "alice")
+						.param("username", username)
 						.param("password", VALID_PASSWORD))
 				.andExpect(status().is3xxRedirection())
 				.andReturn();
