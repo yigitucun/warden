@@ -1,0 +1,101 @@
+@import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param AdminLayoutModel layout
+
+<aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false" hx-boost="true">
+    <nav aria-label="${localizer.text("admin.nav.label")}" class="w-64 border-r bg-sidebar">
+        <header class="h-14 shrink-0 border-b px-4 flex flex-row items-center">
+            <a href="/admin" class="flex items-center gap-2 font-semibold tracking-tight text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">
+                @template.tag.icon(name = "logo", className = "size-5 shrink-0")
+                <span>${localizer.localize("app.name")}</span>
+                <span class="text-xs font-normal text-muted-foreground">${localizer.localize("admin.title")}</span>
+            </a>
+        </header>
+        <section>
+            <div role="group" aria-labelledby="admin-nav-management">
+                <h3 id="admin-nav-management">${localizer.localize("admin.nav.section.management")}</h3>
+                <ul>
+                    <li>
+                        <a href="/admin?realm=${layout.activeRealm().name()}"
+                           aria-current="${"overview".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "overview")
+                            <span>${localizer.localize("admin.nav.overview")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms"
+                           aria-current="${"realms".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "realms")
+                            <span>${localizer.localize("admin.nav.realms")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            <div role="group" aria-labelledby="admin-nav-realm">
+                <h3 id="admin-nav-realm">${localizer.localize("admin.nav.section.realm")}</h3>
+                <ul>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/users"
+                           aria-current="${"users".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "users")
+                            <span>${localizer.localize("admin.nav.users")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/clients"
+                           aria-current="${"clients".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "clients")
+                            <span>${localizer.localize("admin.nav.clients")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/keys"
+                           aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "keys")
+                            <span>${localizer.localize("admin.nav.keys")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </section>
+        <footer class="border-t p-3">
+            <form id="active-realm-form" method="get" action="/admin" class="space-y-1.5">
+                <label for="active-realm-select-trigger" class="text-xs font-medium text-muted-foreground">
+                    ${localizer.localize("admin.realmSelector.label")}
+                </label>
+                <div id="active-realm-select" class="select w-full" data-realm-selector data-keep-mobile-sidebar-open>
+                    <button type="button"
+                            id="active-realm-select-trigger"
+                            class="btn w-full justify-between bg-background font-normal"
+                            data-variant="outline"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-controls="active-realm-select-listbox">
+                        <span class="truncate">
+                            ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()} (${layout.activeRealm().name()})
+                        </span>
+                        @template.tag.icon(name = "chevron-down", className = "size-4 shrink-0 text-muted-foreground")
+                    </button>
+                    <div id="active-realm-select-popover" data-popover data-side="top" aria-hidden="true">
+                        <div role="listbox"
+                             id="active-realm-select-listbox"
+                             aria-orientation="vertical"
+                             aria-labelledby="active-realm-select-trigger">
+                            @for(Realm realm : layout.realms())
+                                <div role="option"
+                                     data-value="${realm.name()}"
+                                     aria-selected="${realm.name().equals(layout.activeRealm().name()) ? "true" : null}">
+                                    ${realm.displayName() != null ? realm.displayName() : realm.name()} (${realm.name()})
+                                </div>
+                            @endfor
+                        </div>
+                    </div>
+                    <input type="hidden" name="realm" value="${layout.activeRealm().name()}">
+                </div>
+            </form>
+        </footer>
+    </nav>
+</aside>

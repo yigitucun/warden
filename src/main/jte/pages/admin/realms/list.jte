@@ -13,32 +13,40 @@
     pageTitle = localizer.text("admin.realms.title"),
     content = @`
         <div class="space-y-6">
-            <div class="flex items-center justify-between gap-4">
-                <div>
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="space-y-1 min-w-0">
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.realms.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.realms.description")}</p>
                 </div>
-                <a href="/admin/realms/new" class="btn" data-variant="primary">
-                    @template.tag.icon(name = "plus")
+                <a href="/admin/realms/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
+                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.realms.action.create")}</span>
                 </a>
             </div>
 
-            <div class="rounded-xl border border-border bg-card overflow-hidden">
-                @if(realms.isEmpty())
-                    <div class="p-8 text-center text-sm text-muted-foreground">
-                        ${localizer.localize("admin.realms.empty")}
-                    </div>
-                @else
-                    <div class="table-container">
+            @if(realms.isEmpty())
+                @template.components.empty_state(
+                    iconName = "realms",
+                    title = localizer.text("admin.realms.empty.title"),
+                    description = localizer.text("admin.realms.empty.description"),
+                    action = @`
+                        <a href="/admin/realms/new" class="btn" data-variant="outline">
+                            @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.realms.action.create")}</span>
+                        </a>
+                    `
+                )
+            @else
+                <div class="rounded-xl border bg-card overflow-hidden">
+                    <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
                                 <tr>
-                                    <th scope="col" class="px-4 text-left">${localizer.localize("admin.realms.table.realm")}</th>
-                                    <th scope="col" class="px-4 text-left">${localizer.localize("admin.realms.table.slug")}</th>
-                                    <th scope="col" class="px-4 text-left">${localizer.localize("admin.realms.table.status")}</th>
-                                    <th scope="col" class="px-4 text-right">${localizer.localize("admin.realms.table.createdAt")}</th>
-                                    <th scope="col" class="px-4 text-right">${localizer.localize("admin.realms.table.actions")}</th>
+                                    <th scope="col" class="text-left">${localizer.localize("admin.realms.table.realm")}</th>
+                                    <th scope="col" class="text-left">${localizer.localize("admin.realms.table.slug")}</th>
+                                    <th scope="col" class="text-left">${localizer.localize("admin.realms.table.status")}</th>
+                                    <th scope="col" class="text-right">${localizer.localize("admin.realms.table.createdAt")}</th>
+                                    <th scope="col" class="text-right">${localizer.localize("admin.realms.table.actions")}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -48,8 +56,8 @@
                             </tbody>
                         </table>
                     </div>
-                @endif
-            </div>
+                </div>
+            @endif
         </div>
     `
 )

@@ -10,6 +10,11 @@
     font-style: normal;
     font-display: swap;
 }
+
+:root {
+    --sidebar: oklch(0.988 0 0);
+}
+
 @layer base {
     body {
         @apply antialiased;
@@ -18,6 +23,18 @@
 
 @layer components {
     .btn:not([data-size]) {
-        @apply h-8 px-2.5 gap-1.5 text-sm;
+        @apply h-8 px-2.5 gap-1.5 has-[[data-icon='inline-start']]:ps-2 has-[[data-icon='inline-end']]:pe-2;
+    }
+
+    .table thead tr {
+        @apply bg-muted/40 hover:bg-muted/40;
+    }
+
+    .table th {
+        @apply px-4 text-xs font-medium text-muted-foreground whitespace-nowrap;
+    }
+
+    .table td {
+        @apply px-4 py-3;
     }
 }

@@ -23,52 +23,51 @@
     layout = layout,
     pageTitle = user.username(),
     content = @`
-        <div class="space-y-6">
-            <div>
-                <a href="/admin/realms/${realm.name()}/users" class="btn" data-variant="ghost">
-                    @template.tag.icon(name = "arrow-left")
+        <div class="max-w-4xl space-y-6">
+            <div class="space-y-2">
+                <a href="/admin/realms/${realm.name()}/users" class="btn -ms-2.5" data-variant="ghost">
+                    @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.users.action.backToList")}</span>
                 </a>
-            </div>
-
-            <div class="flex items-center justify-between gap-4">
                 <div class="space-y-1">
-                    <h1 class="text-2xl font-semibold tracking-tight">${user.username()}</h1>
+                    <h1 class="text-2xl font-semibold tracking-tight break-words">${user.username()}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.description")}</p>
                 </div>
             </div>
 
-            <section class="rounded-xl border border-border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.metadata.title")}</h2>
-                <dl class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1">
+                <dl class="grid gap-4 lg:grid-cols-2">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.users.field.username")}</dt>
-                        <dd class="flex items-center gap-2">
-                            <span class="font-mono text-xs text-foreground">${user.username()}</span>
+                        <dd class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-mono text-xs text-foreground break-all">${user.username()}</span>
                             <button type="button"
-                                    class="btn"
+                                    class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${user.username()}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.users.field.username")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
                     </div>
-                    <div class="space-y-1">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.users.field.id")}</dt>
-                        <dd class="flex items-center gap-2">
-                            <span class="font-mono text-xs text-foreground">${user.id().toString()}</span>
+                        <dd class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-mono text-xs text-foreground break-all">${user.id().toString()}</span>
                             <button type="button"
-                                    class="btn"
+                                    class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${user.id().toString()}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.users.field.id")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
@@ -84,7 +83,7 @@
                 </dl>
             </section>
 
-            <section class="rounded-xl border border-border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.profile.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.profile.description")}</p>

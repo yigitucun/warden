@@ -9,10 +9,10 @@
 @param User user
 @param String statusUpdateMessage = null
 
-<section id="user-status-section" class="rounded-xl border border-border bg-card p-6 space-y-4">
-    <div class="flex items-start justify-between gap-4">
-        <div class="space-y-1">
-            <div class="flex items-center gap-2">
+<section id="user-status-section" class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.status.title")}</h2>
                 @if(user.enabled())
                     <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
@@ -33,7 +33,8 @@
               action="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
               hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
               hx-target="#user-status-section"
-              hx-swap="outerHTML">
+              hx-swap="outerHTML"
+              class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
             <input type="hidden" name="enabled" value="${!user.enabled()}">
             <input type="hidden" name="view" value="detail">
@@ -49,6 +50,8 @@
 
     @if(statusUpdateMessage != null)
         <div role="status" class="alert">
+            @template.tag.icon(name = "check-circle")
+            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
             <section>${statusUpdateMessage}</section>
         </div>
     @endif

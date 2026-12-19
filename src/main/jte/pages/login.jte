@@ -16,34 +16,38 @@
             <span class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
         </div>
 
-        <div class="w-full max-w-sm bg-card border border-border rounded-xl shadow-xs p-6 space-y-5">
+        <div class="bg-card border rounded-xl p-6 space-y-6">
             <div class="space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground">${realmDisplayName}</h1>
-                    <span class="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">${realmName}</span>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">${realmDisplayName}</h1>
+                    <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
                 </div>
                 <p class="text-sm text-muted-foreground">${localizer.localize("login.subtitle")}</p>
             </div>
 
             @if(hasError)
-                <div role="alert" class="alert-destructive px-3 py-2 text-sm">
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("login.error.title")}</h2>
                     <section>${localizer.localize("login.error.invalidCredentials")}</section>
                 </div>
             @endif
             @if(loggedOut)
-                <div role="status" class="alert px-3 py-2 text-sm">
+                <div role="status" class="alert">
+                    @template.tag.icon(name = "check-circle")
+                    <h2>${localizer.localize("login.status.title")}</h2>
                     <section>${localizer.localize("login.status.loggedOut")}</section>
                 </div>
             @endif
 
-            <form method="post" action="/realms/${realmName}/login" class="form space-y-4">
+            <form method="post" action="/realms/${realmName}/login" class="space-y-4">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                 <div class="space-y-2">
                     <label for="username" class="label">${localizer.localize("login.field.username")}</label>
                     <input id="username"
                            name="username"
                            type="text"
-                           class="input h-9 w-full"
+                           class="input w-full"
                            placeholder="${localizer.text("login.field.usernamePlaceholder")}"
                            required
                            autocomplete="username"
@@ -54,12 +58,14 @@
                     <input id="password"
                            name="password"
                            type="password"
-                           class="input h-9 w-full"
+                           class="input w-full"
                            placeholder="${localizer.text("login.field.passwordPlaceholder")}"
                            required
                            autocomplete="current-password">
                 </div>
-                <button type="submit" class="btn h-9 w-full" data-size="default">${localizer.localize("login.action.signIn")}</button>
+                <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
+                    ${localizer.localize("login.action.signIn")}
+                </button>
             </form>
         </div>
     </div>

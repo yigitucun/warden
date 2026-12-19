@@ -1,5 +1,6 @@
 @param String name
 @param String className = "size-4 shrink-0"
+@param String dataIcon = null
 
 @if("logo".equals(name))
 <svg xmlns="http://www.w3.org/2000/svg"
@@ -13,6 +14,7 @@
 @else
 <svg xmlns="http://www.w3.org/2000/svg"
      class="${className}"
+     data-icon="${dataIcon}"
      viewBox="0 0 24 24"
      fill="none"
      stroke="currentColor"
@@ -74,6 +76,17 @@
         <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path>
         <path d="M12 9v4"></path>
         <path d="M12 17h.01"></path>
+    @elseif("check".equals(name))
+        <path d="M20 6 9 17l-5-5"></path>
+    @elseif("alert-circle".equals(name))
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" x2="12" y1="8" y2="12"></line>
+        <line x1="12" x2="12.01" y1="16" y2="16"></line>
+    @elseif("check-circle".equals(name))
+        <circle cx="12" cy="12" r="10"></circle>
+        <path d="m9 12 2 2 4-4"></path>
+    @elseif("chevron-down".equals(name))
+        <path d="m6 9 6 6 6-6"></path>
     @endif
 </svg>
 @endif

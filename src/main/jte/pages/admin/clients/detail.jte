@@ -22,18 +22,15 @@
     layout = layout,
     pageTitle = client.clientName(),
     content = @`
-        <div class="space-y-6">
-            <div>
-                <a href="/admin/realms/${realm.name()}/clients" class="btn" data-variant="ghost">
-                    @template.tag.icon(name = "arrow-left")
+        <div class="max-w-4xl space-y-6">
+            <div class="space-y-2">
+                <a href="/admin/realms/${realm.name()}/clients" class="btn -ms-2.5" data-variant="ghost">
+                    @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.clients.action.backToList")}</span>
                 </a>
-            </div>
-
-            <div class="flex items-center justify-between gap-4">
                 <div class="space-y-1">
-                    <div class="flex items-center gap-2">
-                        <h1 class="text-2xl font-semibold tracking-tight">${client.clientName()}</h1>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h1 class="text-2xl font-semibold tracking-tight break-words">${client.clientName()}</h1>
                         @if(client.isPublic())
                             <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.type.public")}</span>
                         @else
@@ -44,49 +41,39 @@
                 </div>
             </div>
 
-            @if(!client.isPublic())
-                @template.pages.admin.clients.secretSection(
-                    localizer = localizer,
-                    layout = layout,
-                    realm = realm,
-                    client = client,
-                    generatedClientSecret = generatedClientSecret,
-                    secretErrorMessage = secretErrorMessage,
-                    secretStatusMessage = secretStatusMessage
-                )
-            @endif
-
-            <section class="rounded-xl border border-border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.detail.metadata.title")}</h2>
-                <dl class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1">
+                <dl class="grid gap-4 lg:grid-cols-2">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.clients.field.clientId")}</dt>
-                        <dd class="flex items-center gap-2">
-                            <span class="font-mono text-xs text-foreground">${client.clientId()}</span>
+                        <dd class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-mono text-xs text-foreground break-all">${client.clientId()}</span>
                             <button type="button"
-                                    class="btn"
+                                    class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${client.clientId()}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.clients.field.clientId")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
                     </div>
-                    <div class="space-y-1">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.clients.field.id")}</dt>
-                        <dd class="flex items-center gap-2">
-                            <span class="font-mono text-xs text-foreground">${client.id().toString()}</span>
+                        <dd class="flex items-center gap-1.5 min-w-0">
+                            <span class="font-mono text-xs text-foreground break-all">${client.id().toString()}</span>
                             <button type="button"
-                                    class="btn"
+                                    class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${client.id().toString()}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.clients.field.id")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
@@ -102,7 +89,19 @@
                 </dl>
             </section>
 
-            <section class="rounded-xl border border-border bg-card p-6 space-y-4">
+            @if(!client.isPublic())
+                @template.pages.admin.clients.secretSection(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    client = client,
+                    generatedClientSecret = generatedClientSecret,
+                    secretErrorMessage = secretErrorMessage,
+                    secretStatusMessage = secretStatusMessage
+                )
+            @endif
+
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.detail.settings.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.detail.settings.description")}</p>

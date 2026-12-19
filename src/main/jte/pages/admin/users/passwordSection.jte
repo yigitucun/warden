@@ -12,9 +12,9 @@
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 
-<section id="user-password-section" class="rounded-xl border border-border bg-card p-6 space-y-4">
+<section id="user-password-section" class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
     <div class="space-y-1">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.password.title")}</h2>
             @if(hasPassword)
                 <span class="badge" data-variant="outline">${localizer.localize("admin.users.detail.password.badge.set")}</span>
@@ -31,17 +31,22 @@
           hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/password"
           hx-target="#user-password-section"
           hx-swap="outerHTML"
-          class="form space-y-4">
+          hx-disabled-elt="find button[type='submit']"
+          class="space-y-4">
         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
         @if(passwordErrorMessage != null)
             <div role="alert" class="alert" data-variant="destructive">
+                @template.tag.icon(name = "alert-circle")
+                <h2>${localizer.localize("common.alert.errorTitle")}</h2>
                 <section>${passwordErrorMessage}</section>
             </div>
         @endif
 
         @if(passwordStatusMessage != null)
             <div role="status" class="alert">
+                @template.tag.icon(name = "check-circle")
+                <h2>${localizer.localize("common.alert.statusTitle")}</h2>
                 <section>${passwordStatusMessage}</section>
             </div>
         @endif
@@ -53,13 +58,14 @@
                        name="password"
                        type="password"
                        value=""
-                       class="input h-9 w-full"
+                       class="input w-full"
                        placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
+                       aria-describedby="user-new-password-help"
                        required
                        minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
                        maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                        autocomplete="new-password">
-                <p class="text-xs text-muted-foreground">
+                <p id="user-new-password-help" class="text-xs text-muted-foreground">
                     ${localizer.localize("admin.users.field.newPasswordHelp", CredentialService.MIN_PASSWORD_LENGTH, CredentialService.MAX_PASSWORD_LENGTH)}
                 </p>
             </div>
@@ -70,7 +76,7 @@
                        name="confirmPassword"
                        type="password"
                        value=""
-                       class="input h-9 w-full"
+                       class="input w-full"
                        placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
                        required
                        minlength="${CredentialService.MIN_PASSWORD_LENGTH}"
@@ -79,7 +85,7 @@
             </div>
         </div>
 
-        <div class="flex items-center justify-end">
+        <div class="flex items-center justify-end pt-2">
             <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.users.detail.password.action")}</button>
         </div>
     </form>

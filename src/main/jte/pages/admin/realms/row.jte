@@ -7,41 +7,40 @@
 @param Realm realm
 
 <tr id="realm-row-${realm.id().toString()}">
-    <td class="px-4 text-left align-middle">
+    <td class="text-left">
         <div class="flex items-center gap-2">
-            <a href="/admin/realms/${realm.name()}" class="font-medium text-foreground hover:underline">
+            <a href="/admin/realms/${realm.name()}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
                 ${realm.displayName() != null ? realm.displayName() : realm.name()}
             </a>
             @if(realm.isMaster())
                 <span class="badge" data-variant="secondary">
-                    @template.tag.icon(name = "lock")
+                    @template.tag.icon(name = "lock", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.realms.badge.master")}</span>
                 </span>
             @endif
         </div>
     </td>
-    <td class="px-4 text-left align-middle">
+    <td class="text-left">
         <span class="font-mono text-xs text-muted-foreground">${realm.name()}</span>
     </td>
-    <td class="px-4 text-left align-middle">
+    <td class="text-left whitespace-nowrap">
         @if(realm.enabled())
             <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
         @else
             <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
         @endif
     </td>
-    <td class="px-4 text-right align-middle text-sm text-muted-foreground tabular-nums">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
         ${AdminLayoutModel.formatTimestamp(realm.createdAt())}
     </td>
-    <td class="px-4 text-right align-middle">
+    <td class="text-right whitespace-nowrap">
         <div class="inline-flex items-center justify-end gap-2">
             @if(realm.isMaster())
                 <button type="button"
                         class="btn"
                         data-variant="ghost"
                         disabled
-                        title="${localizer.text("admin.realms.master.protected")}"
-                        aria-label="${localizer.text("admin.realms.master.protected")}">
+                        title="${localizer.text("admin.realms.master.protected")}">
                     ${localizer.localize("common.disable")}
                 </button>
             @else

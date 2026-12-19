@@ -18,8 +18,8 @@
     pageTitle = localizer.text("admin.keys.title"),
     content = @`
         <div class="space-y-6">
-            <div class="flex items-center justify-between gap-4">
-                <div>
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="space-y-1 min-w-0">
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.keys.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.keys.description", realm.name())}</p>
                 </div>
@@ -28,49 +28,53 @@
                       hx-post="/admin/realms/${realm.name()}/keys/rotate"
                       hx-target="#keys-section"
                       hx-swap="outerHTML"
-                      hx-confirm="${localizer.text("admin.keys.action.rotateConfirm", realm.name())}">
+                      hx-disabled-elt="find button[type='submit']"
+                      hx-confirm="${localizer.text("admin.keys.action.rotateConfirm", realm.name())}"
+                      class="shrink-0 self-start sm:self-auto">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                     <button type="submit" class="btn" data-variant="primary">
-                        @template.tag.icon(name = "refresh-cw")
+                        @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
                         <span>${localizer.localize("admin.keys.action.rotate")}</span>
                     </button>
                 </form>
             </div>
 
-            <section class="rounded-xl border border-border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.keys.endpoints.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.keys.endpoints.description")}</p>
                 </div>
-                <dl class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1">
+                <dl class="grid gap-4 lg:grid-cols-2">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.keys.endpoints.discovery")}</dt>
-                        <dd class="flex items-center gap-2">
+                        <dd class="flex items-center gap-1.5 min-w-0">
                             <span class="font-mono text-xs text-foreground break-all">${discoveryUrl}</span>
                             <button type="button"
                                     class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${discoveryUrl}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.keys.endpoints.discovery")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>
                     </div>
-                    <div class="space-y-1">
+                    <div class="space-y-1 min-w-0">
                         <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.keys.endpoints.jwks")}</dt>
-                        <dd class="flex items-center gap-2">
+                        <dd class="flex items-center gap-1.5 min-w-0">
                             <span class="font-mono text-xs text-foreground break-all">${jwksUrl}</span>
                             <button type="button"
                                     class="btn shrink-0"
                                     data-variant="ghost"
-                                    data-size="icon-sm"
+                                    data-size="icon-xs"
                                     data-copy-value="${jwksUrl}"
-                                    aria-label="${localizer.text("common.copy")}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.keys.endpoints.jwks")}"
                                     title="${localizer.text("common.copy")}"
-                                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                                    onclick="wardenCopy(this)">
                                 @template.tag.icon(name = "copy")
                             </button>
                         </dd>

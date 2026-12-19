@@ -16,11 +16,13 @@
       hx-post="/admin/realms/${realm.name()}/clients"
       hx-target="#create-client-form"
       hx-swap="outerHTML"
-      class="form space-y-4">
+      class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
     @if(errorMessage != null)
         <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
             <section>${errorMessage}</section>
         </div>
     @endif
@@ -32,13 +34,14 @@
                    name="clientId"
                    type="text"
                    value="${form.clientId()}"
-                   class="input h-9 w-full font-mono text-xs"
+                   class="input w-full font-mono text-xs"
                    placeholder="${localizer.text("admin.clients.field.clientIdPlaceholder")}"
+                   aria-describedby="client-id-help"
                    required
                    maxlength="128"
                    autocomplete="off"
                    autofocus>
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.clientIdHelp")}</p>
+            <p id="client-id-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.clientIdHelp")}</p>
         </div>
 
         <div class="space-y-2">
@@ -47,7 +50,7 @@
                    name="clientName"
                    type="text"
                    value="${form.clientName()}"
-                   class="input h-9 w-full"
+                   class="input w-full"
                    placeholder="${localizer.text("admin.clients.field.clientNamePlaceholder")}"
                    required
                    maxlength="255"
@@ -55,7 +58,7 @@
         </div>
     </div>
 
-    <div class="border-t border-border pt-4 space-y-4">
+    <div class="border-t pt-4 space-y-4">
         <div class="space-y-2">
             <label for="client-type" class="label">${localizer.localize("admin.clients.field.clientType")}</label>
             <select id="client-type"
@@ -76,6 +79,7 @@
             <div class="flex flex-col gap-2">
                 <label class="flex items-center gap-2 text-sm text-foreground">
                     <input type="checkbox"
+                           class="input shrink-0"
                            name="authenticationMethods"
                            value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC}"
                            checked="${form.hasAuthMethod(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC)}">
@@ -83,6 +87,7 @@
                 </label>
                 <label class="flex items-center gap-2 text-sm text-foreground">
                     <input type="checkbox"
+                           class="input shrink-0"
                            name="authenticationMethods"
                            value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST}"
                            checked="${form.hasAuthMethod(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST)}">
@@ -97,6 +102,7 @@
             <div class="flex flex-col gap-2">
                 <label class="flex items-center gap-2 text-sm text-foreground">
                     <input type="checkbox"
+                           class="input shrink-0"
                            name="grantTypes"
                            value="${OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE}"
                            checked="${form.hasGrantType(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE)}">
@@ -104,6 +110,7 @@
                 </label>
                 <label class="flex items-center gap-2 text-sm text-foreground">
                     <input type="checkbox"
+                           class="input shrink-0"
                            name="grantTypes"
                            value="${OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN}"
                            checked="${form.hasGrantType(OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN)}">
@@ -111,6 +118,7 @@
                 </label>
                 <label class="flex items-center gap-2 text-sm text-foreground">
                     <input type="checkbox"
+                           class="input shrink-0"
                            name="grantTypes"
                            value="${OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS}"
                            checked="${form.hasGrantType(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)}">
@@ -120,15 +128,16 @@
         </fieldset>
     </div>
 
-    <div class="border-t border-border pt-4 space-y-4">
+    <div class="border-t pt-4 space-y-4">
         <div class="space-y-2">
             <label for="client-redirect-uris" class="label">${localizer.localize("admin.clients.field.redirectUris")}</label>
             <textarea id="client-redirect-uris"
                       name="redirectUris"
                       rows="3"
                       class="textarea w-full font-mono text-xs"
+                      aria-describedby="client-redirect-uris-help"
                       placeholder="${localizer.text("admin.clients.field.redirectUrisPlaceholder")}">${form.redirectUrisText()}</textarea>
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.redirectUrisHelp")}</p>
+            <p id="client-redirect-uris-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.redirectUrisHelp")}</p>
         </div>
 
         <div class="space-y-2">
@@ -137,8 +146,9 @@
                       name="postLogoutRedirectUris"
                       rows="2"
                       class="textarea w-full font-mono text-xs"
+                      aria-describedby="client-post-logout-uris-help"
                       placeholder="${localizer.text("admin.clients.field.postLogoutRedirectUrisPlaceholder")}">${form.postLogoutRedirectUrisText()}</textarea>
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.postLogoutRedirectUrisHelp")}</p>
+            <p id="client-post-logout-uris-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.postLogoutRedirectUrisHelp")}</p>
         </div>
 
         <div class="space-y-2">
@@ -147,35 +157,36 @@
                    name="scopes"
                    type="text"
                    value="${form.scopesText()}"
-                   class="input h-9 w-full font-mono text-xs"
+                   class="input w-full font-mono text-xs"
+                   aria-describedby="client-scopes-help"
                    placeholder="${localizer.text("admin.clients.field.scopesPlaceholder")}"
                    autocomplete="off">
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.scopesHelp")}</p>
+            <p id="client-scopes-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.scopesHelp")}</p>
         </div>
     </div>
 
-    <div class="border-t border-border pt-4 space-y-4">
-        <fieldset class="space-y-2">
+    <div class="border-t pt-4 space-y-4">
+        <fieldset class="space-y-3">
             <legend class="label">${localizer.localize("admin.clients.field.security")}</legend>
-            <label class="flex items-start gap-2 text-sm text-foreground">
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
                 <input id="create-require-pkce"
                        type="checkbox"
+                       class="input shrink-0 mt-0.5"
                        name="requirePkce"
                        value="true"
-                       checked="${form.requirePkce()}"
-                       class="mt-0.5">
+                       checked="${form.requirePkce()}">
                 <span>
                     <span class="block font-medium">${localizer.localize("admin.clients.field.requirePkce")}</span>
                     <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.field.requirePkceHelp")}</span>
                 </span>
             </label>
-            <label class="flex items-start gap-2 text-sm text-foreground">
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
                 <input id="create-require-consent"
                        type="checkbox"
+                       class="input shrink-0 mt-0.5"
                        name="requireConsent"
                        value="true"
-                       checked="${form.requireConsent()}"
-                       class="mt-0.5">
+                       checked="${form.requireConsent()}">
                 <span>
                     <span class="block font-medium">${localizer.localize("admin.clients.field.requireConsent")}</span>
                     <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.field.requireConsentHelp")}</span>
@@ -191,7 +202,7 @@
                        type="number"
                        min="1"
                        value="${form.accessTokenTtlSeconds()}"
-                       class="input h-9 w-full tabular-nums"
+                       class="input w-full tabular-nums"
                        required>
             </div>
             <div class="space-y-2">
@@ -201,7 +212,7 @@
                        type="number"
                        min="1"
                        value="${form.refreshTokenTtlSeconds()}"
-                       class="input h-9 w-full tabular-nums"
+                       class="input w-full tabular-nums"
                        required>
             </div>
         </div>

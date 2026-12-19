@@ -13,11 +13,13 @@
       hx-post="/admin/realms"
       hx-target="#create-realm-form"
       hx-swap="outerHTML"
-      class="form space-y-4">
+      class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
     @if(errorMessage != null)
         <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
             <section>${errorMessage}</section>
         </div>
     @endif
@@ -28,14 +30,15 @@
                name="name"
                type="text"
                value="${name}"
-               class="input h-9 w-full font-mono text-xs"
+               class="input w-full font-mono text-xs"
                placeholder="${localizer.text("admin.realms.field.namePlaceholder")}"
+               aria-describedby="realm-name-help"
                required
                maxlength="64"
                pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                autocomplete="off"
                autofocus>
-        <p class="text-xs text-muted-foreground">${localizer.localize("admin.realms.field.nameHelp")}</p>
+        <p id="realm-name-help" class="text-xs text-muted-foreground">${localizer.localize("admin.realms.field.nameHelp")}</p>
     </div>
 
     <div class="space-y-2">
@@ -44,7 +47,7 @@
                name="displayName"
                type="text"
                value="${displayName}"
-               class="input h-9 w-full"
+               class="input w-full"
                placeholder="${localizer.text("admin.realms.field.displayNamePlaceholder")}"
                required
                autocomplete="off">

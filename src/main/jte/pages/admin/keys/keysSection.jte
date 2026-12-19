@@ -13,26 +13,44 @@
 <div id="keys-section" class="space-y-4">
     @if(statusMessage != null)
         <div role="status" class="alert">
+            @template.tag.icon(name = "check-circle")
+            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
             <section>${statusMessage}</section>
         </div>
     @endif
 
-    <div class="rounded-xl border border-border bg-card overflow-hidden">
-        @if(keys.isEmpty())
-            <div class="p-8 text-center text-sm text-muted-foreground">
-                ${localizer.localize("admin.keys.empty")}
-            </div>
-        @else
-            <div class="table-container">
+    @if(keys.isEmpty())
+        @template.components.empty_state(
+            iconName = "keys",
+            title = localizer.text("admin.keys.empty.title"),
+            description = localizer.text("admin.keys.empty.description"),
+            action = @`
+                <form method="post"
+                      action="/admin/realms/${realm.name()}/keys/rotate"
+                      hx-post="/admin/realms/${realm.name()}/keys/rotate"
+                      hx-target="#keys-section"
+                      hx-swap="outerHTML"
+                      hx-disabled-elt="find button[type='submit']">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                    <button type="submit" class="btn" data-variant="outline">
+                        @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.keys.action.generate")}</span>
+                    </button>
+                </form>
+            `
+        )
+    @else
+        <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="table-container" tabindex="0">
                 <table class="table">
                     <thead>
                         <tr>
-                            <th scope="col" class="px-4 text-left">${localizer.localize("admin.keys.table.kid")}</th>
-                            <th scope="col" class="px-4 text-left">${localizer.localize("admin.keys.table.algorithm")}</th>
-                            <th scope="col" class="px-4 text-left">${localizer.localize("admin.keys.table.status")}</th>
-                            <th scope="col" class="px-4 text-right">${localizer.localize("admin.keys.table.createdAt")}</th>
-                            <th scope="col" class="px-4 text-right">${localizer.localize("admin.keys.table.expiresAt")}</th>
-                            <th scope="col" class="px-4 text-right">${localizer.localize("admin.keys.table.actions")}</th>
+                            <th scope="col" class="text-left">${localizer.localize("admin.keys.table.kid")}</th>
+                            <th scope="col" class="text-left">${localizer.localize("admin.keys.table.algorithm")}</th>
+                            <th scope="col" class="text-left">${localizer.localize("admin.keys.table.status")}</th>
+                            <th scope="col" class="text-right">${localizer.localize("admin.keys.table.createdAt")}</th>
+                            <th scope="col" class="text-right">${localizer.localize("admin.keys.table.expiresAt")}</th>
+                            <th scope="col" class="text-right">${localizer.localize("admin.keys.table.actions")}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -47,6 +65,6 @@
                     </tbody>
                 </table>
             </div>
-        @endif
-    </div>
+        </div>
+    @endif
 </div>

@@ -15,17 +15,21 @@
       hx-post="/admin/realms/${realm.name()}"
       hx-target="#edit-realm-form"
       hx-swap="outerHTML"
-      class="form space-y-4">
+      class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
     @if(editErrorMessage != null)
         <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
             <section>${editErrorMessage}</section>
         </div>
     @endif
 
     @if(editStatusMessage != null)
         <div role="status" class="alert">
+            @template.tag.icon(name = "check-circle")
+            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
             <section>${editStatusMessage}</section>
         </div>
     @endif
@@ -36,13 +40,13 @@
                name="displayName"
                type="text"
                value="${displayName}"
-               class="input h-9 w-full"
+               class="input w-full"
                placeholder="${localizer.text("admin.realms.field.displayNamePlaceholder")}"
                required
                autocomplete="off">
     </div>
 
-    <div class="flex items-center justify-end">
+    <div class="flex items-center justify-end pt-2">
         <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
     </div>
 </form>

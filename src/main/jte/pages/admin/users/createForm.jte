@@ -18,11 +18,13 @@
       hx-post="/admin/realms/${realm.name()}/users"
       hx-target="#create-user-form"
       hx-swap="outerHTML"
-      class="form space-y-4">
+      class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
     @if(errorMessage != null)
         <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
             <section>${errorMessage}</section>
         </div>
     @endif
@@ -33,13 +35,14 @@
                name="username"
                type="text"
                value="${username}"
-               class="input h-9 w-full font-mono text-xs"
+               class="input w-full font-mono text-xs"
                placeholder="${localizer.text("admin.users.field.usernamePlaceholder")}"
+               aria-describedby="user-username-help"
                required
                maxlength="64"
                autocomplete="off"
                autofocus>
-        <p class="text-xs text-muted-foreground">${localizer.localize("admin.users.field.usernameHelp")}</p>
+        <p id="user-username-help" class="text-xs text-muted-foreground">${localizer.localize("admin.users.field.usernameHelp")}</p>
     </div>
 
     <div class="space-y-2">
@@ -48,7 +51,7 @@
                name="email"
                type="email"
                value="${email}"
-               class="input h-9 w-full"
+               class="input w-full"
                placeholder="${localizer.text("admin.users.field.emailPlaceholder")}"
                maxlength="254"
                autocomplete="off">
@@ -61,7 +64,7 @@
                    name="firstName"
                    type="text"
                    value="${firstName}"
-                   class="input h-9 w-full"
+                   class="input w-full"
                    placeholder="${localizer.text("admin.users.field.firstNamePlaceholder")}"
                    autocomplete="off">
         </div>
@@ -71,24 +74,25 @@
                    name="lastName"
                    type="text"
                    value="${lastName}"
-                   class="input h-9 w-full"
+                   class="input w-full"
                    placeholder="${localizer.text("admin.users.field.lastNamePlaceholder")}"
                    autocomplete="off">
         </div>
     </div>
 
-    <div class="border-t border-border pt-4 space-y-4">
+    <div class="border-t pt-4 space-y-4">
         <div class="space-y-2">
             <label for="user-password" class="label">${localizer.localize("admin.users.field.initialPassword")}</label>
             <input id="user-password"
                    name="password"
                    type="password"
                    value=""
-                   class="input h-9 w-full"
+                   class="input w-full"
                    placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
+                   aria-describedby="user-password-help"
                    maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                    autocomplete="new-password">
-            <p class="text-xs text-muted-foreground">
+            <p id="user-password-help" class="text-xs text-muted-foreground">
                 ${localizer.localize("admin.users.field.initialPasswordHelp", CredentialService.MIN_PASSWORD_LENGTH, CredentialService.MAX_PASSWORD_LENGTH)}
             </p>
         </div>
@@ -99,7 +103,7 @@
                    name="confirmPassword"
                    type="password"
                    value=""
-                   class="input h-9 w-full"
+                   class="input w-full"
                    placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
                    maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                    autocomplete="new-password">

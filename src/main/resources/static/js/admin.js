@@ -1,0 +1,68 @@
+function wardenCopy(btn) {
+    const value = btn?.dataset?.copyValue;
+    if (!value || !navigator.clipboard) return;
+    navigator.clipboard.writeText(value).then(() => {
+        const live = document.getElementById('warden-live-region');
+        const copiedLabel = btn.dataset.copiedLabel || 'Copied';
+        const origTitle = btn.dataset.origTitle ?? btn.getAttribute('title') ?? '';
+        btn.dataset.origTitle = origTitle;
+        btn.setAttribute('title', copiedLabel);
+        btn.dataset.copied = 'true';
+        if (live) live.textContent = copiedLabel;
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(() => {
+            btn.setAttribute('title', btn.dataset.origTitle || '');
+            delete btn.dataset.copied;
+        }, 1500);
+    });
+}
+
+document.addEventListener('htmx:afterSwap', function () {
+    if (window.basecoat && typeof window.basecoat.initAll === 'function') {
+        window.basecoat.initAll();
+    }
+});
+
+document.addEventListener('change', function (e) {
+    const select = e.target?.closest?.('[data-realm-selector]');
+    if (!select) return;
+    const form = select.closest('form');
+    if (!form) return;
+    if (typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+    } else {
+        form.submit();
+    }
+});
+
+document.addEventListener('htmx:confirm', function (e) {
+    if (!e.detail || !e.detail.question) return;
+    e.preventDefault();
+    const dialog = document.getElementById('warden-confirm-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+        e.detail.issueRequest(true);
+        return;
+    }
+    const desc = document.getElementById('warden-confirm-dialog-description');
+    if (desc) desc.textContent = e.detail.question;
+    const confirmBtn = dialog.querySelector('[data-confirm-ok]');
+    const cancelBtn = dialog.querySelector('[data-confirm-cancel]');
+    const cleanup = () => {
+        confirmBtn?.removeEventListener('click', onConfirm);
+        cancelBtn?.removeEventListener('click', onCancel);
+        dialog.removeEventListener('cancel', onCancel);
+    };
+    const onConfirm = () => {
+        cleanup();
+        dialog.close();
+        e.detail.issueRequest(true);
+    };
+    const onCancel = () => {
+        cleanup();
+        dialog.close();
+    };
+    confirmBtn?.addEventListener('click', onConfirm);
+    cancelBtn?.addEventListener('click', onCancel);
+    dialog.addEventListener('cancel', onCancel);
+    dialog.showModal();
+});

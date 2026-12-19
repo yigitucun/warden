@@ -9,25 +9,26 @@
 @param AdminKeyView key
 
 <tr id="key-row-${key.id().toString()}">
-    <td class="px-4 text-left align-middle">
-        <div class="flex items-center gap-2">
-            <span class="font-mono text-xs text-foreground">${key.kid()}</span>
+    <td class="text-left">
+        <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-mono text-xs text-foreground max-w-[18rem] truncate">${key.kid()}</span>
             <button type="button"
                     class="btn shrink-0"
                     data-variant="ghost"
-                    data-size="icon-sm"
+                    data-size="icon-xs"
                     data-copy-value="${key.kid()}"
-                    aria-label="${localizer.text("common.copy")}"
+                    data-copied-label="${localizer.text("common.copied")}"
+                    aria-label="${localizer.text("common.copy")} ${localizer.text("admin.keys.table.kid")}"
                     title="${localizer.text("common.copy")}"
-                    onclick="navigator.clipboard?.writeText(this.dataset.copyValue)">
+                    onclick="wardenCopy(this)">
                 @template.tag.icon(name = "copy")
             </button>
         </div>
     </td>
-    <td class="px-4 text-left align-middle">
+    <td class="text-left whitespace-nowrap">
         <span class="font-mono text-xs text-muted-foreground">${key.algorithm()}</span>
     </td>
-    <td class="px-4 text-left align-middle">
+    <td class="text-left whitespace-nowrap">
         @if(key.active())
             <span class="badge" data-variant="outline">${localizer.localize("admin.keys.status.active")}</span>
         @elseif(key.revoked())
@@ -36,13 +37,13 @@
             <span class="badge" data-variant="secondary">${localizer.localize("admin.keys.status.passive")}</span>
         @endif
     </td>
-    <td class="px-4 text-right align-middle text-sm text-muted-foreground tabular-nums">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
         ${AdminLayoutModel.formatTimestamp(key.createdAt())}
     </td>
-    <td class="px-4 text-right align-middle text-sm text-muted-foreground tabular-nums">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
         ${AdminLayoutModel.formatTimestamp(key.endedAt())}
     </td>
-    <td class="px-4 text-right align-middle">
+    <td class="text-right whitespace-nowrap">
         <div class="inline-flex items-center justify-end gap-2">
             @if(!key.revoked())
                 <form method="post"
@@ -50,16 +51,17 @@
                       hx-post="/admin/realms/${realm.name()}/keys/${key.id().toString()}/revoke"
                       hx-target="#keys-section"
                       hx-swap="outerHTML"
+                      hx-disabled-elt="find button[type='submit']"
                       hx-confirm="${localizer.text("admin.keys.action.revokeConfirm", key.kid())}"
                       class="inline">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                     <button type="submit" class="btn" data-variant="ghost">
-                        @template.tag.icon(name = "ban")
+                        @template.tag.icon(name = "ban", dataIcon = "inline-start")
                         <span>${localizer.localize("admin.keys.action.revoke")}</span>
                     </button>
                 </form>
             @else
-                <span class="text-xs text-muted-foreground">-</span>
+                <span class="inline-flex h-8 items-center text-xs text-muted-foreground">—</span>
             @endif
         </div>
     </td>
