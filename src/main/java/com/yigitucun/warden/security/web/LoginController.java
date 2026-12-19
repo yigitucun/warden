@@ -15,6 +15,8 @@ public class LoginController {
 	public String login(
 			@RequestParam(name = "error", required = false) String error,
 			@RequestParam(name = "logout", required = false) String logout,
+			@RequestParam(name = "registered", required = false) String registered,
+			@RequestParam(name = "reset", required = false) String reset,
 			CsrfToken csrfToken,
 			Model model
 	) {
@@ -25,6 +27,11 @@ public class LoginController {
 		model.addAttribute("csrfToken", csrfToken.getToken());
 		model.addAttribute("hasError", error != null);
 		model.addAttribute("loggedOut", logout != null);
+		model.addAttribute("registered", registered != null);
+		model.addAttribute("registeredVerifyRequired", "verify".equals(registered));
+		model.addAttribute("passwordReset", reset != null);
+		model.addAttribute("registrationEnabled", realm.registrationEnabled());
+		model.addAttribute("passwordResetEnabled", realm.passwordResetEnabled());
 		return "pages/login";
 	}
 

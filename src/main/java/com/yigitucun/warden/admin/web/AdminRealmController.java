@@ -138,6 +138,9 @@ public class AdminRealmController {
 		if (!model.containsAttribute("policyStatusMessage")) {
 			model.addAttribute("policyStatusMessage", null);
 		}
+		if (!model.containsAttribute("selfServiceStatusMessage")) {
+			model.addAttribute("selfServiceStatusMessage", null);
+		}
 		if (!model.containsAttribute("statusErrorMessage")) {
 			model.addAttribute("statusErrorMessage", null);
 		}
@@ -259,6 +262,47 @@ public class AdminRealmController {
 			populateDetailModel(model, layout, realm, realm.displayName(), null, null, errorMessage, null, null, null, null);
 			return "pages/admin/realms/detail";
 		}
+	}
+
+	@PostMapping("/{name}/self-service")
+	public String updateSelfService(
+			@PathVariable("name") String name,
+			@RequestParam(name = "registrationEnabled", defaultValue = "false") boolean registrationEnabled,
+			@RequestParam(name = "emailVerificationRequired", defaultValue = "false") boolean emailVerificationRequired,
+			@RequestParam(name = "passwordResetEnabled", defaultValue = "false") boolean passwordResetEnabled,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		Realm updated = this.realmService.updateSelfServiceSettings(
+				realm.id(),
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled
+		);
+		this.auditLogService.recordForActor(
+				updated.id(),
+				authentication,
+				AuditAction.REALM_UPDATED,
+				"REALM",
+				updated.id().toString(),
+				request,
+				"self-service"
+		);
+		String statusMessage = this.localizer.text("admin.realms.status.selfServiceUpdated");
+		if (isHtmxRequest(hxRequest)) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", updated);
+			model.addAttribute("selfServiceStatusMessage", statusMessage);
+			return "pages/admin/realms/selfServiceForm";
+		}
+		redirectAttributes.addFlashAttribute("selfServiceStatusMessage", statusMessage);
+		return "redirect:/admin/realms/" + updated.name();
 	}
 
 	@PostMapping("/{name}/status")
@@ -446,6 +490,7 @@ public class AdminRealmController {
 		model.addAttribute("editStatusMessage", editStatusMessage);
 		model.addAttribute("policyErrorMessage", policyErrorMessage);
 		model.addAttribute("policyStatusMessage", policyStatusMessage);
+		model.addAttribute("selfServiceStatusMessage", null);
 		model.addAttribute("statusErrorMessage", statusErrorMessage);
 		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);

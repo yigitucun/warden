@@ -21,6 +21,9 @@ public record Realm(
 		boolean bruteForceEnabled,
 		int maxLoginFailures,
 		int lockoutDurationSeconds,
+		boolean registrationEnabled,
+		boolean emailVerificationRequired,
+		boolean passwordResetEnabled,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -39,6 +42,10 @@ public record Realm(
 	public static final int DEFAULT_LOCKOUT_DURATION_SECONDS = 900;
 	public static final int MIN_LOCKOUT_DURATION_SECONDS = 60;
 	public static final int MAX_LOCKOUT_DURATION_SECONDS = 86400;
+
+	public static final boolean DEFAULT_REGISTRATION_ENABLED = false;
+	public static final boolean DEFAULT_EMAIL_VERIFICATION_REQUIRED = false;
+	public static final boolean DEFAULT_PASSWORD_RESET_ENABLED = true;
 
 	@PersistenceCreator
 	public Realm {
@@ -65,6 +72,46 @@ public record Realm(
 				DEFAULT_BRUTE_FORCE_ENABLED,
 				DEFAULT_MAX_LOGIN_FAILURES,
 				DEFAULT_LOCKOUT_DURATION_SECONDS,
+				DEFAULT_REGISTRATION_ENABLED,
+				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
+				DEFAULT_PASSWORD_RESET_ENABLED,
+				createdAt,
+				updatedAt
+		);
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				DEFAULT_REGISTRATION_ENABLED,
+				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
+				DEFAULT_PASSWORD_RESET_ENABLED,
 				createdAt,
 				updatedAt
 		);
@@ -92,6 +139,9 @@ public record Realm(
 				this.bruteForceEnabled,
 				this.maxLoginFailures,
 				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
 				this.createdAt,
 				now
 		);
@@ -111,6 +161,9 @@ public record Realm(
 				this.bruteForceEnabled,
 				this.maxLoginFailures,
 				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
 				this.createdAt,
 				now
 		);
@@ -140,6 +193,36 @@ public record Realm(
 				bruteForceEnabled,
 				maxLoginFailures,
 				lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withSelfServiceSettings(
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			Instant now
+	) {
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
 				this.createdAt,
 				now
 		);

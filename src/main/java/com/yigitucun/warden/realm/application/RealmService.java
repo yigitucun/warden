@@ -101,6 +101,22 @@ public class RealmService {
 	}
 
 	@Transactional
+	public Realm updateSelfServiceSettings(
+			UUID id,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled
+	) {
+		Realm existing = getById(id);
+		return realmRepository.save(existing.withSelfServiceSettings(
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				Instant.now(clock)
+		));
+	}
+
+	@Transactional
 	public Realm setEnabled(UUID id, boolean enabled) {
 		Realm existing = getById(id);
 		if (!enabled && existing.isMaster()) {

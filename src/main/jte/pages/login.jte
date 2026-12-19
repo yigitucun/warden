@@ -7,6 +7,11 @@
 @param String csrfToken
 @param boolean hasError = false
 @param boolean loggedOut = false
+@param boolean registered = false
+@param boolean registeredVerifyRequired = false
+@param boolean passwordReset = false
+@param boolean registrationEnabled = false
+@param boolean passwordResetEnabled = false
 
 @template.layout.main(title = localizer.text("login.pageTitle", realmDisplayName), content = @`
 <main class="min-h-screen bg-muted/40 flex flex-col items-center justify-center px-4 py-12">
@@ -39,6 +44,26 @@
                     <section>${localizer.localize("login.status.loggedOut")}</section>
                 </div>
             @endif
+            @if(registered)
+                <div role="status" class="alert">
+                    @template.tag.icon(name = "check-circle")
+                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
+                    <section>
+                        @if(registeredVerifyRequired)
+                            ${localizer.localize("login.status.registeredVerify")}
+                        @else
+                            ${localizer.localize("login.status.registered")}
+                        @endif
+                    </section>
+                </div>
+            @endif
+            @if(passwordReset)
+                <div role="status" class="alert">
+                    @template.tag.icon(name = "check-circle")
+                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
+                    <section>${localizer.localize("login.status.passwordReset")}</section>
+                </div>
+            @endif
 
             <form method="post" action="/realms/${realmName}/login" class="space-y-4">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
@@ -54,7 +79,15 @@
                            autofocus>
                 </div>
                 <div class="space-y-2">
-                    <label for="password" class="label">${localizer.localize("login.field.password")}</label>
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="password" class="label">${localizer.localize("login.field.password")}</label>
+                        @if(passwordResetEnabled)
+                            <a href="/realms/${realmName}/forgot-password"
+                               class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                                ${localizer.localize("login.action.forgotPassword")}
+                            </a>
+                        @endif
+                    </div>
                     <input id="password"
                            name="password"
                            type="password"
@@ -67,6 +100,16 @@
                     ${localizer.localize("login.action.signIn")}
                 </button>
             </form>
+
+            @if(registrationEnabled)
+                <div class="border-t pt-4 text-center text-sm text-muted-foreground">
+                    <span>${localizer.localize("login.prompt.noAccount")}</span>
+                    <a href="/realms/${realmName}/register"
+                       class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                        ${localizer.localize("login.action.createAccount")}
+                    </a>
+                </div>
+            @endif
         </div>
     </div>
 </main>

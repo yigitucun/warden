@@ -46,7 +46,13 @@ public class SecurityConfiguration {
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
-						.requestMatchers("/realms/{realm}/login").permitAll()
+						.requestMatchers(
+								"/realms/{realm}/login",
+								"/realms/{realm}/register",
+								"/realms/{realm}/verify-email",
+								"/realms/{realm}/forgot-password",
+								"/realms/{realm}/reset-password"
+						).permitAll()
 						.requestMatchers("/admin", "/admin/**").access((authenticationSupplier, context) ->
 								new AuthorizationDecision(isMasterAdmin(authenticationSupplier.get(), realmService))
 						)

@@ -110,6 +110,8 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
+		jdbcClient.sql("DELETE FROM user_roles").update();
+		jdbcClient.sql("DELETE FROM roles").update();
 		for (Realm realm : realmService.findAll()) {
 			if (!realm.isMaster()) {
 				clientService.findAllByRealm(realm.id()).forEach(client -> clientService.delete(realm.id(), client.id()));
@@ -120,6 +122,10 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 				realmService.delete(realm.id());
 			}
 		}
+		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
+			credentialService.deleteAllForUser(masterRealm.id(), user.id());
+			userService.delete(masterRealm.id(), user.id());
+		});
 	}
 
 	@Test

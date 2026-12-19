@@ -57,6 +57,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 				.orElseThrow(() -> new UsernameNotFoundException("Password credential not found"));
 
 		List<String> roles = roleService.findRoleNamesByUser(realm.id(), user.id());
+		boolean enabled = user.enabled() && (!realm.emailVerificationRequired() || user.emailVerified());
 		boolean accountNonLocked = !realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock));
 
 		return new WardenUserDetails(
@@ -64,7 +65,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 				user.id(),
 				user.username(),
 				passwordHash,
-				user.enabled(),
+				enabled,
 				accountNonLocked,
 				roles
 		);

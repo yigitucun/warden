@@ -109,19 +109,17 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 		jdbcClient.sql("DELETE FROM realm_smtp_settings").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
+		jdbcClient.sql("DELETE FROM user_roles").update();
+		jdbcClient.sql("DELETE FROM roles").update();
 		for (Realm realm : realmService.findAll()) {
 			if (!realm.isMaster()) {
 				realmService.delete(realm.id());
 			}
 		}
-		if (createdAdminUser && adminUser != null) {
-			credentialService.deleteAllForUser(masterRealm.id(), adminUser.id());
-			userService.delete(masterRealm.id(), adminUser.id());
-		}
-		if (createdMasterRealm && masterRealm != null) {
-			jdbcClient.sql("DELETE FROM roles WHERE realm_id = :realmId").param("realmId", masterRealm.id()).update();
-			jdbcClient.sql("DELETE FROM realms WHERE id = :id").param("id", masterRealm.id()).update();
-		}
+		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
+			credentialService.deleteAllForUser(masterRealm.id(), user.id());
+			userService.delete(masterRealm.id(), user.id());
+		});
 	}
 
 	@Test

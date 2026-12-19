@@ -1,0 +1,103 @@
+@import com.yigitucun.warden.credential.application.CredentialService
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param Realm realm
+@param String realmName
+@param String realmDisplayName
+@param String csrfParameterName
+@param String csrfToken
+@param String token = ""
+@param boolean tokenValid = false
+@param String errorMessage = null
+
+@template.layout.main(title = localizer.text("resetPassword.pageTitle", realmDisplayName), content = @`
+<main class="min-h-screen bg-muted/40 flex flex-col items-center justify-center px-4 py-12">
+    <div class="w-full max-w-sm space-y-6">
+        <div class="flex items-center justify-center gap-2 text-foreground">
+            @template.tag.icon(name = "logo", className = "size-5 shrink-0")
+            <span class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
+        </div>
+
+        <div class="bg-card border rounded-xl p-6 space-y-6">
+            <div class="space-y-1">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">${realmDisplayName}</h1>
+                    <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
+                </div>
+                <p class="text-sm text-muted-foreground">${localizer.localize("resetPassword.subtitle")}</p>
+            </div>
+
+            @if(!tokenValid)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("resetPassword.error.invalidTokenTitle")}</h2>
+                    <section>${localizer.localize("resetPassword.error.invalidTokenDescription")}</section>
+                </div>
+
+                <a href="/realms/${realmName}/forgot-password" class="btn w-full" data-variant="outline" data-size="default">
+                    ${localizer.localize("resetPassword.action.requestNewLink")}
+                </a>
+            @else
+                @if(errorMessage != null)
+                    <div role="alert" class="alert" data-variant="destructive">
+                        @template.tag.icon(name = "alert-circle")
+                        <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                        <section>${errorMessage}</section>
+                    </div>
+                @endif
+
+                <form method="post" action="/realms/${realmName}/reset-password" class="space-y-4">
+                    <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                    <input type="hidden" name="token" value="${token}">
+
+                    <div class="space-y-2">
+                        <label for="reset-new-password" class="label">${localizer.localize("admin.users.field.newPassword")}</label>
+                        <input id="reset-new-password"
+                               name="password"
+                               type="password"
+                               value=""
+                               class="input w-full"
+                               placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
+                               aria-describedby="reset-new-password-help"
+                               required
+                               minlength="${realm.passwordMinLength()}"
+                               maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
+                               autocomplete="new-password"
+                               autofocus>
+                        <p id="reset-new-password-help" class="text-xs text-muted-foreground">
+                            ${localizer.localize("admin.users.field.newPasswordHelp", realm.passwordMinLength(), CredentialService.MAX_PASSWORD_LENGTH)}
+                        </p>
+                    </div>
+
+                    <div class="space-y-2">
+                        <label for="reset-confirm-password" class="label">${localizer.localize("admin.users.field.confirmPassword")}</label>
+                        <input id="reset-confirm-password"
+                               name="confirmPassword"
+                               type="password"
+                               value=""
+                               class="input w-full"
+                               placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
+                               required
+                               minlength="${realm.passwordMinLength()}"
+                               maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
+                               autocomplete="new-password">
+                    </div>
+
+                    <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
+                        ${localizer.localize("resetPassword.action.submit")}
+                    </button>
+                </form>
+            @endif
+
+            <div class="border-t pt-4 text-center">
+                <a href="/realms/${realmName}/login"
+                   class="text-sm font-medium text-foreground underline-offset-4 hover:underline">
+                    ${localizer.localize("forgotPassword.action.backToLogin")}
+                </a>
+            </div>
+        </div>
+    </div>
+</main>
+`)
