@@ -66,6 +66,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/email"
+                           aria-current="${"email".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "mail")
+                            <span>${localizer.localize("admin.nav.email")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/sessions"
                            aria-current="${"sessions".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "monitor")
