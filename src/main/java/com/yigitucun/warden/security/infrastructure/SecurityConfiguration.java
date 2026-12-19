@@ -56,6 +56,10 @@ public class SecurityConfiguration {
 						.requestMatchers("/admin", "/admin/**").access((authenticationSupplier, context) ->
 								new AuthorizationDecision(isMasterAdmin(authenticationSupplier.get(), realmService))
 						)
+						.requestMatchers("/realms/{realm}/account", "/realms/{realm}/account/**")
+						.access((authenticationSupplier, context) ->
+								new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
+						)
 						.anyRequest().authenticated()
 				)
 				.formLogin(form -> form
@@ -142,6 +146,18 @@ public class SecurityConfiguration {
 		}
 		return realmService.findByName(Realm.MASTER_NAME)
 				.map(master -> master.id().equals(userDetails.getRealmId()))
+				.orElse(false);
+	}
+
+	private static boolean matchesCurrentRealm(Authentication authentication) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return false;
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return false;
+		}
+		return RealmContext.currentOptional()
+				.map(realm -> realm.id().equals(userDetails.getRealmId()))
 				.orElse(false);
 	}
 

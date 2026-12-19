@@ -150,6 +150,26 @@ public class UserSessionService {
 		return activeSessions.size();
 	}
 
+	@Transactional
+	public int revokeOtherUserSessions(UUID realmId, UUID userId, String keepSessionId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User user = this.userService.getById(realmId, userId);
+		Instant now = now();
+
+		List<UserSession> activeSessions = this.userSessionRepository
+				.findAllByRealmIdAndUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId, user.id());
+		int revokedCount = 0;
+		for (UserSession session : activeSessions) {
+			if (keepSessionId != null && keepSessionId.equals(session.sessionId())) {
+				continue;
+			}
+			this.userSessionRepository.save(session.withRevoked(now));
+			revokedCount++;
+		}
+		return revokedCount;
+	}
+
 	private Instant now() {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
 	}

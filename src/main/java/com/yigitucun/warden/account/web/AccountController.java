@@ -1,0 +1,509 @@
+package com.yigitucun.warden.account.web;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.email.application.EmailDeliveryException;
+import com.yigitucun.warden.email.application.EmailSender;
+import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.session.application.UserSessionNotFoundException;
+import com.yigitucun.warden.session.application.UserSessionService;
+import com.yigitucun.warden.session.domain.UserSession;
+import com.yigitucun.warden.token.application.ActionTokenService;
+import com.yigitucun.warden.token.application.IssuedActionToken;
+import com.yigitucun.warden.token.domain.ActionTokenType;
+import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriComponentsBuilder;
+
+@Controller
+@RequestMapping("/realms/{realm}/account")
+public class AccountController {
+
+	private static final Logger log = LoggerFactory.getLogger(AccountController.class);
+	private static final String HX_REQUEST_HEADER = "HX-Request";
+
+	private final UserService userService;
+	private final CredentialService credentialService;
+	private final UserSessionService userSessionService;
+	private final ActionTokenService actionTokenService;
+	private final RealmSmtpService realmSmtpService;
+	private final EmailSender emailSender;
+	private final AuditLogService auditLogService;
+	private final WardenLocalizer localizer;
+
+	public AccountController(
+			UserService userService,
+			CredentialService credentialService,
+			UserSessionService userSessionService,
+			ActionTokenService actionTokenService,
+			RealmSmtpService realmSmtpService,
+			EmailSender emailSender,
+			AuditLogService auditLogService,
+			WardenLocalizer localizer
+	) {
+		this.userService = userService;
+		this.credentialService = credentialService;
+		this.userSessionService = userSessionService;
+		this.actionTokenService = actionTokenService;
+		this.realmSmtpService = realmSmtpService;
+		this.emailSender = emailSender;
+		this.auditLogService = auditLogService;
+		this.localizer = localizer;
+	}
+
+	@GetMapping
+	public String profile(Authentication authentication, CsrfToken csrfToken, Model model) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		populateCommon(model, realm, user, "profile", csrfToken);
+		model.addAttribute("email", emptyIfNull(user.email()));
+		model.addAttribute("firstName", emptyIfNull(user.firstName()));
+		model.addAttribute("lastName", emptyIfNull(user.lastName()));
+		if (!model.containsAttribute("profileErrorMessage")) {
+			model.addAttribute("profileErrorMessage", null);
+		}
+		if (!model.containsAttribute("profileStatusMessage")) {
+			model.addAttribute("profileStatusMessage", null);
+		}
+		return "pages/account/profile";
+	}
+
+	@PostMapping("/profile")
+	public String updateProfile(
+			@RequestParam(name = "email", defaultValue = "") String email,
+			@RequestParam(name = "firstName", defaultValue = "") String firstName,
+			@RequestParam(name = "lastName", defaultValue = "") String lastName,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User existing = this.userService.getById(realm.id(), principal.getUserId());
+
+		String trimmedEmail = email.trim();
+		String normalizedEmail = trimmedEmail.isEmpty() ? null : trimmedEmail.toLowerCase(Locale.ROOT);
+		String trimmedFirstName = firstName.trim();
+		String trimmedLastName = lastName.trim();
+		boolean emailChanged = !Objects.equals(existing.email(), normalizedEmail);
+
+		try {
+			User updated = this.userService.updateProfile(
+					realm.id(), existing.id(), trimmedEmail, trimmedFirstName, trimmedLastName);
+
+			boolean sendVerification = emailChanged && realm.emailVerificationRequired() && updated.email() != null;
+			if (sendVerification) {
+				IssuedActionToken issued = this.actionTokenService.issueToken(
+						realm.id(), updated.id(), ActionTokenType.EMAIL_VERIFICATION);
+				String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+				sendVerificationEmailIfEnabled(realm, updated, issued.rawToken(), baseUrl);
+			}
+
+			this.auditLogService.record(
+					realm.id(),
+					updated.id(),
+					updated.username(),
+					AuditAction.USER_PROFILE_UPDATED,
+					"USER",
+					updated.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					emailChanged ? "email-updated" : null
+			);
+
+			String statusMessage = this.localizer.text(
+					sendVerification ? "account.profile.status.updatedVerify" : "account.profile.status.updated"
+			);
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, updated, "profile", csrfToken);
+				model.addAttribute("email", emptyIfNull(updated.email()));
+				model.addAttribute("firstName", emptyIfNull(updated.firstName()));
+				model.addAttribute("lastName", emptyIfNull(updated.lastName()));
+				model.addAttribute("profileErrorMessage", null);
+				model.addAttribute("profileStatusMessage", statusMessage);
+				return "pages/account/profileForm";
+			}
+			redirectAttributes.addFlashAttribute("profileStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account";
+		}
+		catch (UserAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("account.profile.error.emailAlreadyExists");
+			return renderProfileError(realm, existing, trimmedEmail, trimmedFirstName, trimmedLastName,
+					errorMessage, hxRequest, csrfToken, model);
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("account.profile.error.emailInvalid");
+			return renderProfileError(realm, existing, trimmedEmail, trimmedFirstName, trimmedLastName,
+					errorMessage, hxRequest, csrfToken, model);
+		}
+	}
+
+	@GetMapping("/security")
+	public String security(Authentication authentication, CsrfToken csrfToken, Model model) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		populateCommon(model, realm, user, "security", csrfToken);
+		if (!model.containsAttribute("passwordErrorMessage")) {
+			model.addAttribute("passwordErrorMessage", null);
+		}
+		if (!model.containsAttribute("passwordStatusMessage")) {
+			model.addAttribute("passwordStatusMessage", null);
+		}
+		return "pages/account/security";
+	}
+
+	@PostMapping("/password")
+	public String changePassword(
+			@RequestParam(name = "currentPassword", defaultValue = "") String currentPassword,
+			@RequestParam(name = "newPassword", defaultValue = "") String newPassword,
+			@RequestParam(name = "confirmPassword", defaultValue = "") String confirmPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		if (currentPassword.isEmpty()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, user,
+					this.localizer.text("account.security.error.currentPasswordRequired"), hxRequest, csrfToken, model);
+		}
+		if (!this.credentialService.verifyPassword(realm.id(), user.id(), currentPassword)) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, user,
+					this.localizer.text("account.security.error.currentPasswordInvalid"), hxRequest, csrfToken, model);
+		}
+		String validationError = validateNewPassword(realm, newPassword, confirmPassword);
+		if (validationError != null) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, user, validationError, hxRequest, csrfToken, model);
+		}
+
+		try {
+			this.credentialService.setPassword(realm.id(), user.id(), newPassword);
+			HttpSession session = request.getSession(false);
+			this.userSessionService.revokeOtherUserSessions(
+					realm.id(), user.id(), session != null ? session.getId() : null);
+
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.USER_PASSWORD_CHANGED,
+					"USER",
+					user.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					null
+			);
+
+			String statusMessage = this.localizer.text("account.security.status.passwordChanged");
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, user, "security", csrfToken);
+				model.addAttribute("passwordErrorMessage", null);
+				model.addAttribute("passwordStatusMessage", statusMessage);
+				return "pages/account/passwordForm";
+			}
+			redirectAttributes.addFlashAttribute("passwordStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account/security";
+		}
+		catch (PasswordPolicyViolationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, user, resolvePasswordPolicyError(ex), hxRequest, csrfToken, model);
+		}
+	}
+
+	@GetMapping("/sessions")
+	public String sessions(
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+		HttpSession httpSession = request.getSession(false);
+
+		populateCommon(model, realm, user, "sessions", csrfToken);
+		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+		model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+		if (!model.containsAttribute("sessionsStatusMessage")) {
+			model.addAttribute("sessionsStatusMessage", null);
+		}
+		return "pages/account/sessions";
+	}
+
+	@PostMapping("/sessions/{sessionId}/revoke")
+	public String revokeSession(
+			@PathVariable("sessionId") UUID sessionId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		List<UserSession> ownActive = this.userSessionService.findActiveByUser(realm.id(), user.id());
+		boolean ownedByUser = ownActive.stream().anyMatch(s -> s.id().equals(sessionId));
+		if (!ownedByUser) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found: " + sessionId);
+		}
+
+		try {
+			UserSession revoked = this.userSessionService.revokeSession(realm.id(), sessionId);
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.SESSION_REVOKED,
+					"SESSION",
+					revoked.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					user.username()
+			);
+			String statusMessage = this.localizer.text("account.sessions.status.revokedOne");
+			if (isHtmxRequest(hxRequest)) {
+				HttpSession httpSession = request.getSession(false);
+				populateCommon(model, realm, user, "sessions", csrfToken);
+				model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+				model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+				model.addAttribute("sessionsStatusMessage", statusMessage);
+				return "pages/account/sessionsSection";
+			}
+			redirectAttributes.addFlashAttribute("sessionsStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account/sessions";
+		}
+		catch (UserSessionNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found: " + sessionId, ex);
+		}
+	}
+
+	@PostMapping("/sessions/revoke-others")
+	public String revokeOtherSessions(
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+		HttpSession httpSession = request.getSession(false);
+		String currentSessionId = httpSession != null ? httpSession.getId() : null;
+
+		this.userSessionService.revokeOtherUserSessions(realm.id(), user.id(), currentSessionId);
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.USER_SESSIONS_REVOKED,
+				"USER",
+				user.id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"other-sessions"
+		);
+
+		String statusMessage = this.localizer.text("account.sessions.status.revokedOthers");
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "sessions", csrfToken);
+			model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+			model.addAttribute("currentSessionId", currentSessionId != null ? currentSessionId : "");
+			model.addAttribute("sessionsStatusMessage", statusMessage);
+			return "pages/account/sessionsSection";
+		}
+		redirectAttributes.addFlashAttribute("sessionsStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account/sessions";
+	}
+
+	private String renderProfileError(
+			Realm realm,
+			User user,
+			String email,
+			String firstName,
+			String lastName,
+			String errorMessage,
+			String hxRequest,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		populateCommon(model, realm, user, "profile", csrfToken);
+		model.addAttribute("email", email);
+		model.addAttribute("firstName", firstName);
+		model.addAttribute("lastName", lastName);
+		model.addAttribute("profileErrorMessage", errorMessage);
+		model.addAttribute("profileStatusMessage", null);
+		return isHtmxRequest(hxRequest) ? "pages/account/profileForm" : "pages/account/profile";
+	}
+
+	private String renderPasswordError(
+			Realm realm,
+			User user,
+			String errorMessage,
+			String hxRequest,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		populateCommon(model, realm, user, "security", csrfToken);
+		model.addAttribute("passwordErrorMessage", errorMessage);
+		model.addAttribute("passwordStatusMessage", null);
+		return isHtmxRequest(hxRequest) ? "pages/account/passwordForm" : "pages/account/security";
+	}
+
+	private void sendVerificationEmailIfEnabled(Realm realm, User user, String rawToken, String baseUrl) {
+		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
+			return;
+		}
+		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
+		String verifyUrl = UriComponentsBuilder.fromUriString(baseUrl)
+				.path("/realms/{realm}/verify-email")
+				.queryParam("token", rawToken)
+				.buildAndExpand(realm.name())
+				.toUriString();
+		String subject = this.localizer.text("selfService.email.verify.subject", realmDisplay);
+		String plainBody = this.localizer.text("selfService.email.verify.plainBody", realmDisplay, verifyUrl);
+		String htmlBody = this.localizer.text(
+				"selfService.email.verify.htmlBody",
+				HtmlUtils.htmlEscape(realmDisplay),
+				HtmlUtils.htmlEscape(verifyUrl)
+		);
+		try {
+			this.emailSender.send(realm.id(), user.email(), subject, plainBody, htmlBody);
+		}
+		catch (EmailDeliveryException ex) {
+			log.warn("Failed to deliver email verification for user {} in realm {}", user.id(), realm.id());
+		}
+	}
+
+	private static WardenUserDetails requirePrincipalInRealm(Authentication authentication, Realm realm) {
+		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Authentication required");
+		}
+		if (!realm.id().equals(userDetails.getRealmId())) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cross-realm account access denied");
+		}
+		return userDetails;
+	}
+
+	private static void populateCommon(
+			Model model,
+			Realm realm,
+			User user,
+			String activeTab,
+			CsrfToken csrfToken
+	) {
+		model.addAttribute("realm", realm);
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("user", user);
+		model.addAttribute("activeTab", activeTab);
+		model.addAttribute("csrfHeaderName", csrfToken.getHeaderName());
+		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+		model.addAttribute("csrfToken", csrfToken.getToken());
+	}
+
+	private String validateNewPassword(Realm realm, String password, String confirmPassword) {
+		if (password == null || password.isBlank()) {
+			return this.localizer.text("admin.users.error.passwordRequired");
+		}
+		if (password.length() > CredentialService.MAX_PASSWORD_LENGTH) {
+			return this.localizer.text(
+					"admin.users.error.passwordLength",
+					realm.passwordMinLength(),
+					CredentialService.MAX_PASSWORD_LENGTH
+			);
+		}
+		if (!password.equals(confirmPassword)) {
+			return this.localizer.text("admin.users.error.passwordMismatch");
+		}
+		return null;
+	}
+
+	private String resolvePasswordPolicyError(PasswordPolicyViolationException ex) {
+		if (ex.getViolations().size() == 1
+				&& ex.getViolations().contains(PasswordPolicyViolationException.Violation.TOO_SHORT)) {
+			return this.localizer.text(
+					"admin.users.error.passwordLength",
+					ex.getMinLength(),
+					CredentialService.MAX_PASSWORD_LENGTH
+			);
+		}
+		List<String> parts = new ArrayList<>();
+		for (PasswordPolicyViolationException.Violation violation : ex.getViolations()) {
+			switch (violation) {
+				case TOO_SHORT -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.tooShort", ex.getMinLength()));
+				case MISSING_UPPERCASE -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.uppercase"));
+				case MISSING_LOWERCASE -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.lowercase"));
+				case MISSING_DIGIT -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.digit"));
+				case MISSING_SPECIAL -> parts.add(this.localizer.text("admin.users.error.passwordPolicy.special"));
+			}
+		}
+		return this.localizer.text("admin.users.error.passwordPolicy.prefix", String.join(", ", parts));
+	}
+
+	private static String emptyIfNull(String value) {
+		return value != null ? value : "";
+	}
+
+	private static boolean isHtmxRequest(String hxRequest) {
+		return "true".equalsIgnoreCase(hxRequest);
+	}
+
+}
