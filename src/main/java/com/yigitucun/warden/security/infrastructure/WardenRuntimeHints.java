@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
@@ -47,6 +48,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		registerSessionSerializable(hints,
 				WardenUserDetails.class,
 				PendingMfaAuthentication.class,
+				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
 				UsernamePasswordAuthenticationToken.class,

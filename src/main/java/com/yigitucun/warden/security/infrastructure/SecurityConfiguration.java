@@ -59,6 +59,8 @@ public class SecurityConfiguration {
 						.requestMatchers(
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
+								"/realms/{realm}/broker/{alias}/login",
+								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",
 								"/realms/{realm}/verify-email",
 								"/realms/{realm}/forgot-password",

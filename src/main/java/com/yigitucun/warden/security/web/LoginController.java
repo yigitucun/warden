@@ -1,5 +1,6 @@
 package com.yigitucun.warden.security.web;
 
+import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -10,6 +11,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 @Controller
 public class LoginController {
+
+	private final IdentityProviderService identityProviderService;
+
+	public LoginController(IdentityProviderService identityProviderService) {
+		this.identityProviderService = identityProviderService;
+	}
 
 	@GetMapping("/realms/{realm}/login")
 	public String login(
@@ -32,6 +39,7 @@ public class LoginController {
 		model.addAttribute("passwordReset", reset != null);
 		model.addAttribute("registrationEnabled", realm.registrationEnabled());
 		model.addAttribute("passwordResetEnabled", realm.passwordResetEnabled());
+		model.addAttribute("identityProviders", this.identityProviderService.findEnabledByRealm(realm.id()));
 		return "pages/login";
 	}
 

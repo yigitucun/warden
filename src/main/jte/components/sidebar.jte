@@ -59,6 +59,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/identity-providers"
+                           aria-current="${"identity-providers".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "link-2")
+                            <span>${localizer.localize("admin.nav.identityProviders")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/keys"
                            aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "keys")

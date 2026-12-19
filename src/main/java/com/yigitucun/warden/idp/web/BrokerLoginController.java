@@ -1,0 +1,404 @@
+package com.yigitucun.warden.idp.web;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.idp.application.ExternalOAuthClient;
+import com.yigitucun.warden.idp.application.ExternalUserProfile;
+import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
+import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.session.application.UserSessionService;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.util.UriComponentsBuilder;
+
+@Controller
+public class BrokerLoginController {
+
+	private static final int TOKEN_BYTE_LENGTH = 32;
+
+	private final IdentityProviderService identityProviderService;
+	private final FederatedIdentityService federatedIdentityService;
+	private final ExternalOAuthClient externalOAuthClient;
+	private final UserService userService;
+	private final RoleService roleService;
+	private final TotpMfaService totpMfaService;
+	private final UserSessionService userSessionService;
+	private final AuditLogService auditLogService;
+	private final SecureRandom secureRandom;
+	private final Clock clock;
+	private final SecurityContextRepository securityContextRepository = new DelegatingSecurityContextRepository(
+			new RequestAttributeSecurityContextRepository(),
+			new HttpSessionSecurityContextRepository()
+	);
+	private final SavedRequestAwareAuthenticationSuccessHandler successHandler =
+			new SavedRequestAwareAuthenticationSuccessHandler();
+
+	@Autowired
+	public BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			UserService userService,
+			RoleService roleService,
+			TotpMfaService totpMfaService,
+			UserSessionService userSessionService,
+			AuditLogService auditLogService
+	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				userService,
+				roleService,
+				totpMfaService,
+				userSessionService,
+				auditLogService,
+				new SecureRandom(),
+				Clock.systemUTC()
+		);
+	}
+
+	BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			UserService userService,
+			RoleService roleService,
+			TotpMfaService totpMfaService,
+			UserSessionService userSessionService,
+			AuditLogService auditLogService,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
+		this.identityProviderService = identityProviderService;
+		this.federatedIdentityService = federatedIdentityService;
+		this.externalOAuthClient = externalOAuthClient;
+		this.userService = userService;
+		this.roleService = roleService;
+		this.totpMfaService = totpMfaService;
+		this.userSessionService = userSessionService;
+		this.auditLogService = auditLogService;
+		this.secureRandom = secureRandom;
+		this.clock = clock;
+	}
+
+	@GetMapping("/realms/{realm}/broker/{alias}/login")
+	public void initiateLogin(
+			@PathVariable("alias") String alias,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException {
+		Realm realm = RealmContext.current();
+		IdentityProvider provider = this.identityProviderService.findByAlias(realm.id(), alias)
+				.filter(IdentityProvider::enabled)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Identity provider not available"));
+
+		String state = generateRandomToken();
+		String nonce = provider.providerType().oidc() ? generateRandomToken() : null;
+		String callbackUri = ServletUriComponentsBuilder.fromCurrentContextPath()
+				.path("/realms/{realm}/broker/{alias}/callback")
+				.buildAndExpand(realm.name(), provider.alias())
+				.toUriString();
+
+		BrokerAuthorizationRequest authRequest = new BrokerAuthorizationRequest(
+				realm.id(),
+				provider.id(),
+				provider.alias(),
+				state,
+				nonce,
+				callbackUri,
+				Instant.now(this.clock)
+		);
+		HttpSession session = request.getSession(true);
+		session.setAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE, authRequest);
+
+		UriComponentsBuilder uriBuilder = UriComponentsBuilder
+				.fromUriString(provider.providerType().authorizationEndpoint())
+				.queryParam("response_type", "code")
+				.queryParam("client_id", provider.clientId())
+				.queryParam("redirect_uri", callbackUri)
+				.queryParam("scope", provider.scopes())
+				.queryParam("state", state);
+		if (nonce != null) {
+			uriBuilder.queryParam("nonce", nonce);
+		}
+
+		response.sendRedirect(uriBuilder.encode().build().toUriString());
+	}
+
+	@GetMapping("/realms/{realm}/broker/{alias}/callback")
+	public void handleCallback(
+			@PathVariable("alias") String alias,
+			@RequestParam(name = "code", required = false) String code,
+			@RequestParam(name = "state", required = false) String state,
+			@RequestParam(name = "error", required = false) String error,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException, ServletException {
+		Realm realm = RealmContext.current();
+		HttpSession existingSession = request.getSession(false);
+		BrokerAuthorizationRequest pendingRequest = consumePendingRequest(existingSession);
+
+		IdentityProvider provider = this.identityProviderService.findByAlias(realm.id(), alias)
+				.filter(IdentityProvider::enabled)
+				.orElse(null);
+		if (provider == null) {
+			recordFailure(realm, null, sanitizeAlias(alias), "provider_unavailable", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		if (error != null && !error.isBlank()) {
+			recordFailure(realm, provider, provider.alias(), "provider_error", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		Instant now = Instant.now(this.clock);
+		if (!isValidState(pendingRequest, realm, provider, state, now)) {
+			recordFailure(realm, provider, provider.alias(), "invalid_state", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		if (code == null || code.isBlank()) {
+			recordFailure(realm, provider, provider.alias(), "missing_code", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		User user;
+		try {
+			String clientSecret = this.identityProviderService.decryptClientSecret(provider);
+			ExternalUserProfile profile = this.externalOAuthClient.exchangeCodeForProfile(
+					provider,
+					clientSecret,
+					code,
+					pendingRequest.redirectUri(),
+					pendingRequest.nonce()
+			);
+			user = this.federatedIdentityService.resolveOrProvisionUser(realm, provider, profile);
+		}
+		catch (FederatedAuthenticationException ex) {
+			recordFailure(realm, provider, provider.alias(), ex.getAuditReason(), request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		if (!user.enabled()) {
+			recordFailure(realm, provider, provider.alias(), "user_disabled", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+		if (realm.emailVerificationRequired() && !user.emailVerified()) {
+			recordFailure(realm, provider, provider.alias(), "email_unverified", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+		if (realm.bruteForceEnabled() && user.isLocked(now)) {
+			recordFailure(realm, provider, provider.alias(), "account_locked", request);
+			redirectToLoginError(realm, request, response);
+			return;
+		}
+
+		if (this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+			SecurityContextHolder.clearContext();
+			this.securityContextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
+			request.getSession(true);
+			request.changeSessionId();
+			request.getSession(true).setAttribute(
+					PendingMfaAuthentication.SESSION_ATTRIBUTE,
+					PendingMfaAuthentication.create(realm.id(), realm.name(), user.id(), user.username(), now)
+			);
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.FEDERATED_LOGIN_SUCCESS,
+					"IDENTITY_PROVIDER",
+					provider.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"provider=" + provider.alias() + ", mfaPending=true"
+			);
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa");
+			return;
+		}
+
+		request.getSession(true);
+		String newSessionId = request.changeSessionId();
+		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
+
+		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
+		WardenUserDetails userDetails = new WardenUserDetails(
+				realm.id(),
+				user.id(),
+				user.username(),
+				null,
+				true,
+				true,
+				roles
+		);
+		UsernamePasswordAuthenticationToken authToken = UsernamePasswordAuthenticationToken.authenticated(
+				userDetails,
+				null,
+				userDetails.getAuthorities()
+		);
+
+		SecurityContext context = SecurityContextHolder.createEmptyContext();
+		context.setAuthentication(authToken);
+		SecurityContextHolder.setContext(context);
+		this.securityContextRepository.saveContext(context, request, response);
+
+		this.userSessionService.recordSession(
+				realm.id(),
+				user.id(),
+				newSessionId,
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent")
+		);
+
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.FEDERATED_LOGIN_SUCCESS,
+				"IDENTITY_PROVIDER",
+				provider.id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"provider=" + provider.alias()
+		);
+
+		if (realm.mfaRequired()) {
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired");
+			return;
+		}
+
+		this.successHandler.onAuthenticationSuccess(request, response, authToken);
+	}
+
+	private String generateRandomToken() {
+		byte[] bytes = new byte[TOKEN_BYTE_LENGTH];
+		this.secureRandom.nextBytes(bytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	private static BrokerAuthorizationRequest consumePendingRequest(HttpSession session) {
+		if (session == null) {
+			return null;
+		}
+		Object attr = session.getAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE);
+		session.removeAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE);
+		if (attr instanceof BrokerAuthorizationRequest authReq) {
+			return authReq;
+		}
+		return null;
+	}
+
+	private static boolean isValidState(
+			BrokerAuthorizationRequest pending,
+			Realm realm,
+			IdentityProvider provider,
+			String receivedState,
+			Instant now
+	) {
+		if (pending == null || pending.isExpired(now)) {
+			return false;
+		}
+		if (!realm.id().equals(pending.realmId())
+				|| !provider.id().equals(pending.providerId())
+				|| !provider.alias().equals(pending.alias())) {
+			return false;
+		}
+		if (receivedState == null || receivedState.isBlank() || pending.state() == null) {
+			return false;
+		}
+		return MessageDigest.isEqual(
+				pending.state().getBytes(StandardCharsets.UTF_8),
+				receivedState.getBytes(StandardCharsets.UTF_8)
+		);
+	}
+
+	private void recordFailure(
+			Realm realm,
+			IdentityProvider provider,
+			String providerAlias,
+			String reason,
+			HttpServletRequest request
+	) {
+		this.auditLogService.record(
+				realm.id(),
+				null,
+				null,
+				AuditAction.FEDERATED_LOGIN_FAILURE,
+				"IDENTITY_PROVIDER",
+				provider != null ? provider.id().toString() : providerAlias,
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"provider=" + providerAlias + ", reason=" + reason
+		);
+	}
+
+	private static void redirectToLoginError(
+			Realm realm,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException {
+		response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
+	}
+
+	private static String sanitizeAlias(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return "unknown";
+		}
+		String trimmed = raw.trim();
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < Math.min(trimmed.length(), 32); i++) {
+			char c = trimmed.charAt(i);
+			if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				sb.append(c);
+			}
+		}
+		return sb.isEmpty() ? "unknown" : sb.toString();
+	}
+
+}
