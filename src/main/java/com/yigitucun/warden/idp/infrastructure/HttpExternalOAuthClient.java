@@ -18,7 +18,7 @@ import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.idp.domain.IdentityProviderType;
+import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -57,51 +57,68 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 			String clientSecret,
 			String code,
 			String redirectUri,
-			String expectedNonce
+			String expectedNonce,
+			String codeVerifier
 	) {
 		if (provider == null || clientSecret == null || clientSecret.isBlank()
 				|| code == null || code.isBlank() || redirectUri == null || redirectUri.isBlank()) {
 			throw new FederatedAuthenticationException("invalid_token_request", "Invalid OAuth2 token exchange arguments");
 		}
 
-		JsonNode tokenResponse = requestToken(provider, clientSecret, code, redirectUri);
+		JsonNode tokenResponse = requestToken(provider, clientSecret, code, redirectUri, codeVerifier);
 		String accessToken = textOrNull(tokenResponse, "access_token");
 		if (accessToken == null || accessToken.isBlank()) {
 			throw new FederatedAuthenticationException("token_exchange_failed", "Provider did not return an access token");
 		}
 
-		if (provider.providerType().oidc() && expectedNonce != null) {
+		if (provider.isOidc() && expectedNonce != null) {
 			String idToken = textOrNull(tokenResponse, "id_token");
 			if (idToken != null && !idToken.isBlank()) {
 				verifyIdTokenNonce(idToken, expectedNonce);
 			}
 		}
 
-		return switch (provider.providerType()) {
-			case GOOGLE -> fetchGoogleProfile(provider.providerType(), accessToken);
-			case GITHUB -> fetchGitHubProfile(provider.providerType(), accessToken);
-		};
+		return fetchUserProfile(provider, accessToken);
 	}
 
 	private JsonNode requestToken(
 			IdentityProvider provider,
 			String clientSecret,
 			String code,
-			String redirectUri
+			String redirectUri,
+			String codeVerifier
 	) {
+		String tokenUri = provider.effectiveTokenUri();
+		if (tokenUri == null || tokenUri.isBlank()) {
+			throw new FederatedAuthenticationException("token_exchange_failed", "Provider token URI is not configured");
+		}
 		Map<String, String> params = new LinkedHashMap<>();
 		params.put("grant_type", "authorization_code");
 		params.put("code", code);
 		params.put("redirect_uri", redirectUri);
 		params.put("client_id", provider.clientId());
-		params.put("client_secret", clientSecret);
+		if (codeVerifier != null && !codeVerifier.isBlank()) {
+			params.put("code_verifier", codeVerifier);
+		}
 
-		HttpRequest request = HttpRequest.newBuilder()
-				.uri(URI.create(provider.providerType().tokenEndpoint()))
+		HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
+				.uri(URI.create(tokenUri))
 				.timeout(REQUEST_TIMEOUT)
 				.header("Accept", "application/json")
 				.header("Content-Type", "application/x-www-form-urlencoded")
-				.header("User-Agent", USER_AGENT)
+				.header("User-Agent", USER_AGENT);
+
+		if (provider.preset().useBasicAuthForTokenExchange()) {
+			String basicCredentials = Base64.getEncoder().encodeToString(
+					(provider.clientId() + ":" + clientSecret).getBytes(StandardCharsets.UTF_8)
+			);
+			requestBuilder.header("Authorization", "Basic " + basicCredentials);
+		}
+		else {
+			params.put("client_secret", clientSecret);
+		}
+
+		HttpRequest request = requestBuilder
 				.POST(HttpRequest.BodyPublishers.ofString(encodeForm(params), StandardCharsets.UTF_8))
 				.build();
 
@@ -115,56 +132,61 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		return parseJson(response.body(), "token_exchange_failed");
 	}
 
-	private ExternalUserProfile fetchGoogleProfile(IdentityProviderType type, String accessToken) {
-		JsonNode userInfo = sendBearerGetJson(type.userInfoEndpoint(), "application/json", accessToken, "userinfo_failed");
-		String sub = textOrNull(userInfo, "sub");
-		if (sub == null || sub.isBlank()) {
-			throw new FederatedAuthenticationException("missing_external_id", "Google UserInfo response missing sub claim");
+	private ExternalUserProfile fetchUserProfile(IdentityProvider provider, String accessToken) {
+		String userInfoUri = provider.effectiveUserInfoUri();
+		if (userInfoUri == null || userInfoUri.isBlank()) {
+			throw new FederatedAuthenticationException("userinfo_failed", "Provider UserInfo URI is not configured");
 		}
-		String email = textOrNull(userInfo, "email");
-		boolean emailVerified = booleanOrFalse(userInfo, "email_verified");
-		String firstName = textOrNull(userInfo, "given_name");
-		String lastName = textOrNull(userInfo, "family_name");
-		if (firstName == null && lastName == null) {
-			String[] split = splitFullName(textOrNull(userInfo, "name"));
-			firstName = split[0];
-			lastName = split[1];
-		}
-		return new ExternalUserProfile(sub, email, emailVerified, firstName, lastName, null);
-	}
 
-	private ExternalUserProfile fetchGitHubProfile(IdentityProviderType type, String accessToken) {
-		JsonNode userNode = sendBearerGetJson(
-				type.userInfoEndpoint(),
-				"application/vnd.github+json",
-				accessToken,
-				"userinfo_failed"
-		);
-		String id = textOrNull(userNode, "id");
-		if (id == null || id.isBlank()) {
-			throw new FederatedAuthenticationException("missing_external_id", "GitHub user response missing id");
-		}
-		String login = textOrNull(userNode, "login");
-		String[] nameParts = splitFullName(textOrNull(userNode, "name"));
-		String email = textOrNull(userNode, "email");
-		boolean emailVerified = false;
+		IdentityProviderPreset preset = provider.preset();
+		String acceptHeader = preset.userInfoAcceptHeader() != null ? preset.userInfoAcceptHeader() : "application/json";
+		JsonNode userNode = sendBearerGetJson(userInfoUri, acceptHeader, accessToken, "userinfo_failed");
 
-		if (type.emailsEndpoint() != null) {
-			ResolvedEmail resolved = fetchGitHubPrimaryVerifiedEmail(type.emailsEndpoint(), accessToken);
+		String userIdAttr = provider.effectiveUserIdAttribute();
+		String externalId = textOrNull(userNode, userIdAttr);
+		if (externalId == null || externalId.isBlank()) {
+			throw new FederatedAuthenticationException(
+					"missing_external_id",
+					"Provider UserInfo response missing '" + userIdAttr + "' attribute"
+			);
+		}
+
+		String email = textOrNull(userNode, provider.effectiveEmailAttribute());
+		boolean emailVerified = booleanOrFalse(userNode, "email_verified") || booleanOrFalse(userNode, "verified");
+
+		// Provider-specific email endpoint fallback (e.g., GitHub /user/emails for private emails)
+		if (preset.emailsEndpoint() != null) {
+			ResolvedEmail resolved = fetchPrimaryVerifiedEmail(preset.emailsEndpoint(), acceptHeader, accessToken);
 			if (resolved != null) {
 				email = resolved.email();
 				emailVerified = resolved.verified();
 			}
 		}
 
-		return new ExternalUserProfile(id, email, emailVerified, nameParts[0], nameParts[1], login);
+		String firstName = textOrNull(userNode, "given_name");
+		String lastName = textOrNull(userNode, "family_name");
+		if (firstName == null && lastName == null) {
+			String fullName = textOrNull(userNode, provider.effectiveNameAttribute());
+			if (fullName == null && !"name".equals(provider.effectiveNameAttribute())) {
+				fullName = textOrNull(userNode, "name");
+			}
+			String[] split = splitFullName(fullName);
+			firstName = split[0];
+			lastName = split[1];
+		}
+
+		String preferredUsername = preset.usernameAttribute() != null
+				? textOrNull(userNode, preset.usernameAttribute())
+				: null;
+
+		return new ExternalUserProfile(externalId, email, emailVerified, firstName, lastName, preferredUsername);
 	}
 
-	private ResolvedEmail fetchGitHubPrimaryVerifiedEmail(String emailsEndpoint, String accessToken) {
+	private ResolvedEmail fetchPrimaryVerifiedEmail(String emailsEndpoint, String acceptHeader, String accessToken) {
 		HttpRequest request = HttpRequest.newBuilder()
 				.uri(URI.create(emailsEndpoint))
 				.timeout(REQUEST_TIMEOUT)
-				.header("Accept", "application/vnd.github+json")
+				.header("Accept", acceptHeader)
 				.header("Authorization", "Bearer " + accessToken)
 				.header("User-Agent", USER_AGENT)
 				.GET()
@@ -271,12 +293,29 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		}
 	}
 
-	private static String textOrNull(JsonNode node, String field) {
-		if (node == null || !node.has(field)) {
+	private static JsonNode resolveNode(JsonNode node, String fieldPath) {
+		if (node == null || fieldPath == null || fieldPath.isBlank()) {
 			return null;
 		}
-		JsonNode child = node.get(field);
-		if (child == null || child.isNull() || child.isMissingNode()) {
+		if (node.has(fieldPath)) {
+			return node.get(fieldPath);
+		}
+		if (fieldPath.indexOf('.') < 0) {
+			return null;
+		}
+		JsonNode current = node;
+		for (String segment : fieldPath.split("\\.")) {
+			if (segment.isEmpty() || current == null || !current.isObject() || !current.has(segment)) {
+				return null;
+			}
+			current = current.get(segment);
+		}
+		return current;
+	}
+
+	private static String textOrNull(JsonNode node, String field) {
+		JsonNode child = resolveNode(node, field);
+		if (child == null || child.isNull() || child.isMissingNode() || child.isObject() || child.isArray()) {
 			return null;
 		}
 		String val = child.asString();
@@ -284,11 +323,8 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	}
 
 	private static boolean booleanOrFalse(JsonNode node, String field) {
-		if (node == null || !node.has(field)) {
-			return false;
-		}
-		JsonNode child = node.get(field);
-		if (child == null || child.isNull() || child.isMissingNode()) {
+		JsonNode child = resolveNode(node, field);
+		if (child == null || child.isNull() || child.isMissingNode() || child.isObject() || child.isArray()) {
 			return false;
 		}
 		if (child.isBoolean()) {

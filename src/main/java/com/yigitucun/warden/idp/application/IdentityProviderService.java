@@ -1,14 +1,21 @@
 package com.yigitucun.warden.idp.application;
 
+import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.idp.infrastructure.IdentityProviderRepository;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
@@ -22,14 +29,32 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class IdentityProviderService {
 
+	public static final int MAX_ALIAS_LENGTH = 64;
 	public static final int MAX_DISPLAY_NAME_LENGTH = 100;
 	public static final int MAX_CLIENT_ID_LENGTH = 255;
 	public static final int MAX_SCOPES_LENGTH = 500;
+	public static final int MAX_URI_LENGTH = 512;
+	public static final int MAX_ATTRIBUTE_LENGTH = 100;
+	private static final Pattern ALIAS_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+	private static final long CACHE_MAX_SIZE = 2_000;
+	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
 
 	private final IdentityProviderRepository repository;
 	private final RealmService realmService;
 	private final KeyEncryptionService keyEncryptionService;
 	private final Clock clock;
+	private final Cache<RealmProviderIdKey, IdentityProvider> providerByIdCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+	private final Cache<RealmAliasKey, IdentityProvider> providerByAliasCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+	private final Cache<UUID, List<IdentityProvider>> enabledByRealmCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
 
 	@Autowired
 	public IdentityProviderService(
@@ -59,7 +84,13 @@ public class IdentityProviderService {
 
 	public List<IdentityProvider> findEnabledByRealm(UUID realmId) {
 		requireRealmId(realmId);
-		return this.repository.findEnabledByRealmId(realmId);
+		List<IdentityProvider> cached = this.enabledByRealmCache.getIfPresent(realmId);
+		if (cached != null) {
+			return cached;
+		}
+		List<IdentityProvider> loaded = List.copyOf(this.repository.findEnabledByRealmId(realmId));
+		this.enabledByRealmCache.put(realmId, loaded);
+		return loaded;
 	}
 
 	public Optional<IdentityProvider> findById(UUID realmId, UUID id) {
@@ -67,13 +98,20 @@ public class IdentityProviderService {
 		if (id == null) {
 			return Optional.empty();
 		}
-		return this.repository.findByRealmIdAndId(realmId, id);
+		RealmProviderIdKey key = new RealmProviderIdKey(realmId, id);
+		IdentityProvider cached = this.providerByIdCache.getIfPresent(key);
+		if (cached != null) {
+			return Optional.of(cached);
+		}
+		Optional<IdentityProvider> loaded = this.repository.findByRealmIdAndId(realmId, id);
+		loaded.ifPresent(this::cache);
+		return loaded;
 	}
 
 	public IdentityProvider getById(UUID realmId, UUID id) {
 		requireRealmId(realmId);
 		requireProviderId(id);
-		return this.repository.findByRealmIdAndId(realmId, id)
+		return findById(realmId, id)
 				.orElseThrow(() -> new IdentityProviderNotFoundException("Identity provider not found: " + id));
 	}
 
@@ -82,7 +120,15 @@ public class IdentityProviderService {
 		if (alias == null || alias.isBlank()) {
 			return Optional.empty();
 		}
-		return this.repository.findByRealmIdAndAlias(realmId, alias.trim().toLowerCase(Locale.ROOT));
+		String normalized = alias.trim().toLowerCase(Locale.ROOT);
+		RealmAliasKey key = new RealmAliasKey(realmId, normalized);
+		IdentityProvider cached = this.providerByAliasCache.getIfPresent(key);
+		if (cached != null) {
+			return Optional.of(cached);
+		}
+		Optional<IdentityProvider> loaded = this.repository.findByRealmIdAndAlias(realmId, normalized);
+		loaded.ifPresent(this::cache);
+		return loaded;
 	}
 
 	public IdentityProvider getByAlias(UUID realmId, String alias) {
@@ -101,46 +147,123 @@ public class IdentityProviderService {
 			String scopes,
 			boolean autoCreateUsers
 	) {
-		requireRealmId(realmId);
 		if (providerType == null) {
 			throw new IllegalArgumentException("Identity provider type is required");
 		}
+		IdentityProviderPreset preset = providerType.preset();
+		return create(
+				realmId,
+				preset,
+				preset.key(),
+				displayName,
+				enabled,
+				clientId,
+				rawClientSecret,
+				preset.issuerUri(),
+				preset.authorizationUri(),
+				preset.tokenUri(),
+				preset.userInfoUri(),
+				preset.jwkSetUri(),
+				scopes,
+				preset.userIdAttribute(),
+				preset.emailAttribute(),
+				preset.nameAttribute(),
+				autoCreateUsers
+		);
+	}
+
+	@Transactional
+	public IdentityProvider create(
+			UUID realmId,
+			IdentityProviderPreset preset,
+			String alias,
+			String displayName,
+			boolean enabled,
+			String clientId,
+			String rawClientSecret,
+			String issuerUri,
+			String authorizationUri,
+			String tokenUri,
+			String userInfoUri,
+			String jwkSetUri,
+			String scopes,
+			String userIdAttribute,
+			String emailAttribute,
+			String nameAttribute,
+			boolean autoCreateUsers
+	) {
+		requireRealmId(realmId);
+		if (preset == null) {
+			throw new IllegalArgumentException("Identity provider preset is required");
+		}
 		this.realmService.getById(realmId);
 
-		String normalizedDisplayName = normalizeDisplayName(displayName, providerType);
+		String normalizedAlias = normalizeAlias(alias, preset);
+		String normalizedDisplayName = normalizeDisplayName(displayName, preset);
 		String normalizedClientId = normalizeClientId(clientId);
 		if (rawClientSecret == null || rawClientSecret.isBlank()) {
 			throw new IllegalArgumentException("Client secret is required");
 		}
-		String normalizedScopes = normalizeScopes(scopes, providerType);
 
-		if (this.repository.findByRealmIdAndAlias(realmId, providerType.alias()).isPresent()) {
+		String normalizedIssuer = normalizeOptionalUri(issuerUri, preset.issuerUri(), "Issuer URI");
+		String normalizedAuthUri = normalizeRequiredUri(authorizationUri, preset.authorizationUri(), "Authorization URI");
+		String normalizedTokenUri = normalizeRequiredUri(tokenUri, preset.tokenUri(), "Token URI");
+		String normalizedUserInfoUri = normalizeRequiredUri(userInfoUri, preset.userInfoUri(), "UserInfo URI");
+		String normalizedJwkSetUri = normalizeOptionalUri(jwkSetUri, preset.jwkSetUri(), "JWKS URI");
+		String normalizedScopes = normalizeScopes(scopes, preset);
+		String normalizedUserIdAttr = normalizeAttribute(userIdAttribute, preset.userIdAttribute(), "User ID attribute");
+		String normalizedEmailAttr = normalizeAttribute(emailAttribute, preset.emailAttribute(), "Email attribute");
+		String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
+
+		if (!preset.isGeneric()) {
+			boolean presetAlreadyConfigured = findAllByRealm(realmId).stream()
+					.anyMatch(existing -> existing.providerType() == preset.providerType());
+			if (presetAlreadyConfigured) {
+				throw new IdentityProviderAlreadyExistsException(
+						"Identity provider preset already configured for realm: " + preset.key());
+			}
+		}
+
+		if (this.repository.findByRealmIdAndAlias(realmId, normalizedAlias).isPresent()) {
 			throw new IdentityProviderAlreadyExistsException(
-					"Identity provider already configured for realm: " + providerType.alias());
+					"Identity provider already configured for realm: " + normalizedAlias);
 		}
 
 		String encryptedSecret = this.keyEncryptionService.encrypt(rawClientSecret);
 		Instant now = now();
+		IdentityProviderProtocol protocol = preset.protocol();
 		IdentityProvider toInsert = new IdentityProvider(
 				UUID.randomUUID(),
 				realmId,
-				providerType,
-				providerType.alias(),
+				preset.providerType(),
+				preset.key(),
+				protocol,
+				normalizedAlias,
 				normalizedDisplayName,
 				enabled,
 				normalizedClientId,
 				encryptedSecret,
+				normalizedIssuer,
+				normalizedAuthUri,
+				normalizedTokenUri,
+				normalizedUserInfoUri,
+				normalizedJwkSetUri,
 				normalizedScopes,
+				normalizedUserIdAttr,
+				normalizedEmailAttr,
+				normalizedNameAttr,
 				autoCreateUsers,
 				now,
 				now
 		);
 		try {
-			return this.repository.insert(toInsert);
+			IdentityProvider inserted = this.repository.insert(toInsert);
+			evict(inserted);
+			return inserted;
 		}
 		catch (DuplicateKeyException ex) {
 			throw new IdentityProviderAlreadyExistsException(
-					"Identity provider already configured for realm: " + providerType.alias(), ex);
+					"Identity provider already configured for realm: " + normalizedAlias, ex);
 		}
 	}
 
@@ -157,10 +280,60 @@ public class IdentityProviderService {
 		requireRealmId(realmId);
 		requireProviderId(id);
 		IdentityProvider existing = getById(realmId, id);
+		return update(
+				realmId,
+				id,
+				displayName,
+				clientId,
+				rawClientSecret,
+				existing.issuerUri(),
+				existing.authorizationUri(),
+				existing.tokenUri(),
+				existing.userInfoUri(),
+				existing.jwkSetUri(),
+				scopes,
+				existing.userIdAttribute(),
+				existing.emailAttribute(),
+				existing.nameAttribute(),
+				autoCreateUsers
+		);
+	}
 
-		String normalizedDisplayName = normalizeDisplayName(displayName, existing.providerType());
+	@Transactional
+	public IdentityProvider update(
+			UUID realmId,
+			UUID id,
+			String displayName,
+			String clientId,
+			String rawClientSecret,
+			String issuerUri,
+			String authorizationUri,
+			String tokenUri,
+			String userInfoUri,
+			String jwkSetUri,
+			String scopes,
+			String userIdAttribute,
+			String emailAttribute,
+			String nameAttribute,
+			boolean autoCreateUsers
+	) {
+		requireRealmId(realmId);
+		requireProviderId(id);
+		IdentityProvider existing = getById(realmId, id);
+		IdentityProviderPreset preset = existing.preset();
+
+		String normalizedDisplayName = normalizeDisplayName(displayName, preset);
 		String normalizedClientId = normalizeClientId(clientId);
-		String normalizedScopes = normalizeScopes(scopes, existing.providerType());
+		String normalizedIssuer = normalizeOptionalUri(issuerUri, preset.issuerUri(), "Issuer URI");
+		String normalizedAuthUri = normalizeRequiredUri(authorizationUri, preset.authorizationUri(), "Authorization URI");
+		String normalizedTokenUri = normalizeRequiredUri(tokenUri, preset.tokenUri(), "Token URI");
+		String normalizedUserInfoUri = normalizeRequiredUri(userInfoUri, preset.userInfoUri(), "UserInfo URI");
+		String normalizedJwkSetUri = normalizeOptionalUri(jwkSetUri, preset.jwkSetUri(), "JWKS URI");
+		String normalizedScopes = normalizeScopes(scopes, preset);
+		String normalizedUserIdAttr = normalizeAttribute(userIdAttribute, preset.userIdAttribute(), "User ID attribute");
+		String normalizedEmailAttr = normalizeAttribute(emailAttribute, preset.emailAttribute(), "Email attribute");
+		String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
+
 		String encryptedSecret = (rawClientSecret != null && !rawClientSecret.isEmpty())
 				? this.keyEncryptionService.encrypt(rawClientSecret)
 				: existing.encryptedClientSecret();
@@ -169,17 +342,29 @@ public class IdentityProviderService {
 				existing.id(),
 				existing.realmId(),
 				existing.providerType(),
+				existing.presetKey(),
+				existing.protocol(),
 				existing.alias(),
 				normalizedDisplayName,
 				existing.enabled(),
 				normalizedClientId,
 				encryptedSecret,
+				normalizedIssuer,
+				normalizedAuthUri,
+				normalizedTokenUri,
+				normalizedUserInfoUri,
+				normalizedJwkSetUri,
 				normalizedScopes,
+				normalizedUserIdAttr,
+				normalizedEmailAttr,
+				normalizedNameAttr,
 				autoCreateUsers,
 				existing.createdAt(),
 				now()
 		);
-		return this.repository.update(updated);
+		IdentityProvider saved = this.repository.update(updated);
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -190,7 +375,9 @@ public class IdentityProviderService {
 		if (existing.enabled() == enabled) {
 			return existing;
 		}
-		return this.repository.update(existing.withEnabled(enabled, now()));
+		IdentityProvider saved = this.repository.update(existing.withEnabled(enabled, now()));
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -199,6 +386,30 @@ public class IdentityProviderService {
 		requireProviderId(id);
 		IdentityProvider existing = getById(realmId, id);
 		this.repository.deleteByRealmIdAndId(realmId, existing.id());
+		evict(existing);
+	}
+
+	public void clearCache() {
+		this.providerByIdCache.invalidateAll();
+		this.providerByAliasCache.invalidateAll();
+		this.enabledByRealmCache.invalidateAll();
+	}
+
+	private void cache(IdentityProvider provider) {
+		this.providerByIdCache.put(new RealmProviderIdKey(provider.realmId(), provider.id()), provider);
+		this.providerByAliasCache.put(new RealmAliasKey(provider.realmId(), provider.alias()), provider);
+	}
+
+	private void evict(IdentityProvider provider) {
+		this.providerByIdCache.invalidate(new RealmProviderIdKey(provider.realmId(), provider.id()));
+		this.providerByAliasCache.invalidate(new RealmAliasKey(provider.realmId(), provider.alias()));
+		this.enabledByRealmCache.invalidate(provider.realmId());
+	}
+
+	private record RealmProviderIdKey(UUID realmId, UUID id) {
+	}
+
+	private record RealmAliasKey(UUID realmId, String alias) {
 	}
 
 	public String decryptClientSecret(IdentityProvider provider) {
@@ -212,9 +423,18 @@ public class IdentityProviderService {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
 	}
 
-	private static String normalizeDisplayName(String displayName, IdentityProviderType type) {
+	private static String normalizeAlias(String alias, IdentityProviderPreset preset) {
+		String raw = (alias == null || alias.isBlank()) ? preset.key() : alias.trim().toLowerCase(Locale.ROOT);
+		if (raw.length() > MAX_ALIAS_LENGTH || !ALIAS_PATTERN.matcher(raw).matches()) {
+			throw new IllegalArgumentException(
+					"Alias must contain only lowercase letters, digits, and single hyphens (max " + MAX_ALIAS_LENGTH + " chars)");
+		}
+		return raw;
+	}
+
+	private static String normalizeDisplayName(String displayName, IdentityProviderPreset preset) {
 		if (displayName == null || displayName.isBlank()) {
-			return type.defaultDisplayName();
+			return preset.defaultDisplayName();
 		}
 		String trimmed = displayName.trim();
 		if (trimmed.length() > MAX_DISPLAY_NAME_LENGTH) {
@@ -234,18 +454,62 @@ public class IdentityProviderService {
 		return trimmed;
 	}
 
-	private static String normalizeScopes(String scopes, IdentityProviderType type) {
+	private static String normalizeRequiredUri(String value, String defaultValue, String fieldName) {
+		String candidate = (value == null || value.isBlank()) ? defaultValue : value.trim();
+		if (candidate == null || candidate.isBlank()) {
+			throw new IllegalArgumentException(fieldName + " is required");
+		}
+		return validateHttpUri(candidate, fieldName);
+	}
+
+	private static String normalizeOptionalUri(String value, String defaultValue, String fieldName) {
+		if (value == null || value.isBlank()) {
+			return defaultValue;
+		}
+		return validateHttpUri(value.trim(), fieldName);
+	}
+
+	private static String validateHttpUri(String uriStr, String fieldName) {
+		if (uriStr.length() > MAX_URI_LENGTH) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_URI_LENGTH + " characters");
+		}
+		try {
+			URI parsed = URI.create(uriStr);
+			String scheme = parsed.getScheme();
+			if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
+					|| parsed.getHost() == null || parsed.getHost().isBlank()) {
+				throw new IllegalArgumentException(fieldName + " must be a valid HTTP(S) URL");
+			}
+			return uriStr;
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException(fieldName + " must be a valid HTTP(S) URL", ex);
+		}
+	}
+
+	private static String normalizeScopes(String scopes, IdentityProviderPreset preset) {
 		if (scopes == null || scopes.isBlank()) {
-			return type.defaultScopes();
+			return preset.defaultScopes();
 		}
 		String collapsed = String.join(" ", scopes.trim().split("[\\s,]+"));
 		if (collapsed.isEmpty()) {
-			return type.defaultScopes();
+			return preset.defaultScopes();
 		}
 		if (collapsed.length() > MAX_SCOPES_LENGTH) {
 			throw new IllegalArgumentException("Scopes must not exceed " + MAX_SCOPES_LENGTH + " characters");
 		}
 		return collapsed;
+	}
+
+	private static String normalizeAttribute(String value, String fallback, String fieldName) {
+		String resolved = (value == null || value.isBlank()) ? fallback : value.trim();
+		if (resolved == null || resolved.isBlank()) {
+			throw new IllegalArgumentException(fieldName + " is required");
+		}
+		if (resolved.length() > MAX_ATTRIBUTE_LENGTH) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_ATTRIBUTE_LENGTH + " characters");
+		}
+		return resolved;
 	}
 
 	private static void requireRealmId(UUID realmId) {

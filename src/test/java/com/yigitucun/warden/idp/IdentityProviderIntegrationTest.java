@@ -1,13 +1,18 @@
 package com.yigitucun.warden.idp;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
+import com.sun.net.httpserver.HttpServer;
 import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -19,7 +24,10 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
+import com.yigitucun.warden.idp.infrastructure.HttpExternalOAuthClient;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
@@ -45,10 +53,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import org.mockito.ArgumentCaptor;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
@@ -382,7 +393,8 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				eq(GOOGLE_SECRET_V1),
 				eq("google-code-123"),
 				eq("http://localhost/realms/acme/broker/google/callback"),
-				eq(validGoogleQuery.get("nonce"))
+				eq(validGoogleQuery.get("nonce")),
+				anyString()
 		)).thenReturn(new ExternalUserProfile(
 				"google-sub-999",
 				"Clara.Oswald@acme.test",
@@ -446,7 +458,8 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				eq(GOOGLE_SECRET_V1),
 				eq("google-code-456"),
 				eq("http://localhost/realms/acme/broker/google/callback"),
-				eq(validGoogleQuery2.get("nonce"))
+				eq(validGoogleQuery2.get("nonce")),
+				anyString()
 		)).thenReturn(new ExternalUserProfile(
 				"google-sub-999",
 				"clara.oswald@acme.test",
@@ -484,7 +497,8 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				eq(GITHUB_SECRET_V1),
 				eq("gh-code-conflict"),
 				eq("http://localhost/realms/acme/broker/github/callback"),
-				eq(null)
+				eq(null),
+				anyString()
 		)).thenReturn(new ExternalUserProfile(
 				"gh-user-42",
 				"conflict@acme.test",
@@ -531,7 +545,8 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				eq(GITHUB_SECRET_V1),
 				eq("gh-code-1"),
 				eq("http://localhost/realms/acme/broker/github/callback"),
-				eq(null)
+				eq(null),
+				anyString()
 		)).thenReturn(new ExternalUserProfile(
 				"gh-777",
 				"dev@acme.test",
@@ -575,7 +590,8 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				eq(GITHUB_SECRET_V1),
 				eq("gh-code-2"),
 				eq("http://localhost/realms/acme/broker/github/callback"),
-				eq(null)
+				eq(null),
+				anyString()
 		)).thenReturn(new ExternalUserProfile(
 				"gh-777",
 				"dev@acme.test",
@@ -609,6 +625,412 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(authenticated());
 
 		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), octodev.id())).hasSize(1);
+	}
+
+	@Test
+	void catalogPresetsAndGenericOidcOAuth2ProvidersResolveDynamically() throws Exception {
+		Cookie adminCookie = loginAsMasterAdmin();
+
+		// 1. Provider catalog grid renders all 7 presets
+		mockMvc.perform(get("/admin/realms/acme/identity-providers/new").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Google")))
+				.andExpect(content().string(containsString("GitHub")))
+				.andExpect(content().string(containsString("Microsoft")))
+				.andExpect(content().string(containsString("Discord")))
+				.andExpect(content().string(containsString("GitLab")))
+				.andExpect(content().string(containsString("Generic OIDC")))
+				.andExpect(content().string(containsString("Generic OAuth2")));
+
+		// 2. Preset form pre-fills Discord defaults
+		mockMvc.perform(get("/admin/realms/acme/identity-providers/new?preset=discord").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("identify email")))
+				.andExpect(content().string(containsString("https://discord.com/oauth2/authorize")));
+
+		// 3. Create Microsoft preset via Admin POST
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "microsoft")
+						.param("alias", "microsoft")
+						.param("displayName", "Microsoft SSO")
+						.param("clientId", "ms-client-id")
+						.param("clientSecret", "ms-client-secret")
+						.param("enabled", "true")
+						.param("autoCreateUsers", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		IdentityProvider microsoft = identityProviderService.getByAlias(acmeRealm.id(), "microsoft");
+		assertThat(microsoft.protocol()).isEqualTo(IdentityProviderProtocol.OIDC);
+		assertThat(microsoft.issuerUri()).isEqualTo("https://login.microsoftonline.com/common/v2.0");
+		assertThat(microsoft.effectiveAuthorizationUri()).isEqualTo("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+
+		// 4. Create Generic OIDC provider with custom alias & endpoints
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "oidc")
+						.param("alias", "corp-okta")
+						.param("displayName", "Corp Okta")
+						.param("clientId", "okta-client-id")
+						.param("clientSecret", "okta-client-secret")
+						.param("issuerUri", "https://corp.okta.example.com")
+						.param("authorizationUri", "https://corp.okta.example.com/oauth2/v1/authorize")
+						.param("tokenUri", "https://corp.okta.example.com/oauth2/v1/token")
+						.param("userInfoUri", "https://corp.okta.example.com/oauth2/v1/userinfo")
+						.param("jwkSetUri", "https://corp.okta.example.com/oauth2/v1/keys")
+						.param("scopes", "openid email profile")
+						.param("userIdAttribute", "sub")
+						.param("emailAttribute", "email")
+						.param("nameAttribute", "name")
+						.param("enabled", "true")
+						.param("autoCreateUsers", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		// 5. Create Generic OAuth2 provider with custom endpoints & attribute mappings
+		IdentityProvider customOAuth2 = identityProviderService.create(
+				acmeRealm.id(),
+				IdentityProviderPreset.OAUTH2,
+				"corp-oauth",
+				"Corp OAuth2",
+				true,
+				"oauth-client-id",
+				"oauth-client-secret",
+				null,
+				"https://auth.corp.example.com/authorize",
+				"https://auth.corp.example.com/token",
+				"https://auth.corp.example.com/me",
+				null,
+				"profile email",
+				"uid",
+				"mail",
+				"full_name",
+				true
+		);
+		assertThat(customOAuth2.protocol()).isEqualTo(IdentityProviderProtocol.OAUTH2);
+		assertThat(customOAuth2.effectiveUserIdAttribute()).isEqualTo("uid");
+		assertThat(customOAuth2.effectiveEmailAttribute()).isEqualTo("mail");
+		assertThat(customOAuth2.effectiveNameAttribute()).isEqualTo("full_name");
+
+		// 6. Broker login redirects dynamically to Generic OIDC (with nonce) and Generic OAuth2 (without nonce)
+		MvcResult oidcInit = mockMvc.perform(get("/realms/acme/broker/corp-okta/login"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		URI oidcRedirect = URI.create(oidcInit.getResponse().getRedirectedUrl());
+		assertThat(oidcRedirect.getHost()).isEqualTo("corp.okta.example.com");
+		Map<String, String> oidcQuery = parseQuery(oidcRedirect);
+		assertThat(oidcQuery.get("client_id")).isEqualTo("okta-client-id");
+		assertThat(oidcQuery.get("nonce")).isNotBlank();
+
+		MvcResult oauth2Init = mockMvc.perform(get("/realms/acme/broker/corp-oauth/login"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		URI oauth2Redirect = URI.create(oauth2Init.getResponse().getRedirectedUrl());
+		assertThat(oauth2Redirect.getHost()).isEqualTo("auth.corp.example.com");
+		Map<String, String> oauth2Query = parseQuery(oauth2Redirect);
+		assertThat(oauth2Query.get("client_id")).isEqualTo("oauth-client-id");
+		assertThat(oauth2Query.get("nonce")).isNull();
+
+		// 7. Login page shows all enabled dynamic providers
+		mockMvc.perform(get("/realms/acme/login"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Continue with Microsoft SSO")))
+				.andExpect(content().string(containsString("Continue with Corp Okta")))
+				.andExpect(content().string(containsString("Continue with Corp OAuth2")));
+	}
+
+	@Test
+	void createsLinkedInFacebookAndXPresetsAndEnforcesPkceS256Flow() throws Exception {
+		Cookie adminCookie = loginAsMasterAdmin();
+
+		// 1. Catalog displays LinkedIn, Facebook, and X presets
+		mockMvc.perform(get("/admin/realms/acme/identity-providers/new").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("preset=linkedin")))
+				.andExpect(content().string(containsString("preset=facebook")))
+				.andExpect(content().string(containsString("preset=x")));
+
+		// 2. Create LinkedIn (OIDC), Facebook (OAuth2), and X (OAuth2 + PKCE) providers via Admin UI
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "linkedin")
+						.param("alias", "linkedin")
+						.param("displayName", "LinkedIn")
+						.param("clientId", "linkedin-client-id")
+						.param("clientSecret", "linkedin-client-secret")
+						.param("enabled", "true")
+						.param("autoCreateUsers", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "facebook")
+						.param("alias", "facebook")
+						.param("displayName", "Facebook")
+						.param("clientId", "facebook-client-id")
+						.param("clientSecret", "facebook-client-secret")
+						.param("enabled", "true")
+						.param("autoCreateUsers", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "x")
+						.param("alias", "x")
+						.param("displayName", "X")
+						.param("clientId", "x-client-id")
+						.param("clientSecret", "x-client-secret")
+						.param("enabled", "true")
+						.param("autoCreateUsers", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		IdentityProvider linkedin = identityProviderService.getByAlias(acmeRealm.id(), "linkedin");
+		assertThat(linkedin.protocol()).isEqualTo(IdentityProviderProtocol.OIDC);
+		assertThat(linkedin.effectiveAuthorizationUri()).isEqualTo("https://www.linkedin.com/oauth/v2/authorization");
+		assertThat(linkedin.effectiveTokenUri()).isEqualTo("https://www.linkedin.com/oauth/v2/accessToken");
+		assertThat(linkedin.effectiveUserInfoUri()).isEqualTo("https://api.linkedin.com/v2/userinfo");
+		assertThat(linkedin.scopes()).isEqualTo("openid profile email");
+
+		IdentityProvider facebook = identityProviderService.getByAlias(acmeRealm.id(), "facebook");
+		assertThat(facebook.protocol()).isEqualTo(IdentityProviderProtocol.OAUTH2);
+		assertThat(facebook.effectiveAuthorizationUri()).isEqualTo("https://www.facebook.com/v21.0/dialog/oauth");
+		assertThat(facebook.effectiveTokenUri()).isEqualTo("https://graph.facebook.com/v21.0/oauth/access_token");
+		assertThat(facebook.effectiveUserInfoUri()).isEqualTo("https://graph.facebook.com/v21.0/me?fields=id,name,email");
+		assertThat(facebook.scopes()).isEqualTo("email public_profile");
+
+		IdentityProvider xProvider = identityProviderService.getByAlias(acmeRealm.id(), "x");
+		assertThat(xProvider.protocol()).isEqualTo(IdentityProviderProtocol.OAUTH2);
+		assertThat(xProvider.effectiveAuthorizationUri()).isEqualTo("https://x.com/i/oauth2/authorize");
+		assertThat(xProvider.effectiveTokenUri()).isEqualTo("https://api.x.com/2/oauth2/token");
+		assertThat(xProvider.effectiveUserInfoUri()).isEqualTo("https://api.x.com/2/users/me");
+		assertThat(xProvider.effectiveUserIdAttribute()).isEqualTo("data.id");
+		assertThat(xProvider.effectiveNameAttribute()).isEqualTo("data.name");
+		assertThat(xProvider.preset().usernameAttribute()).isEqualTo("data.username");
+		assertThat(xProvider.preset().isPkceEnabled()).isTrue();
+		assertThat(xProvider.preset().useBasicAuthForTokenExchange()).isTrue();
+
+		// 3. Login page displays all three new social login buttons
+		mockMvc.perform(get("/realms/acme/login"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Continue with LinkedIn")))
+				.andExpect(content().string(containsString("Continue with Facebook")))
+				.andExpect(content().string(containsString("Continue with X")));
+
+		// 4. Broker login for X sends PKCE S256 challenge and passes matching code_verifier on callback
+		MvcResult xInit = mockMvc.perform(get("/realms/acme/broker/x/login"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie xFlowSession = xInit.getResponse().getCookie("SESSION");
+		URI xRedirect = URI.create(xInit.getResponse().getRedirectedUrl());
+		assertThat(xRedirect.getHost()).isEqualTo("x.com");
+		Map<String, String> xQuery = parseQuery(xRedirect);
+		assertThat(xQuery.get("code_challenge_method")).isEqualTo("S256");
+		assertThat(xQuery.get("code_challenge")).isNotBlank();
+		assertThat(xQuery.get("nonce")).isNull();
+
+		when(externalOAuthClient.exchangeCodeForProfile(
+				any(IdentityProvider.class),
+				eq("x-client-secret"),
+				eq("x-auth-code-123"),
+				eq("http://localhost/realms/acme/broker/x/callback"),
+				eq(null),
+				anyString()
+		)).thenReturn(new ExternalUserProfile(
+				"2244994945",
+				null,
+				false,
+				"Ada",
+				"Lovelace",
+				"adalovelace"
+		));
+
+		mockMvc.perform(get("/realms/acme/broker/x/callback")
+						.cookie(xFlowSession)
+						.param("code", "x-auth-code-123")
+						.param("state", xQuery.get("state")))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/"))
+				.andExpect(authenticated());
+
+		ArgumentCaptor<String> verifierCaptor = ArgumentCaptor.forClass(String.class);
+		verify(externalOAuthClient).exchangeCodeForProfile(
+				any(IdentityProvider.class),
+				eq("x-client-secret"),
+				eq("x-auth-code-123"),
+				eq("http://localhost/realms/acme/broker/x/callback"),
+				eq(null),
+				verifierCaptor.capture()
+		);
+		String sentVerifier = verifierCaptor.getValue();
+		assertThat(sentVerifier).isNotBlank();
+		String recomputedChallenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
+				MessageDigest.getInstance("SHA-256").digest(sentVerifier.getBytes(StandardCharsets.US_ASCII))
+		);
+		assertThat(recomputedChallenge).isEqualTo(xQuery.get("code_challenge"));
+
+		// User provisioned cleanly without email using X's username
+		User xUser = userService.findByUsername(acmeRealm.id(), "adalovelace").orElseThrow();
+		assertThat(xUser.email()).isNull();
+		assertThat(xUser.firstName()).isEqualTo("Ada");
+		assertThat(xUser.lastName()).isEqualTo("Lovelace");
+	}
+
+	@Test
+	void httpExternalOAuthClientSendsPkceBasicAuthAndParsesNestedXUserInfo() throws Exception {
+		AtomicReference<String> receivedAuthHeader = new AtomicReference<>();
+		AtomicReference<String> receivedTokenBody = new AtomicReference<>();
+
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/2/oauth2/token", exchange -> {
+			receivedAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+			receivedTokenBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+			byte[] body = "{\"access_token\":\"x-access-token-999\",\"token_type\":\"bearer\"}"
+					.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			exchange.getResponseBody().write(body);
+			exchange.close();
+		});
+		server.createContext("/2/users/me", exchange -> {
+			byte[] body = "{\"data\":{\"id\":\"2244994945\",\"name\":\"Ada Lovelace\",\"username\":\"adalovelace\"}}"
+					.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			exchange.getResponseBody().write(body);
+			exchange.close();
+		});
+		server.start();
+
+		try {
+			String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+			IdentityProvider xProvider = identityProviderService.create(
+					acmeRealm.id(),
+					IdentityProviderPreset.X,
+					"x-local",
+					"X Local",
+					true,
+					"x-test-client",
+					"x-test-secret",
+					null,
+					baseUrl + "/i/oauth2/authorize",
+					baseUrl + "/2/oauth2/token",
+					baseUrl + "/2/users/me",
+					null,
+					"users.read tweet.read",
+					"data.id",
+					"email",
+					"data.name",
+					true
+			);
+
+			HttpExternalOAuthClient realClient = new HttpExternalOAuthClient();
+			String verifier = "pkce-verifier-value-0123456789abcdef0123456789abcdef";
+			ExternalUserProfile profile = realClient.exchangeCodeForProfile(
+					xProvider,
+					"x-test-secret",
+					"auth-code-xyz",
+					"http://localhost/realms/acme/broker/x-local/callback",
+					null,
+					verifier
+			);
+
+			String expectedBasic = "Basic " + Base64.getEncoder().encodeToString(
+					"x-test-client:x-test-secret".getBytes(StandardCharsets.UTF_8)
+			);
+			assertThat(receivedAuthHeader.get()).isEqualTo(expectedBasic);
+			assertThat(receivedTokenBody.get())
+					.contains("code_verifier=" + verifier)
+					.contains("grant_type=authorization_code")
+					.doesNotContain("client_secret=");
+
+			assertThat(profile.externalUserId()).isEqualTo("2244994945");
+			assertThat(profile.email()).isNull();
+			assertThat(profile.emailVerified()).isFalse();
+			assertThat(profile.firstName()).isEqualTo("Ada");
+			assertThat(profile.lastName()).isEqualTo("Lovelace");
+			assertThat(profile.preferredUsername()).isEqualTo("adalovelace");
+		}
+		finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void blocksDuplicateBuiltInPresetWhileAllowingMultipleGenericProviders() throws Exception {
+		Cookie adminCookie = loginAsMasterAdmin();
+
+		// 1. Create Google built-in preset
+		IdentityProvider google = identityProviderService.create(
+				acmeRealm.id(),
+				IdentityProviderType.GOOGLE,
+				"Google",
+				true,
+				"google-client-1",
+				GOOGLE_SECRET_V1,
+				"openid email profile",
+				true
+		);
+
+		// 2. Catalog marks Google as Configured and links directly to its detail page
+		mockMvc.perform(get("/admin/realms/acme/identity-providers/new").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Configured")))
+				.andExpect(content().string(containsString("/admin/realms/acme/identity-providers/" + google.id())))
+				.andExpect(content().string(not(containsString("preset=google"))));
+
+		// 3. Direct GET /new?preset=google redirects to existing provider detail page
+		mockMvc.perform(get("/admin/realms/acme/identity-providers/new")
+						.param("preset", "google")
+						.cookie(adminCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/identity-providers/" + google.id()));
+
+		// 4. Attempting to create a second Google provider in the same realm (even with a different alias) fails with 409
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "google")
+						.param("alias", "google-second")
+						.param("displayName", "Google Second")
+						.param("clientId", "google-client-2")
+						.param("clientSecret", "google-secret-2")
+						.param("enabled", "true"))
+				.andExpect(status().isConflict());
+
+		// 5. Generic OIDC and Generic OAuth2 can still be added multiple times with distinct aliases
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "oidc")
+						.param("alias", "okta-one")
+						.param("displayName", "Okta One")
+						.param("clientId", "okta-1")
+						.param("clientSecret", "okta-secret-1")
+						.param("authorizationUri", "https://one.okta.example.com/authorize")
+						.param("tokenUri", "https://one.okta.example.com/token")
+						.param("userInfoUri", "https://one.okta.example.com/userinfo")
+						.param("enabled", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		mockMvc.perform(post("/admin/realms/acme/identity-providers")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("presetKey", "oidc")
+						.param("alias", "okta-two")
+						.param("displayName", "Okta Two")
+						.param("clientId", "okta-2")
+						.param("clientSecret", "okta-secret-2")
+						.param("authorizationUri", "https://two.okta.example.com/authorize")
+						.param("tokenUri", "https://two.okta.example.com/token")
+						.param("userInfoUri", "https://two.okta.example.com/userinfo")
+						.param("enabled", "true"))
+				.andExpect(status().is3xxRedirection());
+
+		assertThat(identityProviderService.findAllByRealm(acmeRealm.id())).hasSize(3);
 	}
 
 	private Cookie loginAsMasterAdmin() throws Exception {

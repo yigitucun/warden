@@ -51,20 +51,25 @@ class FederatedIdentityDomainTest {
 				.encodeToString("random-state-value-12345".getBytes(StandardCharsets.UTF_8));
 		String secretNonce = Base64.getUrlEncoder().withoutPadding()
 				.encodeToString("random-nonce-value-67890".getBytes(StandardCharsets.UTF_8));
+		String secretVerifier = Base64.getUrlEncoder().withoutPadding()
+				.encodeToString("random-pkce-verifier-value-99999".getBytes(StandardCharsets.UTF_8));
 		BrokerAuthorizationRequest authReq = new BrokerAuthorizationRequest(
 				UUID.randomUUID(),
 				provider.id(),
 				"google",
 				secretState,
 				secretNonce,
+				secretVerifier,
 				"http://localhost/realms/acme/broker/google/callback",
 				Instant.now()
 		);
 		assertThat(authReq.toString())
 				.contains("state=[REDACTED]")
 				.contains("nonce=[REDACTED]")
+				.contains("codeVerifier=[REDACTED]")
 				.doesNotContain(secretState)
-				.doesNotContain(secretNonce);
+				.doesNotContain(secretNonce)
+				.doesNotContain(secretVerifier);
 	}
 
 	@Test
@@ -75,6 +80,9 @@ class FederatedIdentityDomainTest {
 		assertThat(IdentityProviderType.parseType("github")).isEqualTo(IdentityProviderType.GITHUB);
 		assertThat(IdentityProviderType.fromAlias("google")).contains(IdentityProviderType.GOOGLE);
 		assertThat(IdentityProviderType.fromAlias("github")).contains(IdentityProviderType.GITHUB);
+		assertThat(IdentityProviderType.fromAlias("linkedin")).contains(IdentityProviderType.LINKEDIN);
+		assertThat(IdentityProviderType.fromAlias("facebook")).contains(IdentityProviderType.FACEBOOK);
+		assertThat(IdentityProviderType.fromAlias("x")).contains(IdentityProviderType.X);
 		assertThat(IdentityProviderType.fromAlias("unknown")).isEmpty();
 	}
 

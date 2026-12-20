@@ -3,6 +3,7 @@ package com.yigitucun.warden.idp.web;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
@@ -132,7 +133,9 @@ public class BrokerLoginController {
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Identity provider not available"));
 
 		String state = generateRandomToken();
-		String nonce = provider.providerType().oidc() ? generateRandomToken() : null;
+		String nonce = provider.isOidc() ? generateRandomToken() : null;
+		String codeVerifier = provider.preset().isPkceEnabled() ? generateRandomToken() : null;
+		String codeChallenge = codeVerifier != null ? computeS256CodeChallenge(codeVerifier) : null;
 		String callbackUri = ServletUriComponentsBuilder.fromCurrentContextPath()
 				.path("/realms/{realm}/broker/{alias}/callback")
 				.buildAndExpand(realm.name(), provider.alias())
@@ -144,6 +147,7 @@ public class BrokerLoginController {
 				provider.alias(),
 				state,
 				nonce,
+				codeVerifier,
 				callbackUri,
 				Instant.now(this.clock)
 		);
@@ -151,7 +155,7 @@ public class BrokerLoginController {
 		session.setAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE, authRequest);
 
 		UriComponentsBuilder uriBuilder = UriComponentsBuilder
-				.fromUriString(provider.providerType().authorizationEndpoint())
+				.fromUriString(provider.effectiveAuthorizationUri())
 				.queryParam("response_type", "code")
 				.queryParam("client_id", provider.clientId())
 				.queryParam("redirect_uri", callbackUri)
@@ -159,6 +163,10 @@ public class BrokerLoginController {
 				.queryParam("state", state);
 		if (nonce != null) {
 			uriBuilder.queryParam("nonce", nonce);
+		}
+		if (codeChallenge != null) {
+			uriBuilder.queryParam("code_challenge", codeChallenge);
+			uriBuilder.queryParam("code_challenge_method", "S256");
 		}
 
 		response.sendRedirect(uriBuilder.encode().build().toUriString());
@@ -213,7 +221,8 @@ public class BrokerLoginController {
 					clientSecret,
 					code,
 					pendingRequest.redirectUri(),
-					pendingRequest.nonce()
+					pendingRequest.nonce(),
+					pendingRequest.codeVerifier()
 			);
 			user = this.federatedIdentityService.resolveOrProvisionUser(realm, provider, profile);
 		}
@@ -320,6 +329,17 @@ public class BrokerLoginController {
 		byte[] bytes = new byte[TOKEN_BYTE_LENGTH];
 		this.secureRandom.nextBytes(bytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	static String computeS256CodeChallenge(String codeVerifier) {
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256")
+					.digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
+			return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IllegalStateException("SHA-256 algorithm not available", ex);
+		}
 	}
 
 	private static BrokerAuthorizationRequest consumePendingRequest(HttpSession session) {

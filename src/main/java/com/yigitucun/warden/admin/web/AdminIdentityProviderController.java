@@ -1,11 +1,10 @@
 package com.yigitucun.warden.admin.web;
 
-import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -13,7 +12,7 @@ import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsExcepti
 import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.idp.domain.IdentityProviderType;
+import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -72,40 +71,59 @@ public class AdminIdentityProviderController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		List<IdentityProvider> providers = this.identityProviderService.findAllByRealm(realm.id());
-		List<IdentityProviderType> availableTypes = computeAvailableTypes(providers);
 		AdminLayoutModel layout = this.layoutSupport.createLayout(ACTIVE_NAV, realm.name(), authentication, csrfToken);
 
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("providers", providers);
-		model.addAttribute("availableTypes", availableTypes);
 		return "pages/admin/idp/list";
 	}
 
 	@GetMapping("/new")
 	public String createForm(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "preset", required = false) String requestedPreset,
 			@RequestParam(name = "type", required = false) String requestedType,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
-		List<IdentityProviderType> availableTypes = computeAvailableTypes(
-				this.identityProviderService.findAllByRealm(realm.id())
-		);
-		if (availableTypes.isEmpty()) {
-			return "redirect:/admin/realms/" + realm.name() + "/identity-providers";
+		String rawSelection = (requestedPreset != null && !requestedPreset.isBlank()) ? requestedPreset : requestedType;
+
+		if (rawSelection == null || rawSelection.isBlank()) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout(ACTIVE_NAV, realm.name(), authentication, csrfToken);
+			Map<String, UUID> configuredPresets = new LinkedHashMap<>();
+			for (IdentityProvider existing : this.identityProviderService.findAllByRealm(realm.id())) {
+				if (!existing.preset().isGeneric()) {
+					configuredPresets.putIfAbsent(existing.preset().key(), existing.id());
+				}
+			}
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("presets", List.of(IdentityProviderPreset.values()));
+			model.addAttribute("configuredPresets", configuredPresets);
+			return "pages/admin/idp/catalog";
 		}
 
-		IdentityProviderType selectedType = resolveInitialType(requestedType, availableTypes);
+		IdentityProviderPreset preset = IdentityProviderPreset.fromKey(rawSelection)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown preset: " + rawSelection));
+		if (!preset.isGeneric()) {
+			IdentityProvider existing = this.identityProviderService.findAllByRealm(realm.id()).stream()
+					.filter(provider -> provider.providerType() == preset.providerType())
+					.findFirst()
+					.orElse(null);
+			if (existing != null) {
+				return "redirect:/admin/realms/" + realm.name() + "/identity-providers/" + existing.id();
+			}
+		}
 		populateCreateModel(
 				model,
 				realm,
-				availableTypes,
+				preset,
 				authentication,
 				csrfToken,
-				AdminIdentityProviderForm.defaultsFor(selectedType),
+				AdminIdentityProviderForm.defaultsFor(preset),
 				null
 		);
 		return "pages/admin/idp/create";
@@ -114,12 +132,22 @@ public class AdminIdentityProviderController {
 	@PostMapping
 	public String create(
 			@PathVariable("realm") String realmName,
-			@RequestParam(name = "providerType", defaultValue = "") String providerTypeRaw,
+			@RequestParam(name = "presetKey", required = false) String presetKeyRaw,
+			@RequestParam(name = "providerType", required = false) String providerTypeRaw,
+			@RequestParam(name = "alias", defaultValue = "") String alias,
 			@RequestParam(name = "displayName", defaultValue = "") String displayName,
 			@RequestParam(name = "enabled", defaultValue = "false") boolean enabled,
 			@RequestParam(name = "clientId", defaultValue = "") String clientId,
 			@RequestParam(name = "clientSecret", defaultValue = "") String clientSecret,
+			@RequestParam(name = "issuerUri", defaultValue = "") String issuerUri,
+			@RequestParam(name = "authorizationUri", defaultValue = "") String authorizationUri,
+			@RequestParam(name = "tokenUri", defaultValue = "") String tokenUri,
+			@RequestParam(name = "userInfoUri", defaultValue = "") String userInfoUri,
+			@RequestParam(name = "jwkSetUri", defaultValue = "") String jwkSetUri,
 			@RequestParam(name = "scopes", defaultValue = "") String scopes,
+			@RequestParam(name = "userIdAttribute", defaultValue = "") String userIdAttribute,
+			@RequestParam(name = "emailAttribute", defaultValue = "") String emailAttribute,
+			@RequestParam(name = "nameAttribute", defaultValue = "") String nameAttribute,
 			@RequestParam(name = "autoCreateUsers", defaultValue = "false") boolean autoCreateUsers,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
@@ -129,28 +157,46 @@ public class AdminIdentityProviderController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
+		String rawKey = (presetKeyRaw != null && !presetKeyRaw.isBlank()) ? presetKeyRaw : providerTypeRaw;
+		IdentityProviderPreset preset = IdentityProviderPreset.fromKey(rawKey).orElse(IdentityProviderPreset.OIDC);
+
 		AdminIdentityProviderForm submittedForm = new AdminIdentityProviderForm(
-				providerTypeRaw.trim(),
+				preset.key(),
+				alias.trim(),
 				displayName.trim(),
 				enabled,
 				clientId.trim(),
+				issuerUri.trim(),
+				authorizationUri.trim(),
+				tokenUri.trim(),
+				userInfoUri.trim(),
+				jwkSetUri.trim(),
 				scopes.trim(),
+				userIdAttribute.trim(),
+				emailAttribute.trim(),
+				nameAttribute.trim(),
 				autoCreateUsers
-		);
-		List<IdentityProviderType> availableTypes = computeAvailableTypes(
-				this.identityProviderService.findAllByRealm(realm.id())
 		);
 
 		try {
-			IdentityProviderType type = IdentityProviderType.parseType(providerTypeRaw);
+			IdentityProviderPreset resolvedPreset = IdentityProviderPreset.parse(rawKey);
 			IdentityProvider created = this.identityProviderService.create(
 					realm.id(),
-					type,
+					resolvedPreset,
+					alias,
 					displayName,
 					enabled,
 					clientId,
 					clientSecret,
+					issuerUri,
+					authorizationUri,
+					tokenUri,
+					userInfoUri,
+					jwkSetUri,
 					scopes,
+					userIdAttribute,
+					emailAttribute,
+					nameAttribute,
 					autoCreateUsers
 			);
 			this.auditLogService.recordForActor(
@@ -169,7 +215,7 @@ public class AdminIdentityProviderController {
 				populateCreateModel(
 						model,
 						realm,
-						List.of(type),
+						resolvedPreset,
 						authentication,
 						csrfToken,
 						AdminIdentityProviderForm.fromProvider(created),
@@ -182,19 +228,13 @@ public class AdminIdentityProviderController {
 		catch (IdentityProviderAlreadyExistsException ex) {
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("admin.idp.error.alreadyExists");
-			List<IdentityProviderType> typesForForm = availableTypes.isEmpty()
-					? List.of(IdentityProviderType.values())
-					: availableTypes;
-			populateCreateModel(model, realm, typesForForm, authentication, csrfToken, submittedForm, errorMessage);
+			populateCreateModel(model, realm, preset, authentication, csrfToken, submittedForm, errorMessage);
 			return isHtmxRequest(hxRequest) ? "pages/admin/idp/createForm" : "pages/admin/idp/create";
 		}
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolveValidationError(ex, true);
-			List<IdentityProviderType> typesForForm = availableTypes.isEmpty()
-					? List.of(IdentityProviderType.values())
-					: availableTypes;
-			populateCreateModel(model, realm, typesForForm, authentication, csrfToken, submittedForm, errorMessage);
+			populateCreateModel(model, realm, preset, authentication, csrfToken, submittedForm, errorMessage);
 			return isHtmxRequest(hxRequest) ? "pages/admin/idp/createForm" : "pages/admin/idp/create";
 		}
 	}
@@ -232,7 +272,15 @@ public class AdminIdentityProviderController {
 			@RequestParam(name = "displayName", defaultValue = "") String displayName,
 			@RequestParam(name = "clientId", defaultValue = "") String clientId,
 			@RequestParam(name = "clientSecret", defaultValue = "") String clientSecret,
+			@RequestParam(name = "issuerUri", defaultValue = "") String issuerUri,
+			@RequestParam(name = "authorizationUri", defaultValue = "") String authorizationUri,
+			@RequestParam(name = "tokenUri", defaultValue = "") String tokenUri,
+			@RequestParam(name = "userInfoUri", defaultValue = "") String userInfoUri,
+			@RequestParam(name = "jwkSetUri", defaultValue = "") String jwkSetUri,
 			@RequestParam(name = "scopes", defaultValue = "") String scopes,
+			@RequestParam(name = "userIdAttribute", defaultValue = "") String userIdAttribute,
+			@RequestParam(name = "emailAttribute", defaultValue = "") String emailAttribute,
+			@RequestParam(name = "nameAttribute", defaultValue = "") String nameAttribute,
 			@RequestParam(name = "autoCreateUsers", defaultValue = "false") boolean autoCreateUsers,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
@@ -245,11 +293,20 @@ public class AdminIdentityProviderController {
 		Realm realm = getRealmOrNotFound(realmName);
 		IdentityProvider existing = getProviderOrNotFound(realm, id);
 		AdminIdentityProviderForm submittedForm = new AdminIdentityProviderForm(
-				existing.providerType().name(),
+				existing.presetKey(),
+				existing.alias(),
 				displayName.trim(),
 				existing.enabled(),
 				clientId.trim(),
+				issuerUri.trim(),
+				authorizationUri.trim(),
+				tokenUri.trim(),
+				userInfoUri.trim(),
+				jwkSetUri.trim(),
 				scopes.trim(),
+				userIdAttribute.trim(),
+				emailAttribute.trim(),
+				nameAttribute.trim(),
 				autoCreateUsers
 		);
 
@@ -260,7 +317,15 @@ public class AdminIdentityProviderController {
 					displayName,
 					clientId,
 					clientSecret,
+					issuerUri.isBlank() ? existing.issuerUri() : issuerUri,
+					authorizationUri.isBlank() ? existing.authorizationUri() : authorizationUri,
+					tokenUri.isBlank() ? existing.tokenUri() : tokenUri,
+					userInfoUri.isBlank() ? existing.userInfoUri() : userInfoUri,
+					jwkSetUri.isBlank() ? existing.jwkSetUri() : jwkSetUri,
 					scopes,
+					userIdAttribute.isBlank() ? existing.userIdAttribute() : userIdAttribute,
+					emailAttribute.isBlank() ? existing.emailAttribute() : emailAttribute,
+					nameAttribute.isBlank() ? existing.nameAttribute() : nameAttribute,
 					autoCreateUsers
 			);
 			this.auditLogService.recordForActor(
@@ -429,19 +494,19 @@ public class AdminIdentityProviderController {
 	private void populateCreateModel(
 			Model model,
 			Realm realm,
-			List<IdentityProviderType> availableTypes,
+			IdentityProviderPreset preset,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			AdminIdentityProviderForm form,
 			String errorMessage
 	) {
 		AdminLayoutModel layout = this.layoutSupport.createLayout(ACTIVE_NAV, realm.name(), authentication, csrfToken);
+		String aliasForCallback = (form.alias() != null && !form.alias().isBlank()) ? form.alias() : preset.key();
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("availableTypes", availableTypes);
+		model.addAttribute("preset", preset);
 		model.addAttribute("form", form);
-		model.addAttribute("googleCallbackUrl", buildCallbackUrl(realm, IdentityProviderType.GOOGLE.alias()));
-		model.addAttribute("githubCallbackUrl", buildCallbackUrl(realm, IdentityProviderType.GITHUB.alias()));
+		model.addAttribute("callbackUrl", buildCallbackUrl(realm, aliasForCallback));
 		model.addAttribute("errorMessage", errorMessage);
 	}
 
@@ -474,27 +539,6 @@ public class AdminIdentityProviderController {
 				.toUriString();
 	}
 
-	private static List<IdentityProviderType> computeAvailableTypes(List<IdentityProvider> configuredProviders) {
-		Set<IdentityProviderType> configured = configuredProviders.stream()
-				.map(IdentityProvider::providerType)
-				.collect(Collectors.toSet());
-		return Arrays.stream(IdentityProviderType.values())
-				.filter(type -> !configured.contains(type))
-				.toList();
-	}
-
-	private static IdentityProviderType resolveInitialType(String requestedType, List<IdentityProviderType> availableTypes) {
-		if (requestedType != null && !requestedType.isBlank()) {
-			for (IdentityProviderType type : availableTypes) {
-				if (type.name().equalsIgnoreCase(requestedType.trim())
-						|| type.alias().equalsIgnoreCase(requestedType.trim())) {
-					return type;
-				}
-			}
-		}
-		return availableTypes.getFirst();
-	}
-
 	private String resolveValidationError(IllegalArgumentException ex, boolean creating) {
 		String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
 		if (msg.contains("client id")) {
@@ -503,7 +547,13 @@ public class AdminIdentityProviderController {
 		if (creating && msg.contains("client secret")) {
 			return this.localizer.text("admin.idp.error.clientSecretRequired");
 		}
-		if (msg.contains("provider type")) {
+		if (msg.contains("alias")) {
+			return this.localizer.text("admin.idp.error.aliasInvalid");
+		}
+		if (msg.contains("uri") || msg.contains("url")) {
+			return this.localizer.text("admin.idp.error.uriInvalid");
+		}
+		if (msg.contains("provider type") || msg.contains("preset")) {
 			return this.localizer.text("admin.idp.error.typeInvalid");
 		}
 		return this.localizer.text("admin.idp.error.invalid");

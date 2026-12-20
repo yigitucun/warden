@@ -20,19 +20,33 @@
     layout = layout,
     pageTitle = provider.displayName(),
     content = @`
-        <div class="max-w-4xl space-y-6">
+        <div class="w-full max-w-5xl mx-auto space-y-6">
             <div class="space-y-2">
                 <a href="/admin/realms/${realm.name()}/identity-providers" class="btn -ms-2.5" data-variant="ghost">
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.idp.action.backToList")}</span>
                 </a>
-                <div class="space-y-1">
-                    <div class="flex flex-wrap items-center gap-2">
-                        @template.tag.icon(name = provider.providerType().iconName(), className = "size-5 shrink-0 text-foreground")
-                        <h1 class="text-2xl font-semibold tracking-tight break-words">${provider.displayName()}</h1>
-                        <span class="badge font-mono" data-variant="secondary">${provider.alias()}</span>
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div class="flex items-start gap-3.5 min-w-0">
+                        <div class="size-10 rounded-lg border bg-card flex items-center justify-center shrink-0">
+                            @template.tag.icon(name = provider.providerType().iconName(), className = "size-5 shrink-0")
+                        </div>
+                        <div class="space-y-1 min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h1 class="text-2xl font-semibold tracking-tight break-words">${provider.displayName()}</h1>
+                                <span class="badge font-mono" data-variant="secondary">${provider.alias()}</span>
+                            </div>
+                            <p class="text-sm text-muted-foreground">${localizer.localize("admin.idp.detail.description")}</p>
+                        </div>
                     </div>
-                    <p class="text-sm text-muted-foreground">${localizer.localize("admin.idp.detail.description")}</p>
+                    <div class="flex items-center gap-2 shrink-0 sm:pt-1">
+                        <span class="badge font-mono" data-variant="secondary">${provider.protocol().name()}</span>
+                        @if(provider.enabled())
+                            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+                        @else
+                            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                        @endif
+                    </div>
                 </div>
             </div>
 

@@ -1,9 +1,43 @@
 services:
   postgres:
-    image: 'postgres:17-alpine'
+    image: postgres:17-alpine
+    restart: unless-stopped
     environment:
-      - 'POSTGRES_DB=warden'
-      - 'POSTGRES_USER=warden'
-      - 'POSTGRES_PASSWORD=warden'
+      POSTGRES_DB: ${POSTGRES_DB:-warden}
+      POSTGRES_USER: ${POSTGRES_USER:-warden}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-warden} -d ${POSTGRES_DB:-warden}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  warden:
+    image: ${WARDEN_IMAGE:-warden:0.1.0}
+    build:
+      context: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      WARDEN_PORT: ${WARDEN_PORT:-8080}
+      WARDEN_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-warden}
+      WARDEN_DB_USERNAME: ${POSTGRES_USER:-warden}
+      WARDEN_DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      WARDEN_SECURITY_MASTER_KEY: ${WARDEN_SECURITY_MASTER_KEY:?WARDEN_SECURITY_MASTER_KEY is required}
+      WARDEN_HEALTH_SHOW_DETAILS: ${WARDEN_HEALTH_SHOW_DETAILS:-never}
     ports:
-      - '5432'
+      - "${WARDEN_PORT:-8080}:${WARDEN_PORT:-8080}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:${WARDEN_PORT:-8080}/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+volumes:
+  postgres_data:

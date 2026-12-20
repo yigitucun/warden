@@ -91,6 +91,52 @@
         <p id="edit-idp-scopes-help" class="text-xs text-muted-foreground">${localizer.localize("admin.idp.field.scopesHelp")}</p>
     </div>
 
+    <details class="rounded-lg border bg-muted/20 p-4" open="${provider.preset().isGeneric()}">
+        <summary class="cursor-pointer text-sm font-medium text-foreground select-none">
+            ${localizer.localize("admin.idp.section.advanced")}
+        </summary>
+        <div class="mt-4 space-y-4">
+            @if(provider.isOidc())
+                <div class="space-y-2">
+                    <label for="edit-idp-issuer-uri" class="label">${localizer.localize("admin.idp.field.issuerUri")}</label>
+                    <input id="edit-idp-issuer-uri" name="issuerUri" type="url" value="${form.issuerUri()}" class="input w-full font-mono text-xs" autocomplete="off">
+                </div>
+            @endif
+            <div class="space-y-2">
+                <label for="edit-idp-auth-uri" class="label">${localizer.localize("admin.idp.field.authorizationUri")}</label>
+                <input id="edit-idp-auth-uri" name="authorizationUri" type="url" value="${form.authorizationUri()}" class="input w-full font-mono text-xs" autocomplete="off">
+            </div>
+            <div class="space-y-2">
+                <label for="edit-idp-token-uri" class="label">${localizer.localize("admin.idp.field.tokenUri")}</label>
+                <input id="edit-idp-token-uri" name="tokenUri" type="url" value="${form.tokenUri()}" class="input w-full font-mono text-xs" autocomplete="off">
+            </div>
+            <div class="space-y-2">
+                <label for="edit-idp-userinfo-uri" class="label">${localizer.localize("admin.idp.field.userInfoUri")}</label>
+                <input id="edit-idp-userinfo-uri" name="userInfoUri" type="url" value="${form.userInfoUri()}" class="input w-full font-mono text-xs" autocomplete="off">
+            </div>
+            @if(provider.isOidc())
+                <div class="space-y-2">
+                    <label for="edit-idp-jwks-uri" class="label">${localizer.localize("admin.idp.field.jwkSetUri")}</label>
+                    <input id="edit-idp-jwks-uri" name="jwkSetUri" type="url" value="${form.jwkSetUri()}" class="input w-full font-mono text-xs" autocomplete="off">
+                </div>
+            @endif
+            <div class="grid gap-4 sm:grid-cols-3 pt-2 border-t">
+                <div class="space-y-2">
+                    <label for="edit-idp-user-id-attr" class="label">${localizer.localize("admin.idp.field.userIdAttribute")}</label>
+                    <input id="edit-idp-user-id-attr" name="userIdAttribute" type="text" value="${form.userIdAttribute()}" class="input w-full font-mono text-xs" autocomplete="off">
+                </div>
+                <div class="space-y-2">
+                    <label for="edit-idp-email-attr" class="label">${localizer.localize("admin.idp.field.emailAttribute")}</label>
+                    <input id="edit-idp-email-attr" name="emailAttribute" type="text" value="${form.emailAttribute()}" class="input w-full font-mono text-xs" autocomplete="off">
+                </div>
+                <div class="space-y-2">
+                    <label for="edit-idp-name-attr" class="label">${localizer.localize("admin.idp.field.nameAttribute")}</label>
+                    <input id="edit-idp-name-attr" name="nameAttribute" type="text" value="${form.nameAttribute()}" class="input w-full font-mono text-xs" autocomplete="off">
+                </div>
+            </div>
+        </div>
+    </details>
+
     <label class="flex items-start gap-2.5 text-sm text-foreground">
         <input type="checkbox"
                class="input shrink-0 mt-0.5"

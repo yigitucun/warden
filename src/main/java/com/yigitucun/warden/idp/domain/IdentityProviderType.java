@@ -5,108 +5,69 @@ import java.util.Optional;
 
 public enum IdentityProviderType {
 
-	GOOGLE(
-			"google",
-			"Google",
-			"openid email profile",
-			true,
-			"https://accounts.google.com/o/oauth2/v2/auth",
-			"https://oauth2.googleapis.com/token",
-			"https://openidconnect.googleapis.com/v1/userinfo",
-			null,
-			"google"
-	),
-	GITHUB(
-			"github",
-			"GitHub",
-			"read:user user:email",
-			false,
-			"https://github.com/login/oauth/authorize",
-			"https://github.com/login/oauth/access_token",
-			"https://api.github.com/user",
-			"https://api.github.com/user/emails",
-			"github"
-	);
+	GOOGLE(IdentityProviderPreset.GOOGLE),
+	GITHUB(IdentityProviderPreset.GITHUB),
+	MICROSOFT(IdentityProviderPreset.MICROSOFT),
+	DISCORD(IdentityProviderPreset.DISCORD),
+	GITLAB(IdentityProviderPreset.GITLAB),
+	LINKEDIN(IdentityProviderPreset.LINKEDIN),
+	FACEBOOK(IdentityProviderPreset.FACEBOOK),
+	X(IdentityProviderPreset.X),
+	OIDC(IdentityProviderPreset.OIDC),
+	OAUTH2(IdentityProviderPreset.OAUTH2);
 
-	private final String alias;
-	private final String defaultDisplayName;
-	private final String defaultScopes;
-	private final boolean oidc;
-	private final String authorizationEndpoint;
-	private final String tokenEndpoint;
-	private final String userInfoEndpoint;
-	private final String emailsEndpoint;
-	private final String iconName;
+	private final IdentityProviderPreset preset;
 
-	IdentityProviderType(
-			String alias,
-			String defaultDisplayName,
-			String defaultScopes,
-			boolean oidc,
-			String authorizationEndpoint,
-			String tokenEndpoint,
-			String userInfoEndpoint,
-			String emailsEndpoint,
-			String iconName
-	) {
-		this.alias = alias;
-		this.defaultDisplayName = defaultDisplayName;
-		this.defaultScopes = defaultScopes;
-		this.oidc = oidc;
-		this.authorizationEndpoint = authorizationEndpoint;
-		this.tokenEndpoint = tokenEndpoint;
-		this.userInfoEndpoint = userInfoEndpoint;
-		this.emailsEndpoint = emailsEndpoint;
-		this.iconName = iconName;
+	IdentityProviderType(IdentityProviderPreset preset) {
+		this.preset = preset;
+	}
+
+	public IdentityProviderPreset preset() {
+		return this.preset;
 	}
 
 	public String alias() {
-		return this.alias;
+		return this.preset.key();
 	}
 
 	public String defaultDisplayName() {
-		return this.defaultDisplayName;
+		return this.preset.defaultDisplayName();
 	}
 
 	public String defaultScopes() {
-		return this.defaultScopes;
+		return this.preset.defaultScopes();
 	}
 
 	public boolean oidc() {
-		return this.oidc;
+		return this.preset.isOidc();
 	}
 
 	public String authorizationEndpoint() {
-		return this.authorizationEndpoint;
+		return this.preset.authorizationUri();
 	}
 
 	public String tokenEndpoint() {
-		return this.tokenEndpoint;
+		return this.preset.tokenUri();
 	}
 
 	public String userInfoEndpoint() {
-		return this.userInfoEndpoint;
+		return this.preset.userInfoUri();
 	}
 
 	public String emailsEndpoint() {
-		return this.emailsEndpoint;
+		return this.preset.emailsEndpoint();
 	}
 
 	public String iconName() {
-		return this.iconName;
+		return this.preset.iconName();
+	}
+
+	public boolean isGeneric() {
+		return this.preset.isGeneric();
 	}
 
 	public static Optional<IdentityProviderType> fromAlias(String alias) {
-		if (alias == null || alias.isBlank()) {
-			return Optional.empty();
-		}
-		String normalized = alias.trim().toLowerCase(Locale.ROOT);
-		for (IdentityProviderType type : values()) {
-			if (type.alias.equals(normalized)) {
-				return Optional.of(type);
-			}
-		}
-		return Optional.empty();
+		return IdentityProviderPreset.fromKey(alias).map(IdentityProviderPreset::providerType);
 	}
 
 	public static IdentityProviderType parseType(String value) {
@@ -115,7 +76,7 @@ public enum IdentityProviderType {
 		}
 		String normalized = value.trim().toUpperCase(Locale.ROOT);
 		for (IdentityProviderType type : values()) {
-			if (type.name().equals(normalized) || type.alias.equalsIgnoreCase(normalized)) {
+			if (type.name().equals(normalized) || type.alias().equalsIgnoreCase(normalized)) {
 				return type;
 			}
 		}

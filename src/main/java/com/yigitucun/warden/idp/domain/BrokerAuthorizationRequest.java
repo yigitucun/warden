@@ -12,6 +12,7 @@ public record BrokerAuthorizationRequest(
 		String alias,
 		String state,
 		String nonce,
+		String codeVerifier,
 		String redirectUri,
 		Instant createdAt
 ) implements Serializable {
@@ -21,6 +22,18 @@ public record BrokerAuthorizationRequest(
 
 	public static final String SESSION_ATTRIBUTE = "WARDEN_BROKER_AUTH_REQUEST";
 	public static final Duration MAX_AGE = Duration.ofMinutes(10);
+
+	public BrokerAuthorizationRequest(
+			UUID realmId,
+			UUID providerId,
+			String alias,
+			String state,
+			String nonce,
+			String redirectUri,
+			Instant createdAt
+	) {
+		this(realmId, providerId, alias, state, nonce, null, redirectUri, createdAt);
+	}
 
 	public boolean isExpired(Instant now) {
 		return this.createdAt == null || now.isAfter(this.createdAt.plus(MAX_AGE));
@@ -34,6 +47,7 @@ public record BrokerAuthorizationRequest(
 				+ ", alias=" + this.alias
 				+ ", state=[REDACTED]"
 				+ ", nonce=[REDACTED]"
+				+ ", codeVerifier=[REDACTED]"
 				+ ", redirectUri=" + this.redirectUri
 				+ ", createdAt=" + this.createdAt
 				+ ']';

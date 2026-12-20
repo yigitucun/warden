@@ -9,7 +9,8 @@ public interface ExternalOAuthClient {
 			String clientSecret,
 			String code,
 			String redirectUri,
-			String expectedNonce
+			String expectedNonce,
+			String codeVerifier
 	);
 
 }
