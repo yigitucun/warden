@@ -327,13 +327,40 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(header().string("Permissions-Policy", containsString("geolocation=()")));
 
 		Cookie adminSession = loginAsMasterAdmin();
+		mockMvc.perform(get("/admin").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")))
+				.andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string("X-Frame-Options", "DENY"))
+				.andExpect(header().string("Permissions-Policy", containsString("camera=()")))
+				.andExpect(header().string("Cache-Control", containsString("no-store")));
+
 		mockMvc.perform(get("/admin/realms").cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")))
 				.andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
 				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
-				.andExpect(header().string("Permissions-Policy", containsString("camera=()")));
+				.andExpect(header().string("Permissions-Policy", containsString("camera=()")))
+				.andExpect(header().string("Cache-Control", containsString("no-store")));
+
+		// Static assets are cacheable without Spring Security's no-store override
+		mockMvc.perform(get("/css/main.css"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Cache-Control", not(containsString("no-store"))))
+				.andExpect(header().string("Cache-Control", containsString("max-age=")))
+				.andExpect(header().string("Cache-Control", containsString("public")))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"));
+
+		mockMvc.perform(get("/js/theme.js"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Cache-Control", not(containsString("no-store"))))
+				.andExpect(header().string("Cache-Control", containsString("max-age=")))
+				.andExpect(header().string("Cache-Control", containsString("public")))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"));
 	}
 
 	private Cookie loginAsMasterAdmin() throws Exception {

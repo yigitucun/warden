@@ -1,5 +1,7 @@
 package com.yigitucun.warden.security.infrastructure;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -13,6 +15,7 @@ import java.util.Locale;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
@@ -23,6 +26,8 @@ import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.TypeReference;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.AccountExpiredException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -38,6 +43,9 @@ import org.springframework.security.web.authentication.WebAuthenticationDetails;
 import org.springframework.security.web.csrf.DefaultCsrfToken;
 import org.springframework.security.web.savedrequest.DefaultSavedRequest;
 import org.springframework.security.web.savedrequest.SavedCookie;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMapAdapter;
+import org.springframework.web.servlet.FlashMap;
 
 public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 
@@ -61,6 +69,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				DefaultSavedRequest.class,
 				SavedCookie.class,
 				DefaultCsrfToken.class,
+				FlashMap.class,
+				LinkedMultiValueMap.class,
+				MultiValueMapAdapter.class,
+				CopyOnWriteArrayList.class,
 				BadCredentialsException.class,
 				DisabledException.class,
 				LockedException.class,
@@ -68,6 +80,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				CredentialsExpiredException.class,
 				InternalAuthenticationServiceException.class,
 				UsernameNotFoundException.class,
+				String.class,
+				Boolean.class,
+				Integer.class,
+				Long.class,
 				UUID.class,
 				Locale.class,
 				Instant.class,
@@ -101,7 +117,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				"java.util.Collections$EmptySet",
 				"java.util.Collections$EmptyMap",
 				"java.util.Collections$SingletonList",
-				"org.springframework.security.core.authority.FactorGrantedAuthority"
+				"java.time.Ser",
+				"org.springframework.security.core.authority.FactorGrantedAuthority",
+				"org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest",
+				"org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponseType"
 		);
 
 		registerReflection(hints,
@@ -109,7 +128,42 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				WardenUserDetailsDeserializer.class
 		);
 
+		registerReflectionTypeNames(hints,
+				"com.github.benmanes.caffeine.cache.SSMS",
+				"com.github.benmanes.caffeine.cache.SSMSA",
+				"com.github.benmanes.caffeine.cache.PSMS",
+				"com.github.benmanes.caffeine.cache.PSMSA",
+				"com.github.benmanes.caffeine.cache.PD",
+				"com.github.benmanes.caffeine.cache.PDA",
+				"com.github.benmanes.caffeine.cache.PS",
+				"com.github.benmanes.caffeine.cache.PSA"
+		);
+
+		registerPrecompiledJteHints(hints, classLoader);
+
 		hints.resources().registerPattern("messages*.properties");
+		hints.resources().registerPattern("gg/jte/generated/precompiled/**/*.bin");
+	}
+
+	private static void registerPrecompiledJteHints(RuntimeHints hints, ClassLoader classLoader) {
+		PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver(classLoader);
+		String prefix = "gg/jte/generated/precompiled/";
+		try {
+			for (Resource resource : resolver.getResources("classpath*:" + prefix + "**/*.class")) {
+				String url = resource.getURL().toString();
+				int idx = url.indexOf(prefix);
+				if (idx < 0) {
+					continue;
+				}
+				String relativePath = url.substring(idx, url.length() - ".class".length());
+				String className = relativePath.replace('/', '.');
+				hints.reflection().registerType(TypeReference.of(className), builder -> builder
+						.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
+			}
+		}
+		catch (IOException ex) {
+			throw new UncheckedIOException("Failed to scan precompiled JTE template classes for native hints", ex);
+		}
 	}
 
 	private static void registerSessionSerializable(RuntimeHints hints, Class<?>... types) {
@@ -135,6 +189,13 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 	private static void registerReflection(RuntimeHints hints, Class<?>... types) {
 		for (Class<?> type : types) {
 			hints.reflection().registerType(type, builder -> builder
+					.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
+		}
+	}
+
+	private static void registerReflectionTypeNames(RuntimeHints hints, String... typeNames) {
+		for (String typeName : typeNames) {
+			hints.reflection().registerType(TypeReference.of(typeName), builder -> builder
 					.withMembers(SERIALIZATION_REFLECTION_CATEGORIES));
 		}
 	}

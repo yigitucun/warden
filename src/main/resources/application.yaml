@@ -5,6 +5,8 @@ spring:
     import: optional:file:.env.local[.properties]
   main:
     banner-mode: off
+  messages:
+    fallback-to-system-locale: false
   threads:
     virtual:
       enabled: true
@@ -17,9 +19,16 @@ spring:
   session:
     jdbc:
       initialize-schema: never
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          max-age: 7d
+          cache-public: true
 
 server:
   port: ${WARDEN_PORT:8080}
+  forward-headers-strategy: framework
   compression:
     enabled: true
     min-response-size: 1024
@@ -49,3 +58,6 @@ management:
 warden:
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
+  bootstrap:
+    admin-username: ${WARDEN_BOOTSTRAP_ADMIN_USERNAME:admin}
+    admin-password: ${WARDEN_BOOTSTRAP_ADMIN_PASSWORD:}

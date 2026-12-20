@@ -14,12 +14,16 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -44,6 +48,21 @@ public class SecurityConfiguration {
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 	public static final String PERMISSIONS_POLICY =
 			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
+
+	@Bean
+	@Order(Ordered.HIGHEST_PRECEDENCE + 1)
+	SecurityFilterChain staticResourcesSecurityFilterChain(HttpSecurity http) throws Exception {
+		http
+				.securityMatcher("/css/**", "/js/**", "/fonts/**", "/images/**", "/favicon.svg")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable)
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.headers(headers -> headers
+						.cacheControl(HeadersConfigurer.CacheControlConfig::disable)
+						.contentTypeOptions(Customizer.withDefaults())
+				);
+		return http.build();
+	}
 
 	@Bean
 	SecurityFilterChain securityFilterChain(

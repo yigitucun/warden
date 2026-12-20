@@ -7,3 +7,13 @@ management:
   endpoint:
     health:
       show-details: always
+spring:
+  docker:
+    compose:
+      file: compose.dev.yaml
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
+          cache-public: false
