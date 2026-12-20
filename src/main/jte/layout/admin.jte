@@ -6,6 +6,7 @@
 @param AdminLayoutModel layout
 @param String pageTitle
 @param Content content
+@param boolean includeCharts = false
 
 @template.layout.main(
     title = localizer.text("admin.pageTitle", pageTitle),
@@ -15,7 +16,11 @@
         <script src="/js/basecoat.min.js" defer></script>
         <script src="/js/sidebar.min.js" defer></script>
         <script src="/js/select.min.js" defer></script>
+        <script src="/js/dropdown-menu.min.js" defer></script>
         <script src="/js/admin.js" defer></script>
+        @if(includeCharts)
+            <script src="/js/activity-metrics.min.js" defer></script>
+        @endif
     `,
     content = @`
         <a href="#main-content"

@@ -7,21 +7,36 @@
 @param AdminLayoutModel layout
 @param Realm realm
 @param User user
+@param boolean smtpEnabled = false
 
 !{String fullName = ((user.firstName() != null ? user.firstName() : "") + " " + (user.lastName() != null ? user.lastName() : "")).trim();}
+!{String userId = user.id().toString();}
+!{String baseUrl = "/admin/realms/" + realm.name() + "/users/" + userId;}
 
-<tr id="user-row-${user.id().toString()}">
+<tr id="user-row-${userId}">
     <td class="text-left">
         <div class="flex flex-col gap-0.5 min-w-0">
             <div class="flex items-center gap-2">
-                <a href="/admin/realms/${realm.name()}/users/${user.id().toString()}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
+                <a href="${baseUrl}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
                     ${user.username()}
                 </a>
                 @if(!fullName.isEmpty())
                     <span class="text-xs text-muted-foreground">${fullName}</span>
                 @endif
             </div>
-            <span class="font-mono text-xs text-muted-foreground max-w-[16rem] truncate">${user.id().toString()}</span>
+            <div class="flex items-center gap-1 min-w-0">
+                <span class="font-mono text-xs text-muted-foreground max-w-[14rem] truncate">${userId}</span>
+                <button type="button"
+                        class="btn shrink-0"
+                        data-variant="ghost"
+                        data-size="icon-xs"
+                        data-copy-value="${userId}"
+                        data-copied-label="${localizer.text("common.copied")}"
+                        aria-label="${localizer.text("common.copy")} ${localizer.text("admin.users.field.id")}"
+                        title="${localizer.text("common.copy")}">
+                    @template.tag.icon(name = "copy", className = "size-3.5 shrink-0")
+                </button>
+            </div>
         </div>
     </td>
     <td class="text-left text-sm text-muted-foreground">
@@ -38,28 +53,68 @@
         ${AdminLayoutModel.formatTimestamp(user.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">
-        <div class="inline-flex items-center justify-end gap-2">
-            <form method="post"
-                  action="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
-                  hx-post="/admin/realms/${realm.name()}/users/${user.id().toString()}/status"
-                  hx-target="#user-row-${user.id().toString()}"
-                  hx-swap="outerHTML"
-                  hx-disinherit="hx-target hx-swap"
-                  class="inline">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                <input type="hidden" name="enabled" value="${!user.enabled()}">
-                <input type="hidden" name="view" value="row">
-                <button type="submit" class="btn" data-variant="ghost">
-                    @if(user.enabled())
-                        ${localizer.localize("common.disable")}
-                    @else
-                        ${localizer.localize("common.enable")}
+        <div id="user-actions-${userId}" class="dropdown-menu">
+            <button type="button"
+                    id="user-actions-${userId}-trigger"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-haspopup="menu"
+                    aria-controls="user-actions-${userId}-menu"
+                    aria-expanded="false"
+                    aria-label="${localizer.text("common.actions")}">
+                @template.tag.icon(name = "more-horizontal")
+            </button>
+            <div id="user-actions-${userId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[12rem]">
+                <div role="menu" id="user-actions-${userId}-menu" aria-labelledby="user-actions-${userId}-trigger">
+                    <a href="${baseUrl}" role="menuitem">
+                        <span>${localizer.localize("common.viewDetails")}</span>
+                    </a>
+                    <a href="${baseUrl}?tab=roles" role="menuitem">
+                        <span>${localizer.localize("admin.users.action.assignRoles")}</span>
+                    </a>
+                    <a href="${baseUrl}?tab=security" role="menuitem">
+                        <span>${localizer.localize("admin.users.action.changePassword")}</span>
+                    </a>
+                    @if(smtpEnabled && user.email() != null && !user.emailVerified())
+                        <form method="post" action="${baseUrl}/send-verification-email" class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <button type="submit" role="menuitem" class="w-full text-left">
+                                <span>${localizer.localize("admin.users.action.sendVerificationEmail")}</span>
+                            </button>
+                        </form>
                     @endif
-                </button>
-            </form>
-            <a href="/admin/realms/${realm.name()}/users/${user.id().toString()}" class="btn" data-variant="outline">
-                ${localizer.localize("common.edit")}
-            </a>
+                    <hr role="separator" />
+                    <form method="post"
+                          action="${baseUrl}/status"
+                          hx-post="${baseUrl}/status"
+                          hx-target="#user-row-${userId}"
+                          hx-swap="outerHTML"
+                          hx-disinherit="hx-target hx-swap"
+                          class="w-full">
+                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                        <input type="hidden" name="enabled" value="${user.enabled() ? "false" : "true"}">
+                        <input type="hidden" name="view" value="row">
+                        <button type="submit" role="menuitem" class="w-full text-left">
+                            @if(user.enabled())
+                                <span>${localizer.localize("common.disable")}</span>
+                            @else
+                                <span>${localizer.localize("common.enable")}</span>
+                            @endif
+                        </button>
+                    </form>
+                    <form method="post"
+                          action="${baseUrl}/delete"
+                          hx-delete="${baseUrl}"
+                          hx-confirm="${localizer.text("admin.users.danger.confirm", user.username())}"
+                          class="w-full">
+                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                        <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                            <span>${localizer.localize("common.delete")}</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
         </div>
     </td>
 </tr>

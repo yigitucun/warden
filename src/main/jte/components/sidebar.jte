@@ -14,6 +14,42 @@
                 <span class="text-xs font-normal text-muted-foreground">${localizer.localize("admin.title")}</span>
             </a>
         </header>
+        <div class="shrink-0 border-b p-3">
+            <form id="active-realm-form" method="get" action="/admin" class="space-y-1.5">
+                <label for="active-realm-select-trigger" class="text-xs font-medium text-muted-foreground">
+                    ${localizer.localize("admin.realmSelector.label")}
+                </label>
+                <div id="active-realm-select" class="select w-full" data-realm-selector data-keep-mobile-sidebar-open>
+                    <button type="button"
+                            id="active-realm-select-trigger"
+                            class="btn w-full justify-between bg-background font-normal"
+                            data-variant="outline"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            aria-controls="active-realm-select-listbox">
+                        <span class="truncate">
+                            ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()} (${layout.activeRealm().name()})
+                        </span>
+                        @template.tag.icon(name = "chevron-down", className = "size-4 shrink-0 text-muted-foreground")
+                    </button>
+                    <div id="active-realm-select-popover" data-popover data-side="bottom" aria-hidden="true">
+                        <div role="listbox"
+                             id="active-realm-select-listbox"
+                             aria-orientation="vertical"
+                             aria-labelledby="active-realm-select-trigger">
+                            @for(Realm realm : layout.realms())
+                                <div role="option"
+                                     data-value="${realm.name()}"
+                                     aria-selected="${realm.name().equals(layout.activeRealm().name()) ? "true" : null}">
+                                    ${realm.displayName() != null ? realm.displayName() : realm.name()} (${realm.name()})
+                                </div>
+                            @endfor
+                        </div>
+                    </div>
+                    <input type="hidden" name="realm" value="${layout.activeRealm().name()}">
+                </div>
+            </form>
+        </div>
         <section>
             <div role="group" aria-labelledby="admin-nav-management">
                 <h3 id="admin-nav-management">${localizer.localize("admin.nav.section.management")}</h3>
@@ -96,41 +132,40 @@
                 </ul>
             </div>
         </section>
-        <footer class="border-t p-3">
-            <form id="active-realm-form" method="get" action="/admin" class="space-y-1.5">
-                <label for="active-realm-select-trigger" class="text-xs font-medium text-muted-foreground">
-                    ${localizer.localize("admin.realmSelector.label")}
-                </label>
-                <div id="active-realm-select" class="select w-full" data-realm-selector data-keep-mobile-sidebar-open>
-                    <button type="button"
-                            id="active-realm-select-trigger"
-                            class="btn w-full justify-between bg-background font-normal"
-                            data-variant="outline"
-                            aria-haspopup="listbox"
-                            aria-expanded="false"
-                            aria-controls="active-realm-select-listbox">
-                        <span class="truncate">
-                            ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()} (${layout.activeRealm().name()})
+        <footer class="border-t p-2">
+            <div id="user-menu" class="dropdown-menu w-full">
+                <button type="button"
+                        id="user-menu-trigger"
+                        aria-haspopup="menu"
+                        aria-controls="user-menu-menu"
+                        aria-expanded="false"
+                        class="btn w-full justify-between px-2 font-normal"
+                        data-variant="ghost">
+                    <span class="flex items-center gap-2 min-w-0">
+                        <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold uppercase text-foreground" aria-hidden="true">
+                            ${layout.username() != null && !layout.username().isEmpty() ? layout.username().substring(0, 1) : "?"}
                         </span>
-                        @template.tag.icon(name = "chevron-down", className = "size-4 shrink-0 text-muted-foreground")
-                    </button>
-                    <div id="active-realm-select-popover" data-popover data-side="top" aria-hidden="true">
-                        <div role="listbox"
-                             id="active-realm-select-listbox"
-                             aria-orientation="vertical"
-                             aria-labelledby="active-realm-select-trigger">
-                            @for(Realm realm : layout.realms())
-                                <div role="option"
-                                     data-value="${realm.name()}"
-                                     aria-selected="${realm.name().equals(layout.activeRealm().name()) ? "true" : null}">
-                                    ${realm.displayName() != null ? realm.displayName() : realm.name()} (${realm.name()})
-                                </div>
-                            @endfor
-                        </div>
+                        <span class="text-sm font-medium text-foreground truncate">${layout.username()}</span>
+                    </span>
+                    @template.tag.icon(name = "chevron-down", className = "size-4 shrink-0 text-muted-foreground rotate-180")
+                </button>
+                <div id="user-menu-popover" data-popover data-side="top" aria-hidden="true" class="w-full min-w-[12rem]">
+                    <div role="menu" id="user-menu-menu" aria-labelledby="user-menu-trigger">
+                        <a href="/realms/${layout.logoutRealmName()}/account" role="menuitem" hx-boost="false">
+                            @template.tag.icon(name = "circle-user", className = "size-4 shrink-0")
+                            <span>${localizer.localize("admin.header.myAccount")}</span>
+                        </a>
+                        <hr role="separator" />
+                        <form method="post" action="/realms/${layout.logoutRealmName()}/logout" hx-boost="false" class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
+                                @template.tag.icon(name = "log-out", className = "size-4 shrink-0")
+                                <span>${localizer.localize("admin.header.signOut")}</span>
+                            </button>
+                        </form>
                     </div>
-                    <input type="hidden" name="realm" value="${layout.activeRealm().name()}">
                 </div>
-            </form>
+            </div>
         </footer>
     </nav>
 </aside>

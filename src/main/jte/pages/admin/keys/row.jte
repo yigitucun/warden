@@ -8,7 +8,9 @@
 @param Realm realm
 @param AdminKeyView key
 
-<tr id="key-row-${key.id().toString()}">
+!{String keyId = key.id().toString();}
+
+<tr id="key-row-${keyId}">
     <td class="text-left">
         <div class="flex items-center gap-1.5 min-w-0">
             <span class="font-mono text-xs text-foreground max-w-[18rem] truncate">${key.kid()}</span>
@@ -43,26 +45,46 @@
         ${AdminLayoutModel.formatTimestamp(key.endedAt())}
     </td>
     <td class="text-right whitespace-nowrap">
-        <div class="inline-flex items-center justify-end gap-2">
-            @if(!key.revoked())
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/keys/${key.id().toString()}/revoke"
-                      hx-post="/admin/realms/${realm.name()}/keys/${key.id().toString()}/revoke"
-                      hx-target="#keys-section"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      hx-disabled-elt="find button[type='submit']"
-                      hx-confirm="${localizer.text("admin.keys.action.revokeConfirm", key.kid())}"
-                      class="inline">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <button type="submit" class="btn" data-variant="ghost">
-                        @template.tag.icon(name = "ban", dataIcon = "inline-start")
-                        <span>${localizer.localize("admin.keys.action.revoke")}</span>
+        <div id="key-actions-${keyId}" class="dropdown-menu">
+            <button type="button"
+                    id="key-actions-${keyId}-trigger"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-haspopup="menu"
+                    aria-controls="key-actions-${keyId}-menu"
+                    aria-expanded="false"
+                    aria-label="${localizer.text("common.actions")}">
+                @template.tag.icon(name = "more-horizontal")
+            </button>
+            <div id="key-actions-${keyId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[10rem]">
+                <div role="menu" id="key-actions-${keyId}-menu" aria-labelledby="key-actions-${keyId}-trigger">
+                    <button type="button"
+                            role="menuitem"
+                            class="w-full text-left"
+                            data-copy-value="${key.kid()}"
+                            data-copied-label="${localizer.text("common.copied")}">
+                        <span>${localizer.localize("common.copy")}</span>
                     </button>
-                </form>
-            @else
-                <span class="inline-flex h-8 items-center text-xs text-muted-foreground">—</span>
-            @endif
+                    @if(!key.revoked())
+                        <hr role="separator" />
+                        <form method="post"
+                              action="/admin/realms/${realm.name()}/keys/${keyId}/revoke"
+                              hx-post="/admin/realms/${realm.name()}/keys/${keyId}/revoke"
+                              hx-target="#keys-section"
+                              hx-swap="outerHTML"
+                              hx-disinherit="hx-target hx-swap"
+                              hx-disabled-elt="find button[type='submit']"
+                              hx-confirm="${localizer.text("admin.keys.action.revokeConfirm", key.kid())}"
+                              class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                <span>${localizer.localize("admin.keys.action.revoke")}</span>
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            </div>
         </div>
     </td>
 </tr>

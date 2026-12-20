@@ -2,12 +2,15 @@
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.admin.web.AdminSessionView
 @import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.session.application.UserSessionPage
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
 @param AdminLayoutModel layout
 @param Realm realm
+@param UserSessionPage sessionPage
 @param List<AdminSessionView> sessions
+@param String searchQuery = ""
 @param String statusMessage = null
 
 @template.layout.admin(
@@ -27,7 +30,9 @@
                 localizer = localizer,
                 layout = layout,
                 realm = realm,
+                sessionPage = sessionPage,
                 sessions = sessions,
+                searchQuery = searchQuery,
                 statusMessage = statusMessage
             )
         </div>

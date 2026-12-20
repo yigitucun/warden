@@ -12,6 +12,8 @@ import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserService;
@@ -29,6 +31,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
@@ -68,6 +71,9 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private AuditLogService auditLogService;
+
+	@Autowired
+	private RoleService roleService;
 
 	@Autowired
 	private JdbcClient jdbcClient;
@@ -110,12 +116,14 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 		jdbcClient.sql("DELETE FROM realm_smtp_settings").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
+		jdbcClient.sql("DELETE FROM user_roles").update();
+		jdbcClient.sql("DELETE FROM roles").update();
 		for (Realm realm : realmService.findAll()) {
+			userService.findAllByRealm(realm.id()).forEach(user -> {
+				credentialService.deleteAllForUser(realm.id(), user.id());
+				userService.delete(realm.id(), user.id());
+			});
 			if (!realm.isMaster()) {
-				userService.findAllByRealm(realm.id()).forEach(user -> {
-					credentialService.deleteAllForUser(realm.id(), user.id());
-					userService.delete(realm.id(), user.id());
-				});
 				realmService.delete(realm.id());
 			}
 		}
@@ -275,6 +283,79 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 		List<UserSession> remainingAliceSessions = userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id());
 		assertThat(remainingAliceSessions).hasSize(1);
 		assertThat(remainingAliceSessions.getFirst().userAgent()).isEqualTo("AliceLaptop/1.0");
+	}
+
+	@Test
+	void profileTabsThemeCardsAndLanguageSwitchCookieWork() throws Exception {
+		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD, "AliceWorkstation/2.0");
+
+		// General tab renders Auth0-style sections in English by default
+		mockMvc.perform(get("/realms/acme/account?tab=general").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Your Profile")))
+				.andExpect(content().string(containsString("Notice!")))
+				.andExpect(content().string(containsString("Authenticator App")))
+				.andExpect(content().string(containsString("Theme Preferences")))
+				.andExpect(content().string(containsString("data-theme-set=\"system\"")))
+				.andExpect(content().string(containsString("Language Preference")));
+
+		// Switch language to Turkish via POST -> sets WARDEN_LANG cookie
+		MvcResult langResult = mockMvc.perform(post("/realms/acme/account/preferences/language")
+						.cookie(aliceSession)
+						.with(csrf())
+						.param("language", "tr"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/account?tab=general"))
+				.andReturn();
+
+		Cookie langCookie = langResult.getResponse().getCookie("WARDEN_LANG");
+		assertThat(langCookie).isNotNull();
+		assertThat(langCookie.getValue()).isEqualTo("tr");
+
+		// Subsequent request with WARDEN_LANG=tr renders Turkish translations
+		mockMvc.perform(get("/realms/acme/account?tab=general").cookie(aliceSession, langCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Profiliniz")))
+				.andExpect(content().string(containsString("Tema Tercihleri")))
+				.andExpect(content().string(containsString("Dil Tercihi")));
+
+		// Login Sessions tab supports device/IP search filter
+		mockMvc.perform(get("/realms/acme/account?tab=sessions&q=Workstation").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("AliceWorkstation/2.0")));
+	}
+
+	@Test
+	void showsAdminConsoleLinkOnlyForMasterAdminUsers() throws Exception {
+		// Regular non-admin user in acme realm does NOT see Admin Console link
+		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD, "AliceBrowser/1.0");
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/admin?realm="))))
+				.andExpect(content().string(not(containsString("Admin Console"))));
+
+		// Regular non-admin user in master realm does NOT see Admin Console link
+		Realm masterRealm = realmService.findByName(Realm.MASTER_NAME)
+				.orElseGet(() -> realmService.create(Realm.MASTER_NAME, "Master"));
+		User masterRegular = userService.create(masterRealm.id(), "viewer", "viewer@master.test", "Master", "Viewer");
+		credentialService.setPassword(masterRealm.id(), masterRegular.id(), INITIAL_PASSWORD);
+		Cookie viewerSession = login("master", "viewer", INITIAL_PASSWORD, "ViewerBrowser/1.0");
+		mockMvc.perform(get("/realms/master/account").cookie(viewerSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/admin?realm="))))
+				.andExpect(content().string(not(containsString("Admin Console"))));
+
+		// Master realm ADMIN user DOES see Admin Console link pointing to /admin?realm=master
+		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User masterAdmin = userService.create(masterRealm.id(), "sysadmin", "sysadmin@master.test", "System", "Admin");
+		credentialService.setPassword(masterRealm.id(), masterAdmin.id(), INITIAL_PASSWORD);
+		roleService.assignRoleToUser(masterRealm.id(), masterAdmin.id(), adminRole.id());
+
+		Cookie adminSession = login("master", "sysadmin", INITIAL_PASSWORD, "AdminBrowser/1.0");
+		mockMvc.perform(get("/realms/master/account").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/admin?realm=master\"")))
+				.andExpect(content().string(containsString("Admin Console")));
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {

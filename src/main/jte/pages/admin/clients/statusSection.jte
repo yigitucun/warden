@@ -37,7 +37,7 @@
               hx-disinherit="hx-target hx-swap"
               class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-            <input type="hidden" name="enabled" value="${!client.enabled()}">
+            <input type="hidden" name="enabled" value="${client.enabled() ? "false" : "true"}">
             <input type="hidden" name="view" value="detail">
             <button type="submit" class="btn" data-variant="outline">
                 @if(client.enabled())

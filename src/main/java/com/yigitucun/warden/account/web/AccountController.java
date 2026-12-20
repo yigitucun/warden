@@ -3,8 +3,10 @@ package com.yigitucun.warden.account.web;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -13,11 +15,18 @@ import com.yigitucun.warden.credential.application.PasswordPolicyViolationExcept
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.application.RenderedEmail;
+import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
+import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.FederatedIdentity;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -34,8 +43,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -46,9 +57,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Controller
@@ -63,9 +74,13 @@ public class AccountController {
 	private final UserSessionService userSessionService;
 	private final ActionTokenService actionTokenService;
 	private final TotpMfaService totpMfaService;
+	private final FederatedIdentityService federatedIdentityService;
+	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
+	private final TransactionalEmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
+	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
 
 	public AccountController(
@@ -74,9 +89,13 @@ public class AccountController {
 			UserSessionService userSessionService,
 			ActionTokenService actionTokenService,
 			TotpMfaService totpMfaService,
+			FederatedIdentityService federatedIdentityService,
+			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
 			AuditLogService auditLogService,
+			LocaleResolver localeResolver,
 			WardenLocalizer localizer
 	) {
 		this.userService = userService;
@@ -84,19 +103,34 @@ public class AccountController {
 		this.userSessionService = userSessionService;
 		this.actionTokenService = actionTokenService;
 		this.totpMfaService = totpMfaService;
+		this.federatedIdentityService = federatedIdentityService;
+		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
+		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
+		this.localeResolver = localeResolver;
 		this.localizer = localizer;
 	}
 
 	@GetMapping
-	public String profile(Authentication authentication, CsrfToken csrfToken, Model model) {
+	public String profile(
+			@RequestParam(name = "tab", defaultValue = "general") String tab,
+			@RequestParam(name = "q", defaultValue = "") String sessionQuery,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			Model model
+	) {
 		Realm realm = RealmContext.current();
 		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
 		User user = this.userService.getById(realm.id(), principal.getUserId());
+		String activeSection = "sessions".equalsIgnoreCase(tab) ? "sessions" : "general";
+		String trimmedQuery = sessionQuery.trim();
+		HttpSession httpSession = request.getSession(false);
 
 		populateCommon(model, realm, user, "profile", csrfToken);
+		populateProfileSummaryAttributes(model, realm, user, activeSection, trimmedQuery, httpSession);
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
@@ -106,7 +140,30 @@ public class AccountController {
 		if (!model.containsAttribute("profileStatusMessage")) {
 			model.addAttribute("profileStatusMessage", null);
 		}
+		if (!model.containsAttribute("passwordErrorMessage")) {
+			model.addAttribute("passwordErrorMessage", null);
+		}
+		if (!model.containsAttribute("passwordStatusMessage")) {
+			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("sessionsStatusMessage")) {
+			model.addAttribute("sessionsStatusMessage", null);
+		}
 		return "pages/account/profile";
+	}
+
+	@PostMapping("/preferences/language")
+	public String updateLanguage(
+			@RequestParam(name = "language", defaultValue = "en") String language,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
+		Realm realm = RealmContext.current();
+		Locale targetLocale = "tr".equalsIgnoreCase(language.trim())
+				? Locale.forLanguageTag("tr")
+				: Locale.ENGLISH;
+		this.localeResolver.setLocale(request, response, targetLocale);
+		return "redirect:/realms/" + realm.name() + "/account?tab=general";
 	}
 
 	@PostMapping("/profile")
@@ -556,12 +613,62 @@ public class AccountController {
 			Model model
 	) {
 		populateCommon(model, realm, user, "profile", csrfToken);
+		populateProfileSummaryAttributes(model, realm, user, "general", "", null);
 		model.addAttribute("email", email);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
 		model.addAttribute("profileErrorMessage", errorMessage);
 		model.addAttribute("profileStatusMessage", null);
+		model.addAttribute("passwordErrorMessage", null);
+		model.addAttribute("passwordStatusMessage", null);
+		model.addAttribute("sessionsStatusMessage", null);
 		return isHtmxRequest(hxRequest) ? "pages/account/profileForm" : "pages/account/profile";
+	}
+
+	private void populateProfileSummaryAttributes(
+			Model model,
+			Realm realm,
+			User user,
+			String profileTab,
+			String sessionQuery,
+			HttpSession httpSession
+	) {
+		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		List<UserSession> allActive = this.userSessionService.findActiveByUser(realm.id(), user.id());
+		List<UserSession> filteredSessions = filterSessions(allActive, sessionQuery);
+		String currentLang = LocaleContextHolder.getLocale().getLanguage();
+
+		model.addAttribute("profileTab", profileTab);
+		model.addAttribute("mfaEnabled", mfaEnabled);
+		model.addAttribute("providerLabel", resolveProviderLabel(realm, user));
+		model.addAttribute("currentLanguage", "tr".equalsIgnoreCase(currentLang) ? "tr" : "en");
+		model.addAttribute("activeSessions", filteredSessions);
+		model.addAttribute("sessionQuery", sessionQuery != null ? sessionQuery : "");
+		model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+	}
+
+	private String resolveProviderLabel(Realm realm, User user) {
+		List<FederatedIdentity> links = this.federatedIdentityService.findAllByUser(realm.id(), user.id());
+		if (links.isEmpty()) {
+			return this.localizer.text("account.profile.summary.providerDatabase");
+		}
+		Map<UUID, String> providerNames = this.identityProviderService.findAllByRealm(realm.id()).stream()
+				.collect(Collectors.toMap(IdentityProvider::id, IdentityProvider::displayName));
+		return links.stream()
+				.map(link -> providerNames.getOrDefault(link.providerId(), link.providerId().toString()))
+				.distinct()
+				.collect(Collectors.joining(", "));
+	}
+
+	private static List<UserSession> filterSessions(List<UserSession> sessions, String query) {
+		if (query == null || query.isBlank()) {
+			return sessions;
+		}
+		String needle = query.trim().toLowerCase(Locale.ROOT);
+		return sessions.stream()
+				.filter(s -> (s.userAgent() != null && s.userAgent().toLowerCase(Locale.ROOT).contains(needle))
+						|| (s.ipAddress() != null && s.ipAddress().toLowerCase(Locale.ROOT).contains(needle)))
+				.toList();
 	}
 
 	private String renderPasswordError(
@@ -613,15 +720,19 @@ public class AccountController {
 				.queryParam("token", rawToken)
 				.buildAndExpand(realm.name())
 				.toUriString();
-		String subject = this.localizer.text("selfService.email.verify.subject", realmDisplay);
-		String plainBody = this.localizer.text("selfService.email.verify.plainBody", realmDisplay, verifyUrl);
-		String htmlBody = this.localizer.text(
-				"selfService.email.verify.htmlBody",
-				HtmlUtils.htmlEscape(realmDisplay),
-				HtmlUtils.htmlEscape(verifyUrl)
+		RenderedEmail rendered = this.emailTemplateService.renderEmailVerification(
+				realmDisplay,
+				user.username(),
+				verifyUrl
 		);
 		try {
-			this.emailSender.send(realm.id(), user.email(), subject, plainBody, htmlBody);
+			this.emailSender.send(
+					realm.id(),
+					user.email(),
+					rendered.subject(),
+					rendered.plainTextBody(),
+					rendered.htmlBody()
+			);
 		}
 		catch (EmailDeliveryException ex) {
 			log.warn("Failed to deliver email verification for user {} in realm {}", user.id(), realm.id());
@@ -653,6 +764,17 @@ public class AccountController {
 		model.addAttribute("csrfHeaderName", csrfToken.getHeaderName());
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
+		model.addAttribute("canAccessAdminConsole",
+				canAccessAdminConsole(SecurityContextHolder.getContext().getAuthentication(), realm));
+	}
+
+	private static boolean canAccessAdminConsole(Authentication authentication, Realm realm) {
+		if (authentication == null || !authentication.isAuthenticated() || realm == null || !realm.isMaster()) {
+			return false;
+		}
+		String adminAuthority = "ROLE_" + Role.ADMIN_ROLE_NAME;
+		return authentication.getAuthorities().stream()
+				.anyMatch(authority -> adminAuthority.equals(authority.getAuthority()));
 	}
 
 	private String validateNewPassword(Realm realm, String password, String confirmPassword) {

@@ -1,8 +1,18 @@
 package com.yigitucun.warden.admin.web;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.audit.application.ActivityRange;
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.application.DailyActivityPoint;
+import com.yigitucun.warden.audit.application.RealmActivityReport;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.credential.application.CredentialService;
@@ -62,6 +72,9 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private RoleService roleService;
+
+	@Autowired
+	private AuditLogService auditLogService;
 
 	@Autowired
 	private WardenLocalizer localizer;
@@ -188,6 +201,10 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("src=\"/js/htmx.min.js\"")))
 				.andExpect(content().string(containsString("src=\"/js/basecoat.min.js\"")))
 				.andExpect(content().string(containsString("src=\"/js/sidebar.min.js\"")))
+				.andExpect(content().string(containsString("src=\"/js/activity-metrics.min.js\"")))
+				.andExpect(content().string(not(containsString("metrics-engine.min.js"))))
+				.andExpect(content().string(not(containsString("metrics-ui.min.js"))))
+				.andExpect(content().string(not(containsString("activity-charts.js"))))
 				.andExpect(content().string(not(containsString("https://unpkg.com"))))
 				.andExpect(content().string(not(containsString("https://cdn."))))
 				.andExpect(content().string(containsString("id=\"sidebar\"")))
@@ -206,8 +223,96 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("action=\"/realms/master/logout\"")))
 				.andExpect(content().string(containsString("id=\"main-content\"")))
 				.andExpect(content().string(containsString("max-w-6xl mx-auto px-6 py-6")))
-				.andExpect(content().string(containsString("Total realms")))
+				.andExpect(content().string(containsString("Total Users")))
+				.andExpect(content().string(containsString("OAuth2 Clients")))
+				.andExpect(content().string(containsString("Active Sessions")))
+				.andExpect(content().string(containsString("Identity Providers")))
+				.andExpect(content().string(containsString("Daily Active Users")))
+				.andExpect(content().string(containsString("Successful Logins")))
+				.andExpect(content().string(containsString("Signups")))
+				.andExpect(content().string(containsString("Failed Logins")))
+				.andExpect(content().string(containsString("id=\"activity-chart-data\"")))
 				.andExpect(content().string(containsString("Acme Corp")));
+
+		// Non-chart pages do not load chart scripts
+		mockMvc.perform(get("/admin/realms").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/js/activity-metrics.min.js"))));
+	}
+
+	@Test
+	void overviewActivityTimeSeriesRespectsRangesZeroFillsEmptyDaysAndIsolatesRealms() throws Exception {
+		Cookie sessionCookie = loginAsMasterAdmin();
+
+		LocalDate todayUtc = LocalDate.now(ZoneOffset.UTC);
+		Instant todayNoon = todayUtc.atTime(12, 0).toInstant(ZoneOffset.UTC);
+		Instant threeDaysAgoNoon = todayUtc.minusDays(3).atTime(12, 0).toInstant(ZoneOffset.UTC);
+
+		// Today in acme: 2 successful logins by same user (DAU=1, logins=2), 1 signup, 1 failed login
+		insertAuditEvent(acmeRealm.id(), alice.id(), alice.username(), AuditAction.LOGIN_SUCCESS, todayNoon);
+		insertAuditEvent(acmeRealm.id(), alice.id(), alice.username(), AuditAction.LOGIN_SUCCESS, todayNoon.plusSeconds(60));
+		insertAuditEvent(acmeRealm.id(), alice.id(), alice.username(), AuditAction.USER_REGISTERED, todayNoon.plusSeconds(120));
+		insertAuditEvent(acmeRealm.id(), null, "baduser", AuditAction.LOGIN_FAILURE, todayNoon.plusSeconds(180));
+		// 3 days ago in acme: 1 federated login success
+		insertAuditEvent(acmeRealm.id(), alice.id(), alice.username(), AuditAction.FEDERATED_LOGIN_SUCCESS, threeDaysAgoNoon);
+		// Today in globex: must NOT appear in acme metrics
+		insertAuditEvent(globexRealm.id(), UUID.randomUUID(), "globex-user", AuditAction.LOGIN_SUCCESS, todayNoon);
+
+		RealmActivityReport report7 = auditLogService.getRealmActivity(acmeRealm.id(), ActivityRange.DAYS_7);
+		assertThat(report7.dailyPoints()).hasSize(7);
+		assertThat(report7.totalDailyActiveUsers()).isEqualTo(2);
+		assertThat(report7.totalSuccessfulLogins()).isEqualTo(3);
+		assertThat(report7.totalSignups()).isEqualTo(1);
+		assertThat(report7.totalFailedLogins()).isEqualTo(1);
+
+		DailyActivityPoint todayPoint = report7.dailyPoints().getLast();
+		assertThat(todayPoint.date()).isEqualTo(todayUtc);
+		assertThat(todayPoint.dailyActiveUsers()).isEqualTo(1);
+		assertThat(todayPoint.successfulLogins()).isEqualTo(2);
+		assertThat(todayPoint.signups()).isEqualTo(1);
+		assertThat(todayPoint.failedLogins()).isEqualTo(1);
+
+		DailyActivityPoint yesterdayPoint = report7.dailyPoints().get(report7.dailyPoints().size() - 2);
+		assertThat(yesterdayPoint.date()).isEqualTo(todayUtc.minusDays(1));
+		assertThat(yesterdayPoint.dailyActiveUsers()).isZero();
+		assertThat(yesterdayPoint.successfulLogins()).isZero();
+		assertThat(yesterdayPoint.signups()).isZero();
+		assertThat(yesterdayPoint.failedLogins()).isZero();
+
+		assertThat(auditLogService.getRealmActivity(acmeRealm.id(), ActivityRange.DAYS_30).dailyPoints()).hasSize(30);
+		assertThat(auditLogService.getRealmActivity(acmeRealm.id(), ActivityRange.DAYS_90).dailyPoints()).hasSize(90);
+
+		MvcResult htmlResult = mockMvc.perform(get("/admin")
+						.param("realm", acmeRealm.name())
+						.param("range", "7d")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Last 7 days")))
+				.andExpect(content().string(containsString("Last 30 days")))
+				.andExpect(content().string(containsString("Last 90 days")))
+				.andExpect(content().string(containsString("/admin/realms/acme/audit-logs?action=USER_REGISTERED")))
+				.andExpect(content().string(containsString("/admin/realms/acme/audit-logs?action=LOGIN_FAILURE")))
+				.andReturn();
+
+		String html = htmlResult.getResponse().getContentAsString();
+		int basecoatIdx = html.indexOf("/js/basecoat.min.js");
+		int activityMetricsIdx = html.indexOf("/js/activity-metrics.min.js");
+		assertThat(basecoatIdx).isGreaterThan(0);
+		assertThat(activityMetricsIdx).isGreaterThan(basecoatIdx);
+	}
+
+	private void insertAuditEvent(UUID realmId, UUID actorUserId, String actorUsername, AuditAction action, Instant createdAt) {
+		jdbcClient.sql("""
+				INSERT INTO audit_logs (id, realm_id, actor_user_id, actor_username, action, created_at)
+				VALUES (:id, :realmId, :actorUserId, :actorUsername, :action, :createdAt)
+				""")
+				.param("id", UUID.randomUUID())
+				.param("realmId", realmId)
+				.param("actorUserId", actorUserId)
+				.param("actorUsername", actorUsername)
+				.param("action", action.name())
+				.param("createdAt", Timestamp.from(createdAt))
+				.update();
 	}
 
 	@Test

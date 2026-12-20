@@ -39,19 +39,18 @@
         </div>
     @endif
 
-    <div class="max-w-md space-y-2">
-        <label for="user-email" class="label">${localizer.localize("admin.users.field.email")}</label>
-        <input id="user-email"
-               name="email"
-               type="email"
-               value="${email}"
-               class="input w-full"
-               placeholder="${localizer.text("admin.users.field.emailPlaceholder")}"
-               maxlength="254"
-               autocomplete="off">
-    </div>
-
-    <div class="max-w-md grid gap-4 sm:grid-cols-2">
+    <div class="grid gap-4 grid-cols-1 md:grid-cols-2">
+        <div class="space-y-2 md:col-span-2">
+            <label for="user-email" class="label">${localizer.localize("admin.users.field.email")}</label>
+            <input id="user-email"
+                   name="email"
+                   type="email"
+                   value="${email}"
+                   class="input w-full"
+                   placeholder="${localizer.text("admin.users.field.emailPlaceholder")}"
+                   maxlength="254"
+                   autocomplete="off">
+        </div>
         <div class="space-y-2">
             <label for="user-first-name" class="label">${localizer.localize("admin.users.field.firstName")}</label>
             <input id="user-first-name"

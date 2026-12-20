@@ -50,29 +50,31 @@
                 <table class="table">
                     <thead>
                         <tr>
-                            <th scope="col" class="text-left">${localizer.localize("admin.sessions.table.ip")}</th>
-                            <th scope="col" class="text-left">${localizer.localize("admin.sessions.table.userAgent")}</th>
-                            <th scope="col" class="text-right">${localizer.localize("admin.sessions.table.createdAt")}</th>
+                            <th scope="col" class="text-left">${localizer.localize("account.sessions.table.device")}</th>
+                            <th scope="col" class="text-left">${localizer.localize("account.sessions.table.ip")}</th>
+                            <th scope="col" class="text-right">${localizer.localize("account.sessions.table.lastUpdated")}</th>
                             <th scope="col" class="text-right">${localizer.localize("admin.sessions.table.actions")}</th>
                         </tr>
                     </thead>
                     <tbody>
                         @for(UserSession session : activeSessions)
                             <tr>
-                                <td class="text-left align-middle whitespace-nowrap">
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-mono text-xs text-foreground">${session.ipAddress() != null ? session.ipAddress() : "—"}</span>
+                                <td class="text-left align-middle">
+                                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                        <span class="text-sm text-foreground max-w-xs truncate"
+                                              title="${session.userAgent() != null ? session.userAgent() : ""}">
+                                            ${session.userAgent() != null ? session.userAgent() : "—"}
+                                        </span>
                                         @if(currentSessionId.equals(session.sessionId()))
                                             <span class="badge" data-variant="secondary">${localizer.localize("account.sessions.badge.current")}</span>
                                         @endif
                                     </div>
                                 </td>
-                                <td class="text-left align-middle text-xs text-muted-foreground max-w-xs truncate"
-                                    title="${session.userAgent() != null ? session.userAgent() : ""}">
-                                    ${session.userAgent() != null ? session.userAgent() : "—"}
+                                <td class="text-left align-middle font-mono text-xs text-muted-foreground whitespace-nowrap">
+                                    ${session.ipAddress() != null ? session.ipAddress() : "—"}
                                 </td>
                                 <td class="text-right align-middle text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-                                    ${AdminLayoutModel.formatTimestamp(session.createdAt())}
+                                    ${AdminLayoutModel.formatTimestamp(session.lastAccessedAt() != null ? session.lastAccessedAt() : session.createdAt())}
                                 </td>
                                 <td class="text-right align-middle whitespace-nowrap">
                                     <form method="post"

@@ -6,10 +6,13 @@
 @param AdminLayoutModel layout
 @param Realm realm
 
-<tr id="realm-row-${realm.id().toString()}">
+!{String realmId = realm.id().toString();}
+!{String baseUrl = "/admin/realms/" + realm.name();}
+
+<tr id="realm-row-${realmId}">
     <td class="text-left">
         <div class="flex items-center gap-2">
-            <a href="/admin/realms/${realm.name()}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
+            <a href="${baseUrl}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
                 ${realm.displayName() != null ? realm.displayName() : realm.name()}
             </a>
             @if(realm.isMaster())
@@ -34,38 +37,61 @@
         ${AdminLayoutModel.formatTimestamp(realm.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">
-        <div class="inline-flex items-center justify-end gap-2">
-            @if(realm.isMaster())
-                <button type="button"
-                        class="btn"
-                        data-variant="ghost"
-                        disabled
-                        title="${localizer.text("admin.realms.master.protected")}">
-                    ${localizer.localize("common.disable")}
-                </button>
-            @else
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/status"
-                      hx-post="/admin/realms/${realm.name()}/status"
-                      hx-target="#realm-row-${realm.id().toString()}"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      class="inline">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <input type="hidden" name="enabled" value="${!realm.enabled()}">
-                    <input type="hidden" name="view" value="row">
-                    <button type="submit" class="btn" data-variant="ghost">
-                        @if(realm.enabled())
-                            ${localizer.localize("common.disable")}
-                        @else
-                            ${localizer.localize("common.enable")}
-                        @endif
-                    </button>
-                </form>
-            @endif
-            <a href="/admin/realms/${realm.name()}" class="btn" data-variant="outline">
-                ${localizer.localize("common.edit")}
-            </a>
+        <div id="realm-actions-${realmId}" class="dropdown-menu">
+            <button type="button"
+                    id="realm-actions-${realmId}-trigger"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-haspopup="menu"
+                    aria-controls="realm-actions-${realmId}-menu"
+                    aria-expanded="false"
+                    aria-label="${localizer.text("common.actions")}">
+                @template.tag.icon(name = "more-horizontal")
+            </button>
+            <div id="realm-actions-${realmId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[11rem]">
+                <div role="menu" id="realm-actions-${realmId}-menu" aria-labelledby="realm-actions-${realmId}-trigger">
+                    <a href="${baseUrl}" role="menuitem">
+                        <span>${localizer.localize("common.edit")}</span>
+                    </a>
+                    @if(!realm.isMaster())
+                        <hr role="separator" />
+                        <form method="post"
+                              action="${baseUrl}/status"
+                              hx-post="${baseUrl}/status"
+                              hx-target="#realm-row-${realmId}"
+                              hx-swap="outerHTML"
+                              hx-disinherit="hx-target hx-swap"
+                              class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <input type="hidden" name="enabled" value="${realm.enabled() ? "false" : "true"}">
+                            <input type="hidden" name="view" value="row">
+                            <button type="submit" role="menuitem" class="w-full text-left">
+                                @if(realm.enabled())
+                                    <span>${localizer.localize("common.disable")}</span>
+                                @else
+                                    <span>${localizer.localize("common.enable")}</span>
+                                @endif
+                            </button>
+                        </form>
+                        <form method="post"
+                              action="${baseUrl}/delete"
+                              hx-delete="${baseUrl}"
+                              hx-confirm="${localizer.text("admin.realms.danger.confirm", realm.name())}"
+                              class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                <span>${localizer.localize("common.delete")}</span>
+                            </button>
+                        </form>
+                    @else
+                        <hr role="separator" />
+                        <button type="button" role="menuitem" disabled title="${localizer.text("admin.realms.master.protected")}">
+                            <span>${localizer.localize("common.disable")}</span>
+                        </button>
+                    @endif
+                </div>
+            </div>
         </div>
     </td>
 </tr>

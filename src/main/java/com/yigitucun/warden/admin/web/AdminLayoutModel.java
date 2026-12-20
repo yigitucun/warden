@@ -21,6 +21,24 @@ public record AdminLayoutModel(
 	private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 			.withZone(ZoneOffset.UTC);
 
+	public String activeNavLabelKey() {
+		if (this.activeNav == null) {
+			return "admin.nav.overview";
+		}
+		return switch (this.activeNav) {
+			case "realms" -> "admin.nav.realms";
+			case "users" -> "admin.nav.users";
+			case "roles" -> "admin.nav.roles";
+			case "clients" -> "admin.nav.clients";
+			case "identity-providers" -> "admin.nav.identityProviders";
+			case "keys" -> "admin.nav.keys";
+			case "email" -> "admin.nav.email";
+			case "sessions" -> "admin.nav.sessions";
+			case "audit-logs" -> "admin.nav.auditLogs";
+			default -> "admin.nav.overview";
+		};
+	}
+
 	public static String formatTimestamp(Instant instant) {
 		if (instant == null) {
 			return "-";

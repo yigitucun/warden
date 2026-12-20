@@ -2,10 +2,12 @@
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
     "basecoat-css": "^1.4.8",
+    "chart.js": "^4.6.3",
     "tailwindcss": "^4.3.5"
   },
   "scripts": {
     "dev": "tailwindcss -i ./src/main/tailwind/input.css -o ./src/main/resources/static/css/main.css --watch",
-    "build": "tailwindcss -i ./src/main/tailwind/input.css -o ./src/main/resources/static/css/main.css --minify"
+    "build:js": "node scripts/build-activity-metrics.mjs",
+    "build": "npm run build:js && tailwindcss -i ./src/main/tailwind/input.css -o ./src/main/resources/static/css/main.css --minify"
   }
 }

@@ -63,7 +63,7 @@
                   hx-swap="outerHTML"
                   hx-disinherit="hx-target hx-swap">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                <input type="hidden" name="enabled" value="${!user.enabled()}">
+                <input type="hidden" name="enabled" value="${user.enabled() ? "false" : "true"}">
                 <input type="hidden" name="view" value="detail">
                 <button type="submit" class="btn" data-variant="outline">
                     @if(user.enabled())

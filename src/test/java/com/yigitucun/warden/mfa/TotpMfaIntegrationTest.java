@@ -428,8 +428,8 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 		assertThat(userService.getById(acmeRealm.id(), bob.id()).isLocked()).isTrue();
 		userService.unlock(acmeRealm.id(), bob.id());
 
-		// Admin User Detail shows MFA enabled badge and allows Reset MFA with MFA_RESET_BY_ADMIN audit log
-		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id()).cookie(adminCookie))
+		// Admin User Detail Security tab shows MFA enabled badge and allows Reset MFA with MFA_RESET_BY_ADMIN audit log
+		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id() + "?tab=security").cookie(adminCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("MFA enabled")))
 				.andExpect(content().string(containsString("Reset MFA")));

@@ -27,37 +27,40 @@
                 </div>
             </div>
 
-            <form method="get"
-                  action="/admin/realms/${realm.name()}/audit-logs"
-                  class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <label for="audit-action-filter" class="sr-only">${localizer.localize("admin.audit.filter.label")}</label>
-                <select id="audit-action-filter"
-                        name="action"
-                        class="select w-full sm:max-w-xs"
-                        onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
-                    <option value="" selected="${selectedAction.isEmpty()}">${localizer.localize("admin.audit.filter.all")}</option>
-                    @for(AuditAction action : availableActions)
-                        <option value="${action.name()}" selected="${action.name().equals(selectedAction)}">${action.name()}</option>
-                    @endfor
-                </select>
-                <div class="flex items-center gap-2">
-                    <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.audit.filter.apply")}</button>
-                    @if(!selectedAction.isEmpty())
-                        <a href="/admin/realms/${realm.name()}/audit-logs" class="btn" data-variant="ghost">
-                            ${localizer.localize("admin.audit.filter.clear")}
-                        </a>
-                    @endif
-                </div>
-            </form>
+            <div class="rounded-xl border bg-card overflow-hidden">
+                <form method="get"
+                      action="/admin/realms/${realm.name()}/audit-logs"
+                      class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input type="hidden" name="size" value="${logPage.pageSize()}">
+                    <label for="audit-action-filter" class="sr-only">${localizer.localize("admin.audit.filter.label")}</label>
+                    <select id="audit-action-filter"
+                            name="action"
+                            class="select w-full sm:max-w-xs"
+                            onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+                        <option value="" selected="${selectedAction.isEmpty()}">${localizer.localize("admin.audit.filter.all")}</option>
+                        @for(AuditAction action : availableActions)
+                            <option value="${action.name()}" selected="${action.name().equals(selectedAction)}">${action.name()}</option>
+                        @endfor
+                    </select>
+                    <div class="flex items-center gap-2">
+                        <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.audit.filter.apply")}</button>
+                        @if(!selectedAction.isEmpty())
+                            <a href="/admin/realms/${realm.name()}/audit-logs?size=${logPage.pageSize()}" class="btn" data-variant="ghost">
+                                ${localizer.localize("admin.audit.filter.clear")}
+                            </a>
+                        @endif
+                    </div>
+                </form>
 
-            @if(logPage.items().isEmpty())
-                @template.components.empty_state(
-                    iconName = "activity",
-                    title = localizer.text("admin.audit.empty.title"),
-                    description = localizer.text("admin.audit.empty.description")
-                )
-            @else
-                <div class="rounded-xl border bg-card overflow-hidden">
+                @if(logPage.items().isEmpty())
+                    <div class="p-6">
+                        @template.components.empty_state(
+                            iconName = "activity",
+                            title = localizer.text("admin.audit.empty.title"),
+                            description = localizer.text("admin.audit.empty.description")
+                        )
+                    </div>
+                @else
                     <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
@@ -106,39 +109,37 @@
                         </table>
                     </div>
 
-                    @if(logPage.totalPages() > 1 || logPage.totalItems() > 0)
-                        <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <p class="text-xs text-muted-foreground tabular-nums">
-                                ${localizer.localize("admin.audit.pagination.summary", logPage.page() + 1, Math.max(logPage.totalPages(), 1), logPage.totalItems())}
-                            </p>
-                            <div class="flex items-center gap-2">
-                                @if(logPage.hasPrevious())
-                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("admin.audit.pagination.previous")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("admin.audit.pagination.previous")}
-                                    </button>
-                                @endif
-                                @if(logPage.hasNext())
-                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("admin.audit.pagination.next")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("admin.audit.pagination.next")}
-                                    </button>
-                                @endif
-                            </div>
+                    <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p class="text-xs text-muted-foreground tabular-nums">
+                            ${localizer.localize("admin.audit.pagination.summary", logPage.page() + 1, Math.max(logPage.totalPages(), 1), logPage.totalItems())}
+                        </p>
+                        <div class="flex items-center gap-2">
+                            @if(logPage.hasPrevious())
+                                <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                   class="btn"
+                                   data-variant="outline">
+                                    ${localizer.localize("admin.audit.pagination.previous")}
+                                </a>
+                            @else
+                                <button type="button" class="btn" data-variant="outline" disabled>
+                                    ${localizer.localize("admin.audit.pagination.previous")}
+                                </button>
+                            @endif
+                            @if(logPage.hasNext())
+                                <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                   class="btn"
+                                   data-variant="outline">
+                                    ${localizer.localize("admin.audit.pagination.next")}
+                                </a>
+                            @else
+                                <button type="button" class="btn" data-variant="outline" disabled>
+                                    ${localizer.localize("admin.audit.pagination.next")}
+                                </button>
+                            @endif
                         </div>
-                    @endif
-                </div>
-            @endif
+                    </div>
+                @endif
+            </div>
         </div>
     `
 )

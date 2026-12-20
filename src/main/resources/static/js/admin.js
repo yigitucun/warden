@@ -33,6 +33,14 @@ document.addEventListener('htmx:afterSwap', function () {
     if (window.basecoat && typeof window.basecoat.initAll === 'function') {
         window.basecoat.initAll();
     }
+    if (document.getElementById('activity-chart-data')
+            && (!window.basecoat || typeof window.basecoat.chart !== 'function')
+            && !document.querySelector('script[src="/js/activity-metrics.min.js"]')) {
+        const script = document.createElement('script');
+        script.src = '/js/activity-metrics.min.js';
+        script.defer = true;
+        document.head.appendChild(script);
+    }
 });
 
 document.addEventListener('change', function (e) {

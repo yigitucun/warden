@@ -9,8 +9,10 @@
 @param Role role
 
 !{boolean isProtected = realm.isMaster() && Role.ADMIN_ROLE_NAME.equals(role.name());}
+!{String roleId = role.id().toString();}
+!{String baseUrl = "/admin/realms/" + realm.name() + "/roles/" + roleId;}
 
-<tr id="role-row-${role.id().toString()}">
+<tr id="role-row-${roleId}">
     <td class="text-left">
         <div class="flex items-center gap-2">
             <span class="font-mono text-xs font-medium text-foreground">${role.name()}</span>
@@ -29,32 +31,41 @@
         ${AdminLayoutModel.formatTimestamp(role.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">
-        <div class="inline-flex items-center justify-end gap-2">
-            @if(isProtected)
-                <button type="button"
-                        class="btn"
-                        data-variant="ghost"
-                        disabled
-                        title="${localizer.text("admin.roles.system.protected")}">
-                    @template.tag.icon(name = "lock", dataIcon = "inline-start")
-                    <span>${localizer.localize("common.delete")}</span>
-                </button>
-            @else
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/roles/${role.id().toString()}/delete"
-                      hx-delete="/admin/realms/${realm.name()}/roles/${role.id().toString()}"
-                      hx-target="#roles-section"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      hx-confirm="${localizer.text("admin.roles.delete.confirm", role.name())}"
-                      class="inline">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <button type="submit" class="btn" data-variant="ghost">
-                        @template.tag.icon(name = "trash", dataIcon = "inline-start")
-                        <span>${localizer.localize("common.delete")}</span>
-                    </button>
-                </form>
-            @endif
+        <div id="role-actions-${roleId}" class="dropdown-menu">
+            <button type="button"
+                    id="role-actions-${roleId}-trigger"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-haspopup="menu"
+                    aria-controls="role-actions-${roleId}-menu"
+                    aria-expanded="false"
+                    aria-label="${localizer.text("common.actions")}">
+                @template.tag.icon(name = "more-horizontal")
+            </button>
+            <div id="role-actions-${roleId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[10rem]">
+                <div role="menu" id="role-actions-${roleId}-menu" aria-labelledby="role-actions-${roleId}-trigger">
+                    @if(isProtected)
+                        <button type="button" role="menuitem" disabled title="${localizer.text("admin.roles.system.protected")}">
+                            <span>${localizer.localize("common.delete")}</span>
+                        </button>
+                    @else
+                        <form method="post"
+                              action="${baseUrl}/delete"
+                              hx-delete="${baseUrl}"
+                              hx-target="#roles-section"
+                              hx-swap="outerHTML"
+                              hx-disinherit="hx-target hx-swap"
+                              hx-confirm="${localizer.text("admin.roles.delete.confirm", role.name())}"
+                              class="w-full">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                <span>${localizer.localize("common.delete")}</span>
+                            </button>
+                        </form>
+                    @endif
+                </div>
+            </div>
         </div>
     </td>
 </tr>

@@ -1,13 +1,17 @@
-@import java.util.List
+@import java.net.URLEncoder
+@import java.nio.charset.StandardCharsets
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.user.application.UserPage
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
 @param AdminLayoutModel layout
 @param Realm realm
-@param List<User> users
+@param UserPage userPage
+@param String searchQuery = ""
+@param boolean smtpEnabled = false
 
 @template.layout.admin(
     localizer = localizer,
@@ -26,20 +30,43 @@
                 </a>
             </div>
 
-            @if(users.isEmpty())
-                @template.components.empty_state(
-                    iconName = "users",
-                    title = localizer.text("admin.users.empty.title"),
-                    description = localizer.text("admin.users.empty.description"),
-                    action = @`
-                        <a href="/admin/realms/${realm.name()}/users/new" class="btn" data-variant="outline">
-                            @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                            <span>${localizer.localize("admin.users.action.create")}</span>
-                        </a>
-                    `
-                )
-            @else
-                <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                <form method="get"
+                      action="/admin/realms/${realm.name()}/users"
+                      class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <input type="hidden" name="size" value="${userPage.pageSize()}">
+                    <label for="users-search" class="sr-only">${localizer.localize("admin.users.filter.placeholder")}</label>
+                    <input id="users-search"
+                           type="search"
+                           name="q"
+                           value="${searchQuery}"
+                           placeholder="${localizer.text("admin.users.filter.placeholder")}"
+                           class="input w-full sm:max-w-sm">
+                    <div class="flex items-center gap-2">
+                        <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.users.filter.apply")}</button>
+                        @if(!searchQuery.isEmpty())
+                            <a href="/admin/realms/${realm.name()}/users?size=${userPage.pageSize()}" class="btn" data-variant="ghost">
+                                ${localizer.localize("admin.users.filter.clear")}
+                            </a>
+                        @endif
+                    </div>
+                </form>
+
+                @if(userPage.items().isEmpty())
+                    <div class="p-6">
+                        @template.components.empty_state(
+                            iconName = "users",
+                            title = localizer.text("admin.users.empty.title"),
+                            description = localizer.text("admin.users.empty.description"),
+                            action = @`
+                                <a href="/admin/realms/${realm.name()}/users/new" class="btn" data-variant="outline">
+                                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                                    <span>${localizer.localize("admin.users.action.create")}</span>
+                                </a>
+                            `
+                        )
+                    </div>
+                @else
                     <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
@@ -52,19 +79,50 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @for(User user : users)
+                                @for(User user : userPage.items())
                                     @template.pages.admin.users.row(
                                         localizer = localizer,
                                         layout = layout,
                                         realm = realm,
-                                        user = user
+                                        user = user,
+                                        smtpEnabled = smtpEnabled
                                     )
                                 @endfor
                             </tbody>
                         </table>
                     </div>
-                </div>
-            @endif
+
+                    <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p class="text-xs text-muted-foreground tabular-nums">
+                            ${localizer.localize("admin.users.pagination.summary", userPage.page() + 1, Math.max(userPage.totalPages(), 1), userPage.totalItems())}
+                        </p>
+                        <div class="flex items-center gap-2">
+                            @if(userPage.hasPrevious())
+                                <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() - 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                   class="btn"
+                                   data-variant="outline">
+                                    ${localizer.localize("admin.users.pagination.previous")}
+                                </a>
+                            @else
+                                <button type="button" class="btn" data-variant="outline" disabled>
+                                    ${localizer.localize("admin.users.pagination.previous")}
+                                </button>
+                            @endif
+                            @if(userPage.hasNext())
+                                <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() + 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                   class="btn"
+                                   data-variant="outline">
+                                    ${localizer.localize("admin.users.pagination.next")}
+                                </a>
+                            @else
+                                <button type="button" class="btn" data-variant="outline" disabled>
+                                    ${localizer.localize("admin.users.pagination.next")}
+                                </button>
+                            @endif
+                        </div>
+                    </div>
+                @endif
+            </div>
         </div>
     `
 )
