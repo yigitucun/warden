@@ -375,7 +375,9 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 
 		// Establish an active HTTP session and OAuth2 authorization for alice before resetting
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD);
-		mockMvc.perform(get("/").cookie(aliceSession)).andExpect(status().isOk());
+		mockMvc.perform(get("/").cookie(aliceSession))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 		OAuth2Client client = createClient(acmeRealm.id(), "acme-web");
 		insertOAuth2Authorization("auth-reset-test", acmeRealm.id(), client.id(), "alice");
 

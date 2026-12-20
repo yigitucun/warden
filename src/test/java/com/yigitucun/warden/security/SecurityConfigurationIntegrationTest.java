@@ -144,7 +144,8 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 		assertThat(postLoginCookie.getValue()).isNotEqualTo(preLoginCookie.getValue());
 
 		mockMvc.perform(get("/").cookie(postLoginCookie))
-				.andExpect(status().isOk());
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 	}
 
 	@Test

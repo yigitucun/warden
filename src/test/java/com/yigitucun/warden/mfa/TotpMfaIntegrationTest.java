@@ -399,7 +399,9 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk());
 
 		// Now Bob can freely access / and /realms/acme/account
-		mockMvc.perform(get("/").cookie(bobCookie)).andExpect(status().isOk());
+		mockMvc.perform(get("/").cookie(bobCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 		mockMvc.perform(get("/realms/acme/account").cookie(bobCookie)).andExpect(status().isOk());
 
 		// Brute-force lockout on repeated MFA challenge failures

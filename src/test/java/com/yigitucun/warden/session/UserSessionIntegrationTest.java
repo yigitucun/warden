@@ -40,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @AutoConfigureMockMvc
@@ -152,7 +153,8 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		Cookie aliceCookie = login("acme", "alice", USER_PASSWORD, "AliceLaptop/2.0");
 
 		mockMvc.perform(get("/").cookie(aliceCookie))
-				.andExpect(status().isOk());
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 
 		List<UserSession> activeSessions = userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id());
 		assertThat(activeSessions).hasSize(1);
@@ -244,7 +246,8 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		assertThat(globexAuthCount).isEqualTo(1L);
 
 		mockMvc.perform(get("/").cookie(globexAliceSession))
-				.andExpect(status().isOk());
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 
 		List<AuditLog> revokeAllLogs = auditLogService
 				.findPageByRealm(acmeRealm.id(), AuditAction.USER_SESSIONS_REVOKED.name(), 0, 10)
@@ -273,7 +276,8 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		// Acme session remains active and usable
 		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id())).hasSize(1);
 		mockMvc.perform(get("/").cookie(acmeAliceCookie))
-				.andExpect(status().isOk());
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin"));
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {
