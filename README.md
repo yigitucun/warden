@@ -20,7 +20,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~XX ms` startup) and a low memory footprint (`~XX MB` RSS) compared to traditional JVM IAM stacks.
+- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~360 MMS` startup) and a low memory footprint (`~125 MB` RSS) compared to traditional JVM IAM stacks.
 - **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, JWKS signing keys, OAuth2 clients, IdPs) is cached in-process with Caffeine and invalidated immediately on write; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC.
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS 4, and Basecoat CSS — zero SPA bundle, strict `script-src 'self'` CSP, and full offline asset delivery.
 
