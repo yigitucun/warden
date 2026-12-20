@@ -1,12 +1,15 @@
 package com.yigitucun.warden.realm.application;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,9 +23,19 @@ public class RealmService {
 
 	private static final int MAX_SLUG_LENGTH = 64;
 	private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+	private static final long CACHE_MAX_SIZE = 500;
+	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
 
 	private final RealmRepository realmRepository;
 	private final Clock clock;
+	private final Cache<UUID, Realm> realmByIdCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+	private final Cache<String, Realm> realmByNameCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
 
 	@Autowired
 	public RealmService(RealmRepository realmRepository) {
@@ -44,7 +57,9 @@ public class RealmService {
 		}
 
 		try {
-			return realmRepository.save(Realm.create(name, normalizedDisplayName, Instant.now(clock)));
+			Realm saved = realmRepository.save(Realm.create(name, normalizedDisplayName, Instant.now(clock)));
+			evict(saved);
+			return saved;
 		}
 		catch (DuplicateKeyException ex) {
 			throw new RealmAlreadyExistsException(name);
@@ -55,7 +70,9 @@ public class RealmService {
 	public Realm update(UUID id, String displayName) {
 		String normalizedDisplayName = normalizeDisplayName(displayName);
 		Realm existing = getById(id);
-		return realmRepository.save(existing.withDisplayName(normalizedDisplayName, Instant.now(clock)));
+		Realm saved = realmRepository.save(existing.withDisplayName(normalizedDisplayName, Instant.now(clock)));
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -115,7 +132,7 @@ public class RealmService {
 							+ " and " + Realm.MAX_LOCKOUT_DURATION_SECONDS + " seconds");
 		}
 		Realm existing = getById(id);
-		return realmRepository.save(existing.withSecurityPolicy(
+		Realm saved = realmRepository.save(existing.withSecurityPolicy(
 				passwordMinLength,
 				passwordRequireUppercase,
 				passwordRequireLowercase,
@@ -127,6 +144,8 @@ public class RealmService {
 				mfaRequired,
 				Instant.now(clock)
 		));
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -137,12 +156,14 @@ public class RealmService {
 			boolean passwordResetEnabled
 	) {
 		Realm existing = getById(id);
-		return realmRepository.save(existing.withSelfServiceSettings(
+		Realm saved = realmRepository.save(existing.withSelfServiceSettings(
 				registrationEnabled,
 				emailVerificationRequired,
 				passwordResetEnabled,
 				Instant.now(clock)
 		));
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -154,7 +175,9 @@ public class RealmService {
 		if (existing.enabled() == enabled) {
 			return existing;
 		}
-		return realmRepository.save(existing.withEnabled(enabled, Instant.now(clock)));
+		Realm saved = realmRepository.save(existing.withEnabled(enabled, Instant.now(clock)));
+		evict(saved);
+		return saved;
 	}
 
 	@Transactional
@@ -164,13 +187,20 @@ public class RealmService {
 			throw new IllegalStateException("Master realm cannot be deleted");
 		}
 		realmRepository.deleteById(id);
+		evict(existing);
 	}
 
 	public Optional<Realm> findByName(String name) {
 		if (name == null || name.isBlank()) {
 			return Optional.empty();
 		}
-		return realmRepository.findByName(name);
+		Realm cached = this.realmByNameCache.getIfPresent(name);
+		if (cached != null) {
+			return Optional.of(cached);
+		}
+		Optional<Realm> loaded = realmRepository.findByName(name);
+		loaded.ifPresent(this::cache);
+		return loaded;
 	}
 
 	public Realm getByName(String name) {
@@ -182,7 +212,13 @@ public class RealmService {
 		if (id == null) {
 			return Optional.empty();
 		}
-		return realmRepository.findById(id);
+		Realm cached = this.realmByIdCache.getIfPresent(id);
+		if (cached != null) {
+			return Optional.of(cached);
+		}
+		Optional<Realm> loaded = realmRepository.findById(id);
+		loaded.ifPresent(this::cache);
+		return loaded;
 	}
 
 	public Realm getById(UUID id) {
@@ -192,6 +228,21 @@ public class RealmService {
 
 	public List<Realm> findAll() {
 		return realmRepository.findAllByOrderByNameAsc();
+	}
+
+	public void clearCache() {
+		this.realmByIdCache.invalidateAll();
+		this.realmByNameCache.invalidateAll();
+	}
+
+	private void cache(Realm realm) {
+		this.realmByIdCache.put(realm.id(), realm);
+		this.realmByNameCache.put(realm.name(), realm);
+	}
+
+	private void evict(Realm realm) {
+		this.realmByIdCache.invalidate(realm.id());
+		this.realmByNameCache.invalidate(realm.name());
 	}
 
 	private static void validateSlug(String name) {

@@ -7,12 +7,15 @@ import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.text.ParseException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -30,10 +33,20 @@ public class JwkKeyService {
 
 	private static final String RSA_ALGORITHM = "RSA";
 	private static final int RSA_KEY_SIZE = 2048;
+	private static final long CACHE_MAX_SIZE = 500;
+	private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
 	private final JwkKeyRepository jwkKeyRepository;
 	private final KeyEncryptionService keyEncryptionService;
 	private final Clock clock;
+	private final Cache<UUID, JWKSet> publicJwkSetCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+	private final Cache<UUID, RSAKey> activeSigningJwkCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
 
 	@Autowired
 	public JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService) {
@@ -53,7 +66,7 @@ public class JwkKeyService {
 		String publicJwkJson = rsaKey.toPublicJWK().toJSONString();
 		String encryptedPrivateJwk = keyEncryptionService.encrypt(rsaKey.toJSONString());
 
-		return jwkKeyRepository.save(JwkKey.create(
+		JwkKey saved = jwkKeyRepository.save(JwkKey.create(
 				realmId,
 				rsaKey.getKeyID(),
 				JwkKey.ALGORITHM_RS256,
@@ -61,6 +74,8 @@ public class JwkKeyService {
 				encryptedPrivateJwk,
 				now()
 		));
+		evictRealm(realmId);
+		return saved;
 	}
 
 	@Transactional
@@ -72,10 +87,17 @@ public class JwkKeyService {
 
 	@Transactional
 	public RSAKey getActiveSigningJwk(UUID realmId) {
+		requireRealmId(realmId);
+		RSAKey cached = this.activeSigningJwkCache.getIfPresent(realmId);
+		if (cached != null) {
+			return cached;
+		}
 		JwkKey activeKey = getOrCreateActiveKey(realmId);
 		String decryptedJwkJson = keyEncryptionService.decrypt(activeKey.encryptedPrivateJwk());
 		try {
-			return RSAKey.parse(decryptedJwkJson);
+			RSAKey parsed = RSAKey.parse(decryptedJwkJson);
+			this.activeSigningJwkCache.put(realmId, parsed);
+			return parsed;
 		}
 		catch (ParseException ex) {
 			throw new IllegalStateException("Failed to parse stored signing JWK for kid: " + activeKey.kid(), ex);
@@ -90,7 +112,9 @@ public class JwkKeyService {
 		for (JwkKey activeKey : activeKeys) {
 			jwkKeyRepository.save(activeKey.deactivate(rotatedAt));
 		}
-		return generateKey(realmId);
+		JwkKey rotated = generateKey(realmId);
+		evictRealm(realmId);
+		return rotated;
 	}
 
 	@Transactional
@@ -102,7 +126,9 @@ public class JwkKeyService {
 		if (existing.isRevoked()) {
 			return existing;
 		}
-		return jwkKeyRepository.save(existing.revoke(now()));
+		JwkKey revoked = jwkKeyRepository.save(existing.revoke(now()));
+		evictRealm(realmId);
+		return revoked;
 	}
 
 	public Optional<JwkKey> findById(UUID realmId, UUID keyId) {
@@ -115,16 +141,34 @@ public class JwkKeyService {
 
 	public JWKSet getPublicJwkSet(UUID realmId) {
 		requireRealmId(realmId);
+		JWKSet cached = this.publicJwkSetCache.getIfPresent(realmId);
+		if (cached != null) {
+			return cached;
+		}
 		List<JWK> publicJwks = jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId).stream()
 				.filter(key -> !key.isRevoked())
 				.map(this::parsePublicJwk)
 				.toList();
-		return new JWKSet(publicJwks);
+		JWKSet jwkSet = new JWKSet(publicJwks);
+		if (!publicJwks.isEmpty()) {
+			this.publicJwkSetCache.put(realmId, jwkSet);
+		}
+		return jwkSet;
 	}
 
 	public List<JwkKey> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		return jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId);
+	}
+
+	public void clearCache() {
+		this.publicJwkSetCache.invalidateAll();
+		this.activeSigningJwkCache.invalidateAll();
+	}
+
+	private void evictRealm(UUID realmId) {
+		this.publicJwkSetCache.invalidate(realmId);
+		this.activeSigningJwkCache.invalidate(realmId);
 	}
 
 	private JWK parsePublicJwk(JwkKey jwkKey) {

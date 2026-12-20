@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "com.yigitucun"
-version = "0.0.1-SNAPSHOT"
+version = "0.1.0"
 
 java {
 	toolchain {
@@ -30,6 +30,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("gg.jte:jte-spring-boot-starter-4:3.2.5")
+	implementation("com.github.ben-manes.caffeine:caffeine")
 	implementation("io.nayuki:qrcodegen:1.8.0")
 	developmentOnly("org.springframework.boot:spring-boot-docker-compose")
 	runtimeOnly("org.bouncycastle:bcprov-jdk18on:1.87")

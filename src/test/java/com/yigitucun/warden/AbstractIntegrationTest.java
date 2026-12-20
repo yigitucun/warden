@@ -1,5 +1,12 @@
 package com.yigitucun.warden;
 
+import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.realm.application.RealmService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
@@ -14,6 +21,35 @@ public abstract class AbstractIntegrationTest {
 
 	static {
 		POSTGRES.start();
+	}
+
+	@Autowired(required = false)
+	private RealmService cachedRealmService;
+
+	@Autowired(required = false)
+	private JwkKeyService cachedJwkKeyService;
+
+	@Autowired(required = false)
+	private OAuth2ClientService cachedOAuth2ClientService;
+
+	@Autowired(required = false)
+	private IdentityProviderService cachedIdentityProviderService;
+
+	@BeforeEach
+	@AfterEach
+	void clearApplicationCaches() {
+		if (this.cachedRealmService != null) {
+			this.cachedRealmService.clearCache();
+		}
+		if (this.cachedJwkKeyService != null) {
+			this.cachedJwkKeyService.clearCache();
+		}
+		if (this.cachedOAuth2ClientService != null) {
+			this.cachedOAuth2ClientService.clearCache();
+		}
+		if (this.cachedIdentityProviderService != null) {
+			this.cachedIdentityProviderService.clearCache();
+		}
 	}
 
 }
