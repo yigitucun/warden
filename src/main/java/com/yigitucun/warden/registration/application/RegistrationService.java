@@ -6,6 +6,8 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.application.RenderedEmail;
+import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.token.application.ActionTokenService;
 import com.yigitucun.warden.token.application.IssuedActionToken;
@@ -13,12 +15,10 @@ import com.yigitucun.warden.token.domain.ActionTokenType;
 import com.yigitucun.warden.token.domain.UserActionToken;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
-import com.yigitucun.warden.web.WardenLocalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
@@ -31,8 +31,8 @@ public class RegistrationService {
 	private final ActionTokenService actionTokenService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
+	private final TransactionalEmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
-	private final WardenLocalizer localizer;
 
 	public RegistrationService(
 			UserService userService,
@@ -40,16 +40,16 @@ public class RegistrationService {
 			ActionTokenService actionTokenService,
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
-			AuditLogService auditLogService,
-			WardenLocalizer localizer
+			TransactionalEmailTemplateService emailTemplateService,
+			AuditLogService auditLogService
 	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.actionTokenService = actionTokenService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
+		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
-		this.localizer = localizer;
 	}
 
 	@Transactional
@@ -123,6 +123,23 @@ public class RegistrationService {
 		return verified;
 	}
 
+	@Transactional
+	public boolean sendVerificationEmail(Realm realm, User user, String baseUrl) {
+		if (realm == null || user == null || user.email() == null || user.email().isBlank() || user.emailVerified()) {
+			return false;
+		}
+		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
+			return false;
+		}
+		IssuedActionToken issued = this.actionTokenService.issueToken(
+				realm.id(),
+				user.id(),
+				ActionTokenType.EMAIL_VERIFICATION
+		);
+		sendVerificationEmailIfEnabled(realm, user, issued.rawToken(), baseUrl);
+		return true;
+	}
+
 	private void sendVerificationEmailIfEnabled(Realm realm, User user, String rawToken, String baseUrl) {
 		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			return;
@@ -134,15 +151,19 @@ public class RegistrationService {
 				.buildAndExpand(realm.name())
 				.toUriString();
 
-		String subject = this.localizer.text("selfService.email.verify.subject", realmDisplay);
-		String plainBody = this.localizer.text("selfService.email.verify.plainBody", realmDisplay, verifyUrl);
-		String htmlBody = this.localizer.text(
-				"selfService.email.verify.htmlBody",
-				HtmlUtils.htmlEscape(realmDisplay),
-				HtmlUtils.htmlEscape(verifyUrl)
+		RenderedEmail rendered = this.emailTemplateService.renderEmailVerification(
+				realmDisplay,
+				user.username(),
+				verifyUrl
 		);
 		try {
-			this.emailSender.send(realm.id(), user.email(), subject, plainBody, htmlBody);
+			this.emailSender.send(
+					realm.id(),
+					user.email(),
+					rendered.subject(),
+					rendered.plainTextBody(),
+					rendered.htmlBody()
+			);
 		}
 		catch (EmailDeliveryException ex) {
 			log.warn("Failed to deliver verification email for user {} in realm {}", user.id(), realm.id());

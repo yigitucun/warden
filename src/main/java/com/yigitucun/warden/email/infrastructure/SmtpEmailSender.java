@@ -70,8 +70,19 @@ public class SmtpEmailSender implements EmailSender {
 			mailSender.send(message);
 		}
 		catch (MailException ex) {
-			log.warn("Failed to deliver email for realm {} via host {}: {}",
-					realmId, settings.host(), ex.getClass().getSimpleName());
+			Throwable rootCause = ex.getMostSpecificCause();
+			String detail = sanitizeErrorMessage(rootCause != null ? rootCause.getMessage() : ex.getMessage());
+			log.warn(
+					"Failed to deliver email for realm {} via {}:{} (starttls={}, ssl={}, auth={}): {} - {}",
+					realmId,
+					settings.host(),
+					settings.port(),
+					settings.starttlsEnabled(),
+					settings.sslEnabled(),
+					settings.username() != null && !settings.username().isBlank(),
+					ex.getClass().getSimpleName(),
+					detail
+			);
 			throw new EmailDeliveryException("Failed to deliver email via SMTP", ex);
 		}
 		catch (Exception ex) {
@@ -81,27 +92,44 @@ public class SmtpEmailSender implements EmailSender {
 		}
 	}
 
-	private JavaMailSenderImpl createMailSender(RealmSmtpSettings settings) {
+	JavaMailSenderImpl createMailSender(RealmSmtpSettings settings) {
 		JavaMailSenderImpl mailSender = new JavaMailSenderImpl();
 		mailSender.setHost(settings.host());
 		mailSender.setPort(settings.port());
 		mailSender.setDefaultEncoding(StandardCharsets.UTF_8.name());
 
-		if (settings.username() != null && !settings.username().isBlank()) {
-			mailSender.setUsername(settings.username());
+		String username = settings.username() != null ? settings.username().trim() : null;
+		boolean hasAuth = username != null && !username.isEmpty();
+		if (hasAuth) {
+			mailSender.setUsername(username);
 		}
-		this.realmSmtpService.decryptPassword(settings).ifPresent(mailSender::setPassword);
+		this.realmSmtpService.decryptPassword(settings)
+				.map(String::trim)
+				.filter(p -> !p.isEmpty())
+				.ifPresent(mailSender::setPassword);
+
+		boolean useSsl = settings.sslEnabled();
+		boolean useStartTls = settings.starttlsEnabled() && !useSsl;
 
 		Properties props = mailSender.getJavaMailProperties();
 		props.put("mail.transport.protocol", "smtp");
-		boolean hasAuth = settings.username() != null && !settings.username().isBlank();
 		props.put("mail.smtp.auth", Boolean.toString(hasAuth));
-		props.put("mail.smtp.starttls.enable", Boolean.toString(settings.starttlsEnabled()));
-		props.put("mail.smtp.ssl.enable", Boolean.toString(settings.sslEnabled()));
+		props.put("mail.smtp.starttls.enable", Boolean.toString(useStartTls));
+		props.put("mail.smtp.starttls.required", Boolean.toString(useStartTls));
+		props.put("mail.smtp.ssl.enable", Boolean.toString(useSsl));
+		props.put("mail.smtp.ssl.checkserveridentity", "true");
 		props.put("mail.smtp.connectiontimeout", DEFAULT_TIMEOUT_MS);
 		props.put("mail.smtp.timeout", DEFAULT_TIMEOUT_MS);
 		props.put("mail.smtp.writetimeout", DEFAULT_TIMEOUT_MS);
 		return mailSender;
+	}
+
+	private static String sanitizeErrorMessage(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return "no detail";
+		}
+		String singleLine = raw.replaceAll("[\\r\\n]+", " ").trim();
+		return singleLine.length() > 300 ? singleLine.substring(0, 300) + "..." : singleLine;
 	}
 
 }

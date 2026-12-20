@@ -5,6 +5,8 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.application.RenderedEmail;
+import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -34,6 +36,7 @@ public class AdminEmailController {
 	private final RealmService realmService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
+	private final TransactionalEmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -42,6 +45,7 @@ public class AdminEmailController {
 			RealmService realmService,
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -49,6 +53,7 @@ public class AdminEmailController {
 		this.realmService = realmService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
+		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -187,10 +192,14 @@ public class AdminEmailController {
 		}
 
 		try {
-			String subject = this.localizer.text("admin.email.test.subject", realm.name());
-			String plainBody = this.localizer.text("admin.email.test.plainBody", realm.name());
-			String htmlBody = this.localizer.text("admin.email.test.htmlBody", realm.name());
-			this.emailSender.send(realm.id(), trimmedRecipient, subject, plainBody, htmlBody);
+			RenderedEmail rendered = this.emailTemplateService.renderTestEmail(realm.name(), realm.displayName());
+			this.emailSender.send(
+					realm.id(),
+					trimmedRecipient,
+					rendered.subject(),
+					rendered.plainTextBody(),
+					rendered.htmlBody()
+			);
 
 			this.auditLogService.recordForActor(
 					realm.id(),

@@ -96,9 +96,10 @@ public class RealmSmtpService {
 		}
 
 		Optional<RealmSmtpSettings> existingOpt = this.repository.findByRealmId(realmId);
+		String normalizedPassword = rawPassword != null ? rawPassword.trim() : null;
 		String encryptedPassword;
-		if (rawPassword != null && !rawPassword.isEmpty()) {
-			encryptedPassword = this.keyEncryptionService.encrypt(rawPassword);
+		if (normalizedPassword != null && !normalizedPassword.isEmpty()) {
+			encryptedPassword = this.keyEncryptionService.encrypt(normalizedPassword);
 		}
 		else {
 			encryptedPassword = existingOpt.map(RealmSmtpSettings::encryptedPassword).orElse(null);

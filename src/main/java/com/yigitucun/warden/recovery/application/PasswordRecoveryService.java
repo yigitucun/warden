@@ -8,6 +8,8 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.application.RenderedEmail;
+import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.token.application.ActionTokenService;
@@ -16,12 +18,10 @@ import com.yigitucun.warden.token.domain.ActionTokenType;
 import com.yigitucun.warden.token.domain.UserActionToken;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
-import com.yigitucun.warden.web.WardenLocalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
@@ -35,8 +35,8 @@ public class PasswordRecoveryService {
 	private final UserSessionService userSessionService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
+	private final TransactionalEmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
-	private final WardenLocalizer localizer;
 
 	public PasswordRecoveryService(
 			UserService userService,
@@ -45,8 +45,8 @@ public class PasswordRecoveryService {
 			UserSessionService userSessionService,
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
-			AuditLogService auditLogService,
-			WardenLocalizer localizer
+			TransactionalEmailTemplateService emailTemplateService,
+			AuditLogService auditLogService
 	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
@@ -54,8 +54,8 @@ public class PasswordRecoveryService {
 		this.userSessionService = userSessionService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
+		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
-		this.localizer = localizer;
 	}
 
 	@Transactional
@@ -94,15 +94,19 @@ public class PasswordRecoveryService {
 				.buildAndExpand(realm.name())
 				.toUriString();
 
-		String subject = this.localizer.text("selfService.email.reset.subject", realmDisplay);
-		String plainBody = this.localizer.text("selfService.email.reset.plainBody", realmDisplay, resetUrl);
-		String htmlBody = this.localizer.text(
-				"selfService.email.reset.htmlBody",
-				HtmlUtils.htmlEscape(realmDisplay),
-				HtmlUtils.htmlEscape(resetUrl)
+		RenderedEmail rendered = this.emailTemplateService.renderPasswordReset(
+				realmDisplay,
+				user.username(),
+				resetUrl
 		);
 		try {
-			this.emailSender.send(realm.id(), user.email(), subject, plainBody, htmlBody);
+			this.emailSender.send(
+					realm.id(),
+					user.email(),
+					rendered.subject(),
+					rendered.plainTextBody(),
+					rendered.htmlBody()
+			);
 		}
 		catch (EmailDeliveryException ex) {
 			log.warn("Failed to deliver password reset email for user {} in realm {}", user.id(), realm.id());
