@@ -1,68 +1,130 @@
 # Warden
 
-Lightweight, self-hosted Identity and Access Management (IAM) server supporting multi-realm OAuth2 and OpenID Connect, shipped as a single GraalVM Native Image with PostgreSQL as its only external dependency.
+Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 and OpenID Connect, shipped as a single GraalVM Native Image with PostgreSQL as its only external dependency.
 
-## Features
+[![CI](https://github.com/yigitucun/warden/actions/workflows/ci.yml/badge.svg)](https://github.com/yigitucun/warden/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yigitucun/warden?display_name=tag)](https://github.com/yigitucun/warden/releases)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Java](https://img.shields.io/badge/Java-25-orange.svg)](https://openjdk.org/)
+[![GraalVM](https://img.shields.io/badge/GraalVM-Native_Image-brightgreen.svg)](https://www.graalvm.org/)
 
-- **Multi-realm OAuth2 & OpenID Connect** — isolated realms, Authorization Code + PKCE, Client Credentials, Discovery, JWKS rotation, UserInfo, Token Revocation, Introspection, and refresh token rotation powered by Spring Authorization Server.
-- **RBAC** — realm-scoped users, roles, and JWT role claims.
-- **TOTP MFA & Recovery Codes** — RFC 6238 authenticator setup with local inline SVG QR codes, replay protection, single-use hashed recovery codes, and optional realm-wide MFA enforcement.
-- **Google & GitHub Social Login** — realm-scoped external Identity Providers with encrypted client secrets, CSRF `state`/OIDC `nonce` protection, and automatic user provisioning.
-- **Self-Service Flows** — realm-configurable self-registration, email verification, and anti-enumeration password reset backed by per-realm SMTP configuration.
-- **User Account Portal** — profile management, password changes, MFA management, and self-service active session revocation.
-- **Active Sessions & Force Logout** — track active HTTP sessions per user and revoke individual sessions or all sessions (including OAuth2 authorizations).
-- **Security Hardening** — Argon2 password hashing, AES-256-GCM encryption for sensitive secrets and signing keys, realm password policies, brute-force login lockout, strict CSP/security headers, and security audit logging.
-- **Fast, Low-Memory Runtime** — Java 25, Spring Boot 4, Spring Data JDBC, Spring Session JDBC, server-side rendered JTE + htmx + Tailwind CSS 4 + Basecoat CSS, compiled to a GraalVM Native Image.
+## Screenshots
+
+| Admin Console — Activity Overview | Identity Provider Catalog |
+| --- | --- |
+| ![Admin Console Overview](docs/screenshots/overview-dark.png) | ![Identity Provider Catalog](docs/screenshots/idp-catalog.png) |
+
+| User Management & Detail Tabs | User Account Portal (Profile & MFA) |
+| --- | --- |
+| ![User Detail](docs/screenshots/users-detail.png) | ![Account Portal](docs/screenshots/account-portal.png) |
+
+## Why Warden?
+
+- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~XX ms` startup) and a low memory footprint (`~XX MB` RSS) compared to traditional JVM IAM stacks.
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, JWKS signing keys, OAuth2 clients, IdPs) is cached in-process with Caffeine and invalidated immediately on write; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC.
+- **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS 4, and Basecoat CSS — zero SPA bundle, strict `script-src 'self'` CSP, and full offline asset delivery.
 
 ## Quickstart (Docker Compose)
 
-1. Copy the environment template and set a strong database password and master key:
+No local Java or Node.js build is required — `compose.yaml` pulls the published image from GitHub Container Registry (`ghcr.io/yigitucun/warden:0.1.0`).
+
+1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD`, `WARDEN_SECURITY_MASTER_KEY`, and `WARDEN_BOOTSTRAP_ADMIN_PASSWORD`:
 
 ```bash
 cp .env.example .env
-# Generate WARDEN_SECURITY_MASTER_KEY:
+# Generate a 32-byte Base64 master key for WARDEN_SECURITY_MASTER_KEY:
 openssl rand -base64 32
 ```
 
-2. Build the native container image (or point `WARDEN_IMAGE` to a published image):
+2. Start PostgreSQL and Warden:
 
 ```bash
-./gradlew bootBuildImage --imageName=warden:0.1.0
+docker compose up -d
 ```
 
-3. Start PostgreSQL and Warden:
+3. Open the Admin Console at `http://localhost:8080/admin` and sign in with your configured bootstrap admin credentials (`master` realm).
 
-```bash
-docker compose -f compose.yml up -d
-```
+## Features (v0.1.0)
 
-Warden listens on `http://localhost:8080` by default. Health and readiness probes are exposed at `/actuator/health`.
+- **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, OIDC Discovery, JWKS rotation/revocation, UserInfo, Token Revocation, Introspection, and refresh token rotation (Spring Authorization Server).
+- **Social Login & External IdPs:** Built-in presets for **Google**, **GitHub**, **Microsoft**, **Discord**, **GitLab**, **LinkedIn**, **Facebook**, and **X (Twitter)** with **PKCE (`S256`)**, plus unlimited **Generic OIDC** and **Generic OAuth2** providers, encrypted client secrets, CSRF `state` / OIDC `nonce` checks, and automatic user provisioning.
+- **RBAC:** Realm-scoped roles, user role assignments, and JWT role claims.
+- **TOTP MFA & Recovery Codes:** RFC 6238 authenticator enrollment with local inline SVG QR codes, replay protection, single-use hashed recovery codes, and optional realm-wide MFA enforcement.
+- **Admin Console & Activity Dashboard:** Server-side paginated Data Tables (`Users`, `Audit Logs`, `Sessions`), tabbed user management, and `7d` / `30d` / `90d` Activity charts (Daily Active Users, Successful Logins, Signups, Failed Logins).
+- **Self-Service & Account Portal:** User profile editing, password changes, MFA management, active session revocation, self-registration, email verification, and anti-enumeration password reset.
+- **Transactional Email & Per-Realm SMTP:** Encrypted per-realm SMTP settings with StartTLS/SSL support and minimalist HTML + plain-text (`multipart/alternative`) email templates.
+- **Dark / Light Theme & i18n:** System-aware Dark / Light mode and full **English (`en`)** + **Turkish (`tr`)** localization.
+- **Security & Performance:** Argon2 password hashing, AES-256-GCM encryption at rest, brute-force lockout, password policies, security audit logging, and built-in Caffeine in-memory caching.
+
+## Key Endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `/admin` | Admin Console (requires `ADMIN` role in `master` realm) |
+| `/realms/{realm}/login` | Realm login page (local + enabled social/OIDC IdPs) |
+| `/realms/{realm}/account` | User Account Portal (profile, MFA, theme, language, sessions) |
+| `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
+| `/realms/{realm}/.well-known/jwks.json` | Realm-specific JSON Web Key Set (JWKS) |
+| `/actuator/health` | Liveness and readiness health probes |
+
+## Environment Variables
+
+All runtime settings are configured via environment variables (see [.env.example](.env.example)):
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `POSTGRES_DB` | No | `warden` | PostgreSQL database name (`compose.yaml`). |
+| `POSTGRES_USER` | No | `warden` | PostgreSQL username (`compose.yaml`). |
+| `POSTGRES_PASSWORD` | Yes (Compose) | — | PostgreSQL password wired to `WARDEN_DB_PASSWORD`. |
+| `WARDEN_DB_URL` | Yes | `jdbc:postgresql://localhost:5432/warden` | PostgreSQL JDBC URL. |
+| `WARDEN_DB_USERNAME` | Yes | `warden` | Database username. |
+| `WARDEN_DB_PASSWORD` | Yes | — | Database password. |
+| `WARDEN_SECURITY_MASTER_KEY` | Yes | — | 32-byte Base64 AES-256-GCM key for JWKS private keys, TOTP secrets, SMTP passwords, and IdP client secrets. |
+| `WARDEN_BOOTSTRAP_ADMIN_USERNAME` | No | `admin` | Initial `master` realm administrator username. |
+| `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). |
+| `WARDEN_PORT` | No | `8080` | HTTP listen port. |
+| `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
+| `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.1.0` | Container image override in `compose.yaml`. |
+
+## Reverse Proxy
+
+Warden enables `server.forward-headers-strategy: framework` by default. When running behind **Traefik**, **Nginx**, or **Caddy**, forward standard `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` headers so OIDC `issuer` values, Discovery metadata, and OAuth2 redirect URIs resolve with `https://`.
 
 ## Local Development
 
-Prerequisites: Java 25, Node.js (for Tailwind CSS / Basecoat build), and Docker (for PostgreSQL and Testcontainers).
+Prerequisites: Java 25, Node.js 22+, and Docker (for PostgreSQL and Testcontainers).
 
 ```bash
-# Install CSS tooling and build minified stylesheet
+# 1. Build frontend assets (minified CSS + closed IIFE metrics bundle)
 npm ci
 npm run build
 
-# Run full test suite (includes Testcontainers PostgreSQL + AOT checks)
+# 2. Start local PostgreSQL (compose.dev.yaml)
+docker compose -f compose.dev.yaml up -d
+
+# 3. Run the full test suite (Testcontainers PostgreSQL + Spring AOT)
 ./gradlew test --console=plain
 
-# Build a GraalVM Native Image container via Cloud Native Buildpacks
-./gradlew bootBuildImage
-```
-
-For local runs with hot-reloaded JTE templates and seeded dev data (`admin` / `admin123` in realm `master`), copy `.env.local.example` to `.env.local`, start Postgres with `docker compose up -d`, and run:
-
-```bash
+# 4. Run locally with dev profile (hot-reloaded JTE templates, seeded admin/admin123)
+cp .env.local.example .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
+
+# 5. Build a local GraalVM Native Image container
+./gradlew bootBuildImage --imageName=warden:0.1.0
 ```
+
+## Roadmap (v0.2+)
+
+- User Groups & Group Role Inheritance
+- Fine-Grained Authorization (Resources, Permissions, and Policies)
+- OAuth2 User Consent Management UI
+- Passkeys / WebAuthn Authentication
+- Realm Branding & Custom Login Themes
+- LDAP / Active Directory Federation
 
 ## Security
 
-Please review [SECURITY.md](SECURITY.md) for private vulnerability reporting and production hardening guidance.
+See [SECURITY.md](SECURITY.md) for private vulnerability reporting and production hardening guidance.
 
 ## License
 
