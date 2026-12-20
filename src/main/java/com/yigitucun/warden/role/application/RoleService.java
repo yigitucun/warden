@@ -159,6 +159,12 @@ public class RoleService {
 				.toList();
 	}
 
+	public boolean hasAnyUserWithRole(UUID realmId, UUID roleId) {
+		requireRealmId(realmId);
+		requireId(roleId, "Role ID");
+		return this.userRoleRepository.hasAnyUserWithRole(realmId, roleId);
+	}
+
 	private Instant now() {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
 	}

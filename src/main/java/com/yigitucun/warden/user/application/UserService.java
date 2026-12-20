@@ -3,6 +3,7 @@ package com.yigitucun.warden.user.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -11,6 +12,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.user.infrastructure.UserQueryRepository;
 import com.yigitucun.warden.user.infrastructure.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,21 +23,29 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class UserService {
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_USERNAME_LENGTH = 64;
 	private static final int MAX_EMAIL_LENGTH = 254;
 	private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
 	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
 
 	private final UserRepository userRepository;
+	private final UserQueryRepository userQueryRepository;
 	private final Clock clock;
 
 	@Autowired
-	public UserService(UserRepository userRepository) {
-		this(userRepository, Clock.systemUTC());
+	public UserService(UserRepository userRepository, UserQueryRepository userQueryRepository) {
+		this(userRepository, userQueryRepository, Clock.systemUTC());
 	}
 
 	UserService(UserRepository userRepository, Clock clock) {
+		this(userRepository, null, clock);
+	}
+
+	UserService(UserRepository userRepository, UserQueryRepository userQueryRepository, Clock clock) {
 		this.userRepository = userRepository;
+		this.userQueryRepository = userQueryRepository;
 		this.clock = clock;
 	}
 
@@ -206,6 +216,30 @@ public class UserService {
 	public List<User> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		return userRepository.findAllByRealmIdOrderByUsernameAsc(realmId);
+	}
+
+	public UserPage findPageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.userQueryRepository.countByRealm(realmId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<User> items = totalItems == 0
+				? List.of()
+				: this.userQueryRepository.findByRealm(realmId, normalizedQuery, safeSize, effectivePage * safeSize);
+
+		return new UserPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public List<User> findByIds(UUID realmId, Collection<UUID> userIds) {
+		requireRealmId(realmId);
+		if (userIds == null || userIds.isEmpty()) {
+			return List.of();
+		}
+		return this.userQueryRepository.findByRealmIdAndIdIn(realmId, userIds);
 	}
 
 	private Instant now() {

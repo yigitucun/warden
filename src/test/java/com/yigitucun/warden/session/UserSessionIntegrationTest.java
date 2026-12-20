@@ -206,8 +206,8 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 		Cookie adminCookie = login("master", "admin", ADMIN_PASSWORD, "AdminBrowser/1.0");
 
-		// User detail page renders Active sessions card
-		mockMvc.perform(get("/admin/realms/acme/users/" + aliceAcme.id()).cookie(adminCookie))
+		// User detail Sessions tab renders Active sessions card
+		mockMvc.perform(get("/admin/realms/acme/users/" + aliceAcme.id() + "?tab=sessions").cookie(adminCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Active sessions")))
 				.andExpect(content().string(containsString("Sign out all sessions")))

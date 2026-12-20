@@ -3,17 +3,25 @@ package com.yigitucun.warden.admin.web;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.audit.application.AuditLogPage;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.FederatedIdentity;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.registration.application.RegistrationService;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
@@ -22,6 +30,7 @@ import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -49,12 +58,21 @@ public class AdminUserController {
 	private static final String HX_REQUEST_HEADER = "HX-Request";
 	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
 
+	private static final Set<String> VALID_DETAIL_TABS = Set.of(
+			"details", "sessions", "history", "raw-json", "roles", "security", "connected-accounts"
+	);
+	private static final int DEFAULT_HISTORY_PAGE_SIZE = 20;
+
 	private final RealmService realmService;
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final RoleService roleService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
+	private final FederatedIdentityService federatedIdentityService;
+	private final IdentityProviderService identityProviderService;
+	private final RealmSmtpService realmSmtpService;
+	private final RegistrationService registrationService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -66,6 +84,10 @@ public class AdminUserController {
 			RoleService roleService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			FederatedIdentityService federatedIdentityService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			RegistrationService registrationService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -76,6 +98,10 @@ public class AdminUserController {
 		this.roleService = roleService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
+		this.federatedIdentityService = federatedIdentityService;
+		this.identityProviderService = identityProviderService;
+		this.realmSmtpService = realmSmtpService;
+		this.registrationService = registrationService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -84,16 +110,22 @@ public class AdminUserController {
 	@GetMapping
 	public String list(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
-		List<User> users = this.userService.findAllByRealm(realm.id());
+		String trimmedQuery = query.trim();
+		UserPage userPage = this.userService.findPageByRealm(realm.id(), trimmedQuery, page, size);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("users", users);
+		model.addAttribute("userPage", userPage);
+		model.addAttribute("searchQuery", trimmedQuery);
+		model.addAttribute("smtpEnabled", this.realmSmtpService.getOrDefaults(realm.id()).enabled());
 		return "pages/admin/users/list";
 	}
 
@@ -188,6 +220,9 @@ public class AdminUserController {
 	public String detail(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
+			@RequestParam(name = "tab", defaultValue = "details") String tab,
+			@RequestParam(name = "historyPage", defaultValue = "0") int historyPage,
+			@RequestParam(name = "historySize", defaultValue = "20") int historySize,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
@@ -196,14 +231,28 @@ public class AdminUserController {
 		User user = getUserOrNotFound(realm, userId);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		boolean smtpEnabled = this.realmSmtpService.getOrDefaults(realm.id()).enabled();
+		String activeTab = normalizeTab(tab);
+
+		List<AdminConnectedAccountView> connectedAccounts = loadConnectedAccounts(realm, user);
+		AuditLogPage historyLogPage = this.auditLogService.findPageByRealmAndUser(
+				realm.id(), user.id(), user.username(), historyPage, historySize > 0 ? historySize : DEFAULT_HISTORY_PAGE_SIZE);
 
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
+		model.addAttribute("activeTab", activeTab);
 		model.addAttribute("hasPassword", hasPassword);
-		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+		model.addAttribute("mfaEnabled", mfaEnabled);
+		model.addAttribute("smtpEnabled", smtpEnabled);
 		populateRoleAttributes(model, realm, user);
+		@SuppressWarnings("unchecked")
+		List<Role> assignedRoles = (List<Role>) model.getAttribute("assignedRoles");
 		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+		model.addAttribute("connectedAccounts", connectedAccounts);
+		model.addAttribute("historyPage", historyLogPage);
+		model.addAttribute("rawJson", buildRawUserJson(realm, user, hasPassword, mfaEnabled, assignedRoles, connectedAccounts));
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
@@ -234,10 +283,31 @@ public class AdminUserController {
 		if (!model.containsAttribute("statusUpdateMessage")) {
 			model.addAttribute("statusUpdateMessage", null);
 		}
+		if (!model.containsAttribute("verificationStatusMessage")) {
+			model.addAttribute("verificationStatusMessage", null);
+		}
 		if (!model.containsAttribute("deleteErrorMessage")) {
 			model.addAttribute("deleteErrorMessage", null);
 		}
 		return "pages/admin/users/detail";
+	}
+
+	@PostMapping("/{id}/send-verification-email")
+	public String sendVerificationEmail(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User user = getUserOrNotFound(realm, userId);
+		String baseUrl = buildBaseUrl(request);
+		boolean sent = this.registrationService.sendVerificationEmail(realm, user, baseUrl);
+		String message = sent
+				? this.localizer.text("admin.users.status.verificationSent")
+				: this.localizer.text("admin.users.error.verificationNotSent");
+		redirectAttributes.addFlashAttribute("verificationStatusMessage", message);
+		return "redirect:/admin/realms/" + realm.name() + "/users/" + user.id();
 	}
 
 	@PostMapping("/{id}")
@@ -938,6 +1008,146 @@ public class AdminUserController {
 
 	private static String emptyIfNull(String value) {
 		return value != null ? value : "";
+	}
+
+	private static String normalizeTab(String tab) {
+		if (tab == null || tab.isBlank()) {
+			return "details";
+		}
+		String normalized = tab.trim().toLowerCase(Locale.ROOT);
+		return VALID_DETAIL_TABS.contains(normalized) ? normalized : "details";
+	}
+
+	private List<AdminConnectedAccountView> loadConnectedAccounts(Realm realm, User user) {
+		List<FederatedIdentity> links = this.federatedIdentityService.findAllByUser(realm.id(), user.id());
+		if (links.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, IdentityProvider> providersById = this.identityProviderService.findAllByRealm(realm.id()).stream()
+				.collect(Collectors.toMap(IdentityProvider::id, p -> p));
+		List<AdminConnectedAccountView> views = new ArrayList<>(links.size());
+		for (FederatedIdentity link : links) {
+			IdentityProvider provider = providersById.get(link.providerId());
+			views.add(new AdminConnectedAccountView(
+					provider != null ? provider.displayName() : link.providerId().toString(),
+					provider != null ? provider.providerType().name() : "UNKNOWN",
+					provider != null ? provider.alias() : "unknown",
+					provider != null ? provider.providerType().iconName() : "link-2",
+					link.externalUserId(),
+					link.externalEmail(),
+					link.createdAt()
+			));
+		}
+		return views;
+	}
+
+	private static String buildBaseUrl(HttpServletRequest request) {
+		String scheme = request.getScheme();
+		String serverName = request.getServerName();
+		int port = request.getServerPort();
+		boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
+				|| ("https".equalsIgnoreCase(scheme) && port == 443);
+		return scheme + "://" + serverName + (defaultPort ? "" : ":" + port) + request.getContextPath();
+	}
+
+	private static String buildRawUserJson(
+			Realm realm,
+			User user,
+			boolean hasPassword,
+			boolean mfaEnabled,
+			List<Role> assignedRoles,
+			List<AdminConnectedAccountView> connectedAccounts
+	) {
+		StringBuilder sb = new StringBuilder(512);
+		sb.append("{\n");
+		appendJsonField(sb, "id", user.id().toString(), true);
+		appendJsonField(sb, "realm", realm.name(), true);
+		appendJsonField(sb, "realm_id", user.realmId().toString(), true);
+		appendJsonField(sb, "username", user.username(), true);
+		appendJsonField(sb, "email", user.email(), true);
+		sb.append("  \"email_verified\": ").append(user.emailVerified()).append(",\n");
+		appendJsonField(sb, "first_name", user.firstName(), true);
+		appendJsonField(sb, "last_name", user.lastName(), true);
+		sb.append("  \"enabled\": ").append(user.enabled()).append(",\n");
+		sb.append("  \"has_password\": ").append(hasPassword).append(",\n");
+		sb.append("  \"mfa_enabled\": ").append(mfaEnabled).append(",\n");
+		sb.append("  \"failed_login_attempts\": ").append(user.failedLoginAttempts()).append(",\n");
+		appendJsonField(sb, "locked_until", user.lockedUntil() != null ? user.lockedUntil().toString() : null, true);
+		sb.append("  \"roles\": [");
+		if (assignedRoles != null && !assignedRoles.isEmpty()) {
+			sb.append('\n');
+			for (int i = 0; i < assignedRoles.size(); i++) {
+				sb.append("    ").append(jsonString(assignedRoles.get(i).name()));
+				if (i + 1 < assignedRoles.size()) {
+					sb.append(',');
+				}
+				sb.append('\n');
+			}
+			sb.append("  ");
+		}
+		sb.append("],\n");
+		sb.append("  \"identities\": [");
+		if (connectedAccounts != null && !connectedAccounts.isEmpty()) {
+			sb.append('\n');
+			for (int i = 0; i < connectedAccounts.size(); i++) {
+				AdminConnectedAccountView account = connectedAccounts.get(i);
+				sb.append("    {\n");
+				sb.append("      \"provider\": ").append(jsonString(account.providerType())).append(",\n");
+				sb.append("      \"connection\": ").append(jsonString(account.providerAlias())).append(",\n");
+				sb.append("      \"user_id\": ").append(jsonString(account.externalUserId())).append(",\n");
+				sb.append("      \"email\": ").append(jsonString(account.externalEmail())).append(",\n");
+				sb.append("      \"linked_at\": ").append(jsonString(account.createdAt() != null ? account.createdAt().toString() : null)).append('\n');
+				sb.append("    }");
+				if (i + 1 < connectedAccounts.size()) {
+					sb.append(',');
+				}
+				sb.append('\n');
+			}
+			sb.append("  ");
+		}
+		sb.append("],\n");
+		appendJsonField(sb, "created_at", user.createdAt().toString(), true);
+		appendJsonField(sb, "updated_at", user.updatedAt().toString(), false);
+		sb.append('}');
+		return sb.toString();
+	}
+
+	private static void appendJsonField(StringBuilder sb, String key, String value, boolean comma) {
+		sb.append("  \"").append(key).append("\": ").append(jsonString(value));
+		if (comma) {
+			sb.append(',');
+		}
+		sb.append('\n');
+	}
+
+	private static String jsonString(String value) {
+		if (value == null) {
+			return "null";
+		}
+		StringBuilder escaped = new StringBuilder(value.length() + 2);
+		escaped.append('"');
+		for (int i = 0; i < value.length(); i++) {
+			char ch = value.charAt(i);
+			switch (ch) {
+				case '"' -> escaped.append("\\\"");
+				case '\\' -> escaped.append("\\\\");
+				case '\b' -> escaped.append("\\b");
+				case '\f' -> escaped.append("\\f");
+				case '\n' -> escaped.append("\\n");
+				case '\r' -> escaped.append("\\r");
+				case '\t' -> escaped.append("\\t");
+				default -> {
+					if (ch < 0x20) {
+						escaped.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+					}
+					else {
+						escaped.append(ch);
+					}
+				}
+			}
+		}
+		escaped.append('"');
+		return escaped.toString();
 	}
 
 	private static boolean isHtmxRequest(String hxRequest) {

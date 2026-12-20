@@ -10,6 +10,7 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
+import com.yigitucun.warden.session.application.UserSessionPage;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserService;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -62,15 +64,22 @@ public class AdminSessionController {
 	@GetMapping
 	public String list(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("sessions", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query.trim();
+		UserSessionPage sessionPage = this.userSessionService.findActivePageByRealm(realm.id(), trimmedQuery, page, size);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("sessions", loadSessionViews(realm));
+		model.addAttribute("sessionPage", sessionPage);
+		model.addAttribute("sessions", toSessionViews(realm, sessionPage.items()));
+		model.addAttribute("searchQuery", trimmedQuery);
 		if (!model.containsAttribute("statusMessage")) {
 			model.addAttribute("statusMessage", null);
 		}
@@ -133,9 +142,12 @@ public class AdminSessionController {
 			String statusMessage = this.localizer.text("admin.sessions.status.revoked");
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("sessions", realm.name(), authentication, csrfToken);
+				UserSessionPage sessionPage = this.userSessionService.findActivePageByRealm(realm.id(), "", 0, UserSessionService.DEFAULT_PAGE_SIZE);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
-				model.addAttribute("sessions", loadSessionViews(realm));
+				model.addAttribute("sessionPage", sessionPage);
+				model.addAttribute("sessions", toSessionViews(realm, sessionPage.items()));
+				model.addAttribute("searchQuery", "");
 				model.addAttribute("statusMessage", statusMessage);
 				return "pages/admin/sessions/sessionsSection";
 			}
@@ -147,12 +159,15 @@ public class AdminSessionController {
 		}
 	}
 
-	private List<AdminSessionView> loadSessionViews(Realm realm) {
-		List<UserSession> activeSessions = this.userSessionService.findActiveByRealm(realm.id());
+	private List<AdminSessionView> toSessionViews(Realm realm, List<UserSession> activeSessions) {
 		if (activeSessions.isEmpty()) {
 			return List.of();
 		}
-		Map<UUID, String> usernames = this.userService.findAllByRealm(realm.id()).stream()
+		List<UUID> userIds = activeSessions.stream()
+				.map(UserSession::userId)
+				.distinct()
+				.toList();
+		Map<UUID, String> usernames = this.userService.findByIds(realm.id(), userIds).stream()
 				.collect(Collectors.toMap(User::id, User::username));
 		return activeSessions.stream()
 				.map(session -> new AdminSessionView(

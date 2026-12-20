@@ -62,4 +62,19 @@ public class UserRoleRepository {
 				.list();
 	}
 
+	public boolean hasAnyUserWithRole(UUID realmId, UUID roleId) {
+		Boolean exists = this.jdbcClient.sql("""
+				SELECT EXISTS (
+					SELECT 1
+					FROM user_roles
+					WHERE realm_id = :realmId AND role_id = :roleId
+				)
+				""")
+				.param("realmId", realmId)
+				.param("roleId", roleId)
+				.query(Boolean.class)
+				.single();
+		return Boolean.TRUE.equals(exists);
+	}
+
 }

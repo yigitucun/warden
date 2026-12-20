@@ -283,10 +283,30 @@ class AdminUserControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("bob")))
 				.andExpect(content().string(containsString(bob.id().toString())))
 				.andExpect(content().string(containsString("id=\"edit-user-form\"")))
+				.andExpect(content().string(containsString("id=\"user-status-section\"")))
+				.andExpect(content().string(containsString("Unverified")));
+
+		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id() + "?tab=security").cookie(sessionCookie))
+				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"user-password-section\"")))
 				.andExpect(content().string(containsString("No password")))
-				.andExpect(content().string(containsString("id=\"user-status-section\"")))
 				.andExpect(content().string(containsString("id=\"user-danger-section\"")));
+
+		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id() + "?tab=raw-json").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Copy JSON")))
+				.andExpect(content().string(containsString("email_verified")))
+				.andExpect(content().string(containsString("mfa_enabled")))
+				.andExpect(content().string(not(containsString("passwordHash"))))
+				.andExpect(content().string(not(containsString("totpSecret"))));
+
+		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id() + "?tab=history").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("History")));
+
+		mockMvc.perform(get("/admin/realms/acme/users/" + bob.id() + "?tab=connected-accounts").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("No connected accounts")));
 
 		// Unknown user ID -> 404
 		mockMvc.perform(get("/admin/realms/acme/users/" + UUID.randomUUID()).cookie(sessionCookie))

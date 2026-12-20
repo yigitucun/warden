@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.oauth2.application.OAuth2AuthorizationCleanupService;
 import com.yigitucun.warden.session.domain.UserSession;
+import com.yigitucun.warden.session.infrastructure.UserSessionQueryRepository;
 import com.yigitucun.warden.session.infrastructure.UserSessionRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -20,11 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class UserSessionService {
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_IP_LENGTH = 64;
 	private static final int MAX_USER_AGENT_LENGTH = 512;
 	private static final Duration TOUCH_THRESHOLD = Duration.ofSeconds(60);
 
 	private final UserSessionRepository userSessionRepository;
+	private final UserSessionQueryRepository userSessionQueryRepository;
 	private final UserService userService;
 	private final OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService;
 	private final Clock clock;
@@ -32,10 +36,11 @@ public class UserSessionService {
 	@Autowired
 	public UserSessionService(
 			UserSessionRepository userSessionRepository,
+			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService
 	) {
-		this(userSessionRepository, userService, oauth2AuthorizationCleanupService, Clock.systemUTC());
+		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService, Clock.systemUTC());
 	}
 
 	UserSessionService(
@@ -44,7 +49,18 @@ public class UserSessionService {
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
 			Clock clock
 	) {
+		this(userSessionRepository, null, userService, oauth2AuthorizationCleanupService, clock);
+	}
+
+	UserSessionService(
+			UserSessionRepository userSessionRepository,
+			UserSessionQueryRepository userSessionQueryRepository,
+			UserService userService,
+			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			Clock clock
+	) {
 		this.userSessionRepository = userSessionRepository;
+		this.userSessionQueryRepository = userSessionQueryRepository;
 		this.userService = userService;
 		this.oauth2AuthorizationCleanupService = oauth2AuthorizationCleanupService;
 		this.clock = clock;
@@ -77,6 +93,22 @@ public class UserSessionService {
 	public List<UserSession> findActiveByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		return this.userSessionRepository.findAllByRealmIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId);
+	}
+
+	public UserSessionPage findActivePageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.userSessionQueryRepository.countActiveByRealm(realmId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<UserSession> items = totalItems == 0
+				? List.of()
+				: this.userSessionQueryRepository.findActiveByRealm(realmId, normalizedQuery, safeSize, effectivePage * safeSize);
+
+		return new UserSessionPage(items, effectivePage, safeSize, totalItems, totalPages);
 	}
 
 	public List<UserSession> findActiveByUser(UUID realmId, UUID userId) {

@@ -2,6 +2,8 @@ package com.yigitucun.warden.audit.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -109,6 +111,62 @@ public class AuditLogService {
 				: this.queryRepository.findByRealm(realmId, normalizedAction, safeSize, effectivePage * safeSize);
 
 		return new AuditLogPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public AuditLogPage findPageByRealmAndUser(UUID realmId, UUID userId, String username, int page, int pageSize) {
+		if (realmId == null || userId == null) {
+			throw new IllegalArgumentException("Realm ID and user ID must not be null");
+		}
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String safeUsername = username != null ? username : "";
+
+		long totalItems = this.queryRepository.countByRealmAndUser(realmId, userId, safeUsername);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<AuditLog> items = totalItems == 0
+				? List.of()
+				: this.queryRepository.findByRealmAndUser(realmId, userId, safeUsername, safeSize, effectivePage * safeSize);
+
+		return new AuditLogPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public RealmActivityReport getRealmActivity(UUID realmId, ActivityRange range) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		ActivityRange effectiveRange = range != null ? range : ActivityRange.DAYS_30;
+		LocalDate endDate = LocalDate.ofInstant(now(), ZoneOffset.UTC);
+		LocalDate startDate = endDate.minusDays(effectiveRange.days() - 1L);
+		Instant startInstant = startDate.atStartOfDay(ZoneOffset.UTC).toInstant();
+		Instant endExclusiveInstant = endDate.plusDays(1L).atStartOfDay(ZoneOffset.UTC).toInstant();
+
+		List<DailyActivityPoint> points = this.queryRepository.findDailyActivity(
+				realmId,
+				startDate,
+				endDate,
+				startInstant,
+				endExclusiveInstant
+		);
+
+		long totalDau = 0;
+		long totalSuccessfulLogins = 0;
+		long totalSignups = 0;
+		long totalFailedLogins = 0;
+		for (DailyActivityPoint point : points) {
+			totalDau += point.dailyActiveUsers();
+			totalSuccessfulLogins += point.successfulLogins();
+			totalSignups += point.signups();
+			totalFailedLogins += point.failedLogins();
+		}
+		return new RealmActivityReport(
+				effectiveRange,
+				points,
+				totalDau,
+				totalSuccessfulLogins,
+				totalSignups,
+				totalFailedLogins
+		);
 	}
 
 	private Instant now() {
