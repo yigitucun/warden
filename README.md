@@ -97,6 +97,12 @@ All runtime settings are configured via environment variables (see [.env.example
 
 Warden enables `server.forward-headers-strategy: framework` by default. When running behind **Traefik**, **Nginx**, or **Caddy**, forward standard `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` headers so OIDC `issuer` values, Discovery metadata, and OAuth2 redirect URIs resolve with `https://`.
 
+For **Forward Auth** (`/realms/{realm}/outpost/auth`) across sibling subdomains (e.g. Warden at `auth.example.com` protecting `grafana.example.com`), configure Spring Boot's session cookie domain so browsers send the `SESSION` cookie to both Warden and protected hosts:
+
+- `SERVER_SERVLET_SESSION_COOKIE_DOMAIN=.example.com`
+- `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` (recommended for HTTPS)
+- `SERVER_SERVLET_SESSION_COOKIE_SAME_SITE=lax` (default; allows top-level post-login redirects)
+
 ## Local Development
 
 Prerequisites: Java 25, Node.js 22+, and Docker (for PostgreSQL and Testcontainers).
