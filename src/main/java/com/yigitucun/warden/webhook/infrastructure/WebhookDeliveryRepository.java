@@ -1,0 +1,195 @@
+package com.yigitucun.warden.webhook.infrastructure;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.yigitucun.warden.webhook.domain.WebhookDelivery;
+import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class WebhookDeliveryRepository {
+
+	private final JdbcClient jdbcClient;
+
+	public WebhookDeliveryRepository(JdbcClient jdbcClient) {
+		this.jdbcClient = jdbcClient;
+	}
+
+	public WebhookDelivery insert(WebhookDelivery delivery) {
+		this.jdbcClient.sql("""
+				INSERT INTO webhook_deliveries (
+				    id, webhook_id, realm_id, event_id, event_type, payload,
+				    status, attempt_count, next_attempt_at, last_http_status,
+				    last_error, delivered_at, created_at
+				)
+				VALUES (
+				    :id, :webhookId, :realmId, :eventId, :eventType, CAST(:payload AS jsonb),
+				    :status, :attemptCount, :nextAttemptAt, :lastHttpStatus,
+				    :lastError, :deliveredAt, :createdAt
+				)
+				""")
+				.param("id", delivery.id())
+				.param("webhookId", delivery.webhookId())
+				.param("realmId", delivery.realmId())
+				.param("eventId", delivery.eventId())
+				.param("eventType", delivery.eventType())
+				.param("payload", delivery.payload())
+				.param("status", delivery.status().name())
+				.param("attemptCount", delivery.attemptCount())
+				.param("nextAttemptAt", Timestamp.from(delivery.nextAttemptAt()))
+				.param("lastHttpStatus", delivery.lastHttpStatus())
+				.param("lastError", delivery.lastError())
+				.param("deliveredAt", delivery.deliveredAt() != null ? Timestamp.from(delivery.deliveredAt()) : null)
+				.param("createdAt", Timestamp.from(delivery.createdAt()))
+				.update();
+		return delivery;
+	}
+
+	public List<WebhookDelivery> findRecentByRealmId(UUID realmId, int limit) {
+		return this.jdbcClient.sql("""
+				SELECT id, webhook_id, realm_id, event_id, event_type, payload::text AS payload,
+				       status, attempt_count, next_attempt_at, last_http_status,
+				       last_error, delivered_at, created_at
+				FROM webhook_deliveries
+				WHERE realm_id = :realmId
+				ORDER BY created_at DESC
+				LIMIT :limit
+				""")
+				.param("realmId", realmId)
+				.param("limit", limit)
+				.query(WebhookDeliveryRepository::mapRow)
+				.list();
+	}
+
+	public Optional<WebhookDelivery> findByRealmIdAndId(UUID realmId, UUID id) {
+		return this.jdbcClient.sql("""
+				SELECT id, webhook_id, realm_id, event_id, event_type, payload::text AS payload,
+				       status, attempt_count, next_attempt_at, last_http_status,
+				       last_error, delivered_at, created_at
+				FROM webhook_deliveries
+				WHERE realm_id = :realmId AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.query(WebhookDeliveryRepository::mapRow)
+				.optional();
+	}
+
+	public List<WebhookDelivery> claimDueDeliveries(Instant now, Instant leaseUntil, int limit) {
+		return this.jdbcClient.sql("""
+				WITH due AS (
+				    SELECT id
+				    FROM webhook_deliveries
+				    WHERE status IN ('PENDING', 'FAILED')
+				      AND next_attempt_at <= :now
+				    ORDER BY next_attempt_at ASC, created_at ASC
+				    LIMIT :limit
+				    FOR UPDATE SKIP LOCKED
+				)
+				UPDATE webhook_deliveries d
+				SET next_attempt_at = :leaseUntil
+				FROM due
+				WHERE d.id = due.id
+				RETURNING d.id, d.webhook_id, d.realm_id, d.event_id, d.event_type,
+				          d.payload::text AS payload, d.status, d.attempt_count,
+				          d.next_attempt_at, d.last_http_status, d.last_error,
+				          d.delivered_at, d.created_at
+				""")
+				.param("now", Timestamp.from(now))
+				.param("leaseUntil", Timestamp.from(leaseUntil))
+				.param("limit", limit)
+				.query(WebhookDeliveryRepository::mapRow)
+				.list();
+	}
+
+	public void markSucceeded(UUID id, int attemptCount, int httpStatus, Instant deliveredAt) {
+		this.jdbcClient.sql("""
+				UPDATE webhook_deliveries
+				SET status = 'SUCCEEDED',
+				    attempt_count = :attemptCount,
+				    last_http_status = :httpStatus,
+				    last_error = NULL,
+				    delivered_at = :deliveredAt
+				WHERE id = :id
+				""")
+				.param("id", id)
+				.param("attemptCount", attemptCount)
+				.param("httpStatus", httpStatus)
+				.param("deliveredAt", Timestamp.from(deliveredAt))
+				.update();
+	}
+
+	public void markFailedOrDead(
+			UUID id,
+			WebhookDeliveryStatus status,
+			int attemptCount,
+			Instant nextAttemptAt,
+			Integer httpStatus,
+			String lastError
+	) {
+		this.jdbcClient.sql("""
+				UPDATE webhook_deliveries
+				SET status = :status,
+				    attempt_count = :attemptCount,
+				    next_attempt_at = :nextAttemptAt,
+				    last_http_status = :httpStatus,
+				    last_error = :lastError
+				WHERE id = :id
+				""")
+				.param("id", id)
+				.param("status", status.name())
+				.param("attemptCount", attemptCount)
+				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
+				.param("httpStatus", httpStatus)
+				.param("lastError", lastError)
+				.update();
+	}
+
+	public int requeueForRetry(UUID realmId, UUID id, Instant nextAttemptAt) {
+		return this.jdbcClient.sql("""
+				UPDATE webhook_deliveries
+				SET status = 'PENDING',
+				    attempt_count = 0,
+				    next_attempt_at = :nextAttemptAt,
+				    last_error = NULL
+				WHERE realm_id = :realmId
+				  AND id = :id
+				  AND status IN ('FAILED', 'DEAD')
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
+				.update();
+	}
+
+	private static WebhookDelivery mapRow(ResultSet rs, int rowNum) throws SQLException {
+		Timestamp nextAttemptAt = rs.getTimestamp("next_attempt_at");
+		Timestamp deliveredAt = rs.getTimestamp("delivered_at");
+		Timestamp createdAt = rs.getTimestamp("created_at");
+		int httpStatusRaw = rs.getInt("last_http_status");
+		Integer lastHttpStatus = rs.wasNull() ? null : httpStatusRaw;
+		return new WebhookDelivery(
+				rs.getObject("id", UUID.class),
+				rs.getObject("webhook_id", UUID.class),
+				rs.getObject("realm_id", UUID.class),
+				rs.getObject("event_id", UUID.class),
+				rs.getString("event_type"),
+				rs.getString("payload"),
+				WebhookDeliveryStatus.valueOf(rs.getString("status")),
+				rs.getInt("attempt_count"),
+				nextAttemptAt != null ? nextAttemptAt.toInstant() : Instant.EPOCH,
+				lastHttpStatus,
+				rs.getString("last_error"),
+				deliveredAt != null ? deliveredAt.toInstant() : null,
+				createdAt != null ? createdAt.toInstant() : Instant.EPOCH
+		);
+	}
+
+}
