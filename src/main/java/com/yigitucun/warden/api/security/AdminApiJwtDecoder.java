@@ -1,0 +1,140 @@
+package com.yigitucun.warden.api.security;
+
+import java.text.ParseException;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWT;
+import com.nimbusds.jwt.JWTParser;
+import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.oauth2.infrastructure.AuthorizationServerConfiguration;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+
+/**
+ * Multi-realm local {@link JwtDecoder} for the Admin REST API.
+ *
+ * <p>Validates signatures strictly against Warden's own Caffeine/PG-notify backed public JWK set
+ * ({@link JwkKeyService}) for the realm identified in the {@code iss} claim, without ever making
+ * outbound network calls. Rejects unsigned tokens, non-RS256 tokens, unknown or disabled realms,
+ * expired tokens, non-{@code client_credentials} tokens, and disabled/unknown clients.
+ */
+public class AdminApiJwtDecoder implements JwtDecoder {
+
+	private final RealmService realmService;
+	private final JwkKeyService jwkKeyService;
+	private final OAuth2ClientService clientService;
+
+	public AdminApiJwtDecoder(
+			RealmService realmService,
+			JwkKeyService jwkKeyService,
+			OAuth2ClientService clientService
+	) {
+		this.realmService = realmService;
+		this.jwkKeyService = jwkKeyService;
+		this.clientService = clientService;
+	}
+
+	@Override
+	public Jwt decode(String token) throws JwtException {
+		SignedJWT signedJwt = parseSignedJwt(token);
+		if (!JWSAlgorithm.RS256.equals(signedJwt.getHeader().getAlgorithm())) {
+			throw new BadJwtException("Unsupported JWT signing algorithm");
+		}
+
+		String issuer = extractIssuer(signedJwt);
+		String realmSlug = AdminApiIssuerParser.extractRealmSlug(issuer)
+				.orElseThrow(() -> new BadJwtException("Invalid or untrusted JWT issuer"));
+
+		Realm realm = this.realmService.findByName(realmSlug)
+				.filter(Realm::enabled)
+				.orElseThrow(() -> new BadJwtException("JWT issuer realm is unknown or disabled"));
+
+		JWKSet publicJwkSet = this.jwkKeyService.getPublicJwkSet(realm.id());
+		if (publicJwkSet.getKeys().isEmpty()) {
+			throw new BadJwtException("No active verification keys available for realm");
+		}
+
+		Jwt verified = verifyWithRealmKeys(token, issuer, publicJwkSet);
+		validateServiceAccountToken(realm, verified);
+		return verified;
+	}
+
+	private static SignedJWT parseSignedJwt(String token) {
+		if (token == null || token.isBlank()) {
+			throw new BadJwtException("Missing JWT token");
+		}
+		try {
+			JWT parsed = JWTParser.parse(token);
+			if (!(parsed instanceof SignedJWT signedJwt)) {
+				throw new BadJwtException("JWT must be signed");
+			}
+			return signedJwt;
+		}
+		catch (ParseException ex) {
+			throw new BadJwtException("Malformed JWT token", ex);
+		}
+	}
+
+	private static String extractIssuer(SignedJWT signedJwt) {
+		try {
+			String issuer = signedJwt.getJWTClaimsSet().getIssuer();
+			if (issuer == null || issuer.isBlank()) {
+				throw new BadJwtException("JWT issuer claim is missing");
+			}
+			return issuer;
+		}
+		catch (ParseException ex) {
+			throw new BadJwtException("Invalid JWT claims set", ex);
+		}
+	}
+
+	private static Jwt verifyWithRealmKeys(String token, String expectedIssuer, JWKSet publicJwkSet) {
+		DefaultJWTProcessor<SecurityContext> jwtProcessor = new DefaultJWTProcessor<>();
+		jwtProcessor.setJWSKeySelector(
+				new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, new ImmutableJWKSet<>(publicJwkSet)));
+
+		NimbusJwtDecoder decoder = new NimbusJwtDecoder(jwtProcessor);
+		OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
+				new JwtTimestampValidator(),
+				new JwtIssuerValidator(expectedIssuer)
+		);
+		decoder.setJwtValidator(validator);
+		return decoder.decode(token);
+	}
+
+	private void validateServiceAccountToken(Realm realm, Jwt jwt) {
+		String grantType = jwt.getClaimAsString(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM);
+		if (!OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS.equals(grantType)) {
+			throw new BadJwtException("Admin API requires a client_credentials service-account token");
+		}
+		String clientId = jwt.getClaimAsString(AuthorizationServerConfiguration.CLIENT_ID_CLAIM);
+		String subject = jwt.getSubject();
+		if (clientId == null || clientId.isBlank() || !clientId.equals(subject)) {
+			throw new BadJwtException("JWT client identity claim is missing or inconsistent");
+		}
+		OAuth2Client client = this.clientService.findByClientId(realm.id(), clientId)
+				.filter(OAuth2Client::enabled)
+				.orElseThrow(() -> new BadJwtException("Service-account client is unknown or disabled"));
+		if (!client.grantTypes().contains(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)) {
+			throw new BadJwtException("Client is not authorized for client_credentials grant");
+		}
+	}
+
+}

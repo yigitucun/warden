@@ -167,6 +167,22 @@ public class UserSessionService {
 	}
 
 	@Transactional
+	public UserSession revokeUserSession(UUID realmId, UUID userId, UUID sessionRecordId) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		if (sessionRecordId == null) {
+			throw new IllegalArgumentException("Session record ID must not be null");
+		}
+		UserSession existing = this.userSessionRepository.findByRealmIdAndId(realmId, sessionRecordId)
+				.filter(session -> userId.equals(session.userId()))
+				.orElseThrow(() -> new UserSessionNotFoundException("Session not found: " + sessionRecordId));
+		if (existing.isRevoked()) {
+			return existing;
+		}
+		return this.userSessionRepository.save(existing.withRevoked(now()));
+	}
+
+	@Transactional
 	public int revokeAllUserSessions(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireUserId(userId);

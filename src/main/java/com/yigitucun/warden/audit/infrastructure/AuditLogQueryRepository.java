@@ -21,57 +21,101 @@ public class AuditLogQueryRepository {
 	}
 
 	public List<AuditLog> findByRealm(UUID realmId, String actionFilter, int limit, int offset) {
-		if (actionFilter != null && !actionFilter.isBlank()) {
-			return this.jdbcClient.sql("""
-					SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
-					       ip_address, user_agent, details, created_at
-					FROM audit_logs
-					WHERE realm_id = :realmId AND action = :action
-					ORDER BY created_at DESC, id DESC
-					LIMIT :limit OFFSET :offset
-					""")
-					.param("realmId", realmId)
-					.param("action", actionFilter)
-					.param("limit", limit)
-					.param("offset", offset)
-					.query(this::mapRow)
-					.list();
-		}
-		return this.jdbcClient.sql("""
+		return findByRealm(realmId, actionFilter, null, null, null, limit, offset);
+	}
+
+	public List<AuditLog> findByRealm(
+			UUID realmId,
+			String actionFilter,
+			String actorFilter,
+			Instant from,
+			Instant to,
+			int limit,
+			int offset
+	) {
+		StringBuilder sql = new StringBuilder("""
 				SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
 				       ip_address, user_agent, details, created_at
 				FROM audit_logs
 				WHERE realm_id = :realmId
-				ORDER BY created_at DESC, id DESC
-				LIMIT :limit OFFSET :offset
-				""")
+				""");
+		appendRealmFilters(sql, actionFilter, actorFilter, from, to);
+		sql.append(" ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset");
+
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
 				.param("realmId", realmId)
 				.param("limit", limit)
-				.param("offset", offset)
-				.query(this::mapRow)
-				.list();
+				.param("offset", offset);
+		spec = bindRealmFilterParams(spec, actionFilter, actorFilter, from, to);
+		return spec.query(this::mapRow).list();
 	}
 
 	public long countByRealm(UUID realmId, String actionFilter) {
-		if (actionFilter != null && !actionFilter.isBlank()) {
-			return this.jdbcClient.sql("""
-					SELECT COUNT(*)
-					FROM audit_logs
-					WHERE realm_id = :realmId AND action = :action
-					""")
-					.param("realmId", realmId)
-					.param("action", actionFilter)
-					.query(Long.class)
-					.single();
-		}
-		return this.jdbcClient.sql("""
+		return countByRealm(realmId, actionFilter, null, null, null);
+	}
+
+	public long countByRealm(
+			UUID realmId,
+			String actionFilter,
+			String actorFilter,
+			Instant from,
+			Instant to
+	) {
+		StringBuilder sql = new StringBuilder("""
 				SELECT COUNT(*)
 				FROM audit_logs
 				WHERE realm_id = :realmId
-				""")
-				.param("realmId", realmId)
-				.query(Long.class)
-				.single();
+				""");
+		appendRealmFilters(sql, actionFilter, actorFilter, from, to);
+
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId);
+		spec = bindRealmFilterParams(spec, actionFilter, actorFilter, from, to);
+		return spec.query(Long.class).single();
+	}
+
+	private static void appendRealmFilters(
+			StringBuilder sql,
+			String actionFilter,
+			String actorFilter,
+			Instant from,
+			Instant to
+	) {
+		if (actionFilter != null && !actionFilter.isBlank()) {
+			sql.append(" AND action = :action");
+		}
+		if (actorFilter != null && !actorFilter.isBlank()) {
+			sql.append(" AND actor_username = :actor");
+		}
+		if (from != null) {
+			sql.append(" AND created_at >= :from");
+		}
+		if (to != null) {
+			sql.append(" AND created_at <= :to");
+		}
+	}
+
+	private static JdbcClient.StatementSpec bindRealmFilterParams(
+			JdbcClient.StatementSpec spec,
+			String actionFilter,
+			String actorFilter,
+			Instant from,
+			Instant to
+	) {
+		JdbcClient.StatementSpec bound = spec;
+		if (actionFilter != null && !actionFilter.isBlank()) {
+			bound = bound.param("action", actionFilter);
+		}
+		if (actorFilter != null && !actorFilter.isBlank()) {
+			bound = bound.param("actor", actorFilter);
+		}
+		if (from != null) {
+			bound = bound.param("from", Timestamp.from(from));
+		}
+		if (to != null) {
+			bound = bound.param("to", Timestamp.from(to));
+		}
+		return bound;
 	}
 
 	public List<AuditLog> findByRealmAndUser(UUID realmId, UUID userId, String username, int limit, int offset) {

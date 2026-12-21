@@ -96,19 +96,36 @@ public class AuditLogService {
 	}
 
 	public AuditLogPage findPageByRealm(UUID realmId, String actionFilter, int page, int pageSize) {
+		return findPageByRealm(realmId, actionFilter, null, null, null, page, pageSize);
+	}
+
+	public AuditLogPage findPageByRealm(
+			UUID realmId,
+			String actionFilter,
+			String actorFilter,
+			Instant from,
+			Instant to,
+			int page,
+			int pageSize
+	) {
 		if (realmId == null) {
 			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		if (from != null && to != null && from.isAfter(to)) {
+			throw new IllegalArgumentException("'from' timestamp must not be after 'to' timestamp");
 		}
 		int safePage = Math.max(page, 0);
 		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
 		String normalizedAction = normalizeActionFilter(actionFilter);
+		String normalizedActor = (actorFilter == null || actorFilter.isBlank()) ? null : actorFilter.trim();
 
-		long totalItems = this.queryRepository.countByRealm(realmId, normalizedAction);
+		long totalItems = this.queryRepository.countByRealm(realmId, normalizedAction, normalizedActor, from, to);
 		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
 		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
 		List<AuditLog> items = totalItems == 0
 				? List.of()
-				: this.queryRepository.findByRealm(realmId, normalizedAction, safeSize, effectivePage * safeSize);
+				: this.queryRepository.findByRealm(
+						realmId, normalizedAction, normalizedActor, from, to, safeSize, effectivePage * safeSize);
 
 		return new AuditLogPage(items, effectivePage, safeSize, totalItems, totalPages);
 	}

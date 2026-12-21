@@ -1,0 +1,353 @@
+package com.yigitucun.warden.api.web;
+
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+
+import com.yigitucun.warden.api.web.dto.UserApiDtos.CreateUserRequest;
+import com.yigitucun.warden.api.web.dto.UserApiDtos.PatchUserRequest;
+import com.yigitucun.warden.api.web.dto.UserApiDtos.ResetPasswordRequest;
+import com.yigitucun.warden.api.web.dto.UserApiDtos.UserPageResponse;
+import com.yigitucun.warden.api.web.dto.UserApiDtos.UserResponse;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.group.domain.Group;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.user.application.UserPage;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping(path = "/api/v1/realms/{realm}/users", produces = MediaType.APPLICATION_JSON_VALUE)
+public class UserApiController {
+
+	private final RealmService realmService;
+	private final UserService userService;
+	private final CredentialService credentialService;
+	private final TotpMfaService totpMfaService;
+	private final RoleService roleService;
+	private final GroupService groupService;
+	private final AdminApiAuditHelper auditHelper;
+
+	public UserApiController(
+			RealmService realmService,
+			UserService userService,
+			CredentialService credentialService,
+			TotpMfaService totpMfaService,
+			RoleService roleService,
+			GroupService groupService,
+			AdminApiAuditHelper auditHelper
+	) {
+		this.realmService = realmService;
+		this.userService = userService;
+		this.credentialService = credentialService;
+		this.totpMfaService = totpMfaService;
+		this.roleService = roleService;
+		this.groupService = groupService;
+		this.auditHelper = auditHelper;
+	}
+
+	@GetMapping
+	public UserPageResponse list(
+			@PathVariable("realm") String realmSlug,
+			@RequestParam(name = "q", required = false) String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		UserPage userPage = this.userService.findPageByRealm(realm.id(), query, page, size);
+		return UserPageResponse.from(userPage);
+	}
+
+	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+	@Transactional
+	public ResponseEntity<UserResponse> create(
+			@PathVariable("realm") String realmSlug,
+			@RequestBody CreateUserRequest body,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		if (body == null) {
+			throw new IllegalArgumentException("Request body must not be null");
+		}
+		Realm realm = this.realmService.getByName(realmSlug);
+		boolean passwordProvided = body.password() != null && !body.password().isEmpty();
+		if (passwordProvided) {
+			this.credentialService.validatePassword(realm.id(), body.password());
+		}
+
+		User created = this.userService.create(
+				realm.id(),
+				body.username(),
+				body.email(),
+				body.firstName(),
+				body.lastName()
+		);
+		if (passwordProvided) {
+			this.credentialService.setPassword(realm.id(), created.id(), body.password());
+		}
+		if (Boolean.FALSE.equals(body.enabled())) {
+			created = this.userService.setEnabled(realm.id(), created.id(), false);
+		}
+		if (Boolean.TRUE.equals(body.emailVerified())) {
+			created = this.userService.setEmailVerified(realm.id(), created.id(), true);
+		}
+
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.USER_CREATED,
+				"USER",
+				created.id().toString(),
+				request,
+				created.username()
+		);
+		URI location = URI.create("/api/v1/realms/" + realm.name() + "/users/" + created.id());
+		return ResponseEntity.created(location).body(toUserResponse(realm, created));
+	}
+
+	@GetMapping("/{userId}")
+	public UserResponse get(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		return toUserResponse(realm, user);
+	}
+
+	@PatchMapping(path = "/{userId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+	@Transactional
+	public UserResponse patch(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@RequestBody PatchUserRequest body,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		if (body == null) {
+			throw new IllegalArgumentException("Request body must not be null");
+		}
+		Realm realm = this.realmService.getByName(realmSlug);
+		User current = this.userService.getById(realm.id(), userId);
+
+		boolean profileUpdated = false;
+		if (body.email() != null || body.firstName() != null || body.lastName() != null) {
+			String nextEmail = body.email() != null ? body.email() : current.email();
+			String nextFirstName = body.firstName() != null ? body.firstName() : current.firstName();
+			String nextLastName = body.lastName() != null ? body.lastName() : current.lastName();
+			current = this.userService.updateProfile(realm.id(), current.id(), nextEmail, nextFirstName, nextLastName);
+			profileUpdated = true;
+		}
+		if (body.emailVerified() != null) {
+			current = this.userService.setEmailVerified(realm.id(), current.id(), body.emailVerified());
+			profileUpdated = true;
+		}
+		if (profileUpdated) {
+			this.auditHelper.record(
+					realm.id(),
+					authentication,
+					AuditAction.USER_UPDATED,
+					"USER",
+					current.id().toString(),
+					request,
+					current.username()
+			);
+		}
+		if (body.enabled() != null && body.enabled() != current.enabled()) {
+			current = this.userService.setEnabled(realm.id(), current.id(), body.enabled());
+			this.auditHelper.record(
+					realm.id(),
+					authentication,
+					current.enabled() ? AuditAction.USER_ENABLED : AuditAction.USER_DISABLED,
+					"USER",
+					current.id().toString(),
+					request,
+					current.username()
+			);
+		}
+		return toUserResponse(realm, current);
+	}
+
+	@DeleteMapping("/{userId}")
+	@Transactional
+	public ResponseEntity<Void> delete(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User existing = this.userService.getById(realm.id(), userId);
+		this.credentialService.deleteAllForUser(realm.id(), existing.id());
+		this.userService.delete(realm.id(), existing.id());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.USER_DELETED,
+				"USER",
+				existing.id().toString(),
+				request,
+				existing.username()
+		);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PutMapping(path = "/{userId}/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<Void> resetPassword(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@RequestBody ResetPasswordRequest body,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		if (body == null) {
+			throw new IllegalArgumentException("Request body must not be null");
+		}
+		Realm realm = this.realmService.getByName(realmSlug);
+		User existing = this.userService.getById(realm.id(), userId);
+		this.credentialService.setPassword(realm.id(), existing.id(), body.password());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.USER_PASSWORD_RESET,
+				"USER",
+				existing.id().toString(),
+				request,
+				existing.username()
+		);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PutMapping("/{userId}/roles/{roleName}")
+	public UserResponse assignRole(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@PathVariable("roleName") String roleName,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		Role role = this.roleService.findByName(realm.id(), roleName)
+				.orElseThrow(() -> new RoleNotFoundException("Role not found: " + roleName));
+		this.roleService.assignRoleToUser(realm.id(), user.id(), role.id());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.USER_ROLE_ASSIGNED,
+				"USER",
+				user.id().toString(),
+				request,
+				role.name()
+		);
+		return toUserResponse(realm, user);
+	}
+
+	@DeleteMapping("/{userId}/roles/{roleName}")
+	public ResponseEntity<Void> revokeRole(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@PathVariable("roleName") String roleName,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		Role role = this.roleService.findByName(realm.id(), roleName)
+				.orElseThrow(() -> new RoleNotFoundException("Role not found: " + roleName));
+		this.roleService.removeRoleFromUser(realm.id(), user.id(), role.id());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.USER_ROLE_REVOKED,
+				"USER",
+				user.id().toString(),
+				request,
+				role.name()
+		);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PutMapping("/{userId}/groups/{groupName}")
+	public UserResponse addGroup(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@PathVariable("groupName") String groupName,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		Group group = this.groupService.findByName(realm.id(), groupName)
+				.orElseThrow(() -> new GroupNotFoundException("Group not found: " + groupName));
+		this.groupService.addMember(realm.id(), group.id(), user.id());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.GROUP_MEMBER_ADDED,
+				"GROUP",
+				group.id().toString(),
+				request,
+				group.name() + ": " + user.username()
+		);
+		return toUserResponse(realm, user);
+	}
+
+	@DeleteMapping("/{userId}/groups/{groupName}")
+	public ResponseEntity<Void> removeGroup(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@PathVariable("groupName") String groupName,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		Group group = this.groupService.findByName(realm.id(), groupName)
+				.orElseThrow(() -> new GroupNotFoundException("Group not found: " + groupName));
+		this.groupService.removeMember(realm.id(), group.id(), user.id());
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.GROUP_MEMBER_REMOVED,
+				"GROUP",
+				group.id().toString(),
+				request,
+				group.name() + ": " + user.username()
+		);
+		return ResponseEntity.noContent().build();
+	}
+
+	private UserResponse toUserResponse(Realm realm, User user) {
+		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
+		List<String> groups = this.groupService.findGroupNamesByUser(realm.id(), user.id());
+		List<String> effectiveRoles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
+		return UserResponse.from(user, hasPassword, mfaEnabled, roles, groups, effectiveRoles);
+	}
+
+}
