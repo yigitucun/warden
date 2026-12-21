@@ -1,0 +1,58 @@
+formatVersion: 1
+realm:
+  slug: seeded-startup
+  displayName: Seeded Startup Realm
+  enabled: true
+  securityPolicy:
+    passwordMinLength: 10
+    passwordRequireUppercase: true
+    passwordRequireLowercase: true
+    passwordRequireDigit: true
+    passwordRequireSpecial: false
+    bruteForceEnabled: true
+    maxLoginFailures: 4
+    lockoutDurationSeconds: 600
+    mfaRequired: false
+  selfService:
+    registrationEnabled: true
+    emailVerificationRequired: false
+    passwordResetEnabled: true
+  branding:
+    displayName: Seeded Brand
+    primaryColorLight: "#1d4ed8"
+    borderRadius: md
+  forwardAuth:
+    enabled: true
+    allowedHosts:
+      - app.seeded.test
+      - "*.internal.seeded.test"
+  roles:
+    - name: viewer
+      description: Read-only access
+    - name: editor
+      description: Content editor
+  groups:
+    - name: ops
+      description: Operations team
+      roles:
+        - editor
+        - viewer
+  clients:
+    - clientId: cli-device
+      clientName: CLI Device Client
+      enabled: true
+      authenticationMethods:
+        - none
+      grantTypes:
+        - urn:ietf:params:oauth:grant-type:device_code
+        - refresh_token
+      redirectUris: []
+      postLogoutRedirectUris: []
+      scopes:
+        - openid
+        - profile
+      requirePkce: true
+      requireConsent: false
+      includeGroupsClaim: true
+      accessTokenTtlSeconds: 900
+      refreshTokenTtlSeconds: 2592000

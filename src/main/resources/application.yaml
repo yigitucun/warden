@@ -64,6 +64,9 @@ warden:
   cache:
     pg-notify:
       enabled: ${WARDEN_CACHE_PG_NOTIFY_ENABLED:true}
+  import:
+    locations: ${WARDEN_IMPORT_LOCATIONS:}
+    mode: ${WARDEN_IMPORT_MODE:skip-existing}
   rate-limit:
     enabled: ${WARDEN_RATE_LIMIT_ENABLED:true}
     max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}

@@ -21,4 +21,8 @@ public record Role(
 		return new Role(null, realmId, name, description, now);
 	}
 
+	public Role withDescription(String description) {
+		return new Role(this.id, this.realmId, this.name, description, this.createdAt);
+	}
+
 }

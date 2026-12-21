@@ -83,6 +83,18 @@ public class RoleService {
 				.orElseGet(() -> create(realmId, normalizedName, description));
 	}
 
+	@Transactional
+	public Role updateDescription(UUID realmId, UUID roleId, String description) {
+		requireRealmId(realmId);
+		requireId(roleId, "Role ID");
+		Role existing = getById(realmId, roleId);
+		String normalizedDescription = normalizeDescription(description);
+		if (java.util.Objects.equals(existing.description(), normalizedDescription)) {
+			return existing;
+		}
+		return this.roleRepository.save(existing.withDescription(normalizedDescription));
+	}
+
 	public Optional<Role> findById(UUID realmId, UUID roleId) {
 		requireRealmId(realmId);
 		if (roleId == null) {

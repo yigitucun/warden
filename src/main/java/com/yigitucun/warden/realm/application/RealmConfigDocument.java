@@ -1,0 +1,209 @@
+package com.yigitucun.warden.realm.application;
+
+import java.time.Instant;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record RealmConfigDocument(
+		int formatVersion,
+		Instant exportedAt,
+		RealmConfig realm
+) {
+
+	public static final int CURRENT_FORMAT_VERSION = 1;
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record RealmConfig(
+			String slug,
+			String displayName,
+			Boolean enabled,
+			SecurityPolicyConfig securityPolicy,
+			SelfServiceConfig selfService,
+			BrandingConfig branding,
+			ForwardAuthConfig forwardAuth,
+			List<RoleConfig> roles,
+			List<GroupConfig> groups,
+			List<ClientConfig> clients,
+			List<IdentityProviderConfig> identityProviders,
+			SmtpConfig smtp
+	) {
+
+		public RealmConfig {
+			roles = roles == null ? List.of() : List.copyOf(roles);
+			groups = groups == null ? List.of() : List.copyOf(groups);
+			clients = clients == null ? List.of() : List.copyOf(clients);
+			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record SecurityPolicyConfig(
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record SelfServiceConfig(
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BrandingConfig(
+			String displayName,
+			String logoUrl,
+			String logoDarkUrl,
+			String faviconUrl,
+			String primaryColorLight,
+			String primaryColorDark,
+			String pageBgLight,
+			String pageBgDark,
+			String cardBgLight,
+			String cardBgDark,
+			String borderRadius,
+			String supportUrl,
+			String privacyUrl,
+			String termsUrl,
+			String footerText
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ForwardAuthConfig(
+			boolean enabled,
+			List<String> allowedHosts
+	) {
+
+		public ForwardAuthConfig {
+			allowedHosts = allowedHosts == null ? List.of() : List.copyOf(allowedHosts);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record RoleConfig(
+			String name,
+			String description
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record GroupConfig(
+			String name,
+			String description,
+			List<String> roles
+	) {
+
+		public GroupConfig {
+			roles = roles == null ? List.of() : List.copyOf(roles);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientConfig(
+			String clientId,
+			String clientName,
+			Boolean enabled,
+			String clientSecret,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds
+	) {
+
+		public ClientConfig {
+			authenticationMethods = authenticationMethods == null ? List.of() : List.copyOf(authenticationMethods);
+			grantTypes = grantTypes == null ? List.of() : List.copyOf(grantTypes);
+			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
+			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
+			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+		}
+
+		@Override
+		public String toString() {
+			return "ClientConfig[clientId=" + this.clientId
+					+ ", clientName=" + this.clientName
+					+ ", enabled=" + this.enabled
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record IdentityProviderConfig(
+			String alias,
+			String preset,
+			String displayName,
+			Boolean enabled,
+			String clientId,
+			String clientSecret,
+			String issuerUri,
+			String authorizationUri,
+			String tokenUri,
+			String userInfoUri,
+			String jwkSetUri,
+			String scopes,
+			String userIdAttribute,
+			String emailAttribute,
+			String nameAttribute,
+			boolean autoCreateUsers
+	) {
+
+		@Override
+		public String toString() {
+			return "IdentityProviderConfig[alias=" + this.alias
+					+ ", preset=" + this.preset
+					+ ", clientId=" + this.clientId
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record SmtpConfig(
+			boolean enabled,
+			String host,
+			int port,
+			String username,
+			String password,
+			String fromAddress,
+			String fromName,
+			boolean starttlsEnabled,
+			boolean sslEnabled
+	) {
+
+		@Override
+		public String toString() {
+			return "SmtpConfig[enabled=" + this.enabled
+					+ ", host=" + this.host
+					+ ", port=" + this.port
+					+ ", username=" + this.username
+					+ ", password=" + (this.password != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+}

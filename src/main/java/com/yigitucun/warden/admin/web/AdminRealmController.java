@@ -1,15 +1,30 @@
 package com.yigitucun.warden.admin.web;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
+import com.yigitucun.warden.realm.application.RealmConfigCodec;
+import com.yigitucun.warden.realm.application.RealmConfigException;
+import com.yigitucun.warden.realm.application.RealmExportFormat;
+import com.yigitucun.warden.realm.application.RealmExportService;
+import com.yigitucun.warden.realm.application.RealmImportService;
+import com.yigitucun.warden.realm.application.RealmImportStrategy;
+import com.yigitucun.warden.realm.application.RealmImportSummary;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -21,6 +36,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -32,17 +48,23 @@ public class AdminRealmController {
 	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
 
 	private final RealmService realmService;
+	private final RealmExportService realmExportService;
+	private final RealmImportService realmImportService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
 
 	public AdminRealmController(
 			RealmService realmService,
+			RealmExportService realmExportService,
+			RealmImportService realmImportService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
+		this.realmExportService = realmExportService;
+		this.realmImportService = realmImportService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -150,7 +172,158 @@ public class AdminRealmController {
 		if (!model.containsAttribute("deleteErrorMessage")) {
 			model.addAttribute("deleteErrorMessage", null);
 		}
+		if (!model.containsAttribute("importErrorMessage")) {
+			model.addAttribute("importErrorMessage", null);
+		}
+		if (!model.containsAttribute("importStatusMessage")) {
+			model.addAttribute("importStatusMessage", null);
+		}
+		if (!model.containsAttribute("selectedImportStrategy")) {
+			model.addAttribute("selectedImportStrategy", RealmImportStrategy.SKIP_EXISTING.name());
+		}
 		return "pages/admin/realms/detail";
+	}
+
+	@GetMapping("/{name}/export")
+	public ResponseEntity<byte[]> exportConfig(
+			@PathVariable("name") String name,
+			@RequestParam(name = "format", defaultValue = "json") String format,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		RealmExportFormat exportFormat;
+		try {
+			exportFormat = RealmExportFormat.parse(format);
+		}
+		catch (RealmConfigException ex) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+		}
+
+		String payload = this.realmExportService.export(realm.id(), exportFormat);
+		this.auditLogService.recordForActor(
+				realm.id(),
+				authentication,
+				AuditAction.REALM_EXPORTED,
+				"REALM",
+				realm.id().toString(),
+				request,
+				exportFormat.key()
+		);
+
+		ContentDisposition disposition = ContentDisposition.attachment()
+				.filename(realm.name() + "-realm" + exportFormat.fileExtension(), StandardCharsets.UTF_8)
+				.build();
+
+		return ResponseEntity.ok()
+				.contentType(MediaType.parseMediaType(exportFormat.contentType()))
+				.cacheControl(CacheControl.noStore())
+				.header(HttpHeaders.PRAGMA, "no-cache")
+				.header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+				.header("X-Content-Type-Options", "nosniff")
+				.body(payload.getBytes(StandardCharsets.UTF_8));
+	}
+
+	@PostMapping("/{name}/import")
+	public String importConfig(
+			@PathVariable("name") String name,
+			@RequestParam(name = "file", required = false) MultipartFile file,
+			@RequestParam(name = "strategy", defaultValue = "SKIP_EXISTING") String strategyRaw,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(name);
+		String selectedStrategy = RealmImportStrategy.UPSERT.name().equalsIgnoreCase(strategyRaw)
+				? RealmImportStrategy.UPSERT.name()
+				: RealmImportStrategy.SKIP_EXISTING.name();
+
+		if (file == null || file.isEmpty()) {
+			return renderImportError(
+					realm,
+					this.localizer.text("admin.realms.import.error.fileRequired"),
+					selectedStrategy,
+					authentication,
+					csrfToken,
+					response,
+					model
+			);
+		}
+		if (file.getSize() > RealmConfigCodec.MAX_PAYLOAD_BYTES) {
+			return renderImportError(
+					realm,
+					this.localizer.text("admin.realms.import.error.fileTooLarge"),
+					selectedStrategy,
+					authentication,
+					csrfToken,
+					response,
+					model
+			);
+		}
+
+		try {
+			RealmExportFormat format = RealmExportFormat.fromFilename(file.getOriginalFilename());
+			RealmImportStrategy strategy = RealmImportStrategy.parse(selectedStrategy);
+			byte[] bytes = file.getBytes();
+			if (bytes.length > RealmConfigCodec.MAX_PAYLOAD_BYTES) {
+				return renderImportError(
+						realm,
+						this.localizer.text("admin.realms.import.error.fileTooLarge"),
+						selectedStrategy,
+						authentication,
+						csrfToken,
+						response,
+						model
+				);
+			}
+			RealmImportSummary summary = this.realmImportService.importConfig(bytes, format, strategy);
+			this.auditLogService.recordForActor(
+					summary.realmId(),
+					authentication,
+					AuditAction.REALM_IMPORTED,
+					"REALM",
+					summary.realmId().toString(),
+					request,
+					"strategy=" + summary.strategy().name()
+							+ ",created=" + summary.createdCount()
+							+ ",updated=" + summary.updatedCount()
+							+ ",skipped=" + summary.skippedCount()
+			);
+			String statusMessage = this.localizer.text(
+					"admin.realms.import.status.completed",
+					summary.realmSlug(),
+					summary.createdCount(),
+					summary.updatedCount(),
+					summary.skippedCount()
+			);
+			redirectAttributes.addFlashAttribute("importStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + summary.realmSlug();
+		}
+		catch (IOException ex) {
+			return renderImportError(
+					realm,
+					this.localizer.text("admin.realms.import.error.readFailed"),
+					selectedStrategy,
+					authentication,
+					csrfToken,
+					response,
+					model
+			);
+		}
+		catch (RealmConfigException | RealmAlreadyExistsException | IllegalArgumentException | IllegalStateException ex) {
+			return renderImportError(
+					realm,
+					ex.getMessage(),
+					selectedStrategy,
+					authentication,
+					csrfToken,
+					response,
+					model
+			);
+		}
 	}
 
 	@PostMapping("/{name}")
@@ -472,6 +645,24 @@ public class AdminRealmController {
 		model.addAttribute("errorMessage", errorMessage);
 	}
 
+	private String renderImportError(
+			Realm realm,
+			String errorMessage,
+			String selectedStrategy,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, null, null, null);
+		model.addAttribute("importErrorMessage", errorMessage);
+		model.addAttribute("importStatusMessage", null);
+		model.addAttribute("selectedImportStrategy", selectedStrategy);
+		return "pages/admin/realms/detail";
+	}
+
 	private void populateDetailModel(
 			Model model,
 			AdminLayoutModel layout,
@@ -496,6 +687,9 @@ public class AdminRealmController {
 		model.addAttribute("statusErrorMessage", statusErrorMessage);
 		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
+		model.addAttribute("importErrorMessage", null);
+		model.addAttribute("importStatusMessage", null);
+		model.addAttribute("selectedImportStrategy", RealmImportStrategy.SKIP_EXISTING.name());
 	}
 
 	private String resolveCreateValidationError(String trimmedName, String displayName) {
