@@ -26,7 +26,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Quickstart (Docker Compose)
 
-No local Java or Node.js build is required — `compose.yaml` pulls the published image from GitHub Container Registry (`ghcr.io/yigitucun/warden:0.1.0`).
+No local Java or Node.js build is required — `compose.yaml` pulls the published image from GitHub Container Registry (`ghcr.io/yigitucun/warden:0.2.0`).
 
 1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD`, `WARDEN_SECURITY_MASTER_KEY`, and `WARDEN_BOOTSTRAP_ADMIN_PASSWORD`:
 
@@ -44,7 +44,12 @@ docker compose up -d
 
 3. Open the Admin Console at `http://localhost:8080/admin` and sign in with your configured bootstrap admin credentials (`master` realm).
 
-## Features (v0.1.0)
+## Features (v0.2.0)
+
+- **IP Rate Limiting:** Caffeine-backed, proxy-safe (`getRemoteAddr()`) rate limiting for auth and OAuth2 token/introspect/revoke endpoints with `Retry-After`, CSP-safe `429` responses, and flood-protected `RATE_LIMIT_EXCEEDED` audit logging (AOT compatible).
+- **User Groups & Role Inheritance:** Flat, realm-isolated groups with effective role inheritance (direct + group-inherited union) and Admin UI views showing direct vs. inherited role badges.
+- **OIDC `groups` & `roles` Claims:** Emits sorted, deduplicated `roles` and `groups` claims in Access Tokens, ID Tokens, and `/userinfo` via the `groups` scope or per-client `includeGroupsClaim` toggle.
+- **Custom Error Handling & Strict CSP:** Branded HTML/JSON error pages (`400`–`5xx`) without stack-trace leaks, `/` → `/admin` redirect, and strict `script-src 'self'` CSP compliance.
 
 - **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, OIDC Discovery, JWKS rotation/revocation, UserInfo, Token Revocation, Introspection, and refresh token rotation (Spring Authorization Server).
 - **Social Login & External IdPs:** Built-in presets for **Google**, **GitHub**, **Microsoft**, **Discord**, **GitLab**, **LinkedIn**, **Facebook**, and **X (Twitter)** with **PKCE (`S256`)**, plus unlimited **Generic OIDC** and **Generic OAuth2** providers, encrypted client secrets, CSRF `state` / OIDC `nonce` checks, and automatic user provisioning.
@@ -84,7 +89,7 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
-| `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.1.0` | Container image override in `compose.yaml`. |
+| `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.2.0` | Container image override in `compose.yaml`. |
 
 ## Reverse Proxy
 
@@ -110,7 +115,7 @@ cp .env.local.example .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
 # 5. Build a local GraalVM Native Image container
-./gradlew bootBuildImage --imageName=warden:0.1.0
+./gradlew bootBuildImage --imageName=warden:0.2.0
 ```
 
 ## Roadmap (v0.2+)
