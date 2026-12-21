@@ -13,6 +13,10 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.group.application.InheritedUserRole;
+import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
@@ -59,7 +63,7 @@ public class AdminUserController {
 	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
 
 	private static final Set<String> VALID_DETAIL_TABS = Set.of(
-			"details", "sessions", "history", "raw-json", "roles", "security", "connected-accounts"
+			"details", "sessions", "history", "raw-json", "groups", "roles", "security", "connected-accounts"
 	);
 	private static final int DEFAULT_HISTORY_PAGE_SIZE = 20;
 
@@ -67,6 +71,7 @@ public class AdminUserController {
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final RoleService roleService;
+	private final GroupService groupService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
 	private final FederatedIdentityService federatedIdentityService;
@@ -82,6 +87,7 @@ public class AdminUserController {
 			UserService userService,
 			CredentialService credentialService,
 			RoleService roleService,
+			GroupService groupService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
 			FederatedIdentityService federatedIdentityService,
@@ -96,6 +102,7 @@ public class AdminUserController {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.roleService = roleService;
+		this.groupService = groupService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
 		this.federatedIdentityService = federatedIdentityService;
@@ -247,12 +254,14 @@ public class AdminUserController {
 		model.addAttribute("mfaEnabled", mfaEnabled);
 		model.addAttribute("smtpEnabled", smtpEnabled);
 		populateRoleAttributes(model, realm, user);
+		populateGroupAttributes(model, realm, user);
+		List<Role> effectiveRoles = this.groupService.findEffectiveRolesByUser(realm.id(), user.id());
 		@SuppressWarnings("unchecked")
-		List<Role> assignedRoles = (List<Role>) model.getAttribute("assignedRoles");
+		List<Group> assignedGroups = (List<Group>) model.getAttribute("assignedGroups");
 		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
 		model.addAttribute("connectedAccounts", connectedAccounts);
 		model.addAttribute("historyPage", historyLogPage);
-		model.addAttribute("rawJson", buildRawUserJson(realm, user, hasPassword, mfaEnabled, assignedRoles, connectedAccounts));
+		model.addAttribute("rawJson", buildRawUserJson(realm, user, hasPassword, mfaEnabled, effectiveRoles, assignedGroups, connectedAccounts));
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
@@ -270,6 +279,12 @@ public class AdminUserController {
 		}
 		if (!model.containsAttribute("mfaStatusMessage")) {
 			model.addAttribute("mfaStatusMessage", null);
+		}
+		if (!model.containsAttribute("groupsErrorMessage")) {
+			model.addAttribute("groupsErrorMessage", null);
+		}
+		if (!model.containsAttribute("groupsStatusMessage")) {
+			model.addAttribute("groupsStatusMessage", null);
 		}
 		if (!model.containsAttribute("rolesErrorMessage")) {
 			model.addAttribute("rolesErrorMessage", null);
@@ -703,9 +718,128 @@ public class AdminUserController {
 				return "pages/admin/users/rolesSection";
 			}
 			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=roles";
 		}
 		catch (UserNotFoundException | RoleNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	@PostMapping("/{id}/groups")
+	public String addGroup(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam("groupId") UUID groupId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			Group group = this.groupService.getById(realm.id(), groupId);
+			this.groupService.addMember(realm.id(), group.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_MEMBER_ADDED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + existing.username()
+			);
+			String statusMessage = this.localizer.text("admin.users.detail.groups.added", group.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				populateGroupAttributes(model, realm, existing);
+				model.addAttribute("groupsErrorMessage", null);
+				model.addAttribute("groupsStatusMessage", statusMessage);
+				return "pages/admin/users/groupsSection";
+			}
+			redirectAttributes.addFlashAttribute("groupsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=groups";
+		}
+		catch (UserNotFoundException | GroupNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	@DeleteMapping("/{id}/groups/{groupId}")
+	public String removeGroup(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("groupId") UUID groupId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveGroup(realmName, userId, groupId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/groups/{groupId}/delete")
+	public String removeGroupViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("groupId") UUID groupId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveGroup(realmName, userId, groupId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	private String performRemoveGroup(
+			String realmName,
+			UUID userId,
+			UUID groupId,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		try {
+			Group group = this.groupService.getById(realm.id(), groupId);
+			this.groupService.removeMember(realm.id(), group.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_MEMBER_REMOVED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + existing.username()
+			);
+			String statusMessage = this.localizer.text("admin.users.detail.groups.removed", group.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				populateGroupAttributes(model, realm, existing);
+				model.addAttribute("groupsErrorMessage", null);
+				model.addAttribute("groupsStatusMessage", statusMessage);
+				return "pages/admin/users/groupsSection";
+			}
+			redirectAttributes.addFlashAttribute("groupsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=groups";
+		}
+		catch (UserNotFoundException | GroupNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
 		}
 	}
@@ -770,7 +904,7 @@ public class AdminUserController {
 				return "pages/admin/users/rolesSection";
 			}
 			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=roles";
 		}
 		catch (UserNotFoundException | RoleNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -918,6 +1052,9 @@ public class AdminUserController {
 		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
 		model.addAttribute("mfaStatusMessage", null);
 		populateRoleAttributes(model, realm, user);
+		populateGroupAttributes(model, realm, user);
+		model.addAttribute("groupsErrorMessage", null);
+		model.addAttribute("groupsStatusMessage", null);
 		model.addAttribute("rolesErrorMessage", null);
 		model.addAttribute("rolesStatusMessage", null);
 		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
@@ -998,12 +1135,30 @@ public class AdminUserController {
 
 	private void populateRoleAttributes(Model model, Realm realm, User user) {
 		List<Role> assignedRoles = this.roleService.findRolesByUser(realm.id(), user.id());
+		List<InheritedUserRole> inheritedRoles = this.groupService.findInheritedRolesByUser(realm.id(), user.id());
 		Set<UUID> assignedIds = assignedRoles.stream().map(Role::id).collect(Collectors.toSet());
+		Map<UUID, List<String>> inheritedSourcesByRoleId = inheritedRoles.stream()
+				.collect(Collectors.toMap(item -> item.role().id(), InheritedUserRole::sourceGroupNames));
+		List<InheritedUserRole> inheritedOnlyRoles = inheritedRoles.stream()
+				.filter(item -> !assignedIds.contains(item.role().id()))
+				.toList();
 		List<Role> availableRoles = this.roleService.findAllByRealm(realm.id()).stream()
 				.filter(role -> !assignedIds.contains(role.id()))
 				.toList();
 		model.addAttribute("assignedRoles", assignedRoles);
+		model.addAttribute("inheritedOnlyRoles", inheritedOnlyRoles);
+		model.addAttribute("inheritedSourcesByRoleId", inheritedSourcesByRoleId);
 		model.addAttribute("availableRoles", availableRoles);
+	}
+
+	private void populateGroupAttributes(Model model, Realm realm, User user) {
+		List<Group> assignedGroups = this.groupService.findGroupsByUser(realm.id(), user.id());
+		Set<UUID> assignedIds = assignedGroups.stream().map(Group::id).collect(Collectors.toSet());
+		List<Group> availableGroups = this.groupService.findAllByRealm(realm.id()).stream()
+				.filter(group -> !assignedIds.contains(group.id()))
+				.toList();
+		model.addAttribute("assignedGroups", assignedGroups);
+		model.addAttribute("availableGroups", availableGroups);
 	}
 
 	private static String emptyIfNull(String value) {
@@ -1056,6 +1211,7 @@ public class AdminUserController {
 			boolean hasPassword,
 			boolean mfaEnabled,
 			List<Role> assignedRoles,
+			List<Group> assignedGroups,
 			List<AdminConnectedAccountView> connectedAccounts
 	) {
 		StringBuilder sb = new StringBuilder(512);
@@ -1079,6 +1235,19 @@ public class AdminUserController {
 			for (int i = 0; i < assignedRoles.size(); i++) {
 				sb.append("    ").append(jsonString(assignedRoles.get(i).name()));
 				if (i + 1 < assignedRoles.size()) {
+					sb.append(',');
+				}
+				sb.append('\n');
+			}
+			sb.append("  ");
+		}
+		sb.append("],\n");
+		sb.append("  \"groups\": [");
+		if (assignedGroups != null && !assignedGroups.isEmpty()) {
+			sb.append('\n');
+			for (int i = 0; i < assignedGroups.size(); i++) {
+				sb.append("    ").append(jsonString(assignedGroups.get(i).name()));
+				if (i + 1 < assignedGroups.size()) {
 					sb.append(',');
 				}
 				sb.append('\n');

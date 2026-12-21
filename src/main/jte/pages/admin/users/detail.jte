@@ -1,9 +1,13 @@
 @import java.util.List
+@import java.util.Map
+@import java.util.UUID
 @import com.yigitucun.warden.admin.web.AdminAuditLogController
 @import com.yigitucun.warden.admin.web.AdminConnectedAccountView
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.audit.application.AuditLogPage
 @import com.yigitucun.warden.audit.domain.AuditLog
+@import com.yigitucun.warden.group.application.InheritedUserRole
+@import com.yigitucun.warden.group.domain.Group
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.role.domain.Role
 @import com.yigitucun.warden.session.domain.UserSession
@@ -18,7 +22,11 @@
 @param boolean hasPassword
 @param boolean mfaEnabled = false
 @param boolean smtpEnabled = false
+@param List<Group> assignedGroups = List.of()
+@param List<Group> availableGroups = List.of()
 @param List<Role> assignedRoles = List.of()
+@param List<InheritedUserRole> inheritedOnlyRoles = List.of()
+@param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
 @param List<Role> availableRoles = List.of()
 @param List<UserSession> activeSessions = List.of()
 @param List<AdminConnectedAccountView> connectedAccounts = List.of()
@@ -32,6 +40,8 @@
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 @param String mfaStatusMessage = null
+@param String groupsErrorMessage = null
+@param String groupsStatusMessage = null
 @param String rolesErrorMessage = null
 @param String rolesStatusMessage = null
 @param String sessionsStatusMessage = null
@@ -172,6 +182,11 @@
                        aria-current="${"raw-json".equals(activeTab) ? "page" : null}"
                        class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"raw-json".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
                         ${localizer.localize("admin.users.tabs.rawJson")}
+                    </a>
+                    <a href="${baseUrl}?tab=groups"
+                       aria-current="${"groups".equals(activeTab) ? "page" : null}"
+                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"groups".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                        ${localizer.localize("admin.users.tabs.groups")}
                     </a>
                     <a href="${baseUrl}?tab=roles"
                        aria-current="${"roles".equals(activeTab) ? "page" : null}"
@@ -383,6 +398,20 @@
                     <pre class="rounded-xl border bg-zinc-950 text-zinc-100 p-4 sm:p-5 text-xs font-mono overflow-x-auto leading-relaxed"><code>${rawJson}</code></pre>
                 </div>
 
+            @elseif("groups".equals(activeTab))
+                <div class="w-full">
+                    @template.pages.admin.users.groupsSection(
+                        localizer = localizer,
+                        layout = layout,
+                        realm = realm,
+                        user = user,
+                        assignedGroups = assignedGroups,
+                        availableGroups = availableGroups,
+                        groupsErrorMessage = groupsErrorMessage,
+                        groupsStatusMessage = groupsStatusMessage
+                    )
+                </div>
+
             @elseif("roles".equals(activeTab))
                 <div class="w-full">
                     @template.pages.admin.users.rolesSection(
@@ -391,6 +420,8 @@
                         realm = realm,
                         user = user,
                         assignedRoles = assignedRoles,
+                        inheritedOnlyRoles = inheritedOnlyRoles,
+                        inheritedSourcesByRoleId = inheritedSourcesByRoleId,
                         availableRoles = availableRoles,
                         rolesErrorMessage = rolesErrorMessage,
                         rolesStatusMessage = rolesStatusMessage

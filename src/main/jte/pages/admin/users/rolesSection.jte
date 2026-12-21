@@ -1,5 +1,8 @@
 @import java.util.List
+@import java.util.Map
+@import java.util.UUID
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.group.application.InheritedUserRole
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.role.domain.Role
 @import com.yigitucun.warden.user.domain.User
@@ -10,6 +13,8 @@
 @param Realm realm
 @param User user
 @param List<Role> assignedRoles = List.of()
+@param List<InheritedUserRole> inheritedOnlyRoles = List.of()
+@param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
 @param List<Role> availableRoles = List.of()
 @param String rolesErrorMessage = null
 @param String rolesStatusMessage = null
@@ -36,14 +41,21 @@
         </div>
     @endif
 
-    @if(assignedRoles.isEmpty())
+    @if(assignedRoles.isEmpty() && inheritedOnlyRoles.isEmpty())
         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.roles.empty")}</p>
     @else
         <div class="divide-y rounded-lg border">
             @for(Role role : assignedRoles)
+                !{List<String> alsoInheritedFrom = inheritedSourcesByRoleId.getOrDefault(role.id(), List.of());}
                 <div class="flex items-center justify-between gap-4 px-4 py-2.5">
-                    <div class="flex flex-col gap-0.5 min-w-0">
-                        <span class="font-mono text-xs font-medium text-foreground">${role.name()}</span>
+                    <div class="flex flex-col gap-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-mono text-xs font-medium text-foreground">${role.name()}</span>
+                            <span class="badge" data-variant="outline">${localizer.localize("admin.users.detail.roles.badge.direct")}</span>
+                            @for(String sourceGroup : alsoInheritedFrom)
+                                <span class="badge" data-variant="secondary">${localizer.localize("admin.users.detail.roles.badge.inheritedFrom", sourceGroup)}</span>
+                            @endfor
+                        </div>
                         @if(role.description() != null)
                             <span class="text-xs text-muted-foreground truncate">${role.description()}</span>
                         @endif
@@ -60,6 +72,22 @@
                             ${localizer.localize("admin.users.detail.roles.removeAction")}
                         </button>
                     </form>
+                </div>
+            @endfor
+            @for(InheritedUserRole inherited : inheritedOnlyRoles)
+                <div class="flex items-center justify-between gap-4 px-4 py-2.5">
+                    <div class="flex flex-col gap-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="font-mono text-xs font-medium text-foreground">${inherited.role().name()}</span>
+                            @for(String sourceGroup : inherited.sourceGroupNames())
+                                <span class="badge" data-variant="secondary">${localizer.localize("admin.users.detail.roles.badge.inheritedFrom", sourceGroup)}</span>
+                            @endfor
+                        </div>
+                        @if(inherited.role().description() != null)
+                            <span class="text-xs text-muted-foreground truncate">${inherited.role().description()}</span>
+                        @endif
+                    </div>
+                    <span class="text-xs text-muted-foreground shrink-0">${localizer.localize("admin.users.detail.roles.inheritedReadOnly")}</span>
                 </div>
             @endfor
         </div>

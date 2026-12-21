@@ -1,0 +1,42 @@
+@import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.group.domain.Group
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param AdminLayoutModel layout
+@param Realm realm
+@param Group group
+@param String deleteErrorMessage = null
+
+<section id="group-danger-section" class="rounded-xl border border-destructive/50 bg-card p-5 sm:p-6 space-y-4">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div class="space-y-1 min-w-0">
+            <h2 class="text-base font-semibold tracking-tight text-destructive">${localizer.localize("admin.groups.detail.danger.title")}</h2>
+            <p class="text-sm text-muted-foreground">${localizer.localize("admin.groups.detail.danger.description")}</p>
+        </div>
+
+        <form method="post"
+              action="/admin/realms/${realm.name()}/groups/${group.id().toString()}/delete?view=detail"
+              hx-delete="/admin/realms/${realm.name()}/groups/${group.id().toString()}?view=detail"
+              hx-target="#group-danger-section"
+              hx-swap="outerHTML"
+              hx-disinherit="hx-target hx-swap"
+              hx-confirm="${localizer.text("admin.groups.delete.confirm", group.name())}"
+              class="shrink-0">
+            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+            <button type="submit" class="btn" data-variant="destructive">
+                @template.tag.icon(name = "trash", dataIcon = "inline-start")
+                <span>${localizer.localize("common.delete")}</span>
+            </button>
+        </form>
+    </div>
+
+    @if(deleteErrorMessage != null)
+        <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+            <section>${deleteErrorMessage}</section>
+        </div>
+    @endif
+</section>

@@ -104,6 +104,7 @@ public class AdminClientController {
 			@RequestParam(name = "scopes", defaultValue = "") String scopesText,
 			@RequestParam(name = "requirePkce", defaultValue = "false") boolean requirePkce,
 			@RequestParam(name = "requireConsent", defaultValue = "false") boolean requireConsent,
+			@RequestParam(name = "includeGroupsClaim", defaultValue = "false") boolean includeGroupsClaim,
 			@RequestParam(name = "accessTokenTtlSeconds", defaultValue = "") String accessTokenTtlSeconds,
 			@RequestParam(name = "refreshTokenTtlSeconds", defaultValue = "") String refreshTokenTtlSeconds,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
@@ -132,6 +133,7 @@ public class AdminClientController {
 				scopesText,
 				requirePkce,
 				requireConsent,
+				includeGroupsClaim,
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds
 		);
@@ -223,6 +225,7 @@ public class AdminClientController {
 			@RequestParam(name = "scopes", defaultValue = "") String scopesText,
 			@RequestParam(name = "requirePkce", defaultValue = "false") boolean requirePkce,
 			@RequestParam(name = "requireConsent", defaultValue = "false") boolean requireConsent,
+			@RequestParam(name = "includeGroupsClaim", defaultValue = "false") boolean includeGroupsClaim,
 			@RequestParam(name = "accessTokenTtlSeconds", defaultValue = "") String accessTokenTtlSeconds,
 			@RequestParam(name = "refreshTokenTtlSeconds", defaultValue = "") String refreshTokenTtlSeconds,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
@@ -249,6 +252,7 @@ public class AdminClientController {
 				scopesText,
 				requirePkce,
 				requireConsent,
+				includeGroupsClaim,
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds
 		);
@@ -550,6 +554,7 @@ public class AdminClientController {
 				parseScopes(form.scopesText()),
 				form.requirePkce(),
 				form.requireConsent(),
+				form.includeGroupsClaim(),
 				accessTtl,
 				refreshTtl
 		);

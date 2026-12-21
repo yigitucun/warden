@@ -12,6 +12,7 @@ import java.util.List;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
@@ -22,7 +23,6 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -59,7 +59,7 @@ public class BrokerLoginController {
 	private final FederatedIdentityService federatedIdentityService;
 	private final ExternalOAuthClient externalOAuthClient;
 	private final UserService userService;
-	private final RoleService roleService;
+	private final GroupService groupService;
 	private final TotpMfaService totpMfaService;
 	private final UserSessionService userSessionService;
 	private final AuditLogService auditLogService;
@@ -78,7 +78,7 @@ public class BrokerLoginController {
 			FederatedIdentityService federatedIdentityService,
 			ExternalOAuthClient externalOAuthClient,
 			UserService userService,
-			RoleService roleService,
+			GroupService groupService,
 			TotpMfaService totpMfaService,
 			UserSessionService userSessionService,
 			AuditLogService auditLogService
@@ -88,7 +88,7 @@ public class BrokerLoginController {
 				federatedIdentityService,
 				externalOAuthClient,
 				userService,
-				roleService,
+				groupService,
 				totpMfaService,
 				userSessionService,
 				auditLogService,
@@ -102,7 +102,7 @@ public class BrokerLoginController {
 			FederatedIdentityService federatedIdentityService,
 			ExternalOAuthClient externalOAuthClient,
 			UserService userService,
-			RoleService roleService,
+			GroupService groupService,
 			TotpMfaService totpMfaService,
 			UserSessionService userSessionService,
 			AuditLogService auditLogService,
@@ -113,7 +113,7 @@ public class BrokerLoginController {
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
 		this.userService = userService;
-		this.roleService = roleService;
+		this.groupService = groupService;
 		this.totpMfaService = totpMfaService;
 		this.userSessionService = userSessionService;
 		this.auditLogService = auditLogService;
@@ -276,7 +276,7 @@ public class BrokerLoginController {
 		String newSessionId = request.changeSessionId();
 		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
 
-		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
+		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 		WardenUserDetails userDetails = new WardenUserDetails(
 				realm.id(),
 				user.id(),

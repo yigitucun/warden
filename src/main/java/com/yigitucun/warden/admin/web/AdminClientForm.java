@@ -16,6 +16,7 @@ public record AdminClientForm(
 		String scopesText,
 		boolean requirePkce,
 		boolean requireConsent,
+		boolean includeGroupsClaim,
 		String accessTokenTtlSeconds,
 		String refreshTokenTtlSeconds
 ) {
@@ -23,6 +24,37 @@ public record AdminClientForm(
 	public AdminClientForm {
 		authenticationMethods = authenticationMethods == null ? List.of() : List.copyOf(authenticationMethods);
 		grantTypes = grantTypes == null ? List.of() : List.copyOf(grantTypes);
+	}
+
+	public AdminClientForm(
+			String clientId,
+			String clientName,
+			boolean publicClient,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			String redirectUrisText,
+			String postLogoutRedirectUrisText,
+			String scopesText,
+			boolean requirePkce,
+			boolean requireConsent,
+			String accessTokenTtlSeconds,
+			String refreshTokenTtlSeconds
+	) {
+		this(
+				clientId,
+				clientName,
+				publicClient,
+				authenticationMethods,
+				grantTypes,
+				redirectUrisText,
+				postLogoutRedirectUrisText,
+				scopesText,
+				requirePkce,
+				requireConsent,
+				false,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds
+		);
 	}
 
 	public static AdminClientForm defaults() {
@@ -39,6 +71,7 @@ public record AdminClientForm(
 				"",
 				"openid profile email",
 				true,
+				false,
 				false,
 				String.valueOf(OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS),
 				String.valueOf(OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS)
@@ -57,6 +90,7 @@ public record AdminClientForm(
 				String.join(" ", client.scopes()),
 				client.requirePkce(),
 				client.requireConsent(),
+				client.includeGroupsClaim(),
 				String.valueOf(client.accessTokenTtlSeconds()),
 				String.valueOf(client.refreshTokenTtlSeconds())
 		);

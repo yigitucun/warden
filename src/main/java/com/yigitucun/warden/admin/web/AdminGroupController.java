@@ -1,0 +1,667 @@
+package com.yigitucun.warden.admin.web;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
+import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.group.application.GroupSummary;
+import com.yigitucun.warden.group.domain.Group;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.web.WardenLocalizer;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+@Controller
+@RequestMapping("/admin/realms/{realm}/groups")
+public class AdminGroupController {
+
+	private static final String HX_REQUEST_HEADER = "HX-Request";
+	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
+
+	private final RealmService realmService;
+	private final GroupService groupService;
+	private final UserService userService;
+	private final RoleService roleService;
+	private final AuditLogService auditLogService;
+	private final AdminLayoutSupport layoutSupport;
+	private final WardenLocalizer localizer;
+
+	public AdminGroupController(
+			RealmService realmService,
+			GroupService groupService,
+			UserService userService,
+			RoleService roleService,
+			AuditLogService auditLogService,
+			AdminLayoutSupport layoutSupport,
+			WardenLocalizer localizer
+	) {
+		this.realmService = realmService;
+		this.groupService = groupService;
+		this.userService = userService;
+		this.roleService = roleService;
+		this.auditLogService = auditLogService;
+		this.layoutSupport = layoutSupport;
+		this.localizer = localizer;
+	}
+
+	@GetMapping
+	public String list(
+			@PathVariable("realm") String realmName,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query.trim();
+		List<GroupSummary> groups = this.groupService.findSummariesByRealm(realm.id(), trimmedQuery);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("groups", groups);
+		model.addAttribute("searchQuery", trimmedQuery);
+		if (!model.containsAttribute("statusMessage")) {
+			model.addAttribute("statusMessage", null);
+		}
+		if (!model.containsAttribute("errorMessage")) {
+			model.addAttribute("errorMessage", null);
+		}
+		return "pages/admin/groups/list";
+	}
+
+	@GetMapping("/new")
+	public String createForm(
+			@PathVariable("realm") String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		populateCreateModel(model, realm, authentication, csrfToken, "", "", null);
+		return "pages/admin/groups/create";
+	}
+
+	@PostMapping
+	public String create(
+			@PathVariable("realm") String realmName,
+			@RequestParam(name = "name", defaultValue = "") String name,
+			@RequestParam(name = "description", defaultValue = "") String description,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		String trimmedName = name.trim();
+		String trimmedDescription = description.trim();
+
+		try {
+			Group created = this.groupService.create(realm.id(), trimmedName, trimmedDescription);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.GROUP_CREATED, "GROUP", created.id().toString(), request, created.name());
+			String redirectTarget = "/admin/realms/" + realm.name() + "/groups/" + created.id();
+			if (isHtmxRequest(hxRequest)) {
+				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				populateCreateModel(model, realm, authentication, csrfToken, "", "", null);
+				return "pages/admin/groups/createForm";
+			}
+			redirectAttributes.addFlashAttribute(
+					"editStatusMessage",
+					this.localizer.text("admin.groups.status.created", created.name())
+			);
+			return "redirect:" + redirectTarget;
+		}
+		catch (GroupAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.groups.error.alreadyExists", trimmedName);
+			populateCreateModel(model, realm, authentication, csrfToken, trimmedName, trimmedDescription, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/groups/createForm" : "pages/admin/groups/create";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveValidationError(trimmedName, ex);
+			populateCreateModel(model, realm, authentication, csrfToken, trimmedName, trimmedDescription, errorMessage);
+			return isHtmxRequest(hxRequest) ? "pages/admin/groups/createForm" : "pages/admin/groups/create";
+		}
+	}
+
+	@GetMapping("/{id}")
+	public String detail(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("group", group);
+		model.addAttribute("name", group.name());
+		model.addAttribute("description", emptyIfNull(group.description()));
+		populateMemberAttributes(model, realm, group);
+		populateRoleAttributes(model, realm, group);
+		if (!model.containsAttribute("editErrorMessage")) {
+			model.addAttribute("editErrorMessage", null);
+		}
+		if (!model.containsAttribute("editStatusMessage")) {
+			model.addAttribute("editStatusMessage", null);
+		}
+		if (!model.containsAttribute("membersErrorMessage")) {
+			model.addAttribute("membersErrorMessage", null);
+		}
+		if (!model.containsAttribute("membersStatusMessage")) {
+			model.addAttribute("membersStatusMessage", null);
+		}
+		if (!model.containsAttribute("rolesErrorMessage")) {
+			model.addAttribute("rolesErrorMessage", null);
+		}
+		if (!model.containsAttribute("rolesStatusMessage")) {
+			model.addAttribute("rolesStatusMessage", null);
+		}
+		if (!model.containsAttribute("deleteErrorMessage")) {
+			model.addAttribute("deleteErrorMessage", null);
+		}
+		return "pages/admin/groups/detail";
+	}
+
+	@PostMapping("/{id}")
+	public String update(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "name", defaultValue = "") String name,
+			@RequestParam(name = "description", defaultValue = "") String description,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group existing = getGroupOrNotFound(realm, groupId);
+		String trimmedName = name.trim();
+		String trimmedDescription = description.trim();
+
+		try {
+			Group updated = this.groupService.update(realm.id(), existing.id(), trimmedName, trimmedDescription);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.GROUP_UPDATED, "GROUP", updated.id().toString(), request, updated.name());
+			String statusMessage = this.localizer.text("admin.groups.status.updated");
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("group", updated);
+				model.addAttribute("name", updated.name());
+				model.addAttribute("description", emptyIfNull(updated.description()));
+				model.addAttribute("editErrorMessage", null);
+				model.addAttribute("editStatusMessage", statusMessage);
+				return "pages/admin/groups/editForm";
+			}
+			redirectAttributes.addFlashAttribute("editStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/groups/" + updated.id();
+		}
+		catch (GroupNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Group not found: " + groupId, ex);
+		}
+		catch (GroupAlreadyExistsException ex) {
+			response.setStatus(HttpStatus.CONFLICT.value());
+			String errorMessage = this.localizer.text("admin.groups.error.alreadyExists", trimmedName);
+			return renderEditError(realm, existing, trimmedName, trimmedDescription, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveValidationError(trimmedName, ex);
+			return renderEditError(realm, existing, trimmedName, trimmedDescription, errorMessage, hxRequest, authentication, csrfToken, model);
+		}
+	}
+
+	@DeleteMapping("/{id}")
+	public String delete(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "view", defaultValue = "detail") String view,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performDelete(realmName, groupId, view, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/delete")
+	public String deleteViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "view", defaultValue = "detail") String view,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performDelete(realmName, groupId, view, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/members")
+	public String addMember(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam("userId") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		try {
+			User user = this.userService.getById(realm.id(), userId);
+			this.groupService.addMember(realm.id(), group.id(), user.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_MEMBER_ADDED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + user.username()
+			);
+			String statusMessage = this.localizer.text("admin.groups.detail.members.added", user.username());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("group", group);
+				populateMemberAttributes(model, realm, group);
+				model.addAttribute("membersErrorMessage", null);
+				model.addAttribute("membersStatusMessage", statusMessage);
+				return "pages/admin/groups/membersSection";
+			}
+			redirectAttributes.addFlashAttribute("membersStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+		}
+		catch (GroupNotFoundException | UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	@DeleteMapping("/{id}/members/{userId}")
+	public String removeMember(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@PathVariable("userId") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveMember(realmName, groupId, userId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/members/{userId}/delete")
+	public String removeMemberViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@PathVariable("userId") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveMember(realmName, groupId, userId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/roles")
+	public String addRole(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		try {
+			Role role = this.roleService.getById(realm.id(), roleId);
+			this.groupService.addRole(realm.id(), group.id(), role.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_ROLE_ASSIGNED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + role.name()
+			);
+			String statusMessage = this.localizer.text("admin.groups.detail.roles.assigned", role.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("group", group);
+				populateRoleAttributes(model, realm, group);
+				model.addAttribute("rolesErrorMessage", null);
+				model.addAttribute("rolesStatusMessage", statusMessage);
+				return "pages/admin/groups/rolesSection";
+			}
+			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+		}
+		catch (GroupNotFoundException | RoleNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	@DeleteMapping("/{id}/roles/{roleId}")
+	public String removeRole(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@PathVariable("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveRole(realmName, groupId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	@PostMapping("/{id}/roles/{roleId}/delete")
+	public String removeRoleViaPost(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@PathVariable("roleId") UUID roleId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		return performRemoveRole(realmName, groupId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+	}
+
+	private String performDelete(
+			String realmName,
+			UUID groupId,
+			String view,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group existing = getGroupOrNotFound(realm, groupId);
+		try {
+			this.groupService.delete(realm.id(), existing.id());
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.GROUP_DELETED, "GROUP", existing.id().toString(), request, existing.name());
+			String statusMessage = this.localizer.text("admin.groups.status.deleted", existing.name());
+			String redirectTarget = "/admin/realms/" + realm.name() + "/groups";
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				if ("list".equals(view)) {
+					model.addAttribute("groups", this.groupService.findSummariesByRealm(realm.id(), null));
+					model.addAttribute("searchQuery", "");
+					model.addAttribute("statusMessage", statusMessage);
+					model.addAttribute("errorMessage", null);
+					return "pages/admin/groups/groupsSection";
+				}
+				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				model.addAttribute("group", existing);
+				model.addAttribute("deleteErrorMessage", null);
+				return "pages/admin/groups/dangerSection";
+			}
+			redirectAttributes.addFlashAttribute("statusMessage", statusMessage);
+			return "redirect:" + redirectTarget;
+		}
+		catch (GroupNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Group not found: " + groupId, ex);
+		}
+	}
+
+	private String performRemoveMember(
+			String realmName,
+			UUID groupId,
+			UUID userId,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		try {
+			User user = this.userService.getById(realm.id(), userId);
+			this.groupService.removeMember(realm.id(), group.id(), user.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_MEMBER_REMOVED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + user.username()
+			);
+			String statusMessage = this.localizer.text("admin.groups.detail.members.removed", user.username());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("group", group);
+				populateMemberAttributes(model, realm, group);
+				model.addAttribute("membersErrorMessage", null);
+				model.addAttribute("membersStatusMessage", statusMessage);
+				return "pages/admin/groups/membersSection";
+			}
+			redirectAttributes.addFlashAttribute("membersStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+		}
+		catch (GroupNotFoundException | UserNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	private String performRemoveRole(
+			String realmName,
+			UUID groupId,
+			UUID roleId,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		try {
+			Role role = this.roleService.getById(realm.id(), roleId);
+			this.groupService.removeRole(realm.id(), group.id(), role.id());
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.GROUP_ROLE_REVOKED,
+					"GROUP",
+					group.id().toString(),
+					request,
+					group.name() + ": " + role.name()
+			);
+			String statusMessage = this.localizer.text("admin.groups.detail.roles.removed", role.name());
+			if (isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("group", group);
+				populateRoleAttributes(model, realm, group);
+				model.addAttribute("rolesErrorMessage", null);
+				model.addAttribute("rolesStatusMessage", statusMessage);
+				return "pages/admin/groups/rolesSection";
+			}
+			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+		}
+		catch (GroupNotFoundException | RoleNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+	}
+
+	private String renderEditError(
+			Realm realm,
+			Group group,
+			String name,
+			String description,
+			String errorMessage,
+			String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("group", group);
+		model.addAttribute("name", name);
+		model.addAttribute("description", description);
+		model.addAttribute("editErrorMessage", errorMessage);
+		model.addAttribute("editStatusMessage", null);
+		if (isHtmxRequest(hxRequest)) {
+			return "pages/admin/groups/editForm";
+		}
+		populateMemberAttributes(model, realm, group);
+		populateRoleAttributes(model, realm, group);
+		model.addAttribute("membersErrorMessage", null);
+		model.addAttribute("membersStatusMessage", null);
+		model.addAttribute("rolesErrorMessage", null);
+		model.addAttribute("rolesStatusMessage", null);
+		model.addAttribute("deleteErrorMessage", null);
+		return "pages/admin/groups/detail";
+	}
+
+	private void populateCreateModel(
+			Model model,
+			Realm realm,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			String name,
+			String description,
+			String errorMessage
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("name", name);
+		model.addAttribute("description", description);
+		model.addAttribute("errorMessage", errorMessage);
+	}
+
+	private void populateMemberAttributes(Model model, Realm realm, Group group) {
+		List<User> members = this.groupService.findMembers(realm.id(), group.id());
+		Set<UUID> memberIds = members.stream().map(User::id).collect(Collectors.toSet());
+		List<User> availableUsers = this.userService.findAllByRealm(realm.id()).stream()
+				.filter(user -> !memberIds.contains(user.id()))
+				.toList();
+		model.addAttribute("members", members);
+		model.addAttribute("availableUsers", availableUsers);
+	}
+
+	private void populateRoleAttributes(Model model, Realm realm, Group group) {
+		List<Role> assignedRoles = this.groupService.findRoles(realm.id(), group.id());
+		Set<UUID> assignedIds = assignedRoles.stream().map(Role::id).collect(Collectors.toSet());
+		List<Role> availableRoles = this.roleService.findAllByRealm(realm.id()).stream()
+				.filter(role -> !assignedIds.contains(role.id()))
+				.toList();
+		model.addAttribute("assignedRoles", assignedRoles);
+		model.addAttribute("availableRoles", availableRoles);
+	}
+
+	private Realm getRealmOrNotFound(String realmName) {
+		return this.realmService.findByName(realmName)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));
+	}
+
+	private Group getGroupOrNotFound(Realm realm, UUID groupId) {
+		return this.groupService.findById(realm.id(), groupId)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Group not found: " + groupId));
+	}
+
+	private String resolveValidationError(String trimmedName, IllegalArgumentException ex) {
+		if (trimmedName.isEmpty()) {
+			return this.localizer.text("admin.groups.error.nameRequired");
+		}
+		String message = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
+		if (message.contains("description")) {
+			return this.localizer.text("admin.groups.error.descriptionTooLong");
+		}
+		return this.localizer.text("admin.groups.error.nameInvalid");
+	}
+
+	private static String emptyIfNull(String value) {
+		return value != null ? value : "";
+	}
+
+	private static boolean isHtmxRequest(String hxRequest) {
+		return "true".equalsIgnoreCase(hxRequest);
+	}
+
+}

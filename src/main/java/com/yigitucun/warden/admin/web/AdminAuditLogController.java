@@ -70,7 +70,11 @@ public class AdminAuditLogController {
 				|| action.equals(AuditAction.RATE_LIMIT_EXCEEDED.name())) {
 			return "destructive";
 		}
-		if (action.contains("ROTATED") || action.contains("RESET") || action.contains("REVOKED") || action.endsWith("_DISABLED")) {
+		if (action.contains("ROTATED")
+				|| action.contains("RESET")
+				|| action.contains("REVOKED")
+				|| action.endsWith("_REMOVED")
+				|| action.endsWith("_DISABLED")) {
 			return "secondary";
 		}
 		return "outline";

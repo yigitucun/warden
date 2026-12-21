@@ -193,6 +193,18 @@
                     <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.field.requireConsentHelp")}</span>
                 </span>
             </label>
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
+                <input id="create-include-groups-claim"
+                       type="checkbox"
+                       class="input shrink-0 mt-0.5"
+                       name="includeGroupsClaim"
+                       value="true"
+                       checked="${form.includeGroupsClaim()}">
+                <span>
+                    <span class="block font-medium">${localizer.localize("admin.clients.field.includeGroupsClaim")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.field.includeGroupsClaimHelp")}</span>
+                </span>
+            </label>
         </fieldset>
 
         <div class="grid gap-4 sm:grid-cols-2">

@@ -113,6 +113,7 @@ public class OAuth2ClientService {
 					validated.scopes(),
 					validated.requirePkce(),
 					validated.requireConsent(),
+					validated.includeGroupsClaim(),
 					validated.accessTokenTtlSeconds(),
 					validated.refreshTokenTtlSeconds(),
 					now()
@@ -149,6 +150,7 @@ public class OAuth2ClientService {
 				validated.scopes(),
 				validated.requirePkce(),
 				validated.requireConsent(),
+				validated.includeGroupsClaim(),
 				validated.accessTokenTtlSeconds(),
 				validated.refreshTokenTtlSeconds(),
 				now()
@@ -339,6 +341,7 @@ public class OAuth2ClientService {
 				scopes,
 				settings.requirePkce(),
 				settings.requireConsent(),
+				settings.includeGroupsClaim(),
 				settings.accessTokenTtlSeconds(),
 				settings.refreshTokenTtlSeconds(),
 				isPublic
@@ -475,6 +478,7 @@ public class OAuth2ClientService {
 			List<String> scopes,
 			boolean requirePkce,
 			boolean requireConsent,
+			boolean includeGroupsClaim,
 			int accessTokenTtlSeconds,
 			int refreshTokenTtlSeconds,
 			boolean isPublic

@@ -8,11 +8,11 @@ import java.util.Optional;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.MfaChallengeOutcome;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -43,7 +43,7 @@ public class MfaLoginController {
 
 	private final TotpMfaService totpMfaService;
 	private final UserService userService;
-	private final RoleService roleService;
+	private final GroupService groupService;
 	private final UserSessionService userSessionService;
 	private final AuditLogService auditLogService;
 	private final Clock clock;
@@ -57,24 +57,24 @@ public class MfaLoginController {
 	public MfaLoginController(
 			TotpMfaService totpMfaService,
 			UserService userService,
-			RoleService roleService,
+			GroupService groupService,
 			UserSessionService userSessionService,
 			AuditLogService auditLogService
 	) {
-		this(totpMfaService, userService, roleService, userSessionService, auditLogService, Clock.systemUTC());
+		this(totpMfaService, userService, groupService, userSessionService, auditLogService, Clock.systemUTC());
 	}
 
 	MfaLoginController(
 			TotpMfaService totpMfaService,
 			UserService userService,
-			RoleService roleService,
+			GroupService groupService,
 			UserSessionService userSessionService,
 			AuditLogService auditLogService,
 			Clock clock
 	) {
 		this.totpMfaService = totpMfaService;
 		this.userService = userService;
-		this.roleService = roleService;
+		this.groupService = groupService;
 		this.userSessionService = userSessionService;
 		this.auditLogService = auditLogService;
 		this.clock = clock;
@@ -189,7 +189,7 @@ public class MfaLoginController {
 		String newSessionId = request.changeSessionId();
 		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
 
-		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
+		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 		WardenUserDetails userDetails = new WardenUserDetails(
 				realm.id(),
 				user.id(),

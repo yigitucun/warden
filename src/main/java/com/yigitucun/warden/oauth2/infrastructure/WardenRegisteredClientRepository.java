@@ -19,6 +19,8 @@ import org.springframework.util.Assert;
 @Repository
 public class WardenRegisteredClientRepository implements RegisteredClientRepository {
 
+	public static final String SETTING_INCLUDE_GROUPS_CLAIM = "warden.client.include-groups-claim";
+
 	private final OAuth2ClientService clientService;
 
 	public WardenRegisteredClientRepository(OAuth2ClientService clientService) {
@@ -87,6 +89,7 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		builder.clientSettings(ClientSettings.builder()
 				.requireProofKey(client.requirePkce())
 				.requireAuthorizationConsent(client.requireConsent())
+				.setting(SETTING_INCLUDE_GROUPS_CLAIM, client.includeGroupsClaim())
 				.build());
 
 		builder.tokenSettings(TokenSettings.builder()

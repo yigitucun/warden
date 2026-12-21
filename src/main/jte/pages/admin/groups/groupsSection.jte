@@ -1,0 +1,100 @@
+@import java.util.List
+@import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.group.application.GroupSummary
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param AdminLayoutModel layout
+@param Realm realm
+@param List<GroupSummary> groups
+@param String searchQuery = ""
+@param String statusMessage = null
+@param String errorMessage = null
+
+<div id="groups-section" class="space-y-4">
+    @if(errorMessage != null)
+        <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+            <section>${errorMessage}</section>
+        </div>
+    @endif
+
+    @if(statusMessage != null)
+        <div role="status" class="alert">
+            @template.tag.icon(name = "check-circle")
+            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
+            <section>${statusMessage}</section>
+        </div>
+    @endif
+
+    @if(groups.isEmpty() && searchQuery.isEmpty())
+        @template.components.empty_state(
+            iconName = "groups",
+            title = localizer.text("admin.groups.empty.title"),
+            description = localizer.text("admin.groups.empty.description"),
+            action = @`
+                <a href="/admin/realms/${realm.name()}/groups/new" class="btn" data-variant="outline">
+                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                    <span>${localizer.localize("admin.groups.action.create")}</span>
+                </a>
+            `
+        )
+    @else
+        <form method="get"
+              action="/admin/realms/${realm.name()}/groups"
+              class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <label for="groups-search" class="sr-only">${localizer.localize("admin.groups.filter.placeholder")}</label>
+            <input id="groups-search"
+                   type="search"
+                   name="q"
+                   value="${searchQuery}"
+                   placeholder="${localizer.text("admin.groups.filter.placeholder")}"
+                   class="input w-full sm:max-w-sm">
+            <div class="flex items-center gap-2">
+                <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.groups.filter.apply")}</button>
+                @if(!searchQuery.isEmpty())
+                    <a href="/admin/realms/${realm.name()}/groups" class="btn" data-variant="ghost">
+                        ${localizer.localize("admin.groups.filter.clear")}
+                    </a>
+                @endif
+            </div>
+        </form>
+
+        @if(groups.isEmpty())
+            @template.components.empty_state(
+                iconName = "groups",
+                title = localizer.text("admin.groups.emptySearch.title"),
+                description = localizer.text("admin.groups.emptySearch.description", searchQuery)
+            )
+        @else
+            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                <div class="table-container" tabindex="0">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th scope="col" class="text-left">${localizer.localize("admin.groups.table.group")}</th>
+                                <th scope="col" class="text-left">${localizer.localize("admin.groups.table.description")}</th>
+                                <th scope="col" class="text-right">${localizer.localize("admin.groups.table.members")}</th>
+                                <th scope="col" class="text-right">${localizer.localize("admin.groups.table.roles")}</th>
+                                <th scope="col" class="text-right">${localizer.localize("admin.groups.table.createdAt")}</th>
+                                <th scope="col" class="text-right">${localizer.localize("admin.groups.table.actions")}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for(GroupSummary group : groups)
+                                @template.pages.admin.groups.row(
+                                    localizer = localizer,
+                                    layout = layout,
+                                    realm = realm,
+                                    group = group
+                                )
+                            @endfor
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        @endif
+    @endif
+</div>

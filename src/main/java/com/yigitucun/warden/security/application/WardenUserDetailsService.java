@@ -5,9 +5,9 @@ import java.time.Instant;
 import java.util.List;
 
 import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -22,27 +22,27 @@ public class WardenUserDetailsService implements UserDetailsService {
 
 	private final UserService userService;
 	private final CredentialService credentialService;
-	private final RoleService roleService;
+	private final GroupService groupService;
 	private final Clock clock;
 
 	@Autowired
 	public WardenUserDetailsService(
 			UserService userService,
 			CredentialService credentialService,
-			RoleService roleService
+			GroupService groupService
 	) {
-		this(userService, credentialService, roleService, Clock.systemUTC());
+		this(userService, credentialService, groupService, Clock.systemUTC());
 	}
 
 	WardenUserDetailsService(
 			UserService userService,
 			CredentialService credentialService,
-			RoleService roleService,
+			GroupService groupService,
 			Clock clock
 	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
-		this.roleService = roleService;
+		this.groupService = groupService;
 		this.clock = clock;
 	}
 
@@ -56,7 +56,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 		String passwordHash = credentialService.findPasswordHash(realm.id(), user.id())
 				.orElseThrow(() -> new UsernameNotFoundException("Password credential not found"));
 
-		List<String> roles = roleService.findRoleNamesByUser(realm.id(), user.id());
+		List<String> roles = groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 		boolean enabled = user.enabled() && (!realm.emailVerificationRequired() || user.emailVerified());
 		boolean accountNonLocked = !realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock));
 
