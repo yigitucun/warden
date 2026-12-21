@@ -21,6 +21,8 @@ import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
 import com.nimbusds.jose.jwk.RSAKey;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.jwk.domain.JwkKey;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,10 +37,12 @@ public class JwkKeyService {
 	private static final int RSA_KEY_SIZE = 2048;
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+	private static final String CACHE_NAME = "jwk";
 
 	private final JwkKeyRepository jwkKeyRepository;
 	private final KeyEncryptionService keyEncryptionService;
 	private final Clock clock;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<UUID, JWKSet> publicJwkSetCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -49,14 +53,35 @@ public class JwkKeyService {
 			.build();
 
 	@Autowired
+	public JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService);
+	}
+
 	public JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC());
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop());
 	}
 
 	JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService, Clock clock) {
+		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop());
+	}
+
+	JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService
+	) {
 		this.jwkKeyRepository = jwkKeyRepository;
 		this.keyEncryptionService = keyEncryptionService;
 		this.clock = clock;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	@Transactional
@@ -113,7 +138,6 @@ public class JwkKeyService {
 			jwkKeyRepository.save(activeKey.deactivate(rotatedAt));
 		}
 		JwkKey rotated = generateKey(realmId);
-		evictRealm(realmId);
 		return rotated;
 	}
 
@@ -169,6 +193,21 @@ public class JwkKeyService {
 	private void evictRealm(UUID realmId) {
 		this.publicJwkSetCache.invalidate(realmId);
 		this.activeSigningJwkCache.invalidate(realmId);
+		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		try {
+			UUID realmId = UUID.fromString(key);
+			this.publicJwkSetCache.invalidate(realmId);
+			this.activeSigningJwkCache.invalidate(realmId);
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private JWK parsePublicJwk(JwkKey jwkKey) {

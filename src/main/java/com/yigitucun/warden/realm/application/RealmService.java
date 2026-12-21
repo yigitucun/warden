@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,9 +27,11 @@ public class RealmService {
 	private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final String CACHE_NAME = "realm";
 
 	private final RealmRepository realmRepository;
 	private final Clock clock;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<UUID, Realm> realmByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -38,13 +42,25 @@ public class RealmService {
 			.build();
 
 	@Autowired
+	public RealmService(RealmRepository realmRepository, CacheInvalidationService cacheInvalidationService) {
+		this(realmRepository, Clock.systemUTC(), cacheInvalidationService);
+	}
+
 	public RealmService(RealmRepository realmRepository) {
-		this(realmRepository, Clock.systemUTC());
+		this(realmRepository, Clock.systemUTC(), CacheInvalidationService.noop());
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock) {
+		this(realmRepository, clock, CacheInvalidationService.noop());
+	}
+
+	RealmService(RealmRepository realmRepository, Clock clock, CacheInvalidationService cacheInvalidationService) {
 		this.realmRepository = realmRepository;
 		this.clock = clock;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	@Transactional
@@ -243,6 +259,26 @@ public class RealmService {
 	private void evict(Realm realm) {
 		this.realmByIdCache.invalidate(realm.id());
 		this.realmByNameCache.invalidate(realm.name());
+		this.cacheInvalidationService.publish(CACHE_NAME, realm.id() + "/" + realm.name());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		int sep = key.indexOf('/');
+		if (sep <= 0 || sep >= key.length() - 1) {
+			return;
+		}
+		try {
+			UUID id = UUID.fromString(key.substring(0, sep));
+			String name = key.substring(sep + 1);
+			this.realmByIdCache.invalidate(id);
+			this.realmByNameCache.invalidate(name);
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private static void validateSlug(String name) {

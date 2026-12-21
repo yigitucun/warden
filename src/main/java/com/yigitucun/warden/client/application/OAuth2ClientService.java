@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,11 +60,13 @@ public class OAuth2ClientService {
 	private static final Pattern SCOPE_PATTERN = Pattern.compile("^[a-zA-Z0-9._:/-]+$");
 	private static final long CACHE_MAX_SIZE = 2_000;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final String CACHE_NAME = "oauth2-client";
 
 	private final OAuth2ClientRepository clientRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<RealmRecordIdKey, OAuth2Client> clientByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -73,8 +77,16 @@ public class OAuth2ClientService {
 			.build();
 
 	@Autowired
+	public OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			PasswordEncoder passwordEncoder,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService);
+	}
+
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom());
+		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop());
 	}
 
 	OAuth2ClientService(
@@ -83,10 +95,24 @@ public class OAuth2ClientService {
 			Clock clock,
 			SecureRandom secureRandom
 	) {
+		this(clientRepository, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop());
+	}
+
+	OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			SecureRandom secureRandom,
+			CacheInvalidationService cacheInvalidationService
+	) {
 		this.clientRepository = clientRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
 		this.secureRandom = secureRandom;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	@Transactional
@@ -266,6 +292,31 @@ public class OAuth2ClientService {
 	private void evict(OAuth2Client client) {
 		this.clientByIdCache.invalidate(new RealmRecordIdKey(client.realmId(), client.id()));
 		this.clientByClientIdCache.invalidate(new RealmClientIdKey(client.realmId(), client.clientId()));
+		this.cacheInvalidationService.publish(CACHE_NAME, client.realmId() + "/" + client.id() + "/" + client.clientId());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		int firstSep = key.indexOf('/');
+		if (firstSep <= 0) {
+			return;
+		}
+		int secondSep = key.indexOf('/', firstSep + 1);
+		if (secondSep <= firstSep + 1 || secondSep >= key.length() - 1) {
+			return;
+		}
+		try {
+			UUID realmId = UUID.fromString(key.substring(0, firstSep));
+			UUID id = UUID.fromString(key.substring(firstSep + 1, secondSep));
+			String clientId = key.substring(secondSep + 1);
+			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
+			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private record RealmRecordIdKey(UUID realmId, UUID id) {

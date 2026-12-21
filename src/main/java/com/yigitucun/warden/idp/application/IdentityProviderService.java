@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
@@ -38,11 +40,13 @@ public class IdentityProviderService {
 	private static final Pattern ALIAS_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final long CACHE_MAX_SIZE = 2_000;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final String CACHE_NAME = "idp";
 
 	private final IdentityProviderRepository repository;
 	private final RealmService realmService;
 	private final KeyEncryptionService keyEncryptionService;
 	private final Clock clock;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<RealmProviderIdKey, IdentityProvider> providerByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -60,9 +64,18 @@ public class IdentityProviderService {
 	public IdentityProviderService(
 			IdentityProviderRepository repository,
 			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService);
+	}
+
+	public IdentityProviderService(
+			IdentityProviderRepository repository,
+			RealmService realmService,
 			KeyEncryptionService keyEncryptionService
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC());
+		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop());
 	}
 
 	IdentityProviderService(
@@ -71,10 +84,24 @@ public class IdentityProviderService {
 			KeyEncryptionService keyEncryptionService,
 			Clock clock
 	) {
+		this(repository, realmService, keyEncryptionService, clock, CacheInvalidationService.noop());
+	}
+
+	IdentityProviderService(
+			IdentityProviderRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.keyEncryptionService = keyEncryptionService;
 		this.clock = clock;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	public List<IdentityProvider> findAllByRealm(UUID realmId) {
@@ -404,6 +431,32 @@ public class IdentityProviderService {
 		this.providerByIdCache.invalidate(new RealmProviderIdKey(provider.realmId(), provider.id()));
 		this.providerByAliasCache.invalidate(new RealmAliasKey(provider.realmId(), provider.alias()));
 		this.enabledByRealmCache.invalidate(provider.realmId());
+		this.cacheInvalidationService.publish(CACHE_NAME, provider.realmId() + "/" + provider.id() + "/" + provider.alias());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		int firstSep = key.indexOf('/');
+		if (firstSep <= 0) {
+			return;
+		}
+		int secondSep = key.indexOf('/', firstSep + 1);
+		if (secondSep <= firstSep + 1 || secondSep >= key.length() - 1) {
+			return;
+		}
+		try {
+			UUID realmId = UUID.fromString(key.substring(0, firstSep));
+			UUID id = UUID.fromString(key.substring(firstSep + 1, secondSep));
+			String alias = key.substring(secondSep + 1);
+			this.providerByIdCache.invalidate(new RealmProviderIdKey(realmId, id));
+			this.providerByAliasCache.invalidate(new RealmAliasKey(realmId, alias));
+			this.enabledByRealmCache.invalidate(realmId);
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private record RealmProviderIdKey(UUID realmId, UUID id) {
