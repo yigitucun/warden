@@ -17,6 +17,7 @@
 @param boolean registrationEnabled = false
 @param boolean passwordResetEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
+@param String forwardAuthRedirect = null
 
 @template.layout.auth(
     localizer = localizer,
@@ -70,6 +71,9 @@
 
             <form method="post" action="/realms/${realmName}/login" class="space-y-4">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                @if(forwardAuthRedirect != null && !forwardAuthRedirect.isBlank())
+                    <input type="hidden" name="rd" value="${forwardAuthRedirect}">
+                @endif
                 <div class="space-y-2">
                     <label for="username" class="label">${localizer.localize("login.field.username")}</label>
                     <input id="username"

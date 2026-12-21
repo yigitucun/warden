@@ -130,6 +130,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/forward-auth"
+                           aria-current="${"forward-auth".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "lock")
+                            <span>${localizer.localize("admin.nav.forwardAuth")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/sessions"
                            aria-current="${"sessions".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "monitor")

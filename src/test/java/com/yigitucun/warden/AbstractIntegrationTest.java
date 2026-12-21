@@ -2,6 +2,7 @@ package com.yigitucun.warden;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
@@ -32,6 +33,9 @@ public abstract class AbstractIntegrationTest {
 	private RealmBrandingService cachedRealmBrandingService;
 
 	@Autowired(required = false)
+	private RealmForwardAuthService cachedRealmForwardAuthService;
+
+	@Autowired(required = false)
 	private JwkKeyService cachedJwkKeyService;
 
 	@Autowired(required = false)
@@ -51,6 +55,9 @@ public abstract class AbstractIntegrationTest {
 		}
 		if (this.cachedRealmBrandingService != null) {
 			this.cachedRealmBrandingService.clearCache();
+		}
+		if (this.cachedRealmForwardAuthService != null) {
+			this.cachedRealmForwardAuthService.clearCache();
 		}
 		if (this.cachedJwkKeyService != null) {
 			this.cachedJwkKeyService.clearCache();

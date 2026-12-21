@@ -2,6 +2,8 @@ package com.yigitucun.warden.security.infrastructure;
 
 import java.time.Instant;
 
+import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
+import com.yigitucun.warden.forwardauth.web.ForwardAuthController;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -72,6 +74,7 @@ public class SecurityConfiguration {
 			RealmService realmService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			RealmForwardAuthService realmForwardAuthService,
 			RateLimitingFilter rateLimitingFilter
 	) throws Exception {
 		http
@@ -82,6 +85,7 @@ public class SecurityConfiguration {
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers(
 								"/realms/{realm}/branding.css",
+								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/broker/{alias}/login",
@@ -108,7 +112,8 @@ public class SecurityConfiguration {
 				.formLogin(form -> form
 						.loginPage("/realms/{realm}/login")
 						.loginProcessingUrl("/realms/{realm}/login")
-						.successHandler(sessionTrackingSuccessHandler(realmService, userSessionService, totpMfaService))
+						.successHandler(sessionTrackingSuccessHandler(
+								realmService, userSessionService, totpMfaService, realmForwardAuthService))
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?error");
@@ -161,7 +166,8 @@ public class SecurityConfiguration {
 	private static AuthenticationSuccessHandler sessionTrackingSuccessHandler(
 			RealmService realmService,
 			UserSessionService userSessionService,
-			TotpMfaService totpMfaService
+			TotpMfaService totpMfaService,
+			RealmForwardAuthService realmForwardAuthService
 	) {
 		SavedRequestAwareAuthenticationSuccessHandler delegate = new SavedRequestAwareAuthenticationSuccessHandler();
 		SecurityContextRepository securityContextRepository = new DelegatingSecurityContextRepository(
@@ -173,6 +179,10 @@ public class SecurityConfiguration {
 				Realm realm = realmService.findById(userDetails.getRealmId())
 						.orElseGet(() -> RealmContext.currentOptional().orElse(null));
 				String realmName = realm != null ? realm.name() : currentRealmNameOrMaster();
+				String validatedForwardAuthRedirect = realmForwardAuthService.validateReturnUrlForRealm(
+						userDetails.getRealmId(),
+						request.getParameter(ForwardAuthController.REDIRECT_PARAM)
+				);
 
 				if (totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
 					SecurityContextHolder.clearContext();
@@ -206,6 +216,11 @@ public class SecurityConfiguration {
 
 				if (realm != null && realm.mfaRequired()) {
 					response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired");
+					return;
+				}
+
+				if (validatedForwardAuthRedirect != null) {
+					response.sendRedirect(validatedForwardAuthRedirect);
 					return;
 				}
 			}
