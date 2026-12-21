@@ -57,6 +57,16 @@ document.addEventListener('htmx:afterSwap', function () {
         script.defer = true;
         document.head.appendChild(script);
     }
+    if (document.getElementById('branding-preview-root')) {
+        if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
+            window.wardenBrandingPreview.init();
+        } else if (!document.querySelector('script[src="/js/branding-preview.js"]')) {
+            const script = document.createElement('script');
+            script.src = '/js/branding-preview.js';
+            script.defer = true;
+            document.head.appendChild(script);
+        }
+    }
 });
 
 document.addEventListener('change', function (e) {

@@ -1,3 +1,4 @@
+@import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.credential.application.CredentialService
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -6,21 +7,20 @@
 @param Realm realm
 @param String realmName
 @param String realmDisplayName
+@param RealmBranding realmBranding = null
 @param String csrfParameterName
 @param String csrfToken
 @param String token = ""
 @param boolean tokenValid = false
 @param String errorMessage = null
 
-@template.layout.main(title = localizer.text("resetPassword.pageTitle", realmDisplayName), content = @`
-<main class="min-h-screen bg-muted/40 flex flex-col items-center justify-center px-4 py-12">
-    <div class="w-full max-w-sm space-y-6">
-        <div class="flex items-center justify-center gap-2 text-foreground">
-            @template.tag.icon(name = "logo", className = "size-5 shrink-0")
-            <span class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
-        </div>
-
-        <div class="bg-card border rounded-xl p-6 space-y-6">
+@template.layout.auth(
+    localizer = localizer,
+    title = localizer.text("resetPassword.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    realmName = realmName,
+    branding = realmBranding,
+    content = @`
+        <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">${realmDisplayName}</h1>
@@ -98,6 +98,5 @@
                 </a>
             </div>
         </div>
-    </div>
-</main>
-`)
+    `
+)

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -238,6 +239,48 @@ class GroupServiceIntegrationTest extends AbstractIntegrationTest {
 				.query(Long.class)
 				.single();
 		assertThat(remaining).isZero();
+	}
+
+	@Test
+	void rejectsCrossRealmInsertsAtDatabaseLevelForUserGroupsAndGroupRoles() {
+		Group acmeGroup = groupService.create(acmeRealm.id(), "acme-db-check", "Acme DB Check");
+		Group globexGroup = groupService.create(globexRealm.id(), "globex-db-check", "Globex DB Check");
+		Role acmeRole = roleService.create(acmeRealm.id(), "acme-db-role", null);
+		Role globexRole = roleService.create(globexRealm.id(), "globex-db-role", null);
+
+		// Cross-realm user_groups inserts fail composite FK checks
+		assertThatThrownBy(() -> jdbcClient.sql(
+				"INSERT INTO user_groups (realm_id, user_id, group_id) VALUES (:realmId, :userId, :groupId)")
+				.param("realmId", acmeRealm.id())
+				.param("userId", globexUser.id())
+				.param("groupId", acmeGroup.id())
+				.update())
+				.isInstanceOf(DataIntegrityViolationException.class);
+
+		assertThatThrownBy(() -> jdbcClient.sql(
+				"INSERT INTO user_groups (realm_id, user_id, group_id) VALUES (:realmId, :userId, :groupId)")
+				.param("realmId", acmeRealm.id())
+				.param("userId", alice.id())
+				.param("groupId", globexGroup.id())
+				.update())
+				.isInstanceOf(DataIntegrityViolationException.class);
+
+		// Cross-realm group_roles inserts fail composite FK checks
+		assertThatThrownBy(() -> jdbcClient.sql(
+				"INSERT INTO group_roles (realm_id, group_id, role_id) VALUES (:realmId, :groupId, :roleId)")
+				.param("realmId", acmeRealm.id())
+				.param("groupId", acmeGroup.id())
+				.param("roleId", globexRole.id())
+				.update())
+				.isInstanceOf(DataIntegrityViolationException.class);
+
+		assertThatThrownBy(() -> jdbcClient.sql(
+				"INSERT INTO group_roles (realm_id, group_id, role_id) VALUES (:realmId, :groupId, :roleId)")
+				.param("realmId", acmeRealm.id())
+				.param("groupId", globexGroup.id())
+				.param("roleId", acmeRole.id())
+				.update())
+				.isInstanceOf(DataIntegrityViolationException.class);
 	}
 
 }

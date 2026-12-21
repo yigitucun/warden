@@ -46,7 +46,7 @@ public class SecurityConfiguration {
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 	public static final String CONTENT_SECURITY_POLICY =
 			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-					+ "font-src 'self'; img-src 'self' data:; connect-src 'self'; "
+					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 	public static final String PERMISSIONS_POLICY =
 			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
@@ -81,6 +81,7 @@ public class SecurityConfiguration {
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers(
+								"/realms/{realm}/branding.css",
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/broker/{alias}/login",

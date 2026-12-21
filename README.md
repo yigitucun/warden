@@ -120,9 +120,8 @@ cp .env.local.example .env.local
 ./gradlew bootBuildImage --imageName=warden:0.2.0
 ```
 
-## Roadmap (v0.2+)
+## Roadmap
 
-- User Groups & Group Role Inheritance
 - Fine-Grained Authorization (Resources, Permissions, and Policies)
 - OAuth2 User Consent Management UI
 - Passkeys / WebAuthn Authentication
