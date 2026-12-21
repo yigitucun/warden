@@ -117,6 +117,7 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 			case OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE -> AuthorizationGrantType.AUTHORIZATION_CODE;
 			case OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN -> AuthorizationGrantType.REFRESH_TOKEN;
 			case OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS -> AuthorizationGrantType.CLIENT_CREDENTIALS;
+			case OAuth2ClientService.GRANT_TYPE_DEVICE_CODE -> AuthorizationGrantType.DEVICE_CODE;
 			default -> new AuthorizationGrantType(grantType);
 		};
 	}
