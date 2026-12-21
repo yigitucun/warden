@@ -65,7 +65,7 @@
             <select id="client-type"
                     name="clientType"
                     class="select w-full"
-                    onchange="const pub = this.value === 'public'; document.getElementById('create-auth-methods').classList.toggle('hidden', pub); if (pub) { document.getElementById('create-require-pkce').checked = true; }">
+                    data-client-type-toggle="true">
                 <option value="confidential" selected="${!form.publicClient()}">
                     ${localizer.localize("admin.clients.field.clientType.confidential")}
                 </option>

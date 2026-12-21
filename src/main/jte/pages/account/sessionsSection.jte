@@ -45,7 +45,7 @@
             description = localizer.text("account.sessions.empty.description")
         )
     @else
-        <div class="rounded-xl border bg-card overflow-hidden">
+        <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
             <div class="table-container" tabindex="0">
                 <table class="table">
                     <thead>

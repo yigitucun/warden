@@ -166,15 +166,10 @@
         <path d="M21 3v5h-5"></path>
         <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
         <path d="M8 16H3v5"></path>
-    @elseif("ban".equals(name))
-        <circle cx="12" cy="12" r="10"></circle>
-        <path d="m4.9 4.9 14.2 14.2"></path>
     @elseif("alert-triangle".equals(name))
         <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path>
         <path d="M12 9v4"></path>
         <path d="M12 17h.01"></path>
-    @elseif("check".equals(name))
-        <path d="M20 6 9 17l-5-5"></path>
     @elseif("alert-circle".equals(name))
         <circle cx="12" cy="12" r="10"></circle>
         <line x1="12" x2="12" y1="8" y2="12"></line>
@@ -217,9 +212,6 @@
         <circle cx="12" cy="12" r="1"></circle>
         <circle cx="19" cy="12" r="1"></circle>
         <circle cx="5" cy="12" r="1"></circle>
-    @elseif("send".equals(name))
-        <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path>
-        <path d="m21.854 2.147-10.94 10.939"></path>
     @elseif("user".equals(name))
         <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
         <circle cx="12" cy="7" r="4"></circle>

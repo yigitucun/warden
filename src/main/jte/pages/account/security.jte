@@ -29,7 +29,6 @@
     realmName = realmName,
     realmDisplayName = realmDisplayName,
     user = user,
-    activeTab = activeTab,
     pageTitle = localizer.text("account.security.title"),
     csrfHeaderName = csrfHeaderName,
     csrfParameterName = csrfParameterName,

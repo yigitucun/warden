@@ -27,7 +27,7 @@
                 </div>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/audit-logs"
                       class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -36,7 +36,7 @@
                     <select id="audit-action-filter"
                             name="action"
                             class="select w-full sm:max-w-xs"
-                            onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
+                            data-auto-submit="true">
                         <option value="" selected="${selectedAction.isEmpty()}">${localizer.localize("admin.audit.filter.all")}</option>
                         @for(AuditAction action : availableActions)
                             <option value="${action.name()}" selected="${action.name().equals(selectedAction)}">${action.name()}</option>
@@ -57,7 +57,8 @@
                         @template.components.empty_state(
                             iconName = "activity",
                             title = localizer.text("admin.audit.empty.title"),
-                            description = localizer.text("admin.audit.empty.description")
+                            description = localizer.text("admin.audit.empty.description"),
+                            bordered = false
                         )
                     </div>
                 @else

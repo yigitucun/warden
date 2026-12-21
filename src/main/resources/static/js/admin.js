@@ -29,10 +29,26 @@ document.addEventListener('click', function (e) {
     }
 });
 
+function syncClientTypeFields(select) {
+    if (!select) return;
+    const isPublic = select.value === 'public';
+    const authMethods = document.getElementById('create-auth-methods');
+    if (authMethods) authMethods.classList.toggle('hidden', isPublic);
+    if (isPublic) {
+        const requirePkce = document.getElementById('create-require-pkce');
+        if (requirePkce) requirePkce.checked = true;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+});
+
 document.addEventListener('htmx:afterSwap', function () {
     if (window.basecoat && typeof window.basecoat.initAll === 'function') {
         window.basecoat.initAll();
     }
+    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     if (document.getElementById('activity-chart-data')
             && (!window.basecoat || typeof window.basecoat.chart !== 'function')
             && !document.querySelector('script[src="/js/activity-metrics.min.js"]')) {
@@ -44,7 +60,12 @@ document.addEventListener('htmx:afterSwap', function () {
 });
 
 document.addEventListener('change', function (e) {
-    const select = e.target?.closest?.('[data-realm-selector]');
+    const clientTypeSelect = e.target?.closest?.('[data-client-type-toggle]');
+    if (clientTypeSelect) {
+        syncClientTypeFields(clientTypeSelect);
+        return;
+    }
+    const select = e.target?.closest?.('[data-realm-selector], [data-auto-submit="true"]');
     if (!select) return;
     const form = select.closest('form');
     if (!form) return;

@@ -17,7 +17,7 @@
     layout = layout,
     pageTitle = localizer.text("admin.idp.catalog.title"),
     content = @`
-        <div class="w-full max-w-5xl mx-auto space-y-6">
+        <div class="space-y-6">
             <div class="space-y-2">
                 <a href="/admin/realms/${realm.name()}/identity-providers" class="btn -ms-2.5" data-variant="ghost">
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")

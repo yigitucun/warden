@@ -293,13 +293,14 @@
                         <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.history.title")}</h2>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.history.description")}</p>
                     </div>
-                    <div class="rounded-xl border bg-card overflow-hidden">
+                    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
                         @if(historyPage == null || historyPage.items().isEmpty())
                             <div class="p-6">
                                 @template.components.empty_state(
                                     iconName = "activity",
                                     title = localizer.text("admin.users.history.empty.title"),
-                                    description = localizer.text("admin.users.history.empty.description")
+                                    description = localizer.text("admin.users.history.empty.description"),
+                                    bordered = false
                                 )
                             </div>
                         @else
@@ -464,13 +465,14 @@
                         <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.connectedAccounts.title")}</h2>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.connectedAccounts.description")}</p>
                     </div>
-                    <div class="rounded-xl border bg-card overflow-hidden">
+                    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
                         @if(connectedAccounts.isEmpty())
                             <div class="p-6">
                                 @template.components.empty_state(
                                     iconName = "link-2",
                                     title = localizer.text("admin.users.connectedAccounts.empty.title"),
-                                    description = localizer.text("admin.users.connectedAccounts.empty.description")
+                                    description = localizer.text("admin.users.connectedAccounts.empty.description"),
+                                    bordered = false
                                 )
                             </div>
                         @else

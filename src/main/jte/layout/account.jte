@@ -6,7 +6,6 @@
 @param String realmName
 @param String realmDisplayName
 @param User user
-@param String activeTab
 @param String pageTitle
 @param String csrfHeaderName
 @param String csrfParameterName

@@ -84,7 +84,7 @@
             </div>
 
             <%-- Chart 1: Daily Active Users (full width) --%>
-            <section class="rounded-xl border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="flex items-start justify-between gap-4">
                     <div class="space-y-1">
                         <h3 class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.activity.chart.dau")}</h3>
@@ -104,7 +104,7 @@
 
             <%-- Charts 2 & 3: Successful Logins & Signups (2 columns) --%>
             <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                <section class="rounded-xl border bg-card p-6 space-y-4 min-w-0">
+                <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4 min-w-0">
                     <div class="flex items-start justify-between gap-4">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.activity.chart.successfulLogins")}</h3>
@@ -122,7 +122,7 @@
                     </div>
                 </section>
 
-                <section class="rounded-xl border bg-card p-6 space-y-4 min-w-0">
+                <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4 min-w-0">
                     <div class="flex items-start justify-between gap-4">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.activity.chart.signups")}</h3>
@@ -146,7 +146,7 @@
             </div>
 
             <%-- Chart 4: Failed Logins (full width) --%>
-            <section class="rounded-xl border bg-card p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="flex items-start justify-between gap-4">
                     <div class="space-y-1">
                         <h3 class="text-sm font-medium text-muted-foreground">${localizer.localize("admin.activity.chart.failedLogins")}</h3>

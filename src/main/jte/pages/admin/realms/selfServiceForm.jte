@@ -64,6 +64,6 @@
     </div>
 
     <div class="flex items-center justify-end pt-2">
-        <button type="submit" class="btn" data-variant="outline">${localizer.localize("common.save")}</button>
+        <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
     </div>
 </form>

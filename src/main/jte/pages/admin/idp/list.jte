@@ -14,7 +14,7 @@
     layout = layout,
     pageTitle = localizer.text("admin.idp.title"),
     content = @`
-        <div class="w-full max-w-5xl mx-auto space-y-6">
+        <div class="space-y-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="space-y-1 min-w-0">
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.idp.title")}</h1>
@@ -32,7 +32,7 @@
                     title = localizer.text("admin.idp.empty.title"),
                     description = localizer.text("admin.idp.empty.description"),
                     action = @`
-                        <a href="/admin/realms/${realm.name()}/identity-providers/new" class="btn" data-variant="primary">
+                        <a href="/admin/realms/${realm.name()}/identity-providers/new" class="btn" data-variant="outline">
                             @template.tag.icon(name = "plus", dataIcon = "inline-start")
                             <span>${localizer.localize("admin.idp.action.add")}</span>
                         </a>

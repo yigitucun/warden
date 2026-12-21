@@ -51,7 +51,8 @@
                 @template.components.empty_state(
                     iconName = "monitor",
                     title = localizer.text("admin.sessions.empty.title"),
-                    description = localizer.text("admin.sessions.empty.description")
+                    description = localizer.text("admin.sessions.empty.description"),
+                    bordered = false
                 )
             </div>
         @else
