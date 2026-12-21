@@ -42,6 +42,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2DeviceCode;
@@ -85,6 +86,8 @@ public class AuthorizationServerConfiguration {
 	public static final String GROUPS_SCOPE = "groups";
 	public static final String GROUPS_CLAIM = "groups";
 	public static final String ROLES_CLAIM = "roles";
+	public static final String CLIENT_ID_CLAIM = "client_id";
+	public static final String GRANT_TYPE_CLAIM = "grant_type";
 
 	private static final Set<String> PROFILE_CLAIMS = Set.of(
 			StandardClaimNames.NAME,
@@ -255,6 +258,13 @@ public class AuthorizationServerConfiguration {
 			boolean isIdToken = context.getTokenType() != null
 					&& OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
 			if (!isAccessToken && !isIdToken) {
+				return;
+			}
+			if (isAccessToken
+					&& AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())
+					&& context.getRegisteredClient() != null) {
+				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
+				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
 				return;
 			}
 			if (context.getPrincipal() != null

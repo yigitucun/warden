@@ -76,3 +76,10 @@ warden:
     token:
       capacity: ${WARDEN_RATE_LIMIT_TOKEN_CAPACITY:60}
       window: ${WARDEN_RATE_LIMIT_TOKEN_WINDOW:60s}
+
+springdoc:
+  paths-to-match: /api/v1/**
+  api-docs:
+    enabled: ${WARDEN_OPENAPI_ENABLED:false}
+  swagger-ui:
+    enabled: ${WARDEN_SWAGGER_UI_ENABLED:false}

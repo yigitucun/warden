@@ -91,6 +91,8 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
+| `WARDEN_OPENAPI_ENABLED` | No | `false` | Enables OpenAPI 3 specification at `/v3/api-docs` (scoped to `/api/v1/**`). |
+| `WARDEN_SWAGGER_UI_ENABLED` | No | `false` | Enables Swagger UI at `/swagger-ui/index.html` (requires `WARDEN_OPENAPI_ENABLED=true`). |
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
 | `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.2.0` | Container image override in `compose.yaml`. |
 

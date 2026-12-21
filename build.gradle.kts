@@ -29,6 +29,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 	implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
 	implementation("gg.jte:jte-spring-boot-starter-4:3.2.5")
 	implementation("com.github.ben-manes.caffeine:caffeine")

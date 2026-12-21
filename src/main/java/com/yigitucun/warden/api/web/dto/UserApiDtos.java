@@ -1,0 +1,180 @@
+package com.yigitucun.warden.api.web.dto;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.session.domain.UserSession;
+import com.yigitucun.warden.user.application.UserPage;
+import com.yigitucun.warden.user.domain.User;
+
+public final class UserApiDtos {
+
+	private UserApiDtos() {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record UserSummaryResponse(
+			UUID id,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			boolean locked,
+			Instant lockedUntil,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+
+		public static UserSummaryResponse from(User user) {
+			return new UserSummaryResponse(
+					user.id(),
+					user.username(),
+					user.email(),
+					user.firstName(),
+					user.lastName(),
+					user.enabled(),
+					user.emailVerified(),
+					user.isLocked(),
+					user.lockedUntil(),
+					user.createdAt(),
+					user.updatedAt()
+			);
+		}
+
+	}
+
+	public record UserPageResponse(
+			List<UserSummaryResponse> items,
+			int page,
+			int pageSize,
+			long totalItems,
+			int totalPages
+	) {
+
+		public UserPageResponse {
+			items = items == null ? List.of() : List.copyOf(items);
+		}
+
+		public static UserPageResponse from(UserPage page) {
+			return new UserPageResponse(
+					page.items().stream().map(UserSummaryResponse::from).toList(),
+					page.page(),
+					page.pageSize(),
+					page.totalItems(),
+					page.totalPages()
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record UserResponse(
+			UUID id,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			boolean locked,
+			Instant lockedUntil,
+			boolean hasPassword,
+			boolean mfaEnabled,
+			List<String> roles,
+			List<String> groups,
+			List<String> effectiveRoles,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+
+		public UserResponse {
+			roles = roles == null ? List.of() : List.copyOf(roles);
+			groups = groups == null ? List.of() : List.copyOf(groups);
+			effectiveRoles = effectiveRoles == null ? List.of() : List.copyOf(effectiveRoles);
+		}
+
+		public static UserResponse from(
+				User user,
+				boolean hasPassword,
+				boolean mfaEnabled,
+				List<String> roles,
+				List<String> groups,
+				List<String> effectiveRoles
+		) {
+			return new UserResponse(
+					user.id(),
+					user.username(),
+					user.email(),
+					user.firstName(),
+					user.lastName(),
+					user.enabled(),
+					user.emailVerified(),
+					user.isLocked(),
+					user.lockedUntil(),
+					hasPassword,
+					mfaEnabled,
+					roles,
+					groups,
+					effectiveRoles,
+					user.createdAt(),
+					user.updatedAt()
+			);
+		}
+
+	}
+
+	public record CreateUserRequest(
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String password,
+			Boolean enabled,
+			Boolean emailVerified
+	) {
+	}
+
+	public record PatchUserRequest(
+			String email,
+			String firstName,
+			String lastName,
+			Boolean enabled,
+			Boolean emailVerified
+	) {
+	}
+
+	public record ResetPasswordRequest(
+			String password
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record UserSessionResponse(
+			UUID id,
+			UUID userId,
+			String ipAddress,
+			String userAgent,
+			Instant createdAt,
+			Instant lastAccessedAt,
+			Instant revokedAt
+	) {
+
+		public static UserSessionResponse from(UserSession session) {
+			return new UserSessionResponse(
+					session.id(),
+					session.userId(),
+					session.ipAddress(),
+					session.userAgent(),
+					session.createdAt(),
+					session.lastAccessedAt(),
+					session.revokedAt()
+			);
+		}
+
+	}
+
+}

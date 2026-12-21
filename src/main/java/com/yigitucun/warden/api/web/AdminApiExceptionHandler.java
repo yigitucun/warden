@@ -1,0 +1,180 @@
+package com.yigitucun.warden.api.web;
+
+import java.net.URI;
+
+import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
+import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
+import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
+import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsException;
+import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
+import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
+import com.yigitucun.warden.realm.application.RealmConfigException;
+import com.yigitucun.warden.realm.application.RealmNotFoundException;
+import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
+import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.SystemRoleProtectedException;
+import com.yigitucun.warden.session.application.UserSessionNotFoundException;
+import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
+
+@RestControllerAdvice(basePackages = "com.yigitucun.warden.api.web")
+public class AdminApiExceptionHandler {
+
+	private static final Logger log = LoggerFactory.getLogger(AdminApiExceptionHandler.class);
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<ProblemDetail> handleUnreadableMessage(
+			HttpMessageNotReadableException ex,
+			HttpServletRequest request
+	) {
+		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Malformed JSON request payload.", request);
+	}
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	public ResponseEntity<ProblemDetail> handleValidation(
+			MethodArgumentNotValidException ex,
+			HttpServletRequest request
+	) {
+		FieldError firstError = ex.getBindingResult().getFieldErrors().stream().findFirst().orElse(null);
+		String detail = firstError != null
+				? "Invalid value for field '" + firstError.getField() + "': " + firstError.getDefaultMessage()
+				: "Request validation failed.";
+		return problem(HttpStatus.BAD_REQUEST, "Bad Request", detail, request);
+	}
+
+	@ExceptionHandler({
+			MethodArgumentTypeMismatchException.class,
+			MissingServletRequestParameterException.class,
+			ServletRequestBindingException.class
+	})
+	public ResponseEntity<ProblemDetail> handleRequestBinding(Exception ex, HttpServletRequest request) {
+		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameter.", request);
+	}
+
+	@ExceptionHandler({
+			IllegalArgumentException.class,
+			RealmConfigException.class
+	})
+	public ResponseEntity<ProblemDetail> handleIllegalArgument(
+			RuntimeException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Invalid request.");
+		return problem(HttpStatus.BAD_REQUEST, "Bad Request", detail, request);
+	}
+
+	@ExceptionHandler({
+			RealmNotFoundException.class,
+			RoleNotFoundException.class,
+			GroupNotFoundException.class,
+			OAuth2ClientNotFoundException.class,
+			UserNotFoundException.class,
+			UserSessionNotFoundException.class,
+			IdentityProviderNotFoundException.class
+	})
+	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
+		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
+		return problem(HttpStatus.NOT_FOUND, "Not Found", detail, request);
+	}
+
+	@ExceptionHandler(NoResourceFoundException.class)
+	public ResponseEntity<ProblemDetail> handleNoResourceFound(
+			NoResourceFoundException ex,
+			HttpServletRequest request
+	) {
+		return problem(HttpStatus.NOT_FOUND, "Not Found", "Requested resource was not found.", request);
+	}
+
+	@ExceptionHandler({
+			RealmAlreadyExistsException.class,
+			RoleAlreadyExistsException.class,
+			GroupAlreadyExistsException.class,
+			OAuth2ClientAlreadyExistsException.class,
+			UserAlreadyExistsException.class,
+			IdentityProviderAlreadyExistsException.class,
+			SystemRoleProtectedException.class,
+			IllegalStateException.class
+	})
+	public ResponseEntity<ProblemDetail> handleConflict(RuntimeException ex, HttpServletRequest request) {
+		String detail = safeDetail(ex.getMessage(), "Request conflicts with current resource state.");
+		return problem(HttpStatus.CONFLICT, "Conflict", detail, request);
+	}
+
+	@ExceptionHandler(DuplicateKeyException.class)
+	public ResponseEntity<ProblemDetail> handleDuplicateKey(DuplicateKeyException ex, HttpServletRequest request) {
+		return problem(HttpStatus.CONFLICT, "Conflict", "A resource with the same identifier already exists.", request);
+	}
+
+	@ExceptionHandler(DataIntegrityViolationException.class)
+	public ResponseEntity<ProblemDetail> handleDataIntegrityViolation(
+			DataIntegrityViolationException ex,
+			HttpServletRequest request
+	) {
+		return problem(HttpStatus.CONFLICT, "Conflict", "Operation conflicts with existing dependent resources.", request);
+	}
+
+	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+	public ResponseEntity<ProblemDetail> handleMethodNotAllowed(
+			HttpRequestMethodNotSupportedException ex,
+			HttpServletRequest request
+	) {
+		return problem(HttpStatus.METHOD_NOT_ALLOWED, "Method Not Allowed", "HTTP method is not supported for this endpoint.", request);
+	}
+
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	public ResponseEntity<ProblemDetail> handleUnsupportedMediaType(
+			HttpMediaTypeNotSupportedException ex,
+			HttpServletRequest request
+	) {
+		return problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "Unsupported Content-Type for this endpoint.", request);
+	}
+
+	@ExceptionHandler(Exception.class)
+	public ResponseEntity<ProblemDetail> handleUnexpected(Exception ex, HttpServletRequest request) {
+		log.error("Unhandled exception in Admin REST API for {} {}", request.getMethod(), request.getRequestURI(), ex);
+		return problem(HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", "An unexpected error occurred.", request);
+	}
+
+	private static ResponseEntity<ProblemDetail> problem(
+			HttpStatus status,
+			String title,
+			String detail,
+			HttpServletRequest request
+	) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+		problem.setTitle(title);
+		problem.setInstance(URI.create(request.getRequestURI()));
+		return ResponseEntity.status(status)
+				.contentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.body(problem);
+	}
+
+	private static String safeDetail(String message, String fallback) {
+		if (message == null || message.isBlank()) {
+			return fallback;
+		}
+		return message.trim();
+	}
+
+}

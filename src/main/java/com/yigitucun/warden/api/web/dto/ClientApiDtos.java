@@ -1,0 +1,192 @@
+package com.yigitucun.warden.api.web.dto;
+
+import java.time.Instant;
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.client.domain.OAuth2Client;
+
+public final class ClientApiDtos {
+
+	private ClientApiDtos() {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientResponse(
+			String clientId,
+			String clientName,
+			boolean enabled,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+
+		public ClientResponse {
+			authenticationMethods = authenticationMethods == null ? List.of() : List.copyOf(authenticationMethods);
+			grantTypes = grantTypes == null ? List.of() : List.copyOf(grantTypes);
+			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
+			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
+			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+		}
+
+		public static ClientResponse from(OAuth2Client client) {
+			return new ClientResponse(
+					client.clientId(),
+					client.clientName(),
+					client.enabled(),
+					client.authenticationMethods(),
+					client.grantTypes(),
+					client.redirectUris(),
+					client.postLogoutRedirectUris(),
+					client.scopes(),
+					client.requirePkce(),
+					client.requireConsent(),
+					client.includeGroupsClaim(),
+					client.accessTokenTtlSeconds(),
+					client.refreshTokenTtlSeconds(),
+					client.createdAt(),
+					client.updatedAt()
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientCreatedResponse(
+			String clientId,
+			String clientName,
+			boolean enabled,
+			String clientSecret,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+
+		public ClientCreatedResponse {
+			authenticationMethods = authenticationMethods == null ? List.of() : List.copyOf(authenticationMethods);
+			grantTypes = grantTypes == null ? List.of() : List.copyOf(grantTypes);
+			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
+			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
+			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+		}
+
+		public static ClientCreatedResponse from(OAuth2Client client, String generatedSecret) {
+			return new ClientCreatedResponse(
+					client.clientId(),
+					client.clientName(),
+					client.enabled(),
+					generatedSecret,
+					client.authenticationMethods(),
+					client.grantTypes(),
+					client.redirectUris(),
+					client.postLogoutRedirectUris(),
+					client.scopes(),
+					client.requirePkce(),
+					client.requireConsent(),
+					client.includeGroupsClaim(),
+					client.accessTokenTtlSeconds(),
+					client.refreshTokenTtlSeconds(),
+					client.createdAt(),
+					client.updatedAt()
+			);
+		}
+
+		@Override
+		public String toString() {
+			return "ClientCreatedResponse[clientId=" + this.clientId
+					+ ", clientName=" + this.clientName
+					+ ", enabled=" + this.enabled
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	public record ClientSecretRotationResponse(
+			String clientId,
+			String clientSecret,
+			Instant updatedAt
+	) {
+
+		@Override
+		public String toString() {
+			return "ClientSecretRotationResponse[clientId=" + this.clientId
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ ", updatedAt=" + this.updatedAt
+					+ "]";
+		}
+
+	}
+
+	public record CreateClientRequest(
+			String clientId,
+			String clientName,
+			Boolean enabled,
+			String clientSecret,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			Boolean requirePkce,
+			Boolean requireConsent,
+			Boolean includeGroupsClaim,
+			Integer accessTokenTtlSeconds,
+			Integer refreshTokenTtlSeconds
+	) {
+
+		@Override
+		public String toString() {
+			return "CreateClientRequest[clientId=" + this.clientId
+					+ ", clientName=" + this.clientName
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	public record PatchClientRequest(
+			String clientName,
+			Boolean enabled,
+			String clientSecret,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			Boolean requirePkce,
+			Boolean requireConsent,
+			Boolean includeGroupsClaim,
+			Integer accessTokenTtlSeconds,
+			Integer refreshTokenTtlSeconds
+	) {
+
+		@Override
+		public String toString() {
+			return "PatchClientRequest[clientName=" + this.clientName
+					+ ", enabled=" + this.enabled
+					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+}
