@@ -94,6 +94,11 @@ public class RealmForwardAuthService {
 		return resolved;
 	}
 
+	public Optional<RealmForwardAuth> findByRealmId(UUID realmId) {
+		RealmForwardAuth config = getOrDefaults(realmId);
+		return config.updatedAt() != null ? Optional.of(config) : Optional.empty();
+	}
+
 	@Transactional
 	public RealmForwardAuth save(UUID realmId, boolean enabled, List<String> rawAllowedHosts) {
 		requireRealmId(realmId);

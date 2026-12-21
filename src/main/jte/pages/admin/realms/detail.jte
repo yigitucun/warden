@@ -14,6 +14,9 @@
 @param String statusErrorMessage = null
 @param String statusUpdateMessage = null
 @param String deleteErrorMessage = null
+@param String importErrorMessage = null
+@param String importStatusMessage = null
+@param String selectedImportStrategy = "SKIP_EXISTING"
 
 @template.layout.admin(
     localizer = localizer,
@@ -129,6 +132,15 @@
                     selfServiceStatusMessage = selfServiceStatusMessage
                 )
             </section>
+
+            @template.pages.admin.realms.exportImportSection(
+                localizer = localizer,
+                layout = layout,
+                realm = realm,
+                importErrorMessage = importErrorMessage,
+                importStatusMessage = importStatusMessage,
+                selectedImportStrategy = selectedImportStrategy
+            )
 
             @template.pages.admin.realms.statusSection(
                 localizer = localizer,

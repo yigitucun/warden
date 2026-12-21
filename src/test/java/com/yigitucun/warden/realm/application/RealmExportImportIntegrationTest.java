@@ -1,0 +1,612 @@
+package com.yigitucun.warden.realm.application;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.audit.domain.AuditLog;
+import com.yigitucun.warden.branding.application.RealmBrandingService;
+import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
+import com.yigitucun.warden.branding.domain.RealmBranding;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.RealmSmtpSettings;
+import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
+import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
+import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.group.domain.Group;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.role.infrastructure.RoleRepository;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@AutoConfigureMockMvc
+class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
+
+	private static final String ADMIN_PASSWORD = "correct-horse-battery-staple";
+	private static final String CLIENT_SECRET_VALUE = "super-secret-client-value-123";
+	private static final String IDP_SECRET_VALUE = "super-secret-idp-value-456";
+	private static final String SMTP_PASSWORD_VALUE = "super-secret-smtp-pass-789";
+
+	@Autowired
+	private MockMvc mockMvc;
+
+	@Autowired
+	private RealmService realmService;
+
+	@Autowired
+	private RealmBrandingService realmBrandingService;
+
+	@Autowired
+	private RealmForwardAuthService realmForwardAuthService;
+
+	@Autowired
+	private RoleService roleService;
+
+	@Autowired
+	private RoleRepository roleRepository;
+
+	@Autowired
+	private GroupService groupService;
+
+	@Autowired
+	private OAuth2ClientService oauth2ClientService;
+
+	@Autowired
+	private IdentityProviderService identityProviderService;
+
+	@Autowired
+	private RealmSmtpService realmSmtpService;
+
+	@Autowired
+	private RealmExportService realmExportService;
+
+	@Autowired
+	private RealmImportService realmImportService;
+
+	@Autowired
+	private AuditLogService auditLogService;
+
+	@Autowired
+	private UserService userService;
+
+	@Autowired
+	private CredentialService credentialService;
+
+	@Autowired
+	private JdbcClient jdbcClient;
+
+	private Realm masterRealm;
+
+	@BeforeEach
+	void setUp() {
+		this.masterRealm = this.realmService.findByName(Realm.MASTER_NAME)
+				.orElseGet(() -> this.realmService.create(Realm.MASTER_NAME, "Master"));
+		Role adminRole = this.roleService.getOrCreate(this.masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User admin = this.userService.findByUsername(this.masterRealm.id(), "admin")
+				.orElseGet(() -> this.userService.create(
+						this.masterRealm.id(), "admin", "admin@master.test", "Master", "Admin"));
+		this.credentialService.setPassword(this.masterRealm.id(), admin.id(), ADMIN_PASSWORD);
+		this.roleService.assignRoleToUser(this.masterRealm.id(), admin.id(), adminRole.id());
+	}
+
+	@AfterEach
+	void tearDown() {
+		for (Realm realm : this.realmService.findAll()) {
+			if (!realm.isMaster()) {
+				this.jdbcClient.sql("DELETE FROM audit_logs WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM realm_identity_providers WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM groups WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM roles WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.userService.findAllByRealm(realm.id()).forEach(user -> {
+					this.credentialService.deleteAllForUser(realm.id(), user.id());
+					this.userService.delete(realm.id(), user.id());
+				});
+				this.realmService.delete(realm.id());
+			}
+		}
+		this.userService.findAllByRealm(this.masterRealm.id()).forEach(user -> {
+			this.credentialService.deleteAllForUser(this.masterRealm.id(), user.id());
+			this.userService.delete(this.masterRealm.id(), user.id());
+		});
+		this.roleRepository.deleteAll();
+	}
+
+	@Test
+	void deterministicJsonAndYamlRoundTripExcludesSecretsAndRestoresAllConfig() {
+		Realm source = populateRichRealm("acme-source");
+
+		String jsonExport1 = this.realmExportService.export(source.id(), RealmExportFormat.JSON);
+		String jsonExport2 = this.realmExportService.export(source.id(), RealmExportFormat.JSON);
+		String yamlExport = this.realmExportService.export(source.id(), RealmExportFormat.YAML);
+
+		// Secrets must never appear in exported JSON or YAML
+		for (String exported : List.of(jsonExport1, yamlExport)) {
+			assertThat(exported).doesNotContain(CLIENT_SECRET_VALUE);
+			assertThat(exported).doesNotContain(IDP_SECRET_VALUE);
+			assertThat(exported).doesNotContain(SMTP_PASSWORD_VALUE);
+			assertThat(exported).doesNotContain("clientSecret");
+			assertThat(exported).doesNotContain("password\"");
+			assertThat(exported).doesNotContain("password:");
+		}
+
+		// Deterministic ordering (roles, groups, clients, idps, allowedHosts)
+		assertThat(jsonExport1.indexOf("\"alpha-role\"")).isLessThan(jsonExport1.indexOf("\"zeta-role\""));
+		assertThat(jsonExport1.indexOf("\"app-a\"")).isLessThan(jsonExport1.indexOf("\"device-cli\""));
+		assertThat(stripExportedAt(jsonExport1)).isEqualTo(stripExportedAt(jsonExport2));
+
+		// Retarget exported YAML to a fresh realm and provide ${ENV_VAR} placeholder for new IdP secret
+		String freshYaml = yamlExport
+				.replace("slug: acme-source", "slug: acme-clone")
+				.replace("- alias: google", "- alias: google\n    clientSecret: \"${IMPORT_IDP_SECRET}\"");
+
+		Map<String, String> cloneEnv = Map.of("IMPORT_IDP_SECRET", "cloned-idp-secret-xyz");
+		RealmImportSummary summary = this.realmImportService.importConfig(
+				freshYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, cloneEnv::get);
+
+		assertThat(summary.realmSlug()).isEqualTo("acme-clone");
+		assertThat(summary.createdCount()).isGreaterThan(0);
+		assertThat(summary.updatedCount()).isZero();
+		assertThat(summary.skippedCount()).isZero();
+
+		Realm cloned = this.realmService.getByName("acme-clone");
+		assertThat(cloned.displayName()).isEqualTo("Acme Source Corp");
+		assertThat(cloned.passwordMinLength()).isEqualTo(12);
+		assertThat(cloned.mfaRequired()).isTrue();
+		assertThat(cloned.registrationEnabled()).isTrue();
+
+		RealmBranding clonedBranding = this.realmBrandingService.getOrDefaults(cloned.id());
+		assertThat(clonedBranding.displayName()).isEqualTo("Acme Brand");
+		assertThat(clonedBranding.primaryColorLight()).isEqualTo("#2563eb");
+		assertThat(clonedBranding.borderRadius()).isEqualTo("lg");
+
+		RealmForwardAuth clonedForwardAuth = this.realmForwardAuthService.getOrDefaults(cloned.id());
+		assertThat(clonedForwardAuth.enabled()).isTrue();
+		assertThat(clonedForwardAuth.allowedHosts()).containsExactly("*.corp.acme.test", "app.acme.test");
+
+		assertThat(this.roleService.findAllByRealm(cloned.id()))
+				.extracting(Role::name)
+				.containsExactly("alpha-role", "zeta-role");
+
+		Group clonedGroup = this.groupService.findByName(cloned.id(), "engineering").orElseThrow();
+		assertThat(this.groupService.findRoles(cloned.id(), clonedGroup.id()))
+				.extracting(Role::name)
+				.containsExactly("alpha-role", "zeta-role");
+
+		OAuth2Client clonedDeviceClient = this.oauth2ClientService.findByClientId(cloned.id(), "device-cli").orElseThrow();
+		assertThat(clonedDeviceClient.grantTypes()).contains(OAuth2ClientService.GRANT_TYPE_DEVICE_CODE);
+		assertThat(clonedDeviceClient.includeGroupsClaim()).isTrue();
+
+		OAuth2Client clonedConfidential = this.oauth2ClientService.findByClientId(cloned.id(), "app-a").orElseThrow();
+		assertThat(clonedConfidential.clientSecretHash()).isNotBlank();
+		assertThat(clonedConfidential.redirectUris()).containsExactly("https://app.acme.test/callback");
+
+		IdentityProvider clonedIdp = this.identityProviderService.findByAlias(cloned.id(), "google").orElseThrow();
+		assertThat(this.identityProviderService.decryptClientSecret(clonedIdp)).isEqualTo("cloned-idp-secret-xyz");
+
+		RealmSmtpSettings clonedSmtp = this.realmSmtpService.findByRealmId(cloned.id()).orElseThrow();
+		assertThat(clonedSmtp.host()).isEqualTo("smtp.acme.test");
+		assertThat(clonedSmtp.hasPassword()).isFalse();
+	}
+
+	@Test
+	void envVarResolutionWorksFailsOnMissingAndUpsertPreservesExistingSecrets() {
+		String initialYaml = """
+				formatVersion: 1
+				realm:
+				  slug: secret-realm
+				  displayName: Secret Realm
+				  clients:
+				    - clientId: backend-api
+				      clientName: Backend API
+				      enabled: true
+				      clientSecret: "${BACKEND_SECRET}"
+				      authenticationMethods:
+				        - client_secret_basic
+				      grantTypes:
+				        - client_credentials
+				      redirectUris: []
+				      postLogoutRedirectUris: []
+				      scopes:
+				        - api.read
+				      requirePkce: false
+				      requireConsent: false
+				      includeGroupsClaim: false
+				      accessTokenTtlSeconds: 900
+				      refreshTokenTtlSeconds: 2592000
+				  identityProviders:
+				    - alias: github
+				      preset: github
+				      displayName: GitHub
+				      enabled: true
+				      clientId: gh-client-1
+				      clientSecret: "${GH_SECRET}"
+				      autoCreateUsers: true
+				  smtp:
+				    enabled: true
+				    host: smtp.secret.test
+				    port: 587
+				    username: mailer
+				    password: "${SMTP_SECRET}"
+				    fromAddress: no-reply@secret.test
+				    fromName: Secret Mailer
+				    starttlsEnabled: true
+				    sslEnabled: false
+				""";
+
+		// Missing env var fails loudly and rolls back cleanly
+		Map<String, String> incompleteEnv = Map.of("BACKEND_SECRET", "abc");
+		assertThatThrownBy(() -> this.realmImportService.importConfig(
+				initialYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, incompleteEnv::get))
+				.isInstanceOf(RealmConfigException.class)
+				.hasMessageContaining("SMTP_SECRET");
+		assertThat(this.realmService.findByName("secret-realm")).isEmpty();
+
+		// Valid env vars succeed
+		Map<String, String> completeEnv = Map.of(
+				"BACKEND_SECRET", CLIENT_SECRET_VALUE,
+				"GH_SECRET", IDP_SECRET_VALUE,
+				"SMTP_SECRET", SMTP_PASSWORD_VALUE
+		);
+		this.realmImportService.importConfig(
+				initialYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, completeEnv::get);
+
+		Realm realm = this.realmService.getByName("secret-realm");
+		OAuth2Client client = this.oauth2ClientService.findByClientId(realm.id(), "backend-api").orElseThrow();
+		assertThat(this.oauth2ClientService.verifySecret(realm.id(), client.id(), CLIENT_SECRET_VALUE)).isTrue();
+		IdentityProvider idp = this.identityProviderService.findByAlias(realm.id(), "github").orElseThrow();
+		assertThat(this.identityProviderService.decryptClientSecret(idp)).isEqualTo(IDP_SECRET_VALUE);
+		RealmSmtpSettings smtp = this.realmSmtpService.findByRealmId(realm.id()).orElseThrow();
+		assertThat(this.realmSmtpService.decryptPassword(smtp)).contains(SMTP_PASSWORD_VALUE);
+
+		// UPSERT with omitted secret fields updates non-secret fields and preserves all stored secrets
+		String upsertWithoutSecrets = """
+				formatVersion: 1
+				realm:
+				  slug: secret-realm
+				  displayName: Secret Realm Updated
+				  clients:
+				    - clientId: backend-api
+				      clientName: Backend API v2
+				      enabled: true
+				      authenticationMethods:
+				        - client_secret_basic
+				      grantTypes:
+				        - client_credentials
+				      redirectUris: []
+				      postLogoutRedirectUris: []
+				      scopes:
+				        - api.read
+				      requirePkce: false
+				      requireConsent: false
+				      includeGroupsClaim: false
+				      accessTokenTtlSeconds: 1800
+				      refreshTokenTtlSeconds: 2592000
+				  identityProviders:
+				    - alias: github
+				      preset: github
+				      displayName: GitHub Enterprise
+				      enabled: true
+				      clientId: gh-client-1
+				      autoCreateUsers: false
+				  smtp:
+				    enabled: true
+				    host: smtp.secret.test
+				    port: 587
+				    username: mailer
+				    fromAddress: no-reply@secret.test
+				    fromName: Secret Mailer v2
+				    starttlsEnabled: true
+				    sslEnabled: false
+				""";
+
+		RealmImportSummary upsertSummary = this.realmImportService.importConfig(
+				upsertWithoutSecrets, RealmExportFormat.YAML, RealmImportStrategy.UPSERT);
+		assertThat(upsertSummary.updatedCount()).isEqualTo(4); // realm, smtp, client, idp
+
+		OAuth2Client updatedClient = this.oauth2ClientService.findByClientId(realm.id(), "backend-api").orElseThrow();
+		assertThat(updatedClient.clientName()).isEqualTo("Backend API v2");
+		assertThat(updatedClient.accessTokenTtlSeconds()).isEqualTo(1800);
+		assertThat(this.oauth2ClientService.verifySecret(realm.id(), updatedClient.id(), CLIENT_SECRET_VALUE)).isTrue();
+
+		IdentityProvider updatedIdp = this.identityProviderService.findByAlias(realm.id(), "github").orElseThrow();
+		assertThat(updatedIdp.displayName()).isEqualTo("GitHub Enterprise");
+		assertThat(this.identityProviderService.decryptClientSecret(updatedIdp)).isEqualTo(IDP_SECRET_VALUE);
+
+		RealmSmtpSettings updatedSmtp = this.realmSmtpService.findByRealmId(realm.id()).orElseThrow();
+		assertThat(updatedSmtp.fromName()).isEqualTo("Secret Mailer v2");
+		assertThat(this.realmSmtpService.decryptPassword(updatedSmtp)).contains(SMTP_PASSWORD_VALUE);
+	}
+
+	@Test
+	void skipExistingLeavesExistingEntitiesUntouchedAndInvalidPayloadRollsBackCleanly() {
+		Realm realm = this.realmService.create("skip-test", "Original Name");
+		this.roleService.create(realm.id(), "existing-role", "Original description");
+
+		String updateYaml = """
+				formatVersion: 1
+				realm:
+				  slug: skip-test
+				  displayName: Overwritten Name
+				  roles:
+				    - name: existing-role
+				      description: Overwritten description
+				    - name: new-role
+				      description: Newly added
+				""";
+
+		RealmImportSummary summary = this.realmImportService.importConfig(
+				updateYaml, RealmExportFormat.YAML, RealmImportStrategy.SKIP_EXISTING);
+		assertThat(summary.skippedCount()).isEqualTo(2); // realm + existing-role
+		assertThat(summary.createdCount()).isEqualTo(1); // new-role
+		assertThat(summary.updatedCount()).isZero();
+
+		assertThat(this.realmService.getByName("skip-test").displayName()).isEqualTo("Original Name");
+		assertThat(this.roleService.findByName(realm.id(), "existing-role").orElseThrow().description())
+				.isEqualTo("Original description");
+		assertThat(this.roleService.findByName(realm.id(), "new-role")).isPresent();
+
+		// Unknown role reference in group must roll back entire transaction (no realm or role left behind)
+		String invalidGroupRoleYaml = """
+				formatVersion: 1
+				realm:
+				  slug: rollback-realm
+				  displayName: Rollback Realm
+				  roles:
+				    - name: known-role
+				      description: Known
+				  groups:
+				    - name: broken-group
+				      description: Broken
+				      roles:
+				        - does-not-exist
+				""";
+
+		assertThatThrownBy(() -> this.realmImportService.importConfig(
+				invalidGroupRoleYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY))
+				.isInstanceOf(RealmConfigException.class)
+				.hasMessageContaining("does-not-exist");
+
+		assertThat(this.realmService.findByName("rollback-realm")).isEmpty();
+	}
+
+	@Test
+	void adminConsoleExportHeadersImportValidationAndAuditEntriesWork() throws Exception {
+		Realm target = populateRichRealm("console-realm");
+		Cookie sessionCookie = loginAsAdmin();
+
+		// Export JSON headers & content
+		MvcResult jsonResult = this.mockMvc.perform(get("/admin/realms/console-realm/export")
+						.param("format", "json")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("attachment")))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("console-realm-realm.json")))
+				.andReturn();
+		assertThat(jsonResult.getResponse().getContentAsString()).doesNotContain(CLIENT_SECRET_VALUE);
+
+		// Export YAML headers
+		this.mockMvc.perform(get("/admin/realms/console-realm/export")
+						.param("format", "yaml")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("console-realm-realm.yaml")));
+
+		// Reject unsupported extension
+		MockMultipartFile badExt = new MockMultipartFile(
+				"file", "config.txt", "text/plain", "hello".getBytes(StandardCharsets.UTF_8));
+		this.mockMvc.perform(multipart("/admin/realms/console-realm/import")
+						.file(badExt)
+						.param("strategy", "SKIP_EXISTING")
+						.cookie(sessionCookie)
+						.with(csrf()))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString(".json, .yaml, .yml")));
+
+		// Reject oversized upload (> 1 MiB)
+		byte[] oversizedBytes = new byte[RealmConfigCodec.MAX_PAYLOAD_BYTES + 16];
+		MockMultipartFile oversized = new MockMultipartFile(
+				"file", "huge.json", "application/json", oversizedBytes);
+		this.mockMvc.perform(multipart("/admin/realms/console-realm/import")
+						.file(oversized)
+						.param("strategy", "SKIP_EXISTING")
+						.cookie(sessionCookie)
+						.with(csrf()))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("1 MiB")));
+
+		// Valid YAML import via Admin Console
+		String importPayload = """
+				formatVersion: 1
+				realm:
+				  slug: console-realm
+				  displayName: Console Realm
+				  roles:
+				    - name: imported-via-ui
+				      description: Created through Admin Console import
+				""";
+		MockMultipartFile validFile = new MockMultipartFile(
+				"file", "console-realm.yaml", "application/yaml", importPayload.getBytes(StandardCharsets.UTF_8));
+		this.mockMvc.perform(multipart("/admin/realms/console-realm/import")
+						.file(validFile)
+						.param("strategy", "SKIP_EXISTING")
+						.cookie(sessionCookie)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/console-realm"));
+
+		assertThat(this.roleService.findByName(target.id(), "imported-via-ui")).isPresent();
+
+		// Verify REALM_EXPORTED and REALM_IMPORTED audit log entries
+		List<AuditLog> exportLogs = this.auditLogService
+				.findPageByRealm(target.id(), AuditAction.REALM_EXPORTED.name(), 0, 10)
+				.items();
+		assertThat(exportLogs).hasSizeGreaterThanOrEqualTo(2);
+
+		List<AuditLog> importLogs = this.auditLogService
+				.findPageByRealm(target.id(), AuditAction.REALM_IMPORTED.name(), 0, 10)
+				.items();
+		assertThat(importLogs).hasSize(1);
+		assertThat(importLogs.getFirst().details()).contains("strategy=SKIP_EXISTING");
+	}
+
+	private Realm populateRichRealm(String slug) {
+		Realm realm = this.realmService.create(slug, "Acme Source Corp");
+		this.realmService.updateSecurityPolicy(
+				realm.id(), 12, true, true, true, false, true, 5, 900, true);
+		this.realmService.updateSelfServiceSettings(realm.id(), true, false, true);
+
+		this.realmBrandingService.save(realm.id(), new RealmBrandingUpdate(
+				"Acme Brand",
+				"https://cdn.acme.test/logo.svg",
+				null,
+				null,
+				"#2563eb",
+				"#60a5fa",
+				null,
+				null,
+				null,
+				null,
+				"lg",
+				"https://support.acme.test",
+				null,
+				null,
+				"Acme Inc."
+		));
+		this.realmForwardAuthService.save(realm.id(), true, List.of("app.acme.test", "*.corp.acme.test"));
+
+		Role zetaRole = this.roleService.create(realm.id(), "zeta-role", "Zeta role");
+		Role alphaRole = this.roleService.create(realm.id(), "alpha-role", "Alpha role");
+		Group engGroup = this.groupService.create(realm.id(), "engineering", "Engineering");
+		this.groupService.addRole(realm.id(), engGroup.id(), zetaRole.id());
+		this.groupService.addRole(realm.id(), engGroup.id(), alphaRole.id());
+
+		OAuth2ClientWithSecret confidential = this.oauth2ClientService.createWithSecret(
+				realm.id(),
+				"app-a",
+				new OAuth2ClientSettings(
+						"App A",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE, OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN),
+						List.of("https://app.acme.test/callback"),
+						List.of("https://app.acme.test"),
+						List.of("openid", "profile", "email"),
+						true,
+						false,
+						true,
+						900,
+						2_592_000
+				),
+				CLIENT_SECRET_VALUE
+		);
+		assertThat(confidential.rawClientSecret()).isEqualTo(CLIENT_SECRET_VALUE);
+
+		this.oauth2ClientService.create(
+				realm.id(),
+				"device-cli",
+				new OAuth2ClientSettings(
+						"Device CLI",
+						List.of(OAuth2ClientService.AUTH_METHOD_NONE),
+						List.of(OAuth2ClientService.GRANT_TYPE_DEVICE_CODE, OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN),
+						List.of(),
+						List.of(),
+						List.of("openid", "profile"),
+						true,
+						false,
+						true,
+						900,
+						2_592_000
+				)
+		);
+
+		this.identityProviderService.create(
+				realm.id(),
+				IdentityProviderPreset.GOOGLE,
+				"google",
+				"Google",
+				true,
+				"google-client-123",
+				IDP_SECRET_VALUE,
+				null,
+				null,
+				null,
+				null,
+				null,
+				"openid email profile",
+				null,
+				null,
+				null,
+				true
+		);
+
+		this.realmSmtpService.saveSettings(
+				realm.id(),
+				true,
+				"smtp.acme.test",
+				587,
+				"mailer",
+				SMTP_PASSWORD_VALUE,
+				"no-reply@acme.test",
+				"Acme Auth",
+				true,
+				false
+		);
+
+		return this.realmService.getById(realm.id());
+	}
+
+	private Cookie loginAsAdmin() throws Exception {
+		MvcResult result = this.mockMvc.perform(post("/realms/master/login")
+						.param("username", "admin")
+						.param("password", ADMIN_PASSWORD)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie sessionCookie = result.getResponse().getCookie("SESSION");
+		assertThat(sessionCookie).isNotNull();
+		return sessionCookie;
+	}
+
+	private static String stripExportedAt(String json) {
+		return json.replaceAll("\"exportedAt\"\\s*:\\s*\"[^\"]+\"", "\"exportedAt\":\"<ts>\"");
+	}
+
+}

@@ -117,6 +117,16 @@ public class OAuth2ClientService {
 
 	@Transactional
 	public OAuth2ClientWithSecret create(UUID realmId, String clientId, OAuth2ClientSettings settings) {
+		return createWithSecret(realmId, clientId, settings, null);
+	}
+
+	@Transactional
+	public OAuth2ClientWithSecret createWithSecret(
+			UUID realmId,
+			String clientId,
+			OAuth2ClientSettings settings,
+			String rawClientSecret
+	) {
 		requireRealmId(realmId);
 		String normalizedClientId = normalizeClientId(clientId);
 		ValidatedSettings validated = validateSettings(settings);
@@ -125,7 +135,13 @@ public class OAuth2ClientService {
 			throw new OAuth2ClientAlreadyExistsException("OAuth2 client already exists with clientId: " + normalizedClientId);
 		}
 
-		String rawSecret = validated.isPublic() ? null : generateClientSecret();
+		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
+		if (validated.isPublic() && hasExplicitSecret) {
+			throw new IllegalArgumentException("Public clients must not specify a client secret");
+		}
+		String rawSecret = validated.isPublic()
+				? null
+				: (hasExplicitSecret ? rawClientSecret : generateClientSecret());
 		String secretHash = rawSecret != null ? passwordEncoder.encode(rawSecret) : null;
 
 		try {
@@ -157,16 +173,34 @@ public class OAuth2ClientService {
 
 	@Transactional
 	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings) {
+		return update(realmId, id, settings, null);
+	}
+
+	@Transactional
+	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
 		requireRealmId(realmId);
 		requireId(id);
 		ValidatedSettings validated = validateSettings(settings);
 
 		OAuth2Client existing = getById(realmId, id);
-		if (!validated.isPublic() && existing.clientSecretHash() == null) {
+		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
+		if (validated.isPublic() && hasExplicitSecret) {
+			throw new IllegalArgumentException("Public clients must not specify a client secret");
+		}
+		String secretHash;
+		if (validated.isPublic()) {
+			secretHash = null;
+		}
+		else if (hasExplicitSecret) {
+			secretHash = passwordEncoder.encode(rawClientSecret);
+		}
+		else if (existing.clientSecretHash() != null) {
+			secretHash = existing.clientSecretHash();
+		}
+		else {
 			throw new IllegalArgumentException(
 					"Cannot switch a public client to confidential authentication without a client secret");
 		}
-		String secretHash = validated.isPublic() ? null : existing.clientSecretHash();
 
 		OAuth2Client updated = clientRepository.save(existing.withSettings(
 				validated.clientName(),
