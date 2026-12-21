@@ -3,6 +3,7 @@ package com.yigitucun.warden.security.infrastructure;
 import java.time.Instant;
 
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -70,7 +71,8 @@ public class SecurityConfiguration {
 			HttpSecurity http,
 			RealmService realmService,
 			UserSessionService userSessionService,
-			TotpMfaService totpMfaService
+			TotpMfaService totpMfaService,
+			RateLimitingFilter rateLimitingFilter
 	) throws Exception {
 		http
 				.authorizeHttpRequests(authorize -> authorize
@@ -126,6 +128,7 @@ public class SecurityConfiguration {
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?logout");
 						})
 				)
+				.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
 				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions

@@ -122,6 +122,13 @@ class WardenErrorAndHomeIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/error")
 						.accept(MediaType.TEXT_HTML)
+						.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 429))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(content().string(containsString("429")))
+				.andExpect(content().string(containsString("Too many requests")));
+
+		mockMvc.perform(get("/error")
+						.accept(MediaType.TEXT_HTML)
 						.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500))
 				.andExpect(status().isInternalServerError())
 				.andExpect(content().string(containsString("500")))

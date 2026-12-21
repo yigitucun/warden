@@ -35,9 +35,12 @@ public class WardenErrorController implements ErrorController {
 		response.setStatus(status.value());
 
 		String keyPrefix = resolveMessagePrefix(status);
+		String descriptionKey = status == HttpStatus.TOO_MANY_REQUESTS
+				? keyPrefix + ".message"
+				: keyPrefix + ".description";
 		model.addAttribute("statusCode", status.value());
 		model.addAttribute("errorTitle", this.localizer.text(keyPrefix + ".title"));
-		model.addAttribute("errorDescription", this.localizer.text(keyPrefix + ".description"));
+		model.addAttribute("errorDescription", this.localizer.text(descriptionKey));
 		return "pages/error";
 	}
 
@@ -81,6 +84,7 @@ public class WardenErrorController implements ErrorController {
 			case 401 -> "error.401";
 			case 403 -> "error.403";
 			case 404 -> "error.404";
+			case 429 -> "error.429";
 			default -> "error.500";
 		};
 	}

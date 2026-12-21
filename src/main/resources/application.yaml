@@ -28,7 +28,7 @@ spring:
 
 server:
   port: ${WARDEN_PORT:8080}
-  forward-headers-strategy: framework
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
   compression:
     enabled: true
     min-response-size: 1024
@@ -61,3 +61,12 @@ warden:
   bootstrap:
     admin-username: ${WARDEN_BOOTSTRAP_ADMIN_USERNAME:admin}
     admin-password: ${WARDEN_BOOTSTRAP_ADMIN_PASSWORD:}
+  rate-limit:
+    enabled: ${WARDEN_RATE_LIMIT_ENABLED:true}
+    max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}
+    auth:
+      capacity: ${WARDEN_RATE_LIMIT_AUTH_CAPACITY:10}
+      window: ${WARDEN_RATE_LIMIT_AUTH_WINDOW:60s}
+    token:
+      capacity: ${WARDEN_RATE_LIMIT_TOKEN_CAPACITY:60}
+      window: ${WARDEN_RATE_LIMIT_TOKEN_WINDOW:60s}

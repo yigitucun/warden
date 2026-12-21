@@ -3,6 +3,7 @@ package com.yigitucun.warden;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.ratelimit.application.RateLimiter;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,9 @@ public abstract class AbstractIntegrationTest {
 	@Autowired(required = false)
 	private IdentityProviderService cachedIdentityProviderService;
 
+	@Autowired(required = false)
+	private RateLimiter rateLimiter;
+
 	@BeforeEach
 	@AfterEach
 	void clearApplicationCaches() {
@@ -49,6 +53,9 @@ public abstract class AbstractIntegrationTest {
 		}
 		if (this.cachedIdentityProviderService != null) {
 			this.cachedIdentityProviderService.clearCache();
+		}
+		if (this.rateLimiter != null) {
+			this.rateLimiter.clear();
 		}
 	}
 

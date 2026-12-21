@@ -64,7 +64,10 @@ public class AdminAuditLogController {
 		if (action == null) {
 			return "outline";
 		}
-		if (action.endsWith("_DELETED") || action.equals(AuditAction.LOGIN_FAILURE.name()) || action.equals(AuditAction.JWK_REVOKED.name())) {
+		if (action.endsWith("_DELETED")
+				|| action.equals(AuditAction.LOGIN_FAILURE.name())
+				|| action.equals(AuditAction.JWK_REVOKED.name())
+				|| action.equals(AuditAction.RATE_LIMIT_EXCEEDED.name())) {
 			return "destructive";
 		}
 		if (action.contains("ROTATED") || action.contains("RESET") || action.contains("REVOKED") || action.endsWith("_DISABLED")) {
