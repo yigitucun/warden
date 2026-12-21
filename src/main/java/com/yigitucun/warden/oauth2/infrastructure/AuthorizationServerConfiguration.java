@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
@@ -25,15 +27,29 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.server.ServletServerHttpResponse;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2DeviceCode;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.OAuth2UserCode;
+import org.springframework.security.oauth2.core.endpoint.OAuth2DeviceAuthorizationResponse;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.core.http.converter.OAuth2DeviceAuthorizationResponseHttpMessageConverter;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
@@ -41,6 +57,9 @@ import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceAuthorizationRequestAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceVerificationAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
@@ -48,14 +67,20 @@ import org.springframework.security.oauth2.server.authorization.token.OAuth2Toke
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.RedirectUrlBuilder;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @Configuration(proxyBeanMethods = false)
 public class AuthorizationServerConfiguration {
+
+	private static final Logger log = LoggerFactory.getLogger(AuthorizationServerConfiguration.class);
+	private static final HttpMessageConverter<OAuth2DeviceAuthorizationResponse> DEVICE_AUTHORIZATION_RESPONSE_CONVERTER =
+			new OAuth2DeviceAuthorizationResponseHttpMessageConverter();
 
 	public static final String GROUPS_SCOPE = "groups";
 	public static final String GROUPS_CLAIM = "groups";
@@ -94,19 +119,65 @@ public class AuthorizationServerConfiguration {
 			RateLimitingFilter rateLimitingFilter,
 			GroupService groupService,
 			OAuth2ClientService clientService,
-			UserService userService
+			UserService userService,
+			RegisteredClientRepository registeredClientRepository,
+			AuditLogService auditLogService
 	) throws Exception {
 		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
 		RequestMatcher oauth2RealmEndpoints = new OrRequestMatcher(
 				paths.matcher("/realms/{realm}/oauth2/**"),
 				paths.matcher("/realms/{realm}/.well-known/**"),
+				paths.matcher("/.well-known/oauth-authorization-server/realms/{realm}"),
 				paths.matcher("/realms/{realm}/userinfo"),
 				paths.matcher("/realms/{realm}/connect/**")
 		);
 
 		http.oauth2AuthorizationServer(authorizationServer -> {
+			authorizationServer.clientAuthentication(clientAuthentication -> clientAuthentication
+					.authenticationConverter(new DeviceClientAuthenticationConverter())
+					.authenticationProvider(new DeviceClientAuthenticationProvider(registeredClientRepository))
+			);
 			authorizationServer.authorizationEndpoint(authorizationEndpoint -> authorizationEndpoint
 					.consentPage("/oauth2/consent")
+			);
+			authorizationServer.deviceAuthorizationEndpoint(deviceAuthorization -> deviceAuthorization
+					.verificationUri("/oauth2/device_verification")
+					.deviceAuthorizationResponseHandler(AuthorizationServerConfiguration::sendRealmDeviceAuthorizationResponse)
+			);
+			authorizationServer.deviceVerificationEndpoint(deviceVerification -> deviceVerification
+					.consentPage("/oauth2/consent")
+					.deviceVerificationResponseHandler((request, response, authentication) -> {
+						String realmName = RealmContext.currentOptional()
+								.map(Realm::name)
+								.orElse(Realm.MASTER_NAME);
+						recordDeviceAuthorizationAudit(auditLogService, request, authentication, true);
+						response.sendRedirect(
+								request.getContextPath() + "/realms/" + realmName + "/oauth2/device_verification?activated=true");
+					})
+					.errorResponseHandler((request, response, exception) -> {
+						String realmName = RealmContext.currentOptional()
+								.map(Realm::name)
+								.orElse(Realm.MASTER_NAME);
+						String errorCode = (exception instanceof OAuth2AuthenticationException oauth2Ex
+								&& oauth2Ex.getError() != null)
+								? oauth2Ex.getError().getErrorCode()
+								: OAuth2ErrorCodes.INVALID_REQUEST;
+						if (OAuth2ErrorCodes.ACCESS_DENIED.equals(errorCode)) {
+							recordDeviceAuthorizationAudit(
+									auditLogService,
+									request,
+									SecurityContextHolder.getContext().getAuthentication(),
+									false
+							);
+							response.sendRedirect(
+									request.getContextPath() + "/realms/" + realmName + "/oauth2/device_verification?denied=true");
+						}
+						else {
+							response.sendRedirect(
+									request.getContextPath() + "/realms/" + realmName
+											+ "/oauth2/device_verification?error=invalid_code");
+						}
+					})
 			);
 			authorizationServer.oidc(oidc -> oidc
 					.providerConfigurationEndpoint(providerConfiguration -> providerConfiguration
@@ -147,7 +218,13 @@ public class AuthorizationServerConfiguration {
 
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
 		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
-		http.authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated());
+		http.authorizeHttpRequests(authorize -> authorize
+				.requestMatchers("/realms/{realm}/oauth2/device_verification")
+				.access((authenticationSupplier, context) ->
+						new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
+				)
+				.anyRequest().authenticated()
+		);
 		http.oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()));
 		http.exceptionHandling(exceptions -> exceptions
 				.defaultAuthenticationEntryPointFor(
@@ -326,6 +403,102 @@ public class AuthorizationServerConfiguration {
 	private record ResolvedUserPrincipal(UUID realmId, UUID userId) {
 	}
 
+	private static void sendRealmDeviceAuthorizationResponse(
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Authentication authentication
+	) throws IOException {
+		OAuth2DeviceAuthorizationRequestAuthenticationToken deviceAuthToken =
+				(OAuth2DeviceAuthorizationRequestAuthenticationToken) authentication;
+		OAuth2DeviceCode deviceCode = deviceAuthToken.getDeviceCode();
+		OAuth2UserCode userCode = deviceAuthToken.getUserCode();
+
+		String realmName = RealmContext.currentOptional()
+				.map(Realm::name)
+				.orElse(Realm.MASTER_NAME);
+		RedirectUrlBuilder urlBuilder = new RedirectUrlBuilder();
+		urlBuilder.setScheme(request.getScheme());
+		urlBuilder.setServerName(request.getServerName());
+		urlBuilder.setPort(request.getServerPort());
+		urlBuilder.setContextPath(request.getContextPath());
+		urlBuilder.setPathInfo("/realms/" + realmName + "/oauth2/device_verification");
+		String verificationUri = urlBuilder.getUrl();
+		String verificationUriComplete = UriComponentsBuilder.fromUriString(verificationUri)
+				.queryParam(OAuth2ParameterNames.USER_CODE, userCode.getTokenValue())
+				.build()
+				.toUriString();
+
+		OAuth2DeviceAuthorizationResponse deviceAuthorizationResponse =
+				OAuth2DeviceAuthorizationResponse.with(deviceCode, userCode)
+						.verificationUri(verificationUri)
+						.verificationUriComplete(verificationUriComplete)
+						.build();
+		DEVICE_AUTHORIZATION_RESPONSE_CONVERTER.write(
+				deviceAuthorizationResponse,
+				null,
+				new ServletServerHttpResponse(response)
+		);
+	}
+
+	private static void recordDeviceAuthorizationAudit(
+			AuditLogService auditLogService,
+			HttpServletRequest request,
+			@Nullable Authentication authentication,
+			boolean approved
+	) {
+		try {
+			UUID realmId = RealmContext.currentOptional().map(Realm::id).orElse(null);
+			WardenUserDetails userDetails = extractUserDetails(authentication);
+			String clientId = null;
+			if (authentication instanceof OAuth2DeviceVerificationAuthenticationToken deviceToken) {
+				clientId = deviceToken.getClientId();
+			}
+			if (clientId == null || clientId.isBlank()) {
+				clientId = request.getParameter(OAuth2ParameterNames.CLIENT_ID);
+			}
+			auditLogService.record(
+					realmId,
+					userDetails != null ? userDetails.getUserId() : null,
+					userDetails != null ? userDetails.getUsername() : null,
+					approved ? AuditAction.OAUTH2_DEVICE_AUTHORIZED : AuditAction.OAUTH2_DEVICE_DENIED,
+					"OAUTH2_DEVICE",
+					clientId,
+					request.getRemoteAddr(),
+					request.getHeader(HttpHeaders.USER_AGENT),
+					approved ? "Device authorization approved" : "Device authorization denied"
+			);
+		}
+		catch (RuntimeException ex) {
+			log.warn("Failed to record device authorization audit event", ex);
+		}
+	}
+
+	private static @Nullable WardenUserDetails extractUserDetails(@Nullable Authentication authentication) {
+		if (authentication == null) {
+			return null;
+		}
+		if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+			return userDetails;
+		}
+		if (authentication.getPrincipal() instanceof Authentication nested
+				&& nested.getPrincipal() instanceof WardenUserDetails userDetails) {
+			return userDetails;
+		}
+		return null;
+	}
+
+	private static boolean matchesCurrentRealm(@Nullable Authentication authentication) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return false;
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return false;
+		}
+		return RealmContext.currentOptional()
+				.map(realm -> realm.id().equals(userDetails.getRealmId()))
+				.orElse(false);
+	}
+
 	private static RequestMatcher createHtmlRequestMatcher() {
 		MediaTypeRequestMatcher requestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
 		requestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
@@ -344,7 +517,8 @@ public class AuthorizationServerConfiguration {
 		) throws ServletException, IOException {
 			Realm realm = RealmContext.currentOptional().orElse(null);
 			String path = request.getRequestURI().substring(request.getContextPath().length());
-			if (realm == null || !path.endsWith("/oauth2/authorize")) {
+			if (realm == null
+					|| (!path.endsWith("/oauth2/authorize") && !path.endsWith("/oauth2/device_verification"))) {
 				filterChain.doFilter(request, response);
 				return;
 			}

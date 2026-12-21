@@ -36,6 +36,7 @@ public class OAuth2ClientService {
 	public static final String GRANT_TYPE_AUTHORIZATION_CODE = "authorization_code";
 	public static final String GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
 	public static final String GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials";
+	public static final String GRANT_TYPE_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code";
 
 	private static final Set<String> SUPPORTED_AUTH_METHODS = Set.of(
 			AUTH_METHOD_NONE,
@@ -45,7 +46,8 @@ public class OAuth2ClientService {
 	private static final Set<String> SUPPORTED_GRANT_TYPES = Set.of(
 			GRANT_TYPE_AUTHORIZATION_CODE,
 			GRANT_TYPE_REFRESH_TOKEN,
-			GRANT_TYPE_CLIENT_CREDENTIALS
+			GRANT_TYPE_CLIENT_CREDENTIALS,
+			GRANT_TYPE_DEVICE_CODE
 	);
 	private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
 

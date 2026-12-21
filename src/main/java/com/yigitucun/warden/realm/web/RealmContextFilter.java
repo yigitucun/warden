@@ -20,6 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RealmContextFilter extends OncePerRequestFilter {
 
 	private static final String REALMS_PREFIX = "/realms/";
+	private static final String OAUTH_METADATA_REALMS_PREFIX = "/.well-known/oauth-authorization-server/realms/";
 
 	private final RealmService realmService;
 
@@ -34,12 +35,17 @@ public class RealmContextFilter extends OncePerRequestFilter {
 			FilterChain filterChain
 	) throws ServletException, IOException {
 		String path = request.getRequestURI().substring(request.getContextPath().length());
-		if (!path.startsWith(REALMS_PREFIX)) {
+		String remainder;
+		if (path.startsWith(REALMS_PREFIX)) {
+			remainder = path.substring(REALMS_PREFIX.length());
+		}
+		else if (path.startsWith(OAUTH_METADATA_REALMS_PREFIX)) {
+			remainder = path.substring(OAUTH_METADATA_REALMS_PREFIX.length());
+		}
+		else {
 			filterChain.doFilter(request, response);
 			return;
 		}
-
-		String remainder = path.substring(REALMS_PREFIX.length());
 		int slashIndex = remainder.indexOf('/');
 		String slug = slashIndex >= 0 ? remainder.substring(0, slashIndex) : remainder;
 

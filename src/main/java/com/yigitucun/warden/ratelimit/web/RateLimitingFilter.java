@@ -332,9 +332,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		String subPath = remainder.substring(slashIndex);
 
 		return switch (subPath) {
-			case "/login", "/login/mfa", "/register", "/forgot-password", "/reset-password" ->
+			case "/login", "/login/mfa", "/register", "/forgot-password", "/reset-password",
+					"/oauth2/device_verification" ->
 					new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, realmSlug, normalizedPath);
-			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke" ->
+			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke",
+					"/oauth2/device_authorization" ->
 					new MatchedEndpoint(RateLimiter.BUCKET_TOKEN, true, realmSlug, normalizedPath);
 			default -> null;
 		};

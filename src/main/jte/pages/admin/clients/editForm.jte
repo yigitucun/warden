@@ -111,6 +111,14 @@
                         <span class="font-mono text-xs">${localizer.localize("admin.clients.field.grantType.clientCredentials")}</span>
                     </label>
                 @endif
+                <label class="flex items-center gap-2 text-sm text-foreground">
+                    <input type="checkbox"
+                           class="input shrink-0"
+                           name="grantTypes"
+                           value="${OAuth2ClientService.GRANT_TYPE_DEVICE_CODE}"
+                           checked="${form.hasGrantType(OAuth2ClientService.GRANT_TYPE_DEVICE_CODE)}">
+                    <span class="font-mono text-xs">${localizer.localize("admin.clients.field.grantType.deviceCode")}</span>
+                </label>
             </div>
         </fieldset>
     </div>
