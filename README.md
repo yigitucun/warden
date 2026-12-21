@@ -1,3 +1,5 @@
+<img src="docs/banner.png" alt="Warden — Self-hosted OAuth2 and OpenID Connect server" width="100%">
+
 # Warden
 
 Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 and OpenID Connect, shipped as a single GraalVM Native Image with PostgreSQL as its only external dependency.
