@@ -24,6 +24,7 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
+import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
@@ -79,6 +80,7 @@ public class AccountController {
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
 	private final TransactionalEmailTemplateService emailTemplateService;
+	private final WardenOAuth2AuthorizationConsentService authorizationConsentService;
 	private final AuditLogService auditLogService;
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
@@ -94,6 +96,7 @@ public class AccountController {
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
 			TransactionalEmailTemplateService emailTemplateService,
+			WardenOAuth2AuthorizationConsentService authorizationConsentService,
 			AuditLogService auditLogService,
 			LocaleResolver localeResolver,
 			WardenLocalizer localizer
@@ -108,6 +111,7 @@ public class AccountController {
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
 		this.emailTemplateService = emailTemplateService;
+		this.authorizationConsentService = authorizationConsentService;
 		this.auditLogService = auditLogService;
 		this.localeResolver = localeResolver;
 		this.localizer = localizer;
@@ -125,7 +129,9 @@ public class AccountController {
 		Realm realm = RealmContext.current();
 		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
 		User user = this.userService.getById(realm.id(), principal.getUserId());
-		String activeSection = "sessions".equalsIgnoreCase(tab) ? "sessions" : "general";
+		String activeSection = "sessions".equalsIgnoreCase(tab)
+				? "sessions"
+				: ("apps".equalsIgnoreCase(tab) ? "apps" : "general");
 		String trimmedQuery = sessionQuery.trim();
 		HttpSession httpSession = request.getSession(false);
 
@@ -148,6 +154,9 @@ public class AccountController {
 		}
 		if (!model.containsAttribute("sessionsStatusMessage")) {
 			model.addAttribute("sessionsStatusMessage", null);
+		}
+		if (!model.containsAttribute("connectedAppsStatusMessage")) {
+			model.addAttribute("connectedAppsStatusMessage", null);
 		}
 		return "pages/account/profile";
 	}
@@ -601,6 +610,53 @@ public class AccountController {
 		return "redirect:/realms/" + realm.name() + "/account/sessions";
 	}
 
+	@PostMapping("/consents/{registeredClientId}/revoke")
+	public String revokeConsent(
+			@PathVariable("registeredClientId") UUID registeredClientId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		boolean revoked = this.authorizationConsentService.revokeConsent(
+				realm.id(),
+				registeredClientId,
+				user.username()
+		);
+		if (!revoked) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Consent not found");
+		}
+
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.OAUTH2_CONSENT_REVOKED,
+				"OAUTH2_CONSENT",
+				registeredClientId.toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				user.username()
+		);
+
+		String statusMessage = this.localizer.text("account.connectedApps.status.revoked");
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "profile", csrfToken);
+			model.addAttribute("connectedApps",
+					this.authorizationConsentService.findConsentsByRealmAndPrincipal(realm.id(), user.username()));
+			model.addAttribute("connectedAppsStatusMessage", statusMessage);
+			return "pages/account/connectedAppsSection";
+		}
+		redirectAttributes.addFlashAttribute("connectedAppsStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account?tab=apps";
+	}
+
 	private String renderProfileError(
 			Realm realm,
 			User user,
@@ -645,6 +701,8 @@ public class AccountController {
 		model.addAttribute("activeSessions", filteredSessions);
 		model.addAttribute("sessionQuery", sessionQuery != null ? sessionQuery : "");
 		model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+		model.addAttribute("connectedApps",
+				this.authorizationConsentService.findConsentsByRealmAndPrincipal(realm.id(), user.username()));
 	}
 
 	private String resolveProviderLabel(Realm realm, User user) {

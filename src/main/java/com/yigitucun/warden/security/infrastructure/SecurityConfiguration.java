@@ -94,7 +94,7 @@ public class SecurityConfiguration {
 						.requestMatchers("/admin", "/admin/**").access((authenticationSupplier, context) ->
 								new AuthorizationDecision(isMasterAdmin(authenticationSupplier.get(), realmService))
 						)
-						.requestMatchers("/realms/{realm}/account", "/realms/{realm}/account/**")
+						.requestMatchers("/realms/{realm}/account", "/realms/{realm}/account/**", "/realms/{realm}/oauth2/consent")
 						.access((authenticationSupplier, context) ->
 								new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
 						)

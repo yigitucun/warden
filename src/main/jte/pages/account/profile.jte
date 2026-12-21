@@ -1,4 +1,5 @@
 @import java.util.List
+@import com.yigitucun.warden.oauth2.application.UserConsentSummary
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.session.domain.UserSession
 @import com.yigitucun.warden.user.domain.User
@@ -15,6 +16,7 @@
 @param String providerLabel = "Database"
 @param String currentLanguage = "en"
 @param List<UserSession> activeSessions = List.of()
+@param List<UserConsentSummary> connectedApps = List.of()
 @param String sessionQuery = ""
 @param String currentSessionId = ""
 @param String csrfHeaderName
@@ -29,6 +31,7 @@
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 @param String sessionsStatusMessage = null
+@param String connectedAppsStatusMessage = null
 
 !{String fullName = ((user.firstName() != null ? user.firstName() : "") + " " + (user.lastName() != null ? user.lastName() : "")).trim();}
 !{String displayName = !fullName.isEmpty() ? fullName : user.username();}
@@ -62,6 +65,11 @@
                        aria-current="${"sessions".equals(profileTab) ? "page" : null}"
                        class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"sessions".equals(profileTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
                         ${localizer.localize("account.tabs.sessions")}
+                    </a>
+                    <a href="/realms/${realmName}/account?tab=apps"
+                       aria-current="${"apps".equals(profileTab) ? "page" : null}"
+                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"apps".equals(profileTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                        ${localizer.localize("account.tabs.connectedApps")}
                     </a>
                 </div>
             </nav>
@@ -257,6 +265,15 @@
                         </form>
                     </section>
                 </div>
+            @elseif("apps".equals(profileTab))
+                @template.pages.account.connectedAppsSection(
+                    localizer = localizer,
+                    realmName = realmName,
+                    csrfParameterName = csrfParameterName,
+                    csrfToken = csrfToken,
+                    connectedApps = connectedApps,
+                    connectedAppsStatusMessage = connectedAppsStatusMessage
+                )
             @else
                 <div class="w-full space-y-4">
                     <form method="get"

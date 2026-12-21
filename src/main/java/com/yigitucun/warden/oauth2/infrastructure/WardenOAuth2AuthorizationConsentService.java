@@ -2,11 +2,14 @@ package com.yigitucun.warden.oauth2.infrastructure;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.oauth2.application.UserConsentSummary;
 import com.yigitucun.warden.realm.application.RealmContext;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataRetrievalFailureException;
@@ -43,6 +46,16 @@ public class WardenOAuth2AuthorizationConsentService implements OAuth2Authorizat
 			DELETE FROM oauth2_authorization_consents
 			WHERE realm_id = ? AND registered_client_id = ? AND principal_name = ?
 			""";
+
+	private static final String LIST_BY_REALM_AND_PRINCIPAL_SQL = """
+			SELECT c.registered_client_id, cl.client_id, cl.client_name, c.authorities
+			FROM oauth2_authorization_consents c
+			JOIN oauth2_clients cl ON cl.realm_id = c.realm_id AND cl.id = c.registered_client_id
+			WHERE c.realm_id = ? AND c.principal_name = ?
+			ORDER BY cl.client_name ASC, cl.client_id ASC
+			""";
+
+	private static final String AUTHORITY_SCOPE_PREFIX = "SCOPE_";
 
 	private final JdbcTemplate jdbcTemplate;
 	private final RowMapper<OAuth2AuthorizationConsent> rowMapper;
@@ -106,6 +119,50 @@ public class WardenOAuth2AuthorizationConsentService implements OAuth2Authorizat
 				principalName
 		);
 		return results.isEmpty() ? null : results.getFirst();
+	}
+
+	@Transactional(readOnly = true)
+	public List<UserConsentSummary> findConsentsByRealmAndPrincipal(UUID realmId, String principalName) {
+		Assert.notNull(realmId, "realmId cannot be null");
+		Assert.hasText(principalName, "principalName cannot be empty");
+		return this.jdbcTemplate.query(
+				LIST_BY_REALM_AND_PRINCIPAL_SQL,
+				(rs, rowNum) -> {
+					UUID registeredClientId = rs.getObject("registered_client_id", UUID.class);
+					String clientId = rs.getString("client_id");
+					String clientName = rs.getString("client_name");
+					List<String> scopes = parseScopesFromAuthorities(rs.getString("authorities"));
+					return new UserConsentSummary(registeredClientId, clientId, clientName, scopes);
+				},
+				realmId,
+				principalName
+		);
+	}
+
+	@Transactional
+	public boolean revokeConsent(UUID realmId, UUID registeredClientId, String principalName) {
+		Assert.notNull(realmId, "realmId cannot be null");
+		Assert.notNull(registeredClientId, "registeredClientId cannot be null");
+		Assert.hasText(principalName, "principalName cannot be empty");
+		int deleted = this.jdbcTemplate.update(DELETE_SQL, realmId, registeredClientId, principalName);
+		return deleted > 0;
+	}
+
+	private static List<String> parseScopesFromAuthorities(@Nullable String authorities) {
+		if (authorities == null || authorities.isBlank()) {
+			return List.of();
+		}
+		List<String> scopes = new ArrayList<>();
+		for (String authority : StringUtils.commaDelimitedListToSet(authorities)) {
+			if (authority.startsWith(AUTHORITY_SCOPE_PREFIX)) {
+				String scope = authority.substring(AUTHORITY_SCOPE_PREFIX.length());
+				if (!scope.isBlank()) {
+					scopes.add(scope);
+				}
+			}
+		}
+		Collections.sort(scopes);
+		return scopes;
 	}
 
 	private static @Nullable UUID parseUuid(String value) {
