@@ -1,5 +1,7 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
+import java.io.IOException;
+import java.net.URI;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,6 +19,11 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,6 +52,7 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration(proxyBeanMethods = false)
 public class AuthorizationServerConfiguration {
@@ -97,6 +105,9 @@ public class AuthorizationServerConfiguration {
 		);
 
 		http.oauth2AuthorizationServer(authorizationServer -> {
+			authorizationServer.authorizationEndpoint(authorizationEndpoint -> authorizationEndpoint
+					.consentPage("/oauth2/consent")
+			);
 			authorizationServer.oidc(oidc -> oidc
 					.providerConfigurationEndpoint(providerConfiguration -> providerConfiguration
 							.providerConfigurationCustomizer(builder -> {
@@ -135,6 +146,7 @@ public class AuthorizationServerConfiguration {
 		});
 
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
+		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated());
 		http.oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()));
 		http.exceptionHandling(exceptions -> exceptions
@@ -318,6 +330,67 @@ public class AuthorizationServerConfiguration {
 		MediaTypeRequestMatcher requestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
 		requestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
 		return requestMatcher;
+	}
+
+	private static final class RealmConsentRedirectFilter extends OncePerRequestFilter {
+
+		private static final String CONSENT_PATH = "/oauth2/consent";
+
+		@Override
+		protected void doFilterInternal(
+				HttpServletRequest request,
+				HttpServletResponse response,
+				FilterChain filterChain
+		) throws ServletException, IOException {
+			Realm realm = RealmContext.currentOptional().orElse(null);
+			String path = request.getRequestURI().substring(request.getContextPath().length());
+			if (realm == null || !path.endsWith("/oauth2/authorize")) {
+				filterChain.doFilter(request, response);
+				return;
+			}
+			String expectedConsentPath = request.getContextPath() + CONSENT_PATH;
+			String realmConsentPath = request.getContextPath() + "/realms/" + realm.name() + CONSENT_PATH;
+			HttpServletResponseWrapper wrapper = new HttpServletResponseWrapper(response) {
+				@Override
+				public void sendRedirect(String location) throws IOException {
+					super.sendRedirect(rewriteConsentRedirect(location, request, expectedConsentPath, realmConsentPath));
+				}
+			};
+			filterChain.doFilter(request, wrapper);
+		}
+
+		private static String rewriteConsentRedirect(
+				String location,
+				HttpServletRequest request,
+				String expectedConsentPath,
+				String realmConsentPath
+		) {
+			if (location == null || location.isBlank()) {
+				return location;
+			}
+			try {
+				URI uri = URI.create(location);
+				if (uri.getHost() != null && !uri.getHost().equalsIgnoreCase(request.getServerName())) {
+					return location;
+				}
+				if (!expectedConsentPath.equals(uri.getRawPath())) {
+					return location;
+				}
+				StringBuilder rewritten = new StringBuilder();
+				if (uri.getScheme() != null && uri.getRawAuthority() != null) {
+					rewritten.append(uri.getScheme()).append("://").append(uri.getRawAuthority());
+				}
+				rewritten.append(realmConsentPath);
+				if (uri.getRawQuery() != null) {
+					rewritten.append('?').append(uri.getRawQuery());
+				}
+				return rewritten.toString();
+			}
+			catch (IllegalArgumentException ex) {
+				return location;
+			}
+		}
+
 	}
 
 }
