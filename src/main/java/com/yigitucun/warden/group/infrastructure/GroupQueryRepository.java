@@ -27,12 +27,12 @@ public class GroupQueryRepository {
 					SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at,
 					       (SELECT COUNT(*)
 					        FROM user_groups ug
-					        INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = g.realm_id
-					        WHERE ug.group_id = g.id) AS member_count,
+					        INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+					        WHERE ug.realm_id = g.realm_id AND ug.group_id = g.id) AS member_count,
 					       (SELECT COUNT(*)
 					        FROM group_roles gr
-					        INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = g.realm_id
-					        WHERE gr.group_id = g.id) AS role_count
+					        INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+					        WHERE gr.realm_id = g.realm_id AND gr.group_id = g.id) AS role_count
 					FROM groups g
 					WHERE g.realm_id = :realmId
 					  AND (LOWER(g.name) LIKE :pattern ESCAPE '\\'
@@ -48,12 +48,12 @@ public class GroupQueryRepository {
 				SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at,
 				       (SELECT COUNT(*)
 				        FROM user_groups ug
-				        INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = g.realm_id
-				        WHERE ug.group_id = g.id) AS member_count,
+				        INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+				        WHERE ug.realm_id = g.realm_id AND ug.group_id = g.id) AS member_count,
 				       (SELECT COUNT(*)
 				        FROM group_roles gr
-				        INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = g.realm_id
-				        WHERE gr.group_id = g.id) AS role_count
+				        INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+				        WHERE gr.realm_id = g.realm_id AND gr.group_id = g.id) AS role_count
 				FROM groups g
 				WHERE g.realm_id = :realmId
 				ORDER BY g.name ASC
@@ -63,22 +63,24 @@ public class GroupQueryRepository {
 				.list();
 	}
 
-	public void addMember(UUID groupId, UUID userId) {
+	public void addMember(UUID realmId, UUID groupId, UUID userId) {
 		this.jdbcClient.sql("""
-				INSERT INTO user_groups (user_id, group_id)
-				VALUES (:userId, :groupId)
+				INSERT INTO user_groups (realm_id, user_id, group_id)
+				VALUES (:realmId, :userId, :groupId)
 				ON CONFLICT (user_id, group_id) DO NOTHING
 				""")
+				.param("realmId", realmId)
 				.param("userId", userId)
 				.param("groupId", groupId)
 				.update();
 	}
 
-	public void removeMember(UUID groupId, UUID userId) {
+	public void removeMember(UUID realmId, UUID groupId, UUID userId) {
 		this.jdbcClient.sql("""
 				DELETE FROM user_groups
-				WHERE group_id = :groupId AND user_id = :userId
+				WHERE realm_id = :realmId AND group_id = :groupId AND user_id = :userId
 				""")
+				.param("realmId", realmId)
 				.param("groupId", groupId)
 				.param("userId", userId)
 				.update();
@@ -114,22 +116,24 @@ public class GroupQueryRepository {
 				.list();
 	}
 
-	public void addRole(UUID groupId, UUID roleId) {
+	public void addRole(UUID realmId, UUID groupId, UUID roleId) {
 		this.jdbcClient.sql("""
-				INSERT INTO group_roles (group_id, role_id)
-				VALUES (:groupId, :roleId)
+				INSERT INTO group_roles (realm_id, group_id, role_id)
+				VALUES (:realmId, :groupId, :roleId)
 				ON CONFLICT (group_id, role_id) DO NOTHING
 				""")
+				.param("realmId", realmId)
 				.param("groupId", groupId)
 				.param("roleId", roleId)
 				.update();
 	}
 
-	public void removeRole(UUID groupId, UUID roleId) {
+	public void removeRole(UUID realmId, UUID groupId, UUID roleId) {
 		this.jdbcClient.sql("""
 				DELETE FROM group_roles
-				WHERE group_id = :groupId AND role_id = :roleId
+				WHERE realm_id = :realmId AND group_id = :groupId AND role_id = :roleId
 				""")
+				.param("realmId", realmId)
 				.param("groupId", groupId)
 				.param("roleId", roleId)
 				.update();

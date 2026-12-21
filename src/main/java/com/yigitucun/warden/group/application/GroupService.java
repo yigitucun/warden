@@ -161,7 +161,7 @@ public class GroupService {
 		requireId(userId, "User ID");
 		Group group = getById(realmId, groupId);
 		User user = this.userService.getById(realmId, userId);
-		this.groupQueryRepository.addMember(group.id(), user.id());
+		this.groupQueryRepository.addMember(realmId, group.id(), user.id());
 	}
 
 	@Transactional
@@ -171,7 +171,7 @@ public class GroupService {
 		requireId(userId, "User ID");
 		Group group = getById(realmId, groupId);
 		User user = this.userService.getById(realmId, userId);
-		this.groupQueryRepository.removeMember(group.id(), user.id());
+		this.groupQueryRepository.removeMember(realmId, group.id(), user.id());
 	}
 
 	public List<User> findMembers(UUID realmId, UUID groupId) {
@@ -208,7 +208,7 @@ public class GroupService {
 		requireId(roleId, "Role ID");
 		Group group = getById(realmId, groupId);
 		Role role = this.roleService.getById(realmId, roleId);
-		this.groupQueryRepository.addRole(group.id(), role.id());
+		this.groupQueryRepository.addRole(realmId, group.id(), role.id());
 	}
 
 	@Transactional
@@ -218,7 +218,7 @@ public class GroupService {
 		requireId(roleId, "Role ID");
 		Group group = getById(realmId, groupId);
 		Role role = this.roleService.getById(realmId, roleId);
-		this.groupQueryRepository.removeRole(group.id(), role.id());
+		this.groupQueryRepository.removeRole(realmId, group.id(), role.id());
 	}
 
 	public List<Role> findRoles(UUID realmId, UUID groupId) {

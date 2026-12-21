@@ -7,6 +7,7 @@
 @param String pageTitle
 @param Content content
 @param boolean includeCharts = false
+@param boolean includeBrandingPreview = false
 
 @template.layout.main(
     title = localizer.text("admin.pageTitle", pageTitle),
@@ -20,6 +21,9 @@
         <script src="/js/admin.js" defer></script>
         @if(includeCharts)
             <script src="/js/activity-metrics.min.js" defer></script>
+        @endif
+        @if(includeBrandingPreview)
+            <script src="/js/branding-preview.js" defer></script>
         @endif
     `,
     content = @`

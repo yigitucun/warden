@@ -1,0 +1,351 @@
+package com.yigitucun.warden.branding.application;
+
+import java.net.URI;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.branding.domain.RealmBranding;
+import com.yigitucun.warden.branding.infrastructure.RealmBrandingRepository;
+import com.yigitucun.warden.realm.application.RealmService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional(readOnly = true)
+public class RealmBrandingService {
+
+	private static final long CACHE_MAX_SIZE = 500;
+	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final Pattern MAILTO_ADDRESS_PATTERN = Pattern.compile("^[^\\s@?]+@[^\\s@?]+\\.[^\\s@?]+$");
+
+	private final RealmBrandingRepository repository;
+	private final RealmService realmService;
+	private final Clock clock;
+	private final Cache<UUID, RealmBranding> brandingByRealmIdCache = Caffeine.newBuilder()
+			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+
+	@Autowired
+	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService) {
+		this(repository, realmService, Clock.systemUTC());
+	}
+
+	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService, Clock clock) {
+		this.repository = repository;
+		this.realmService = realmService;
+		this.clock = clock;
+	}
+
+	public RealmBranding getOrDefaults(UUID realmId) {
+		requireRealmId(realmId);
+		RealmBranding cached = this.brandingByRealmIdCache.getIfPresent(realmId);
+		if (cached != null) {
+			return cached;
+		}
+		RealmBranding resolved = this.repository.findByRealmId(realmId)
+				.orElseGet(() -> RealmBranding.defaults(realmId));
+		this.brandingByRealmIdCache.put(realmId, resolved);
+		return resolved;
+	}
+
+	public Optional<RealmBranding> findByRealmId(UUID realmId) {
+		RealmBranding branding = getOrDefaults(realmId);
+		return branding.updatedAt() != null ? Optional.of(branding) : Optional.empty();
+	}
+
+	@Transactional
+	public RealmBranding save(UUID realmId, RealmBrandingUpdate update) {
+		requireRealmId(realmId);
+		if (update == null) {
+			throw new IllegalArgumentException("Branding update must not be null");
+		}
+		this.realmService.getById(realmId);
+
+		String displayName = validatePlainText(update.displayName(), RealmBranding.MAX_DISPLAY_NAME_LENGTH, "Display name");
+		String logoUrl = validateAssetUrl(update.logoUrl(), "Logo URL");
+		String logoDarkUrl = validateAssetUrl(update.logoDarkUrl(), "Dark mode logo URL");
+		String faviconUrl = validateAssetUrl(update.faviconUrl(), "Favicon URL");
+		String primaryColorLight = validateHexColor(update.primaryColorLight(), "Light primary color");
+		String primaryColorDark = validateHexColor(update.primaryColorDark(), "Dark primary color");
+		String pageBgLight = validateHexColor(update.pageBgLight(), "Light page background color");
+		String pageBgDark = validateHexColor(update.pageBgDark(), "Dark page background color");
+		String cardBgLight = validateHexColor(update.cardBgLight(), "Light card background color");
+		String cardBgDark = validateHexColor(update.cardBgDark(), "Dark card background color");
+		String borderRadius = validateBorderRadius(update.borderRadius());
+		String supportUrl = validateSupportUrl(update.supportUrl());
+		String privacyUrl = validateHttpsUrl(update.privacyUrl(), "Privacy URL");
+		String termsUrl = validateHttpsUrl(update.termsUrl(), "Terms URL");
+		String footerText = validatePlainText(update.footerText(), RealmBranding.MAX_FOOTER_TEXT_LENGTH, "Footer text");
+
+		RealmBranding toSave = new RealmBranding(
+				realmId,
+				displayName,
+				logoUrl,
+				logoDarkUrl,
+				faviconUrl,
+				primaryColorLight,
+				primaryColorDark,
+				pageBgLight,
+				pageBgDark,
+				cardBgLight,
+				cardBgDark,
+				borderRadius,
+				supportUrl,
+				privacyUrl,
+				termsUrl,
+				footerText,
+				now()
+		);
+		RealmBranding saved = this.repository.save(toSave);
+		evict(realmId);
+		return saved;
+	}
+
+	@Transactional
+	public void reset(UUID realmId) {
+		requireRealmId(realmId);
+		this.realmService.getById(realmId);
+		this.repository.deleteByRealmId(realmId);
+		evict(realmId);
+	}
+
+	public String renderCss(RealmBranding branding) {
+		if (branding == null || !branding.hasCssOverrides()) {
+			return "";
+		}
+
+		StringBuilder rootProps = new StringBuilder();
+		String radiusCss = branding.borderRadiusCssValue();
+		if (radiusCss != null) {
+			rootProps.append("  --radius: ").append(radiusCss).append(";\n");
+		}
+
+		StringBuilder lightProps = new StringBuilder();
+		if (isValidHexColor(branding.primaryColorLight())) {
+			String primary = branding.primaryColorLight().toLowerCase(Locale.ROOT);
+			lightProps.append("  --primary: ").append(primary).append(";\n");
+			lightProps.append("  --primary-foreground: ")
+					.append(RealmBranding.computePrimaryForeground(primary))
+					.append(";\n");
+		}
+		if (isValidHexColor(branding.pageBgLight())) {
+			lightProps.append("  --background: ")
+					.append(branding.pageBgLight().toLowerCase(Locale.ROOT))
+					.append(";\n");
+		}
+		if (isValidHexColor(branding.cardBgLight())) {
+			lightProps.append("  --card: ")
+					.append(branding.cardBgLight().toLowerCase(Locale.ROOT))
+					.append(";\n");
+		}
+
+		StringBuilder darkProps = new StringBuilder();
+		if (isValidHexColor(branding.primaryColorDark())) {
+			String primary = branding.primaryColorDark().toLowerCase(Locale.ROOT);
+			darkProps.append("  --primary: ").append(primary).append(";\n");
+			darkProps.append("  --primary-foreground: ")
+					.append(RealmBranding.computePrimaryForeground(primary))
+					.append(";\n");
+		}
+		if (isValidHexColor(branding.pageBgDark())) {
+			darkProps.append("  --background: ")
+					.append(branding.pageBgDark().toLowerCase(Locale.ROOT))
+					.append(";\n");
+		}
+		if (isValidHexColor(branding.cardBgDark())) {
+			darkProps.append("  --card: ")
+					.append(branding.cardBgDark().toLowerCase(Locale.ROOT))
+					.append(";\n");
+		}
+
+		StringBuilder css = new StringBuilder();
+		if (!rootProps.isEmpty()) {
+			css.append(":root {\n").append(rootProps).append("}\n");
+		}
+		if (!lightProps.isEmpty()) {
+			if (!css.isEmpty()) {
+				css.append('\n');
+			}
+			css.append(":root:not(.dark) {\n").append(lightProps).append("}\n");
+		}
+		if (!darkProps.isEmpty()) {
+			if (!css.isEmpty()) {
+				css.append('\n');
+			}
+			css.append(".dark {\n").append(darkProps).append("}\n");
+		}
+		return css.toString();
+	}
+
+	public void clearCache() {
+		this.brandingByRealmIdCache.invalidateAll();
+	}
+
+	private void evict(UUID realmId) {
+		this.brandingByRealmIdCache.invalidate(realmId);
+	}
+
+	private Instant now() {
+		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	private static void requireRealmId(UUID realmId) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+	}
+
+	private static String validatePlainText(String value, int maxLength, String fieldName) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		if (containsControlChars(normalized)) {
+			throw new IllegalArgumentException(fieldName + " must not contain control characters");
+		}
+		if (normalized.length() > maxLength) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + maxLength + " characters");
+		}
+		return normalized;
+	}
+
+	private static String validateHexColor(String value, String fieldName) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		if (!isValidHexColor(normalized)) {
+			throw new IllegalArgumentException(fieldName + " must be a valid 6-digit hex color (#RRGGBB)");
+		}
+		return normalized.toLowerCase(Locale.ROOT);
+	}
+
+	private static boolean isValidHexColor(String value) {
+		return value != null && RealmBranding.HEX_COLOR_PATTERN.matcher(value).matches();
+	}
+
+	private static String validateBorderRadius(String value) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		String lower = normalized.toLowerCase(Locale.ROOT);
+		if (!RealmBranding.ALLOWED_BORDER_RADII.contains(lower)) {
+			throw new IllegalArgumentException("Border radius must be one of: sharp, sm, md, lg, xl");
+		}
+		return lower;
+	}
+
+	private static String validateAssetUrl(String value, String fieldName) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		rejectUnsafeUrlCharacters(normalized, fieldName);
+		if (normalized.startsWith("/")) {
+			if (normalized.startsWith("//")) {
+				throw new IllegalArgumentException(fieldName + " must not be a protocol-relative URL");
+			}
+			parseStrictUri(normalized, fieldName);
+			return normalized;
+		}
+		return validateHttpsUri(normalized, fieldName);
+	}
+
+	private static String validateHttpsUrl(String value, String fieldName) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		rejectUnsafeUrlCharacters(normalized, fieldName);
+		return validateHttpsUri(normalized, fieldName);
+	}
+
+	private static String validateSupportUrl(String value) {
+		String normalized = trimToNull(value);
+		if (normalized == null) {
+			return null;
+		}
+		rejectUnsafeUrlCharacters(normalized, "Support URL");
+		URI uri = parseStrictUri(normalized, "Support URL");
+		String scheme = uri.getScheme();
+		if (scheme != null && scheme.equalsIgnoreCase("mailto")) {
+			String ssp = uri.getSchemeSpecificPart();
+			if (ssp == null || ssp.isBlank()) {
+				throw new IllegalArgumentException("Support URL must contain a valid mailto email address");
+			}
+			int queryIdx = ssp.indexOf('?');
+			String address = queryIdx >= 0 ? ssp.substring(0, queryIdx) : ssp;
+			if (!MAILTO_ADDRESS_PATTERN.matcher(address).matches()) {
+				throw new IllegalArgumentException("Support URL must contain a valid mailto email address");
+			}
+			return normalized;
+		}
+		return validateHttpsUri(normalized, "Support URL");
+	}
+
+	private static String validateHttpsUri(String normalized, String fieldName) {
+		URI uri = parseStrictUri(normalized, fieldName);
+		String scheme = uri.getScheme();
+		if (scheme == null || !scheme.equalsIgnoreCase("https")) {
+			throw new IllegalArgumentException(fieldName + " must use https://");
+		}
+		if (uri.getHost() == null || uri.getHost().isBlank()) {
+			throw new IllegalArgumentException(fieldName + " must include a valid host");
+		}
+		if (uri.getUserInfo() != null) {
+			throw new IllegalArgumentException(fieldName + " must not contain user info");
+		}
+		return normalized;
+	}
+
+	private static URI parseStrictUri(String value, String fieldName) {
+		try {
+			return URI.create(value);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException(fieldName + " is not a valid URL");
+		}
+	}
+
+	private static void rejectUnsafeUrlCharacters(String value, String fieldName) {
+		if (value.length() > RealmBranding.MAX_URL_LENGTH) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + RealmBranding.MAX_URL_LENGTH + " characters");
+		}
+		for (int i = 0; i < value.length(); i++) {
+			char ch = value.charAt(i);
+			if (ch < 0x20 || ch == 0x7F || Character.isWhitespace(ch) || ch == '\\') {
+				throw new IllegalArgumentException(fieldName + " contains invalid characters");
+			}
+		}
+	}
+
+	private static boolean containsControlChars(String value) {
+		for (int i = 0; i < value.length(); i++) {
+			char ch = value.charAt(i);
+			if (ch < 0x20 || ch == 0x7F) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static String trimToNull(String value) {
+		if (value == null) {
+			return null;
+		}
+		String trimmed = value.trim();
+		return trimmed.isEmpty() ? null : trimmed;
+	}
+
+}

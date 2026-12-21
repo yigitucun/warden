@@ -1,10 +1,12 @@
 @import java.util.List
+@import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.idp.domain.IdentityProvider
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
 @param String realmName
 @param String realmDisplayName
+@param RealmBranding realmBranding = null
 @param String csrfParameterName
 @param String csrfToken
 @param boolean hasError = false
@@ -16,15 +18,13 @@
 @param boolean passwordResetEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
 
-@template.layout.main(title = localizer.text("login.pageTitle", realmDisplayName), content = @`
-<main class="min-h-screen bg-muted/40 flex flex-col items-center justify-center px-4 py-12">
-    <div class="w-full max-w-sm space-y-6">
-        <div class="flex items-center justify-center gap-2 text-foreground">
-            @template.tag.icon(name = "logo", className = "size-5 shrink-0")
-            <span class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
-        </div>
-
-        <div class="bg-card border rounded-xl p-6 space-y-6">
+@template.layout.auth(
+    localizer = localizer,
+    title = localizer.text("login.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    realmName = realmName,
+    branding = realmBranding,
+    content = @`
+        <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">${realmDisplayName}</h1>
@@ -139,6 +139,5 @@
                 </div>
             @endif
         </div>
-    </div>
-</main>
-`)
+    `
+)

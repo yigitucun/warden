@@ -1,5 +1,11 @@
 package com.yigitucun.warden.web;
 
+import java.util.Optional;
+
+import com.yigitucun.warden.branding.application.RealmBrandingService;
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -18,11 +24,21 @@ import tools.jackson.databind.node.ObjectNode;
 @RequestMapping("${server.error.path:${error.path:/error}}")
 public class WardenErrorController implements ErrorController {
 
+	private static final String REALMS_PREFIX = "/realms/";
+
 	private final WardenLocalizer localizer;
+	private final RealmService realmService;
+	private final RealmBrandingService realmBrandingService;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
-	public WardenErrorController(WardenLocalizer localizer) {
+	public WardenErrorController(
+			WardenLocalizer localizer,
+			RealmService realmService,
+			RealmBrandingService realmBrandingService
+	) {
 		this.localizer = localizer;
+		this.realmService = realmService;
+		this.realmBrandingService = realmBrandingService;
 	}
 
 	@RequestMapping(produces = MediaType.TEXT_HTML_VALUE)
@@ -41,6 +57,15 @@ public class WardenErrorController implements ErrorController {
 		model.addAttribute("statusCode", status.value());
 		model.addAttribute("errorTitle", this.localizer.text(keyPrefix + ".title"));
 		model.addAttribute("errorDescription", this.localizer.text(descriptionKey));
+
+		Optional<Realm> realm = resolveErrorRealm(request);
+		if (realm.isPresent()) {
+			model.addAttribute("realmName", realm.get().name());
+			model.addAttribute("realmBranding", this.realmBrandingService.getOrDefaults(realm.get().id()));
+		}
+		else {
+			model.addAttribute("realmName", null);
+		}
 		return "pages/error";
 	}
 
@@ -54,6 +79,31 @@ public class WardenErrorController implements ErrorController {
 		return ResponseEntity.status(status)
 				.contentType(MediaType.APPLICATION_JSON)
 				.body(this.jsonMapper.writeValueAsString(body));
+	}
+
+	private Optional<Realm> resolveErrorRealm(HttpServletRequest request) {
+		Optional<Realm> current = RealmContext.currentOptional();
+		if (current.isPresent()) {
+			return current;
+		}
+		Object uriAttr = request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+		if (!(uriAttr instanceof String errorUri) || errorUri.isBlank()) {
+			return Optional.empty();
+		}
+		String contextPath = request.getContextPath();
+		String path = contextPath != null && !contextPath.isEmpty() && errorUri.startsWith(contextPath)
+				? errorUri.substring(contextPath.length())
+				: errorUri;
+		if (!path.startsWith(REALMS_PREFIX)) {
+			return Optional.empty();
+		}
+		String remainder = path.substring(REALMS_PREFIX.length());
+		int slashIndex = remainder.indexOf('/');
+		String slug = slashIndex >= 0 ? remainder.substring(0, slashIndex) : remainder;
+		if (slug.isBlank()) {
+			return Optional.empty();
+		}
+		return this.realmService.findByName(slug).filter(Realm::enabled);
 	}
 
 	private static HttpStatus resolveStatus(HttpServletRequest request) {

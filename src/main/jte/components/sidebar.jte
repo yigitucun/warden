@@ -123,6 +123,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/branding"
+                           aria-current="${"branding".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "palette")
+                            <span>${localizer.localize("admin.nav.branding")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/sessions"
                            aria-current="${"sessions".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "monitor")
