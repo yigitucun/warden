@@ -15,6 +15,8 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
 import com.yigitucun.warden.forwardauth.infrastructure.RealmForwardAuthRepository;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -29,6 +31,7 @@ public class RealmForwardAuthService {
 
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final String CACHE_NAME = "realm-forward-auth";
 	private static final int MAX_HOST_LENGTH = 253;
 	private static final int MAX_ALLOWED_HOSTS = 200;
 	private static final int MAX_RETURN_URL_LENGTH = 2048;
@@ -41,20 +44,42 @@ public class RealmForwardAuthService {
 	private final RealmForwardAuthRepository repository;
 	private final RealmService realmService;
 	private final Clock clock;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<UUID, RealmForwardAuth> cacheByRealmId = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
 
 	@Autowired
+	public RealmForwardAuthService(
+			RealmForwardAuthRepository repository,
+			RealmService realmService,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService);
+	}
+
 	public RealmForwardAuthService(RealmForwardAuthRepository repository, RealmService realmService) {
-		this(repository, realmService, Clock.systemUTC());
+		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop());
 	}
 
 	public RealmForwardAuthService(RealmForwardAuthRepository repository, RealmService realmService, Clock clock) {
+		this(repository, realmService, clock, CacheInvalidationService.noop());
+	}
+
+	public RealmForwardAuthService(
+			RealmForwardAuthRepository repository,
+			RealmService realmService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.clock = clock;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	public RealmForwardAuth getOrDefaults(UUID realmId) {
@@ -234,6 +259,19 @@ public class RealmForwardAuthService {
 
 	private void evict(UUID realmId) {
 		this.cacheByRealmId.invalidate(realmId);
+		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		try {
+			this.cacheByRealmId.invalidate(UUID.fromString(key));
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private Instant now() {

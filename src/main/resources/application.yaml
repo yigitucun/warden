@@ -61,6 +61,9 @@ warden:
   bootstrap:
     admin-username: ${WARDEN_BOOTSTRAP_ADMIN_USERNAME:admin}
     admin-password: ${WARDEN_BOOTSTRAP_ADMIN_PASSWORD:}
+  cache:
+    pg-notify:
+      enabled: ${WARDEN_CACHE_PG_NOTIFY_ENABLED:true}
   rate-limit:
     enabled: ${WARDEN_RATE_LIMIT_ENABLED:true}
     max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}

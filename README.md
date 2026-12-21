@@ -23,7 +23,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 ## Why Warden?
 
 - **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~360 MMS` startup) and a low memory footprint (`~125 MB` RSS) compared to traditional JVM IAM stacks.
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, JWKS signing keys, OAuth2 clients, IdPs) is cached in-process with Caffeine and invalidated immediately on write; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC.
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC.
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS 4, and Basecoat CSS — zero SPA bundle, strict `script-src 'self'` CSP, and full offline asset delivery.
 
 ## Quickstart (Docker Compose)
@@ -91,6 +91,7 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
+| `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
 | `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.2.0` | Container image override in `compose.yaml`. |
 
 ## Reverse Proxy

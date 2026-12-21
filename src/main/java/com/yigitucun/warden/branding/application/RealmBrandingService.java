@@ -14,6 +14,8 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.branding.infrastructure.RealmBrandingRepository;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -25,25 +27,48 @@ public class RealmBrandingService {
 
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
+	private static final String CACHE_NAME = "realm-branding";
 	private static final Pattern MAILTO_ADDRESS_PATTERN = Pattern.compile("^[^\\s@?]+@[^\\s@?]+\\.[^\\s@?]+$");
 
 	private final RealmBrandingRepository repository;
 	private final RealmService realmService;
 	private final Clock clock;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Cache<UUID, RealmBranding> brandingByRealmIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
 
 	@Autowired
+	public RealmBrandingService(
+			RealmBrandingRepository repository,
+			RealmService realmService,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService);
+	}
+
 	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService) {
-		this(repository, realmService, Clock.systemUTC());
+		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop());
 	}
 
 	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService, Clock clock) {
+		this(repository, realmService, clock, CacheInvalidationService.noop());
+	}
+
+	public RealmBrandingService(
+			RealmBrandingRepository repository,
+			RealmService realmService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.clock = clock;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	public RealmBranding getOrDefaults(UUID realmId) {
@@ -193,6 +218,19 @@ public class RealmBrandingService {
 
 	private void evict(UUID realmId) {
 		this.brandingByRealmIdCache.invalidate(realmId);
+		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+	}
+
+	private void handleRemoteInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearCache();
+			return;
+		}
+		try {
+			this.brandingByRealmIdCache.invalidate(UUID.fromString(key));
+		}
+		catch (IllegalArgumentException ignored) {
+		}
 	}
 
 	private Instant now() {
