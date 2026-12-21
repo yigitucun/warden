@@ -64,6 +64,11 @@ warden:
   cache:
     pg-notify:
       enabled: ${WARDEN_CACHE_PG_NOTIFY_ENABLED:true}
+  webhooks:
+    enabled: ${WARDEN_WEBHOOKS_ENABLED:true}
+    allow-insecure-targets: ${WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS:false}
+    max-attempts: ${WARDEN_WEBHOOKS_MAX_ATTEMPTS:5}
+    poll-interval-ms: ${WARDEN_WEBHOOKS_POLL_INTERVAL_MS:2000}
   import:
     locations: ${WARDEN_IMPORT_LOCATIONS:}
     mode: ${WARDEN_IMPORT_MODE:skip-existing}

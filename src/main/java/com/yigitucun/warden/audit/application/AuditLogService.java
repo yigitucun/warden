@@ -15,6 +15,7 @@ import com.yigitucun.warden.audit.infrastructure.AuditLogRepository;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,16 +31,31 @@ public class AuditLogService {
 
 	private final AuditLogRepository auditLogRepository;
 	private final AuditLogQueryRepository queryRepository;
+	private final ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
-	public AuditLogService(AuditLogRepository auditLogRepository, AuditLogQueryRepository queryRepository) {
-		this(auditLogRepository, queryRepository, Clock.systemUTC());
+	public AuditLogService(
+			AuditLogRepository auditLogRepository,
+			AuditLogQueryRepository queryRepository,
+			ApplicationEventPublisher eventPublisher
+	) {
+		this(auditLogRepository, queryRepository, eventPublisher, Clock.systemUTC());
 	}
 
 	AuditLogService(AuditLogRepository auditLogRepository, AuditLogQueryRepository queryRepository, Clock clock) {
+		this(auditLogRepository, queryRepository, null, clock);
+	}
+
+	AuditLogService(
+			AuditLogRepository auditLogRepository,
+			AuditLogQueryRepository queryRepository,
+			ApplicationEventPublisher eventPublisher,
+			Clock clock
+	) {
 		this.auditLogRepository = auditLogRepository;
 		this.queryRepository = queryRepository;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -58,7 +74,7 @@ public class AuditLogService {
 		if (action == null) {
 			throw new IllegalArgumentException("Audit action must not be null");
 		}
-		return this.auditLogRepository.save(AuditLog.create(
+		AuditLog saved = this.auditLogRepository.save(AuditLog.create(
 				realmId,
 				actorUserId,
 				trimToNull(actorUsername, 128),
@@ -70,6 +86,10 @@ public class AuditLogService {
 				trimToNull(details, MAX_DETAILS_LENGTH),
 				now()
 		));
+		if (this.eventPublisher != null) {
+			this.eventPublisher.publishEvent(new AuditLogRecordedEvent(saved));
+		}
+		return saved;
 	}
 
 	@Transactional

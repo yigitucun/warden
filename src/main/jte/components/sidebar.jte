@@ -150,6 +150,13 @@
                             <span>${localizer.localize("admin.nav.auditLogs")}</span>
                         </a>
                     </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/webhooks"
+                           aria-current="${"webhooks".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "webhook")
+                            <span>${localizer.localize("admin.nav.webhooks")}</span>
+                        </a>
+                    </li>
                 </ul>
             </div>
         </section>

@@ -94,6 +94,8 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_OPENAPI_ENABLED` | No | `false` | Enables OpenAPI 3 specification at `/v3/api-docs` (scoped to `/api/v1/**`). |
 | `WARDEN_SWAGGER_UI_ENABLED` | No | `false` | Enables Swagger UI at `/swagger-ui/index.html` (requires `WARDEN_OPENAPI_ENABLED=true`). |
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
+| `WARDEN_WEBHOOKS_ENABLED` | No | `true` | Enables outbound HMAC-SHA256 signed webhooks and the PostgreSQL outbox delivery worker (`warden.webhooks.enabled`). |
+| `WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS` | No | `false` | Allows `http://` and loopback (`127.0.0.0/8`, `::1`) webhook target URLs for local dev/testing only. Never enable in production. |
 | `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.2.0` | Container image override in `compose.yaml`. |
 
 ## Reverse Proxy
