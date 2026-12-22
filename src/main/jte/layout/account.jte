@@ -33,33 +33,15 @@
                         </a>
                         <span class="badge font-mono truncate" data-variant="secondary">${realmName}</span>
                     </div>
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        @if(canAccessAdminConsole)
-                            <a href="/admin?realm=${realmName}"
-                               hx-boost="false"
-                               class="btn shrink-0 whitespace-nowrap"
-                               data-variant="ghost">
-                                @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
-                                <span>${localizer.localize("account.header.adminConsole")}</span>
-                            </a>
-                        @endif
-                        <button type="button"
-                                class="btn shrink-0"
-                                data-variant="ghost"
-                                data-size="icon-sm"
-                                data-theme-toggle="true"
-                                aria-label="${localizer.text("admin.header.toggleTheme")}"
-                                title="${localizer.text("admin.header.toggleTheme")}">
-                            @template.tag.icon(name = "sun", className = "size-4 shrink-0 hidden dark:block")
-                            @template.tag.icon(name = "moon", className = "size-4 shrink-0 block dark:hidden")
-                            <span class="sr-only">${localizer.localize("admin.header.toggleTheme")}</span>
-                        </button>
-                        <span class="text-sm font-medium text-foreground truncate max-w-[10rem] sm:max-w-[16rem]">${user.username()}</span>
-                        <form method="post" action="/realms/${realmName}/logout" hx-boost="false" class="shrink-0">
-                            <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                            <button type="submit" class="btn whitespace-nowrap" data-variant="outline">${localizer.localize("admin.header.signOut")}</button>
-                        </form>
-                    </div>
+                    @if(canAccessAdminConsole)
+                        <a href="/admin?realm=${realmName}"
+                           hx-boost="false"
+                           class="btn shrink-0 whitespace-nowrap"
+                           data-variant="ghost">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("account.header.adminConsole")}</span>
+                        </a>
+                    @endif
                 </div>
             </header>
 

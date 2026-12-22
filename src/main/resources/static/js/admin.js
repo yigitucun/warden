@@ -23,6 +23,31 @@ document.addEventListener('click', function (e) {
         wardenCopy(copyBtn);
         return;
     }
+    const proxyTab = e.target?.closest?.('[data-proxy-tab]');
+    if (proxyTab) {
+        const container = proxyTab.closest('[data-proxy-tabs]');
+        if (container) {
+            const target = proxyTab.dataset.proxyTab;
+            container.querySelectorAll('[data-proxy-tab]').forEach(btn => {
+                const active = btn.dataset.proxyTab === target;
+                btn.dataset.active = active ? 'true' : 'false';
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            let activeCode = '';
+            container.querySelectorAll('[data-proxy-panel]').forEach(panel => {
+                const active = panel.dataset.proxyPanel === target;
+                panel.classList.toggle('hidden', !active);
+                if (active) {
+                    activeCode = panel.querySelector('code')?.textContent || panel.textContent || '';
+                }
+            });
+            const proxyCopyBtn = container.querySelector('[data-proxy-copy]');
+            if (proxyCopyBtn && activeCode) {
+                proxyCopyBtn.dataset.copyValue = activeCode;
+            }
+        }
+        return;
+    }
     const toggleBtn = e.target?.closest?.('[data-sidebar-toggle]');
     if (toggleBtn) {
         document.getElementById('sidebar')?.toggle?.();

@@ -23,7 +23,7 @@
     layout = layout,
     pageTitle = realm.displayName() != null ? realm.displayName() : realm.name(),
     content = @`
-        <div class="max-w-4xl space-y-6">
+        <div class="max-w-4xl mx-auto space-y-6">
             <div class="space-y-2">
                 <a href="/admin/realms" class="btn -ms-2.5" data-variant="ghost">
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")

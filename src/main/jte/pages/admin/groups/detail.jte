@@ -31,7 +31,7 @@
     layout = layout,
     pageTitle = group.name(),
     content = @`
-        <div class="max-w-4xl space-y-6">
+        <div class="max-w-4xl mx-auto space-y-6">
             <div class="space-y-2">
                 <a href="/admin/realms/${realm.name()}/groups" class="btn -ms-2.5" data-variant="ghost">
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")

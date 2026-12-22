@@ -7,6 +7,28 @@
         lg: '0.75rem',
         xl: '1rem'
     };
+    const SCREEN_PATH_MAP = {
+        login: '/login',
+        consent: '/oauth2/consent',
+        device: '/oauth2/device_verification'
+    };
+    const COLOR_INPUT_IDS = [
+        'branding-primary-light',
+        'branding-primary-dark',
+        'branding-page-bg-light',
+        'branding-page-bg-dark',
+        'branding-card-bg-light',
+        'branding-card-bg-dark'
+    ];
+    const ASSET_URL_INPUT_IDS = [
+        'branding-logo-url',
+        'branding-logo-dark-url',
+        'branding-favicon-url'
+    ];
+    const HTTPS_URL_INPUT_IDS = [
+        'branding-privacy-url',
+        'branding-terms-url'
+    ];
 
     const DARK_LUMINANCE = relativeLuminance('#0a0a0a');
 
@@ -46,6 +68,21 @@
         return /^https:\/\/[^/\s]+/i.test(trimmed);
     }
 
+    function isSafeHttpsUrl(url) {
+        if (!url) return false;
+        const trimmed = url.trim();
+        if (!trimmed || /[\x00-\x1f\x7f\s\\]/.test(trimmed)) return false;
+        return /^https:\/\/[^/\s]+/i.test(trimmed);
+    }
+
+    function isSafeSupportUrl(url) {
+        if (!url) return false;
+        const trimmed = url.trim();
+        if (!trimmed || /[\x00-\x1f\x7f\s\\]/.test(trimmed)) return false;
+        if (/^mailto:[^\s@?]+@[^\s@?]+\.[^\s@?]+(\?.*)?$/i.test(trimmed)) return true;
+        return isSafeHttpsUrl(trimmed);
+    }
+
     function validHex(value) {
         if (!value) return null;
         const trimmed = value.trim();
@@ -58,7 +95,8 @@
         if (!root._brandingState) {
             root._brandingState = {
                 theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-                screen: 'login'
+                screen: 'login',
+                editorTab: 'identity'
             };
         }
         return root._brandingState;
@@ -67,6 +105,64 @@
     function fieldValue(id) {
         const el = document.getElementById(id);
         return el ? el.value.trim() : '';
+    }
+
+    function selectedRadius() {
+        const checked = document.querySelector('#realm-branding-form input[name="borderRadius"]:checked');
+        return checked ? checked.value.trim().toLowerCase() : '';
+    }
+
+    function setEditorTab(tabName) {
+        const form = document.getElementById('realm-branding-form');
+        const state = getState();
+        if (!form) return;
+        const target = tabName || 'identity';
+        if (state) state.editorTab = target;
+
+        form.querySelectorAll('[data-branding-tab]').forEach(btn => {
+            const active = btn.dataset.brandingTab === target;
+            btn.dataset.active = active ? 'true' : 'false';
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        form.querySelectorAll('[data-branding-tab-panel]').forEach(panel => {
+            panel.classList.toggle('hidden', panel.dataset.brandingTabPanel !== target);
+        });
+    }
+
+    function detectInvalidTab() {
+        const form = document.getElementById('realm-branding-form');
+        if (!form || !form.querySelector('[data-branding-error="true"]')) return null;
+
+        for (const id of ASSET_URL_INPUT_IDS) {
+            const val = fieldValue(id);
+            if (val && !isSafePreviewAssetUrl(val)) return 'identity';
+        }
+        const supportVal = fieldValue('branding-support-url');
+        if (supportVal && !isSafeSupportUrl(supportVal)) return 'identity';
+        for (const id of HTTPS_URL_INPUT_IDS) {
+            const val = fieldValue(id);
+            if (val && !isSafeHttpsUrl(val)) return 'identity';
+        }
+        for (const id of COLOR_INPUT_IDS) {
+            const val = fieldValue(id);
+            if (val && !validHex(val)) return 'colors';
+        }
+
+        const errorText = (form.querySelector('[data-branding-error-message]')?.textContent || '').toLowerCase();
+        if (errorText.includes('color') || errorText.includes('hex')) return 'colors';
+        if (errorText.includes('radius')) return 'radius';
+        return 'identity';
+    }
+
+    function syncColorSwatchStates() {
+        const form = document.getElementById('realm-branding-form');
+        if (!form) return;
+        COLOR_INPUT_IDS.forEach(id => {
+            const input = document.getElementById(id);
+            const wrap = form.querySelector(`[data-color-swatch-for="${id}"]`);
+            if (!input || !wrap) return;
+            wrap.dataset.empty = input.value.trim() === '' ? 'true' : 'false';
+        });
     }
 
     function updatePreview() {
@@ -78,19 +174,20 @@
         if (!surface) return;
 
         const isDark = state.theme === 'dark';
-        surface.classList.toggle('dark', isDark);
+        // Isolate preview strictly via data-preview-theme attribute (never rely on html.dark)
+        surface.setAttribute('data-preview-theme', isDark ? 'dark' : 'light');
 
-        // Update theme buttons
-        root.querySelectorAll('[data-preview-theme]').forEach(btn => {
-            const active = btn.dataset.previewTheme === state.theme;
-            btn.dataset.variant = active ? 'secondary' : 'ghost';
+        // Update Light / Dark theme toggle buttons
+        root.querySelectorAll('[data-preview-theme-btn]').forEach(btn => {
+            const active = btn.dataset.previewThemeBtn === state.theme;
+            btn.dataset.active = active ? 'true' : 'false';
             btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
 
-        // Update screen tabs and panels
+        // Update screen tabs, panels, subtitles, and address bar
         root.querySelectorAll('[data-preview-screen]').forEach(btn => {
             const active = btn.dataset.previewScreen === state.screen;
-            btn.dataset.variant = active ? 'secondary' : 'ghost';
+            btn.dataset.active = active ? 'true' : 'false';
             btn.setAttribute('aria-selected', active ? 'true' : 'false');
         });
         root.querySelectorAll('[data-preview-panel]').forEach(panel => {
@@ -101,15 +198,23 @@
             if (sub) sub.classList.toggle('hidden', state.screen !== name);
         });
 
-        // Brand display name
-        const displayName = fieldValue('branding-display-name');
-        const fallbackAppName = root.dataset.defaultAppName || 'Warden';
-        const brandNameEl = root.querySelector('[data-preview-brand-name]');
-        if (brandNameEl) {
-            brandNameEl.textContent = displayName || fallbackAppName;
+        const realmName = root.dataset.realmName || 'master';
+        const addressEl = root.querySelector('[data-preview-address]');
+        if (addressEl) {
+            const suffix = SCREEN_PATH_MAP[state.screen] || SCREEN_PATH_MAP.login;
+            addressEl.textContent = `/realms/${realmName}${suffix}`;
         }
 
-        // Logo (light/dark aware with safe URL check)
+        // Brand display name & browser tab title
+        const displayName = fieldValue('branding-display-name');
+        const fallbackAppName = root.dataset.defaultAppName || 'Warden';
+        const resolvedBrandName = displayName || fallbackAppName;
+        const brandNameEl = root.querySelector('[data-preview-brand-name]');
+        if (brandNameEl) brandNameEl.textContent = resolvedBrandName;
+        const tabTitleEl = root.querySelector('[data-preview-tab-title]');
+        if (tabTitleEl) tabTitleEl.textContent = resolvedBrandName;
+
+        // Logo (light/dark aware; dark mode falls back to light logo)
         const lightLogo = fieldValue('branding-logo-url');
         const darkLogo = fieldValue('branding-logo-dark-url');
         const chosenLogo = isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo);
@@ -120,7 +225,7 @@
                 if (logoImg.getAttribute('src') !== chosenLogo) {
                     logoImg.setAttribute('src', chosenLogo);
                 }
-                logoImg.setAttribute('alt', displayName || fallbackAppName);
+                logoImg.setAttribute('alt', resolvedBrandName);
                 logoImg.classList.remove('hidden');
                 defaultLogo.classList.add('hidden');
             } else {
@@ -130,11 +235,32 @@
             }
         }
 
+        // Browser tab favicon (falls back to logo, then default icon)
+        const faviconUrl = fieldValue('branding-favicon-url');
+        const chosenFavicon = isSafePreviewAssetUrl(faviconUrl)
+            ? faviconUrl
+            : (isSafePreviewAssetUrl(chosenLogo) ? chosenLogo : '');
+        const faviconImg = root.querySelector('[data-preview-favicon]');
+        const defaultFavicon = root.querySelector('[data-preview-default-favicon]');
+        if (faviconImg && defaultFavicon) {
+            if (chosenFavicon) {
+                if (faviconImg.getAttribute('src') !== chosenFavicon) {
+                    faviconImg.setAttribute('src', chosenFavicon);
+                }
+                faviconImg.classList.remove('hidden');
+                defaultFavicon.classList.add('hidden');
+            } else {
+                faviconImg.removeAttribute('src');
+                faviconImg.classList.add('hidden');
+                defaultFavicon.classList.remove('hidden');
+            }
+        }
+
         // CSS variables scoped strictly to the preview surface
         const primary = isDark ? validHex(fieldValue('branding-primary-dark')) : validHex(fieldValue('branding-primary-light'));
         const pageBg = isDark ? validHex(fieldValue('branding-page-bg-dark')) : validHex(fieldValue('branding-page-bg-light'));
         const cardBg = isDark ? validHex(fieldValue('branding-card-bg-dark')) : validHex(fieldValue('branding-card-bg-light'));
-        const radiusKey = fieldValue('branding-border-radius').toLowerCase();
+        const radiusKey = selectedRadius();
         const radiusCss = RADIUS_MAP[radiusKey] || null;
 
         setOrRemoveVar(surface, '--primary', primary);
@@ -143,12 +269,15 @@
         setOrRemoveVar(surface, '--card', cardBg);
         setOrRemoveVar(surface, '--radius', radiusCss);
 
-        // Footer text and links
+        // Footer text (escaped via textContent) and Support · Privacy · Terms links
         const footerText = fieldValue('branding-footer-text');
         const supportUrl = fieldValue('branding-support-url');
         const privacyUrl = fieldValue('branding-privacy-url');
         const termsUrl = fieldValue('branding-terms-url');
-        const hasLinks = Boolean(supportUrl || privacyUrl || termsUrl);
+        const hasSupport = Boolean(supportUrl);
+        const hasPrivacy = Boolean(privacyUrl);
+        const hasTerms = Boolean(termsUrl);
+        const hasLinks = hasSupport || hasPrivacy || hasTerms;
         const hasFooter = Boolean(footerText || hasLinks);
 
         const footerEl = root.querySelector('[data-preview-footer]');
@@ -160,9 +289,11 @@
             footerTextEl.classList.toggle('hidden', !footerText);
         }
         if (footerLinksEl) footerLinksEl.classList.toggle('hidden', !hasLinks);
-        toggleEl(root.querySelector('[data-preview-link-support]'), Boolean(supportUrl));
-        toggleEl(root.querySelector('[data-preview-link-privacy]'), Boolean(privacyUrl));
-        toggleEl(root.querySelector('[data-preview-link-terms]'), Boolean(termsUrl));
+        toggleEl(root.querySelector('[data-preview-link-support]'), hasSupport);
+        toggleEl(root.querySelector('[data-preview-sep-1]'), hasSupport && (hasPrivacy || hasTerms));
+        toggleEl(root.querySelector('[data-preview-link-privacy]'), hasPrivacy);
+        toggleEl(root.querySelector('[data-preview-sep-2]'), hasPrivacy && hasTerms);
+        toggleEl(root.querySelector('[data-preview-link-terms]'), hasTerms);
     }
 
     function setOrRemoveVar(el, name, value) {
@@ -189,12 +320,20 @@
                     defaultLogo.classList.remove('hidden');
                 });
             }
+            const faviconImg = root.querySelector('[data-preview-favicon]');
+            const defaultFavicon = root.querySelector('[data-preview-default-favicon]');
+            if (faviconImg && defaultFavicon) {
+                faviconImg.addEventListener('error', function () {
+                    faviconImg.classList.add('hidden');
+                    defaultFavicon.classList.remove('hidden');
+                });
+            }
             root.addEventListener('click', function (e) {
-                const themeBtn = e.target?.closest?.('[data-preview-theme]');
+                const themeBtn = e.target?.closest?.('[data-preview-theme-btn]');
                 if (themeBtn) {
                     const state = getState();
                     if (state) {
-                        state.theme = themeBtn.dataset.previewTheme;
+                        state.theme = themeBtn.dataset.previewThemeBtn;
                         updatePreview();
                     }
                     return;
@@ -223,10 +362,19 @@
                     const picker = form.querySelector(`[data-color-picker-for="${target.id}"]`);
                     if (picker) picker.value = target.value.toLowerCase();
                 }
+                syncColorSwatchStates();
                 updatePreview();
             });
-            form.addEventListener('change', updatePreview);
+            form.addEventListener('change', function () {
+                syncColorSwatchStates();
+                updatePreview();
+            });
             form.addEventListener('click', function (e) {
+                const tabBtn = e.target?.closest?.('[data-branding-tab]');
+                if (tabBtn) {
+                    setEditorTab(tabBtn.dataset.brandingTab);
+                    return;
+                }
                 const clearBtn = e.target?.closest?.('[data-color-clear]');
                 if (!clearBtn) return;
                 const inputId = clearBtn.dataset.colorClear;
@@ -236,6 +384,7 @@
                 if (picker && clearBtn.dataset.defaultPicker) {
                     picker.value = clearBtn.dataset.defaultPicker;
                 }
+                syncColorSwatchStates();
                 updatePreview();
             });
         }
@@ -243,6 +392,16 @@
 
     function init() {
         bindEvents();
+        const state = getState();
+        const invalidTab = detectInvalidTab();
+        if (invalidTab) {
+            setEditorTab(invalidTab);
+        } else if (state && state.editorTab) {
+            setEditorTab(state.editorTab);
+        } else {
+            setEditorTab('identity');
+        }
+        syncColorSwatchStates();
         updatePreview();
     }
 
