@@ -14,9 +14,9 @@
                 <span class="text-xs font-normal text-muted-foreground">${localizer.localize("admin.title")}</span>
             </a>
         </header>
-        <div class="shrink-0 border-b p-3">
-            <form id="active-realm-form" method="get" action="/admin" class="space-y-1.5">
-                <label for="active-realm-select-trigger" class="text-xs font-medium text-muted-foreground">
+        <div class="shrink-0 border-b px-3 py-2.5">
+            <form id="active-realm-form" method="get" action="/admin" class="space-y-1">
+                <label for="active-realm-select-trigger" class="text-[11px] font-medium text-muted-foreground">
                     ${localizer.localize("admin.realmSelector.label")}
                 </label>
                 <div id="active-realm-select" class="select w-full" data-realm-selector data-keep-mobile-sidebar-open>
@@ -50,7 +50,7 @@
                 </div>
             </form>
         </div>
-        <section>
+        <section class="sidebar-compact">
             <div role="group" aria-labelledby="admin-nav-management">
                 <h3 id="admin-nav-management">${localizer.localize("admin.nav.section.management")}</h3>
                 <ul>
@@ -70,8 +70,8 @@
                     </li>
                 </ul>
             </div>
-            <div role="group" aria-labelledby="admin-nav-realm">
-                <h3 id="admin-nav-realm">${localizer.localize("admin.nav.section.realm")}</h3>
+            <div role="group" aria-labelledby="admin-nav-identity">
+                <h3 id="admin-nav-identity">${localizer.localize("admin.nav.section.identity")}</h3>
                 <ul>
                     <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/users"
@@ -108,6 +108,11 @@
                             <span>${localizer.localize("admin.nav.identityProviders")}</span>
                         </a>
                     </li>
+                </ul>
+            </div>
+            <div role="group" aria-labelledby="admin-nav-configuration">
+                <h3 id="admin-nav-configuration">${localizer.localize("admin.nav.section.configuration")}</h3>
+                <ul>
                     <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/keys"
                            aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
@@ -137,6 +142,18 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/webhooks"
+                           aria-current="${"webhooks".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "webhook")
+                            <span>${localizer.localize("admin.nav.webhooks")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            <div role="group" aria-labelledby="admin-nav-monitoring">
+                <h3 id="admin-nav-monitoring">${localizer.localize("admin.nav.section.monitoring")}</h3>
+                <ul>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/sessions"
                            aria-current="${"sessions".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "monitor")
@@ -148,13 +165,6 @@
                            aria-current="${"audit-logs".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "activity")
                             <span>${localizer.localize("admin.nav.auditLogs")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/webhooks"
-                           aria-current="${"webhooks".equals(layout.activeNav()) ? "page" : null}">
-                            @template.tag.icon(name = "webhook")
-                            <span>${localizer.localize("admin.nav.webhooks")}</span>
                         </a>
                     </li>
                 </ul>

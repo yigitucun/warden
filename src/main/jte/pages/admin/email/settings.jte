@@ -18,7 +18,7 @@
     layout = layout,
     pageTitle = localizer.text("admin.email.title"),
     content = @`
-        <div class="max-w-4xl space-y-6">
+        <div class="max-w-4xl mx-auto space-y-6">
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.email.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("admin.email.description", realm.name())}</p>
