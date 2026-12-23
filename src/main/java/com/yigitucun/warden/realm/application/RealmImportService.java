@@ -411,6 +411,9 @@ public class RealmImportService {
 		}
 		if (cfg.securityPolicy() != null) {
 			RealmConfigDocument.SecurityPolicyConfig sp = cfg.securityPolicy();
+			boolean passkeysEnabled = sp.passkeysEnabled() != null
+					? sp.passkeysEnabled()
+					: current.passkeysEnabled();
 			current = this.realmService.updateSecurityPolicy(
 					current.id(),
 					sp.passwordMinLength(),
@@ -421,7 +424,8 @@ public class RealmImportService {
 					sp.bruteForceEnabled(),
 					sp.maxLoginFailures(),
 					sp.lockoutDurationSeconds(),
-					sp.mfaRequired()
+					sp.mfaRequired(),
+					passkeysEnabled
 			);
 		}
 		if (cfg.selfService() != null) {

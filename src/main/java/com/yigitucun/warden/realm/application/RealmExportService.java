@@ -118,7 +118,8 @@ public class RealmExportService {
 				realm.bruteForceEnabled(),
 				realm.maxLoginFailures(),
 				realm.lockoutDurationSeconds(),
-				realm.mfaRequired()
+				realm.mfaRequired(),
+				realm.passkeysEnabled()
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(

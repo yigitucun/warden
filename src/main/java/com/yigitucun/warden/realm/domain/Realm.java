@@ -25,6 +25,7 @@ public record Realm(
 		boolean emailVerificationRequired,
 		boolean passwordResetEnabled,
 		boolean mfaRequired,
+		boolean passkeysEnabled,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -48,9 +49,53 @@ public record Realm(
 	public static final boolean DEFAULT_EMAIL_VERIFICATION_REQUIRED = false;
 	public static final boolean DEFAULT_PASSWORD_RESET_ENABLED = true;
 	public static final boolean DEFAULT_MFA_REQUIRED = false;
+	public static final boolean DEFAULT_PASSKEYS_ENABLED = true;
 
 	@PersistenceCreator
 	public Realm {
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				DEFAULT_PASSKEYS_ENABLED,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -78,6 +123,7 @@ public record Realm(
 				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
 				DEFAULT_PASSWORD_RESET_ENABLED,
 				DEFAULT_MFA_REQUIRED,
+				DEFAULT_PASSKEYS_ENABLED,
 				createdAt,
 				updatedAt
 		);
@@ -116,6 +162,7 @@ public record Realm(
 				DEFAULT_EMAIL_VERIFICATION_REQUIRED,
 				DEFAULT_PASSWORD_RESET_ENABLED,
 				DEFAULT_MFA_REQUIRED,
+				DEFAULT_PASSKEYS_ENABLED,
 				createdAt,
 				updatedAt
 		);
@@ -147,6 +194,7 @@ public record Realm(
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
 				this.mfaRequired,
+				this.passkeysEnabled,
 				this.createdAt,
 				now
 		);
@@ -170,6 +218,7 @@ public record Realm(
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
 				this.mfaRequired,
+				this.passkeysEnabled,
 				this.createdAt,
 				now
 		);
@@ -185,6 +234,34 @@ public record Realm(
 			int maxLoginFailures,
 			int lockoutDurationSeconds,
 			boolean mfaRequired,
+			Instant now
+	) {
+		return withSecurityPolicy(
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				mfaRequired,
+				this.passkeysEnabled,
+				now
+		);
+	}
+
+	public Realm withSecurityPolicy(
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
 			Instant now
 	) {
 		return new Realm(
@@ -204,6 +281,31 @@ public record Realm(
 				this.emailVerificationRequired,
 				this.passwordResetEnabled,
 				mfaRequired,
+				passkeysEnabled,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withPasskeysEnabled(boolean passkeysEnabled, Instant now) {
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				passkeysEnabled,
 				this.createdAt,
 				now
 		);
@@ -232,6 +334,7 @@ public record Realm(
 				emailVerificationRequired,
 				passwordResetEnabled,
 				this.mfaRequired,
+				this.passkeysEnabled,
 				this.createdAt,
 				now
 		);
