@@ -8,11 +8,9 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.List;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
-import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
@@ -20,28 +18,16 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
-import com.yigitucun.warden.session.application.UserSessionService;
-import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.security.application.LoginCompletionResult;
+import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.user.domain.User;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
-import org.springframework.security.web.context.DelegatingSecurityContextRepository;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -58,39 +44,24 @@ public class BrokerLoginController {
 	private final IdentityProviderService identityProviderService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final ExternalOAuthClient externalOAuthClient;
-	private final UserService userService;
-	private final GroupService groupService;
-	private final TotpMfaService totpMfaService;
-	private final UserSessionService userSessionService;
+	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
-	private final SecurityContextRepository securityContextRepository = new DelegatingSecurityContextRepository(
-			new RequestAttributeSecurityContextRepository(),
-			new HttpSessionSecurityContextRepository()
-	);
-	private final SavedRequestAwareAuthenticationSuccessHandler successHandler =
-			new SavedRequestAwareAuthenticationSuccessHandler();
 
 	@Autowired
 	public BrokerLoginController(
 			IdentityProviderService identityProviderService,
 			FederatedIdentityService federatedIdentityService,
 			ExternalOAuthClient externalOAuthClient,
-			UserService userService,
-			GroupService groupService,
-			TotpMfaService totpMfaService,
-			UserSessionService userSessionService,
+			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService
 	) {
 		this(
 				identityProviderService,
 				federatedIdentityService,
 				externalOAuthClient,
-				userService,
-				groupService,
-				totpMfaService,
-				userSessionService,
+				loginCompletionService,
 				auditLogService,
 				new SecureRandom(),
 				Clock.systemUTC()
@@ -101,10 +72,7 @@ public class BrokerLoginController {
 			IdentityProviderService identityProviderService,
 			FederatedIdentityService federatedIdentityService,
 			ExternalOAuthClient externalOAuthClient,
-			UserService userService,
-			GroupService groupService,
-			TotpMfaService totpMfaService,
-			UserSessionService userSessionService,
+			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			SecureRandom secureRandom,
 			Clock clock
@@ -112,10 +80,7 @@ public class BrokerLoginController {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
-		this.userService = userService;
-		this.groupService = groupService;
-		this.totpMfaService = totpMfaService;
-		this.userSessionService = userSessionService;
+		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
@@ -180,7 +145,7 @@ public class BrokerLoginController {
 			@RequestParam(name = "error", required = false) String error,
 			HttpServletRequest request,
 			HttpServletResponse response
-	) throws IOException, ServletException {
+	) throws IOException {
 		Realm realm = RealmContext.current();
 		HttpSession existingSession = request.getSession(false);
 		BrokerAuthorizationRequest pendingRequest = consumePendingRequest(existingSession);
@@ -248,63 +213,12 @@ public class BrokerLoginController {
 			return;
 		}
 
-		if (this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
-			SecurityContextHolder.clearContext();
-			this.securityContextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
-			request.getSession(true);
-			request.changeSessionId();
-			request.getSession(true).setAttribute(
-					PendingMfaAuthentication.SESSION_ATTRIBUTE,
-					PendingMfaAuthentication.create(realm.id(), realm.name(), user.id(), user.username(), now)
-			);
-			this.auditLogService.record(
-					realm.id(),
-					user.id(),
-					user.username(),
-					AuditAction.FEDERATED_LOGIN_SUCCESS,
-					"IDENTITY_PROVIDER",
-					provider.id().toString(),
-					request.getRemoteAddr(),
-					request.getHeader("User-Agent"),
-					"provider=" + provider.alias() + ", mfaPending=true"
-			);
-			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa");
-			return;
-		}
+		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
+				realm, user, false, true, request, response);
 
-		request.getSession(true);
-		String newSessionId = request.changeSessionId();
-		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
-
-		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
-		WardenUserDetails userDetails = new WardenUserDetails(
-				realm.id(),
-				user.id(),
-				user.username(),
-				null,
-				true,
-				true,
-				roles
-		);
-		UsernamePasswordAuthenticationToken authToken = UsernamePasswordAuthenticationToken.authenticated(
-				userDetails,
-				null,
-				userDetails.getAuthorities()
-		);
-
-		SecurityContext context = SecurityContextHolder.createEmptyContext();
-		context.setAuthentication(authToken);
-		SecurityContextHolder.setContext(context);
-		this.securityContextRepository.saveContext(context, request, response);
-
-		this.userSessionService.recordSession(
-				realm.id(),
-				user.id(),
-				newSessionId,
-				request.getRemoteAddr(),
-				request.getHeader("User-Agent")
-		);
-
+		String details = result.isMfaPending()
+				? "provider=" + provider.alias() + ", mfaPending=true"
+				: "provider=" + provider.alias();
 		this.auditLogService.record(
 				realm.id(),
 				user.id(),
@@ -314,15 +228,10 @@ public class BrokerLoginController {
 				provider.id().toString(),
 				request.getRemoteAddr(),
 				request.getHeader("User-Agent"),
-				"provider=" + provider.alias()
+				details
 		);
 
-		if (realm.mfaRequired()) {
-			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired");
-			return;
-		}
-
-		this.successHandler.onAuthenticationSuccess(request, response, authToken);
+		response.sendRedirect(result.targetUrl());
 	}
 
 	private String generateRandomToken() {

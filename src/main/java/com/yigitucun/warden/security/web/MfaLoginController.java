@@ -3,34 +3,23 @@ package com.yigitucun.warden.security.web;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
-import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.MfaChallengeOutcome;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.LoginCompletionResult;
+import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
-import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
-import org.springframework.security.web.context.DelegatingSecurityContextRepository;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -43,39 +32,30 @@ public class MfaLoginController {
 
 	private final TotpMfaService totpMfaService;
 	private final UserService userService;
-	private final GroupService groupService;
-	private final UserSessionService userSessionService;
+	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
 	private final Clock clock;
-	private final SecurityContextRepository securityContextRepository = new DelegatingSecurityContextRepository(
-			new RequestAttributeSecurityContextRepository(),
-			new HttpSessionSecurityContextRepository()
-	);
-	private final SavedRequestAwareAuthenticationSuccessHandler successHandler = new SavedRequestAwareAuthenticationSuccessHandler();
 
 	@Autowired
 	public MfaLoginController(
 			TotpMfaService totpMfaService,
 			UserService userService,
-			GroupService groupService,
-			UserSessionService userSessionService,
+			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService
 	) {
-		this(totpMfaService, userService, groupService, userSessionService, auditLogService, Clock.systemUTC());
+		this(totpMfaService, userService, loginCompletionService, auditLogService, Clock.systemUTC());
 	}
 
 	MfaLoginController(
 			TotpMfaService totpMfaService,
 			UserService userService,
-			GroupService groupService,
-			UserSessionService userSessionService,
+			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			Clock clock
 	) {
 		this.totpMfaService = totpMfaService;
 		this.userService = userService;
-		this.groupService = groupService;
-		this.userSessionService = userSessionService;
+		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
 		this.clock = clock;
 	}
@@ -112,7 +92,7 @@ public class MfaLoginController {
 			@RequestParam(name = "code", defaultValue = "") String code,
 			HttpServletRequest request,
 			HttpServletResponse response
-	) throws IOException, ServletException {
+	) throws IOException {
 		Realm realm = RealmContext.current();
 		HttpSession session = request.getSession(false);
 		PendingMfaAuthentication pending = getPendingForRealm(session, realm);
@@ -186,37 +166,8 @@ public class MfaLoginController {
 		}
 
 		session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
-		String newSessionId = request.changeSessionId();
-		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
-
-		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
-		WardenUserDetails userDetails = new WardenUserDetails(
-				realm.id(),
-				user.id(),
-				user.username(),
-				null,
-				true,
-				true,
-				roles
-		);
-		UsernamePasswordAuthenticationToken authToken = UsernamePasswordAuthenticationToken.authenticated(
-				userDetails,
-				null,
-				userDetails.getAuthorities()
-		);
-
-		SecurityContext context = SecurityContextHolder.createEmptyContext();
-		context.setAuthentication(authToken);
-		SecurityContextHolder.setContext(context);
-		this.securityContextRepository.saveContext(context, request, response);
-
-		this.userSessionService.recordSession(
-				realm.id(),
-				user.id(),
-				newSessionId,
-				request.getRemoteAddr(),
-				request.getHeader("User-Agent")
-		);
+		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
+				realm, user, true, false, request, response);
 
 		AuditAction mfaAction = outcome == MfaChallengeOutcome.RECOVERY_CODE_SUCCESS
 				? AuditAction.MFA_RECOVERY_CODE_USED
@@ -244,7 +195,7 @@ public class MfaLoginController {
 				null
 		);
 
-		this.successHandler.onAuthenticationSuccess(request, response, authToken);
+		response.sendRedirect(result.targetUrl());
 	}
 
 	private static PendingMfaAuthentication getPendingForRealm(HttpSession session, Realm realm) {
