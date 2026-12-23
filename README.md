@@ -53,7 +53,7 @@ docker compose up -d
 - **Realm Branding & Live Preview:** Per-realm logo, colors, display customization, themed auth layout, and live preview in the Admin Console.
 - **Forward Auth Outpost:** Multi-realm `/realms/{realm}/outpost/auth` endpoint for reverse proxies (Traefik, Nginx, Caddy) with per-realm Admin Console settings.
 - **Outbound Webhooks:** HMAC-SHA256 signed event delivery backed by a PostgreSQL transactional outbox, SSRF target validation, delivery history, and Alert Dialog delete confirmation.
-- **Admin REST API & OpenAPI / Swagger UI:** JWT-authenticated `/api/v1/**` management endpoints with optional OpenAPI 3 (`/v3/api-docs`) and Swagger UI (`/swagger-ui/index.html`).
+- **Admin REST API & OpenAPI / Swagger UI:** JWT-authenticated `/api/v1/**` management endpoints (realms, users, clients, roles, groups, IdPs, branding, forward auth, SMTP, sessions, audit logs, export/import, webhooks, and JWK signing keys) with optional OpenAPI 3 (`/v3/api-docs`) and Swagger UI (`/swagger-ui/index.html`).
 - **Realm Export / Import & Startup Seeding:** JSON and YAML realm configuration export, import with merge/skip strategies, and automated startup seeding.
 - **IP Rate Limiting:** Caffeine-backed, proxy-safe (`getRemoteAddr()`) rate limiting for auth and OAuth2 token/introspect/revoke endpoints with `Retry-After`, CSP-safe `429` responses, and flood-protected `RATE_LIMIT_EXCEEDED` audit logging (AOT compatible).
 - **User Groups & Role Inheritance:** Flat, realm-isolated groups with effective role inheritance (direct + group-inherited union) and Admin UI views showing direct vs. inherited role badges.
@@ -77,6 +77,8 @@ docker compose up -d
 | `/realms/{realm}/account` | User Account Portal (profile, MFA, theme, language, sessions) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
 | `/realms/{realm}/.well-known/jwks.json` | Realm-specific JSON Web Key Set (JWKS) |
+| `/api/v1/realms/{realm}/webhooks` | Admin REST API for realm webhooks, secret rotation, test pings, and delivery history/retry |
+| `/api/v1/realms/{realm}/keys` | Admin REST API for realm signing key metadata, rotation, and revocation |
 | `/actuator/health` | Liveness and readiness health probes |
 
 ## Environment Variables
@@ -97,10 +99,16 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). Must satisfy the realm password policy (at least 8 characters by default) or startup exits cleanly with a policy violation. |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
-| `WARDEN_METRICS_PROMETHEUS_ACCESS` | No | `none` | Controls `/actuator/prometheus` scrape endpoint (`none` to disable, `read-only` to enable; keep restricted to internal networks). |
+| `WARDEN_METRICS_PROMETHEUS_ACCESS` | No | `none` | Controls `/actuator/prometheus` (`none` to disable, `read-only` to enable). **Warning:** `read-only` exposes `/actuator/prometheus` unauthenticated on the main HTTP port — block it from external access at your reverse proxy. |
 | `WARDEN_LOG_FORMAT` | No | — | Structured console logging format (`ecs`, `logstash`, or `gelf`; leave empty for default human-readable logs). |
 | `WARDEN_SHUTDOWN_TIMEOUT` | No | `30s` | Graceful shutdown drain timeout for active requests and background workers. |
-| `WARDEN_RETENTION_ENABLED` | No | `true` | Enables multi-node-safe automatic PostgreSQL retention cleanup for `audit_logs`, terminal `webhook_deliveries`, expired `oauth2_authorizations`, `user_action_tokens`, and stale `user_sessions` (configure via `WARDEN_RETENTION_*`). |
+| `WARDEN_RETENTION_ENABLED` | No | `true` | Enables multi-node-safe automatic PostgreSQL retention cleanup (uses `pg_try_advisory_xact_lock`). |
+| `WARDEN_RETENTION_INTERVAL` | No | `6h` | Interval between automatic retention cleanup sweeps (`WARDEN_RETENTION_INITIAL_DELAY` defaults to `5m`, `WARDEN_RETENTION_BATCH_SIZE` to `1000`). |
+| `WARDEN_RETENTION_AUDIT_LOG_MAX_AGE` | No | `90d` | Retention window for `audit_logs` (set to `0s` to disable). |
+| `WARDEN_RETENTION_WEBHOOK_DELIVERY_MAX_AGE` | No | `30d` | Retention window for terminal (`SUCCEEDED`/`DEAD`) `webhook_deliveries` (`0s` disables). |
+| `WARDEN_RETENTION_OAUTH2_AUTHORIZATION_GRACE_PERIOD` | No | `7d` | Grace period after expiration before purging `oauth2_authorizations` (`0s` disables). |
+| `WARDEN_RETENTION_ACTION_TOKEN_GRACE_PERIOD` | No | `7d` | Grace period after expiration/use before purging `user_action_tokens` (`0s` disables). |
+| `WARDEN_RETENTION_USER_SESSION_MAX_AGE` | No | `30d` | Retention window for revoked or inactive `user_sessions` (`0s` disables). |
 | `WARDEN_OPENAPI_ENABLED` | No | `false` | Enables OpenAPI 3 specification at `/v3/api-docs` (scoped to `/api/v1/**`). |
 | `WARDEN_SWAGGER_UI_ENABLED` | No | `false` | Enables Swagger UI at `/swagger-ui/index.html` (requires `WARDEN_OPENAPI_ENABLED=true`). |
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
