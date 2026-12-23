@@ -16,6 +16,8 @@ import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -87,6 +89,9 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 	private RealmSmtpService realmSmtpService;
 
 	@Autowired
+	private IdentityProviderService identityProviderService;
+
+	@Autowired
 	private ActionTokenService actionTokenService;
 
 	@Autowired
@@ -134,6 +139,8 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
+		jdbcClient.sql("DELETE FROM user_federated_identities").update();
+		jdbcClient.sql("DELETE FROM realm_identity_providers").update();
 		jdbcClient.sql("DELETE FROM user_action_tokens").update();
 		jdbcClient.sql("DELETE FROM realm_smtp_settings").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
@@ -200,7 +207,26 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/realms/acme/register"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Create a new account")));
+				.andExpect(content().string(containsString("Create a new account")))
+				.andExpect(content().string(not(containsString("Or continue with"))))
+				.andExpect(content().string(not(containsString("Sign in with a passkey"))));
+
+		// Enabled IdPs appear on register page without Passkey button; disabled IdPs stay hidden
+		identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GITHUB, "GitHub", true,
+				"acme-github-id", "acme-github-secret", "", true);
+		identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GOOGLE, "Google", false,
+				"acme-google-id", "acme-google-secret", "", true);
+
+		mockMvc.perform(get("/realms/acme/register"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Or continue with")))
+				.andExpect(content().string(containsString("Continue with GitHub")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/broker/github/login\"")))
+				.andExpect(content().string(not(containsString("Continue with Google"))))
+				.andExpect(content().string(not(containsString("Sign in with a passkey"))))
+				.andExpect(content().string(not(containsString("data-passkey-login"))));
 
 		mockMvc.perform(get("/realms/acme/forgot-password"))
 				.andExpect(status().isNotFound());
