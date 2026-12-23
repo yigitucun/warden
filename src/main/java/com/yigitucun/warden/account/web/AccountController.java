@@ -153,12 +153,6 @@ public class AccountController {
 		if (!model.containsAttribute("profileStatusMessage")) {
 			model.addAttribute("profileStatusMessage", null);
 		}
-		if (!model.containsAttribute("passwordErrorMessage")) {
-			model.addAttribute("passwordErrorMessage", null);
-		}
-		if (!model.containsAttribute("passwordStatusMessage")) {
-			model.addAttribute("passwordStatusMessage", null);
-		}
 		if (!model.containsAttribute("sessionsStatusMessage")) {
 			model.addAttribute("sessionsStatusMessage", null);
 		}
@@ -682,8 +676,6 @@ public class AccountController {
 		model.addAttribute("lastName", lastName);
 		model.addAttribute("profileErrorMessage", errorMessage);
 		model.addAttribute("profileStatusMessage", null);
-		model.addAttribute("passwordErrorMessage", null);
-		model.addAttribute("passwordStatusMessage", null);
 		model.addAttribute("sessionsStatusMessage", null);
 		return isHtmxRequest(hxRequest) ? "pages/account/profileForm" : "pages/account/profile";
 	}

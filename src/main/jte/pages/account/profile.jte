@@ -28,8 +28,6 @@
 @param String lastName = ""
 @param String profileErrorMessage = null
 @param String profileStatusMessage = null
-@param String passwordErrorMessage = null
-@param String passwordStatusMessage = null
 @param String sessionsStatusMessage = null
 @param String connectedAppsStatusMessage = null
 
@@ -43,7 +41,6 @@
     realmDisplayName = realmDisplayName,
     user = user,
     pageTitle = localizer.text("account.profile.title"),
-    activeTab = activeTab,
     csrfHeaderName = csrfHeaderName,
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
@@ -55,25 +52,11 @@
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.profile.description")}</p>
             </div>
 
-            <nav aria-label="${localizer.text("account.nav.label")}" class="border-b overflow-x-auto">
-                <div class="flex items-center gap-6 min-w-max">
-                    <a href="/realms/${realmName}/account?tab=general"
-                       aria-current="${"general".equals(profileTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"general".equals(profileTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
-                        ${localizer.localize("account.tabs.general")}
-                    </a>
-                    <a href="/realms/${realmName}/account?tab=sessions"
-                       aria-current="${"sessions".equals(profileTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"sessions".equals(profileTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
-                        ${localizer.localize("account.tabs.sessions")}
-                    </a>
-                    <a href="/realms/${realmName}/account?tab=apps"
-                       aria-current="${"apps".equals(profileTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"apps".equals(profileTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
-                        ${localizer.localize("account.tabs.connectedApps")}
-                    </a>
-                </div>
-            </nav>
+            @template.pages.account.tabs(
+                localizer = localizer,
+                realmName = realmName,
+                activeAccountTab = profileTab
+            )
 
             @if("general".equals(profileTab))
                 <div class="w-full space-y-6">
@@ -139,55 +122,6 @@
                                 profileErrorMessage = profileErrorMessage,
                                 profileStatusMessage = profileStatusMessage
                             )
-                        </div>
-                    </section>
-
-                    <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
-                        <div class="space-y-1">
-                            <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.profile.passwordSection.title")}</h2>
-                            <p class="text-sm text-muted-foreground">${localizer.localize("account.profile.passwordSection.description")}</p>
-                        </div>
-                        @template.pages.account.passwordForm(
-                            localizer = localizer,
-                            realm = realm,
-                            realmName = realmName,
-                            csrfParameterName = csrfParameterName,
-                            csrfToken = csrfToken,
-                            passwordErrorMessage = passwordErrorMessage,
-                            passwordStatusMessage = passwordStatusMessage
-                        )
-                    </section>
-
-                    <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
-                        <div class="space-y-1">
-                            <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.mfa.card.title")}</h2>
-                            <p class="text-sm text-muted-foreground">${localizer.localize("account.mfa.card.description")}</p>
-                        </div>
-                        <div class="rounded-lg border p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="flex size-9 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-foreground">
-                                    @template.tag.icon(name = "shield", className = "size-4 shrink-0")
-                                </div>
-                                <div class="space-y-0.5 min-w-0">
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <p class="text-sm font-medium text-foreground">${localizer.localize("account.mfa.card.appTitle")}</p>
-                                        @if(mfaEnabled)
-                                            <span class="badge" data-variant="outline">${localizer.localize("account.mfa.card.enrolled")}</span>
-                                        @else
-                                            <span class="badge" data-variant="secondary">${localizer.localize("account.mfa.card.notEnrolled")}</span>
-                                        @endif
-                                    </div>
-                                    <p class="text-xs text-muted-foreground">${localizer.localize("account.mfa.card.appSubtitle")}</p>
-                                </div>
-                            </div>
-                            <a href="/realms/${realmName}/account/security" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
-                                @if(mfaEnabled)
-                                    <span>${localizer.localize("account.mfa.card.manageAction")}</span>
-                                @else
-                                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                                    <span>${localizer.localize("account.mfa.card.addAction")}</span>
-                                @endif
-                            </a>
                         </div>
                     </section>
 

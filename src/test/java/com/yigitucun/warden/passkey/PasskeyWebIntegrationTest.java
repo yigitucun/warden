@@ -726,18 +726,64 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("href=\"/realms/" + Realm.MASTER_NAME + "/account/security\"")))
 				.andExpect(content().string(not(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/security\""))));
 
-		// Account security page renders Profile / Security / Sessions navigation tabs and updated subtitle
+		// Account pages render a single unified underline tab bar (General | Login Sessions | Connected Applications | Security)
 		Cookie aliceSession = formLogin(this.acmeRealm.name(), "alice", USER_PASSWORD);
-		this.mockMvc.perform(
-						get("/realms/" + this.acmeRealm.name() + "/account/security")
-								.cookie(aliceSession))
+		String realmPrefix = "/realms/" + this.acmeRealm.name() + "/account";
+
+		for (String path : List.of(
+				realmPrefix + "?tab=general",
+				realmPrefix + "?tab=sessions",
+				realmPrefix + "?tab=apps",
+				realmPrefix + "/security",
+				realmPrefix + "/sessions"
+		)) {
+			String html = this.mockMvc.perform(get(path).cookie(aliceSession))
+					.andExpect(status().isOk())
+					.andReturn()
+					.getResponse()
+					.getContentAsString();
+			// Single Account navigation bar (no duplicate pill bar)
+			assertThat(html.split("aria-label=\"Account navigation\"", -1)).hasSize(2);
+			int generalIdx = html.indexOf("href=\"" + realmPrefix + "?tab=general\"");
+			int sessionsIdx = html.indexOf("href=\"" + realmPrefix + "?tab=sessions\"");
+			int appsIdx = html.indexOf("href=\"" + realmPrefix + "?tab=apps\"");
+			int securityIdx = html.indexOf("href=\"" + realmPrefix + "/security\"");
+			assertThat(generalIdx).isPositive();
+			assertThat(sessionsIdx).isGreaterThan(generalIdx);
+			assertThat(appsIdx).isGreaterThan(sessionsIdx);
+			assertThat(securityIdx).isGreaterThan(appsIdx);
+		}
+
+		// General tab has no duplicate Password or MFA card, shows Notice banner when TOTP is disabled
+		this.mockMvc.perform(get(realmPrefix + "?tab=general").cookie(aliceSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account\"")))
-				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/security\"")))
-				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/sessions\"")))
+				.andExpect(content().string(not(containsString("id=\"account-password-form\""))))
+				.andExpect(content().string(not(containsString("Not enrolled"))))
+				.andExpect(content().string(containsString("Notice!")))
+				.andExpect(content().string(containsString("Set up MFA")));
+
+		// Security tab hosts TOTP (Disabled), Passkeys, and Password card + updated subtitle
+		this.mockMvc.perform(get(realmPrefix + "/security").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"account-mfa-section\"")))
+				.andExpect(content().string(containsString("Disabled")))
+				.andExpect(content().string(containsString("id=\"account-passkeys-section\"")))
+				.andExpect(content().string(containsString("id=\"account-password-form\"")))
 				.andExpect(content().string(containsString("aria-current=\"page\"")))
 				.andExpect(content().string(containsString("TOTP")))
 				.andExpect(content().string(containsString("passkeys")));
+
+		// Once TOTP is enabled: General hides Notice banner and Security shows Enabled
+		enableTotp(this.acmeRealm, this.alice);
+		this.mockMvc.perform(get(realmPrefix + "?tab=general").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("Notice!"))))
+				.andExpect(content().string(not(containsString("Set up MFA"))));
+
+		this.mockMvc.perform(get(realmPrefix + "/security").cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"account-mfa-section\"")))
+				.andExpect(content().string(containsString("Enabled")));
 	}
 
 	private MvcResult performPasskeyLogin(

@@ -289,12 +289,15 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 	void profileTabsThemeCardsAndLanguageSwitchCookieWork() throws Exception {
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD, "AliceWorkstation/2.0");
 
-		// General tab renders Auth0-style sections in English by default
+		// General tab renders profile sections + MFA notice banner (no duplicate Password or MFA cards)
 		mockMvc.perform(get("/realms/acme/account?tab=general").cookie(aliceSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Your Profile")))
 				.andExpect(content().string(containsString("Notice!")))
-				.andExpect(content().string(containsString("Authenticator App")))
+				.andExpect(content().string(containsString("Set up MFA")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/account/security\"")))
+				.andExpect(content().string(not(containsString("id=\"account-password-form\""))))
+				.andExpect(content().string(not(containsString("Google Authenticator or similar"))))
 				.andExpect(content().string(containsString("Theme Preferences")))
 				.andExpect(content().string(containsString("data-theme-set=\"system\"")))
 				.andExpect(content().string(containsString("Language Preference")));

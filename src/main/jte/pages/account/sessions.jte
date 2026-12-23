@@ -22,17 +22,22 @@
     realmDisplayName = realmDisplayName,
     user = user,
     pageTitle = localizer.text("account.sessions.title"),
-    activeTab = activeTab,
     csrfHeaderName = csrfHeaderName,
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
     content = @`
-        <div class="space-y-6">
+        <div class="w-full space-y-6">
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("account.sessions.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.sessions.description")}</p>
             </div>
+
+            @template.pages.account.tabs(
+                localizer = localizer,
+                realmName = realmName,
+                activeAccountTab = "sessions"
+            )
 
             @template.pages.account.sessionsSection(
                 localizer = localizer,

@@ -33,17 +33,22 @@
     realmDisplayName = realmDisplayName,
     user = user,
     pageTitle = localizer.text("account.security.title"),
-    activeTab = activeTab,
     csrfHeaderName = csrfHeaderName,
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
     content = @`
-        <div class="space-y-6">
+        <div class="w-full space-y-6">
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("account.security.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.security.description")}</p>
             </div>
+
+            @template.pages.account.tabs(
+                localizer = localizer,
+                realmName = realmName,
+                activeAccountTab = "security"
+            )
 
             @if(mfaSetupRequired)
                 <div role="alert" class="alert" data-variant="destructive">
@@ -74,6 +79,10 @@
             )
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+                <div class="space-y-1">
+                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.profile.passwordSection.title")}</h2>
+                    <p class="text-sm text-muted-foreground">${localizer.localize("account.profile.passwordSection.description")}</p>
+                </div>
                 @template.pages.account.passwordForm(
                     localizer = localizer,
                     realm = realm,

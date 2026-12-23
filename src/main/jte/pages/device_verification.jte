@@ -24,12 +24,9 @@
         <div class="bg-card border rounded-lg p-6 space-y-6">
             @if(activated)
                 <div class="space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">
-                            ${localizer.localize("device.verification.activated.title")}
-                        </h1>
-                        <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
-                    </div>
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                        ${localizer.localize("device.verification.activated.title")}
+                    </h1>
                     <p class="text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.activated.description")}
                     </p>
@@ -48,12 +45,9 @@
                 </div>
             @elseif(denied)
                 <div class="space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">
-                            ${localizer.localize("device.verification.denied.title")}
-                        </h1>
-                        <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
-                    </div>
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                        ${localizer.localize("device.verification.denied.title")}
+                    </h1>
                     <p class="text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.denied.description")}
                     </p>
@@ -72,12 +66,9 @@
                 </div>
             @else
                 <div class="space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">
-                            ${localizer.localize("device.verification.title")}
-                        </h1>
-                        <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
-                    </div>
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                        ${localizer.localize("device.verification.title")}
+                    </h1>
                     <p class="text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.subtitle")}
                     </p>
