@@ -8,6 +8,7 @@ import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsException;
 import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
+import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
@@ -17,6 +18,8 @@ import com.yigitucun.warden.role.application.SystemRoleProtectedException;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.webhook.application.WebhookNotFoundException;
+import com.yigitucun.warden.webhook.application.WebhookValidationException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,7 +77,8 @@ public class AdminApiExceptionHandler {
 
 	@ExceptionHandler({
 			IllegalArgumentException.class,
-			RealmConfigException.class
+			RealmConfigException.class,
+			WebhookValidationException.class
 	})
 	public ResponseEntity<ProblemDetail> handleIllegalArgument(
 			RuntimeException ex,
@@ -91,7 +95,9 @@ public class AdminApiExceptionHandler {
 			OAuth2ClientNotFoundException.class,
 			UserNotFoundException.class,
 			UserSessionNotFoundException.class,
-			IdentityProviderNotFoundException.class
+			IdentityProviderNotFoundException.class,
+			WebhookNotFoundException.class,
+			JwkKeyNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
