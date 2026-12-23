@@ -38,6 +38,7 @@ import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -81,6 +82,7 @@ public class AdminUserController {
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
+	private final WardenPublicUrl publicUrl;
 
 	public AdminUserController(
 			RealmService realmService,
@@ -96,7 +98,8 @@ public class AdminUserController {
 			RegistrationService registrationService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
-			WardenLocalizer localizer
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
@@ -112,6 +115,7 @@ public class AdminUserController {
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
+		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping
@@ -316,7 +320,7 @@ public class AdminUserController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		User user = getUserOrNotFound(realm, userId);
-		String baseUrl = buildBaseUrl(request);
+		String baseUrl = this.publicUrl.baseUrl();
 		boolean sent = this.registrationService.sendVerificationEmail(realm, user, baseUrl);
 		String message = sent
 				? this.localizer.text("admin.users.status.verificationSent")
@@ -1194,15 +1198,6 @@ public class AdminUserController {
 			));
 		}
 		return views;
-	}
-
-	private static String buildBaseUrl(HttpServletRequest request) {
-		String scheme = request.getScheme();
-		String serverName = request.getServerName();
-		int port = request.getServerPort();
-		boolean defaultPort = ("http".equalsIgnoreCase(scheme) && port == 80)
-				|| ("https".equalsIgnoreCase(scheme) && port == 443);
-		return scheme + "://" + serverName + (defaultPort ? "" : ":" + port) + request.getContextPath();
 	}
 
 	private static String buildRawUserJson(

@@ -31,7 +31,7 @@ spring:
 server:
   port: ${WARDEN_PORT:8080}
   shutdown: graceful
-  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:none}
   compression:
     enabled: true
     min-response-size: 1024
@@ -66,6 +66,7 @@ logging:
       console: ${WARDEN_LOG_FORMAT:}
 
 warden:
+  public-url: ${WARDEN_PUBLIC_URL:http://localhost:8080}
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
     master-key-file: ${WARDEN_SECURITY_MASTER_KEY_FILE:}

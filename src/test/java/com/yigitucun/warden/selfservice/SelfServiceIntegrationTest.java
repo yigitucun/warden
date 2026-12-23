@@ -462,6 +462,71 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 		return sessionCookie;
 	}
 
+	@Test
+	void spoofedHostAndForwardedHeadersCannotPoisonPasswordResetOrVerificationLinks() throws Exception {
+		realmService.updateSelfServiceSettings(acmeRealm.id(), true, true, true);
+		User alice = userService.create(acmeRealm.id(), "alice", "alice@acme.test", "Alice", "Smith");
+		credentialService.setPassword(acmeRealm.id(), alice.id(), INITIAL_PASSWORD);
+
+		// 1. Password reset request with spoofed Host and X-Forwarded-* headers
+		mockMvc.perform(post("/realms/acme/forgot-password")
+						.header("Host", "evil.attacker.test")
+						.header("X-Forwarded-Host", "evil.attacker.test")
+						.header("X-Forwarded-Proto", "https")
+						.with(csrf())
+						.param("email", "alice@acme.test"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/forgot-password?sent"));
+
+		ArgumentCaptor<String> resetTextCaptor = ArgumentCaptor.forClass(String.class);
+		ArgumentCaptor<String> resetHtmlCaptor = ArgumentCaptor.forClass(String.class);
+		verify(emailSender).send(
+				eq(acmeRealm.id()),
+				eq("alice@acme.test"),
+				anyString(),
+				resetTextCaptor.capture(),
+				resetHtmlCaptor.capture()
+		);
+		assertThat(resetTextCaptor.getValue())
+				.contains("http://localhost:8080/realms/acme/reset-password?token=")
+				.doesNotContain("evil.attacker.test");
+		assertThat(resetHtmlCaptor.getValue())
+				.contains("http://localhost:8080/realms/acme/reset-password?token=")
+				.doesNotContain("evil.attacker.test");
+
+		// 2. Self-registration email verification with spoofed Host and X-Forwarded-* headers
+		clearInvocations(emailSender);
+		mockMvc.perform(post("/realms/acme/register")
+						.header("Host", "evil.attacker.test")
+						.header("X-Forwarded-Host", "evil.attacker.test")
+						.header("X-Forwarded-Proto", "https")
+						.with(csrf())
+						.param("username", "mallory")
+						.param("email", "mallory@acme.test")
+						.param("firstName", "Mallory")
+						.param("lastName", "Test")
+						.param("password", INITIAL_PASSWORD)
+						.param("confirmPassword", INITIAL_PASSWORD))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/login?registered=verify"));
+
+		ArgumentCaptor<String> verifyTextCaptor = ArgumentCaptor.forClass(String.class);
+		ArgumentCaptor<String> verifyHtmlCaptor = ArgumentCaptor.forClass(String.class);
+		verify(emailSender).send(
+				eq(acmeRealm.id()),
+				eq("mallory@acme.test"),
+				anyString(),
+				verifyTextCaptor.capture(),
+				verifyHtmlCaptor.capture()
+		);
+		assertThat(verifyTextCaptor.getValue())
+				.contains("http://localhost:8080/realms/acme/verify-email?token=")
+				.doesNotContain("evil.attacker.test");
+		assertThat(verifyHtmlCaptor.getValue())
+				.contains("http://localhost:8080/realms/acme/verify-email?token=")
+				.doesNotContain("evil.attacker.test");
+	}
+
 	private static String extractTokenFromEmailBody(String emailBody) {
 		Matcher matcher = URL_PATTERN.matcher(emailBody);
 		assertThat(matcher.find()).as("Expected verification/reset URL in email body").isTrue();

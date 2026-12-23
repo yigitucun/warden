@@ -10,6 +10,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.recovery.application.PasswordRecoveryService;
 import com.yigitucun.warden.token.application.InvalidActionTokenException;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -20,20 +21,22 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @Controller
 public class PasswordRecoveryController {
 
 	private final PasswordRecoveryService passwordRecoveryService;
 	private final WardenLocalizer localizer;
+	private final WardenPublicUrl publicUrl;
 
 	public PasswordRecoveryController(
 			PasswordRecoveryService passwordRecoveryService,
-			WardenLocalizer localizer
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
 	) {
 		this.passwordRecoveryService = passwordRecoveryService;
 		this.localizer = localizer;
+		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping("/realms/{realm}/forgot-password")
@@ -57,7 +60,7 @@ public class PasswordRecoveryController {
 			HttpServletRequest request
 	) {
 		Realm realm = requirePasswordResetEnabled();
-		String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+		String baseUrl = this.publicUrl.baseUrl();
 		this.passwordRecoveryService.requestPasswordReset(
 				realm,
 				email,

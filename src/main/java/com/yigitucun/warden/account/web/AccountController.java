@@ -39,6 +39,7 @@ import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -60,7 +61,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Controller
@@ -84,6 +84,7 @@ public class AccountController {
 	private final AuditLogService auditLogService;
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
+	private final WardenPublicUrl publicUrl;
 
 	public AccountController(
 			UserService userService,
@@ -99,7 +100,8 @@ public class AccountController {
 			WardenOAuth2AuthorizationConsentService authorizationConsentService,
 			AuditLogService auditLogService,
 			LocaleResolver localeResolver,
-			WardenLocalizer localizer
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
 	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
@@ -115,6 +117,7 @@ public class AccountController {
 		this.auditLogService = auditLogService;
 		this.localeResolver = localeResolver;
 		this.localizer = localizer;
+		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping
@@ -206,7 +209,7 @@ public class AccountController {
 			if (sendVerification) {
 				IssuedActionToken issued = this.actionTokenService.issueToken(
 						realm.id(), updated.id(), ActionTokenType.EMAIL_VERIFICATION);
-				String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+				String baseUrl = this.publicUrl.baseUrl();
 				sendVerificationEmailIfEnabled(realm, updated, issued.rawToken(), baseUrl);
 			}
 

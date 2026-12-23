@@ -12,6 +12,7 @@ import com.yigitucun.warden.registration.application.RegistrationService;
 import com.yigitucun.warden.token.application.InvalidActionTokenException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -22,17 +23,22 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @Controller
 public class RegistrationController {
 
 	private final RegistrationService registrationService;
 	private final WardenLocalizer localizer;
+	private final WardenPublicUrl publicUrl;
 
-	public RegistrationController(RegistrationService registrationService, WardenLocalizer localizer) {
+	public RegistrationController(
+			RegistrationService registrationService,
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
+	) {
 		this.registrationService = registrationService;
 		this.localizer = localizer;
+		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping("/realms/{realm}/register")
@@ -70,7 +76,7 @@ public class RegistrationController {
 		}
 
 		try {
-			String baseUrl = ServletUriComponentsBuilder.fromCurrentContextPath().build().toUriString();
+			String baseUrl = this.publicUrl.baseUrl();
 			this.registrationService.register(
 					realm,
 					trimmedUsername,

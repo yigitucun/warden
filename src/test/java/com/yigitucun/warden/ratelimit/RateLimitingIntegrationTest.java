@@ -48,8 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 		"warden.rate-limit.auth.capacity=3",
 		"warden.rate-limit.auth.window=60s",
 		"warden.rate-limit.token.capacity=4",
-		"warden.rate-limit.token.window=60s",
-		"server.forward-headers-strategy=none"
+		"warden.rate-limit.token.window=60s"
 })
 class RateLimitingIntegrationTest extends AbstractIntegrationTest {
 

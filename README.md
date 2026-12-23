@@ -98,6 +98,8 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_BOOTSTRAP_ADMIN_USERNAME` | No | `admin` | Initial `master` realm administrator username (email defaults to `<username>@warden.local`, i.e. `admin@warden.local`). |
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). Must satisfy the realm password policy (at least 8 characters by default) or startup exits cleanly with a policy violation. |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
+| `WARDEN_PUBLIC_URL` | Recommended | `http://localhost:8080` | Canonical public base URL (`http://` or `https://`, trailing slash normalized) used for all outbound email links (password reset, email verification) so links never trust request `Host`/`X-Forwarded-Host` headers. |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | No | `none` | Forwarded-header handling (`none`, `framework`, `native`). Set to `framework` **only** behind a trusted reverse proxy that strips/overwrites client `X-Forwarded-*` headers. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
 | `WARDEN_METRICS_PROMETHEUS_ACCESS` | No | `none` | Controls `/actuator/prometheus` (`none` to disable, `read-only` to enable). **Warning:** `read-only` exposes `/actuator/prometheus` unauthenticated on the main HTTP port — block it from external access at your reverse proxy. |
 | `WARDEN_LOG_FORMAT` | No | — | Structured console logging format (`ecs`, `logstash`, or `gelf`; leave empty for default human-readable logs). |
@@ -118,7 +120,9 @@ All runtime settings are configured via environment variables (see [.env.example
 
 ## Reverse Proxy
 
-Warden enables `server.forward-headers-strategy: framework` by default. When running behind **Traefik**, **Nginx**, or **Caddy**, forward standard `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` headers so OIDC `issuer` values, Discovery metadata, and OAuth2 redirect URIs resolve with `https://`.
+Warden defaults to `server.forward-headers-strategy: none` (changed from `framework` in **v0.4.1**) so direct deployments cannot be spoofed via client-supplied `X-Forwarded-For` or `X-Forwarded-Host` headers.
+
+> **Upgrading from v0.4.0 or earlier behind a reverse proxy?** Set `SERVER_FORWARD_HEADERS_STRATEGY=framework` and `WARDEN_PUBLIC_URL=https://auth.example.com` in your `.env`, and ensure your proxy (**Traefik**, **Nginx**, or **Caddy**) **overwrites** (never blindly appends/trusts) client `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-For` headers so OIDC `issuer` values, Discovery metadata, and OAuth2 redirect URIs resolve with `https://`.
 
 For **Forward Auth** (`/realms/{realm}/outpost/auth`) across sibling subdomains (e.g. Warden at `auth.example.com` protecting `grafana.example.com`), configure Spring Boot's session cookie domain so browsers send the `SESSION` cookie to both Warden and protected hosts:
 
