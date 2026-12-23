@@ -1,9 +1,12 @@
 package com.yigitucun.warden.jwk.application;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -104,6 +107,54 @@ class JwkKeyEncryptionServiceTest {
 		assertThatThrownBy(() -> new KeyEncryptionService(shortKey, prodEnv))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("32 bytes");
+	}
+
+	@Test
+	void loadsMasterKeyFromSecretFileAndTrimsWhitespace(@TempDir Path tempDir) throws Exception {
+		byte[] rawKey = randomBytes(32);
+		String base64Key = Base64.getEncoder().encodeToString(rawKey);
+		Path secretFile = tempDir.resolve("master.key");
+		Files.writeString(secretFile, "  " + base64Key + "\n");
+
+		MockEnvironment prodEnv = new MockEnvironment();
+		KeyEncryptionService fromFile = new KeyEncryptionService("", secretFile.toString(), prodEnv);
+		KeyEncryptionService fromInline = new KeyEncryptionService(base64Key, "", prodEnv);
+
+		String encrypted = fromFile.encrypt("{\"kty\":\"RSA\",\"d\":\"file-key-secret\"}");
+		assertThat(fromInline.decrypt(encrypted)).isEqualTo("{\"kty\":\"RSA\",\"d\":\"file-key-secret\"}");
+	}
+
+	@Test
+	void rejectsMasterKeyFileMisconfigurations(@TempDir Path tempDir) throws Exception {
+		MockEnvironment prodEnv = new MockEnvironment();
+		String validKey = Base64.getEncoder().encodeToString(randomBytes(32));
+		Path validFile = tempDir.resolve("valid.key");
+		Files.writeString(validFile, validKey);
+
+		// Reject configuring both inline key and file simultaneously
+		assertThatThrownBy(() -> new KeyEncryptionService(validKey, validFile.toString(), prodEnv))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("not both");
+
+		// Reject missing file
+		Path missingFile = tempDir.resolve("missing.key");
+		assertThatThrownBy(() -> new KeyEncryptionService("", missingFile.toString(), prodEnv))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Failed to read");
+
+		// Reject blank file
+		Path emptyFile = tempDir.resolve("empty.key");
+		Files.writeString(emptyFile, "   \n");
+		assertThatThrownBy(() -> new KeyEncryptionService("", emptyFile.toString(), prodEnv))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("must not be empty");
+
+		// Reject invalid Base64 inside file
+		Path invalidFile = tempDir.resolve("invalid.key");
+		Files.writeString(invalidFile, "not-valid-base64!!!");
+		assertThatThrownBy(() -> new KeyEncryptionService("", invalidFile.toString(), prodEnv))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("warden.security.master-key-file");
 	}
 
 	private static byte[] randomBytes(int length) {

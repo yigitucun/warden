@@ -10,6 +10,8 @@ spring:
   threads:
     virtual:
       enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: ${WARDEN_SHUTDOWN_TIMEOUT:30s}
   datasource:
     url: ${WARDEN_DB_URL:jdbc:postgresql://localhost:5432/warden}
     username: ${WARDEN_DB_USERNAME:warden}
@@ -28,6 +30,7 @@ spring:
 
 server:
   port: ${WARDEN_PORT:8080}
+  shutdown: graceful
   forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
   compression:
     enabled: true
@@ -43,21 +46,29 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
         enabled: true
       show-details: ${WARDEN_HEALTH_SHOW_DETAILS:never}
+    prometheus:
+      access: ${WARDEN_METRICS_PROMETHEUS_ACCESS:none}
   health:
     livenessstate:
       enabled: true
     readinessstate:
       enabled: true
 
+logging:
+  structured:
+    format:
+      console: ${WARDEN_LOG_FORMAT:}
+
 warden:
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
+    master-key-file: ${WARDEN_SECURITY_MASTER_KEY_FILE:}
   bootstrap:
     admin-username: ${WARDEN_BOOTSTRAP_ADMIN_USERNAME:admin}
     admin-password: ${WARDEN_BOOTSTRAP_ADMIN_PASSWORD:}
@@ -69,6 +80,16 @@ warden:
     allow-insecure-targets: ${WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS:false}
     max-attempts: ${WARDEN_WEBHOOKS_MAX_ATTEMPTS:5}
     poll-interval-ms: ${WARDEN_WEBHOOKS_POLL_INTERVAL_MS:2000}
+  retention:
+    enabled: ${WARDEN_RETENTION_ENABLED:true}
+    interval: ${WARDEN_RETENTION_INTERVAL:6h}
+    initial-delay: ${WARDEN_RETENTION_INITIAL_DELAY:5m}
+    batch-size: ${WARDEN_RETENTION_BATCH_SIZE:1000}
+    audit-log-max-age: ${WARDEN_RETENTION_AUDIT_LOG_MAX_AGE:90d}
+    webhook-delivery-max-age: ${WARDEN_RETENTION_WEBHOOK_DELIVERY_MAX_AGE:30d}
+    oauth2-authorization-grace-period: ${WARDEN_RETENTION_OAUTH2_AUTHORIZATION_GRACE_PERIOD:7d}
+    action-token-grace-period: ${WARDEN_RETENTION_ACTION_TOKEN_GRACE_PERIOD:7d}
+    user-session-max-age: ${WARDEN_RETENTION_USER_SESSION_MAX_AGE:30d}
   import:
     locations: ${WARDEN_IMPORT_LOCATIONS:}
     mode: ${WARDEN_IMPORT_MODE:skip-existing}

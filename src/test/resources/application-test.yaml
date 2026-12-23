@@ -1,3 +1,5 @@
 warden:
   rate-limit:
     enabled: false
+  retention:
+    enabled: false

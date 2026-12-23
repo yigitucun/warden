@@ -81,7 +81,7 @@ public class SecurityConfiguration {
 				.authorizeHttpRequests(authorize -> authorize
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/error").permitAll()
-						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+						.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers(
 								"/realms/{realm}/branding.css",

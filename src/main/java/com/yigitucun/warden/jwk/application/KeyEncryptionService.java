@@ -1,6 +1,9 @@
 package com.yigitucun.warden.jwk.application;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -38,9 +41,14 @@ public class KeyEncryptionService {
 	@Autowired
 	public KeyEncryptionService(
 			@Value("${warden.security.master-key:}") String masterKeyBase64,
+			@Value("${warden.security.master-key-file:}") String masterKeyFile,
 			Environment environment
 	) {
-		this(resolveMasterKey(masterKeyBase64, environment), new SecureRandom());
+		this(resolveMasterKey(masterKeyBase64, masterKeyFile, environment), new SecureRandom());
+	}
+
+	public KeyEncryptionService(String masterKeyBase64, Environment environment) {
+		this(masterKeyBase64, "", environment);
 	}
 
 	KeyEncryptionService(byte[] rawMasterKey) {
@@ -111,21 +119,35 @@ public class KeyEncryptionService {
 		}
 	}
 
-	private static byte[] resolveMasterKey(String masterKeyBase64, Environment environment) {
-		if (masterKeyBase64 != null && !masterKeyBase64.isBlank()) {
-			byte[] decoded;
+	private static byte[] resolveMasterKey(String masterKeyBase64, String masterKeyFile, Environment environment) {
+		boolean hasInlineKey = masterKeyBase64 != null && !masterKeyBase64.isBlank();
+		boolean hasKeyFile = masterKeyFile != null && !masterKeyFile.isBlank();
+
+		if (hasInlineKey && hasKeyFile) {
+			throw new IllegalStateException(
+					"Configure either 'warden.security.master-key' (WARDEN_SECURITY_MASTER_KEY) or "
+							+ "'warden.security.master-key-file' (WARDEN_SECURITY_MASTER_KEY_FILE), not both");
+		}
+
+		if (hasKeyFile) {
+			Path keyPath = Path.of(masterKeyFile.trim());
+			String fileContent;
 			try {
-				decoded = Base64.getDecoder().decode(masterKeyBase64.trim());
+				fileContent = Files.readString(keyPath, StandardCharsets.UTF_8);
 			}
-			catch (IllegalArgumentException ex) {
-				throw new IllegalStateException("Property 'warden.security.master-key' must be valid Base64", ex);
-			}
-			if (decoded.length != MASTER_KEY_LENGTH_BYTES) {
+			catch (IOException ex) {
 				throw new IllegalStateException(
-						"Property 'warden.security.master-key' must decode to exactly "
-								+ MASTER_KEY_LENGTH_BYTES + " bytes (256 bits), got " + decoded.length + " bytes");
+						"Failed to read 'warden.security.master-key-file' from path: " + keyPath, ex);
 			}
-			return decoded;
+			if (fileContent.isBlank()) {
+				throw new IllegalStateException(
+						"Secret file configured by 'warden.security.master-key-file' must not be empty");
+			}
+			return decodeAndValidateMasterKey(fileContent, "warden.security.master-key-file");
+		}
+
+		if (hasInlineKey) {
+			return decodeAndValidateMasterKey(masterKeyBase64, "warden.security.master-key");
 		}
 
 		if (environment != null && environment.acceptsProfiles(NON_PROD_PROFILES)) {
@@ -136,7 +158,25 @@ public class KeyEncryptionService {
 		}
 
 		throw new IllegalStateException(
-				"Property 'warden.security.master-key' (WARDEN_SECURITY_MASTER_KEY) must be configured with a Base64-encoded 32-byte key");
+				"Property 'warden.security.master-key' (WARDEN_SECURITY_MASTER_KEY) or "
+						+ "'warden.security.master-key-file' (WARDEN_SECURITY_MASTER_KEY_FILE) "
+						+ "must be configured with a Base64-encoded 32-byte key");
+	}
+
+	private static byte[] decodeAndValidateMasterKey(String base64Value, String propertyName) {
+		byte[] decoded;
+		try {
+			decoded = Base64.getDecoder().decode(base64Value.trim());
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalStateException("Property '" + propertyName + "' must be valid Base64", ex);
+		}
+		if (decoded.length != MASTER_KEY_LENGTH_BYTES) {
+			throw new IllegalStateException(
+					"Property '" + propertyName + "' must decode to exactly "
+							+ MASTER_KEY_LENGTH_BYTES + " bytes (256 bits), got " + decoded.length + " bytes");
+		}
+		return decoded;
 	}
 
 }

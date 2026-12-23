@@ -91,11 +91,16 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_DB_URL` | Yes | `jdbc:postgresql://localhost:5432/warden` | PostgreSQL JDBC URL. |
 | `WARDEN_DB_USERNAME` | Yes | `warden` | Database username. |
 | `WARDEN_DB_PASSWORD` | Yes | — | Database password. |
-| `WARDEN_SECURITY_MASTER_KEY` | Yes | — | 32-byte Base64 AES-256-GCM key for JWKS private keys, TOTP secrets, SMTP passwords, and IdP client secrets. |
+| `WARDEN_SECURITY_MASTER_KEY` | Yes* | — | 32-byte Base64 AES-256-GCM key for JWKS private keys, TOTP secrets, SMTP passwords, and IdP client secrets (*or use `WARDEN_SECURITY_MASTER_KEY_FILE`, not both). |
+| `WARDEN_SECURITY_MASTER_KEY_FILE` | No | — | Path to a secret file containing the 32-byte Base64 master key (ideal for Docker/Kubernetes secrets). Mutually exclusive with `WARDEN_SECURITY_MASTER_KEY`. |
 | `WARDEN_BOOTSTRAP_ADMIN_USERNAME` | No | `admin` | Initial `master` realm administrator username (email defaults to `<username>@warden.local`, i.e. `admin@warden.local`). |
 | `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). Must satisfy the realm password policy (at least 8 characters by default) or startup exits cleanly with a policy violation. |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
+| `WARDEN_METRICS_PROMETHEUS_ACCESS` | No | `none` | Controls `/actuator/prometheus` scrape endpoint (`none` to disable, `read-only` to enable; keep restricted to internal networks). |
+| `WARDEN_LOG_FORMAT` | No | — | Structured console logging format (`ecs`, `logstash`, or `gelf`; leave empty for default human-readable logs). |
+| `WARDEN_SHUTDOWN_TIMEOUT` | No | `30s` | Graceful shutdown drain timeout for active requests and background workers. |
+| `WARDEN_RETENTION_ENABLED` | No | `true` | Enables multi-node-safe automatic PostgreSQL retention cleanup for `audit_logs`, terminal `webhook_deliveries`, expired `oauth2_authorizations`, `user_action_tokens`, and stale `user_sessions` (configure via `WARDEN_RETENTION_*`). |
 | `WARDEN_OPENAPI_ENABLED` | No | `false` | Enables OpenAPI 3 specification at `/v3/api-docs` (scoped to `/api/v1/**`). |
 | `WARDEN_SWAGGER_UI_ENABLED` | No | `false` | Enables Swagger UI at `/swagger-ui/index.html` (requires `WARDEN_OPENAPI_ENABLED=true`). |
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
@@ -142,7 +147,6 @@ cp .env.local.example .env.local
 - Passkeys / WebAuthn Authentication
 - LDAP / Active Directory Federation
 - Interactive `/setup` onboarding UI
-- `WARDEN_SECURITY_MASTER_KEY_FILE` secret-file support
 
 ## Security
 
