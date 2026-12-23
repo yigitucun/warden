@@ -88,71 +88,80 @@
     @endif
 
     @if(!mfaEnabled && mfaSetupData != null)
-        <div class="border-t pt-4 space-y-4">
+        <div class="border-t pt-5 space-y-5">
             <p class="text-sm text-foreground">${localizer.localize("account.mfa.setup.instructions")}</p>
 
-            <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-                <img src="${mfaSetupData.qrCodeDataUri()}"
-                     alt="${localizer.text("account.mfa.setup.qrAlt")}"
-                     class="size-44 shrink-0 rounded-lg border p-1">
+            <div class="flex flex-col gap-6 sm:flex-row sm:items-start">
+                <div class="shrink-0 self-start rounded-xl border bg-white p-3">
+                    <img src="${mfaSetupData.qrCodeDataUri()}"
+                         alt="${localizer.text("account.mfa.setup.qrAlt")}"
+                         class="block size-44 sm:size-48">
+                </div>
 
-                <div class="space-y-2 min-w-0">
-                    <span class="block text-xs font-medium text-muted-foreground">${localizer.localize("account.mfa.setup.secretLabel")}</span>
-                    <div class="flex items-center gap-1.5">
-                        <code class="font-mono text-xs text-foreground break-all rounded-md border bg-muted px-2.5 py-1.5 select-all">${mfaSetupData.base32Secret()}</code>
-                        <button type="button"
-                                class="btn shrink-0"
-                                data-variant="ghost"
-                                data-size="icon-xs"
-                                data-copy-value="${mfaSetupData.base32Secret()}"
-                                data-copied-label="${localizer.text("common.copied")}"
-                                aria-label="${localizer.text("common.copy")}"
-                                title="${localizer.text("common.copy")}">
-                            @template.tag.icon(name = "copy")
-                        </button>
+                <div class="flex-1 min-w-0 space-y-5">
+                    <div class="space-y-2">
+                        <span class="label block">${localizer.localize("account.mfa.setup.secretLabel")}</span>
+                        <div class="flex items-center gap-2 rounded-md border bg-muted/50 px-3 py-2">
+                            <code class="flex-1 min-w-0 font-mono text-xs text-foreground break-all select-all">${mfaSetupData.base32Secret()}</code>
+                            <button type="button"
+                                    class="group btn shrink-0"
+                                    data-variant="ghost"
+                                    data-size="icon-xs"
+                                    data-copy-value="${mfaSetupData.base32Secret()}"
+                                    data-copied-label="${localizer.text("common.copied")}"
+                                    aria-label="${localizer.text("common.copy")}"
+                                    title="${localizer.text("common.copy")}">
+                                <span class="inline-flex group-data-[copied=true]:hidden">
+                                    @template.tag.icon(name = "copy")
+                                </span>
+                                <span class="hidden group-data-[copied=true]:inline-flex text-foreground">
+                                    @template.tag.icon(name = "check-circle")
+                                </span>
+                            </button>
+                        </div>
                     </div>
+
+                    <form method="post"
+                          action="/realms/${realmName}/account/mfa/confirm"
+                          hx-post="/realms/${realmName}/account/mfa/confirm"
+                          hx-target="#account-mfa-section"
+                          hx-swap="outerHTML"
+                          hx-disinherit="hx-target hx-swap"
+                          class="space-y-4">
+                        <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+
+                        <div class="space-y-2">
+                            <label for="mfa-confirm-code" class="label">${localizer.localize("account.mfa.setup.codeLabel")}</label>
+                            <input id="mfa-confirm-code"
+                                   name="code"
+                                   type="text"
+                                   inputmode="numeric"
+                                   pattern="[0-9]{6}"
+                                   maxlength="6"
+                                   class="input w-full font-mono text-sm tracking-widest tabular-nums"
+                                   placeholder="${localizer.text("account.mfa.setup.codePlaceholder")}"
+                                   aria-describedby="mfa-confirm-code-help"
+                                   required
+                                   autocomplete="one-time-code">
+                            <p id="mfa-confirm-code-help" class="text-xs text-muted-foreground">${localizer.localize("account.mfa.setup.codeHelp")}</p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="submit" class="btn" data-variant="primary">${localizer.localize("account.mfa.action.confirmSetup")}</button>
+                            <button type="submit"
+                                    formaction="/realms/${realmName}/account/mfa/cancel"
+                                    hx-post="/realms/${realmName}/account/mfa/cancel"
+                                    hx-target="#account-mfa-section"
+                                    hx-swap="outerHTML"
+                                    formnovalidate
+                                    class="btn"
+                                    data-variant="ghost">
+                                ${localizer.localize("account.mfa.action.cancelSetup")}
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
-
-            <form method="post"
-                  action="/realms/${realmName}/account/mfa/confirm"
-                  hx-post="/realms/${realmName}/account/mfa/confirm"
-                  hx-target="#account-mfa-section"
-                  hx-swap="outerHTML"
-                  hx-disinherit="hx-target hx-swap"
-                  class="space-y-4">
-                <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-
-                <div class="max-w-xs space-y-2">
-                    <label for="mfa-confirm-code" class="label">${localizer.localize("account.mfa.setup.codeLabel")}</label>
-                    <input id="mfa-confirm-code"
-                           name="code"
-                           type="text"
-                           inputmode="numeric"
-                           pattern="[0-9]{6}"
-                           maxlength="6"
-                           class="input w-full font-mono text-sm tracking-widest tabular-nums"
-                           placeholder="${localizer.text("account.mfa.setup.codePlaceholder")}"
-                           aria-describedby="mfa-confirm-code-help"
-                           required
-                           autocomplete="one-time-code">
-                    <p id="mfa-confirm-code-help" class="text-xs text-muted-foreground">${localizer.localize("account.mfa.setup.codeHelp")}</p>
-                </div>
-
-                <div class="flex items-center gap-2">
-                    <button type="submit" class="btn" data-variant="outline">${localizer.localize("account.mfa.action.confirmSetup")}</button>
-                    <button type="submit"
-                            formaction="/realms/${realmName}/account/mfa/cancel"
-                            hx-post="/realms/${realmName}/account/mfa/cancel"
-                            hx-target="#account-mfa-section"
-                            hx-swap="outerHTML"
-                            formnovalidate
-                            class="btn"
-                            data-variant="ghost">
-                        ${localizer.localize("account.mfa.action.cancelSetup")}
-                    </button>
-                </div>
-            </form>
         </div>
     @endif
 

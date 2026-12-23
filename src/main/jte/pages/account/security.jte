@@ -78,20 +78,22 @@
                 passkeys = passkeys
             )
 
-            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.profile.passwordSection.title")}</h2>
-                    <p class="text-sm text-muted-foreground">${localizer.localize("account.profile.passwordSection.description")}</p>
+                    <p class="text-sm text-muted-foreground">${localizer.localize("account.password.subtitle")}</p>
                 </div>
-                @template.pages.account.passwordForm(
-                    localizer = localizer,
-                    realm = realm,
-                    realmName = realmName,
-                    csrfParameterName = csrfParameterName,
-                    csrfToken = csrfToken,
-                    passwordErrorMessage = passwordErrorMessage,
-                    passwordStatusMessage = passwordStatusMessage
-                )
+                <div class="border-t pt-5">
+                    @template.pages.account.passwordForm(
+                        localizer = localizer,
+                        realm = realm,
+                        realmName = realmName,
+                        csrfParameterName = csrfParameterName,
+                        csrfToken = csrfToken,
+                        passwordErrorMessage = passwordErrorMessage,
+                        passwordStatusMessage = passwordStatusMessage
+                    )
+                </div>
             </section>
         </div>
     `

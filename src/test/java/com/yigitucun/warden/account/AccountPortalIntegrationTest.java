@@ -151,11 +151,17 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 		realmService.updateSelfServiceSettings(acmeRealm.id(), false, true, true);
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD, "AliceBrowser/1.0");
 
-		// Profile page renders own info
+		// Profile page renders compact identity header + full-width 2x2 form without redundant <dl> summary
 		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("alice@acme.test")))
-				.andExpect(content().string(containsString("Verified")));
+				.andExpect(content().string(containsString("Verified")))
+				.andExpect(content().string(containsString("id=\"account-username\"")))
+				.andExpect(content().string(containsString("id=\"account-email\"")))
+				.andExpect(content().string(containsString("id=\"account-first-name\"")))
+				.andExpect(content().string(containsString("id=\"account-last-name\"")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
+				.andExpect(content().string(not(containsString("<dl"))));
 
 		// Update email triggers email_verified = false + verification email + USER_PROFILE_UPDATED audit log
 		mockMvc.perform(post("/realms/acme/account/profile")
@@ -229,9 +235,17 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Your password has been changed")));
 
-		// Current session still works, other session is revoked
+		// Current session still works and security page renders full-width password card with CSP toggles + footer notice
 		mockMvc.perform(get("/realms/acme/account/security").cookie(currentSession))
-				.andExpect(status().isOk());
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"account-current-password\"")))
+				.andExpect(content().string(containsString("id=\"account-new-password\"")))
+				.andExpect(content().string(containsString("id=\"account-confirm-password\"")))
+				.andExpect(content().string(containsString("data-password-toggle=\"account-current-password\"")))
+				.andExpect(content().string(containsString("data-password-toggle=\"account-new-password\"")))
+				.andExpect(content().string(containsString("data-password-toggle=\"account-confirm-password\"")))
+				.andExpect(content().string(containsString("Changing your password signs out all other active sessions.")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")));
 		mockMvc.perform(get("/realms/acme/account").cookie(otherSession))
 				.andExpect(status().is3xxRedirection())
 				.andExpect(unauthenticated());

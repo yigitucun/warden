@@ -616,7 +616,7 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("name=\"_csrf_header\"")))
 				.andExpect(content().string(containsString("/js/passkeys.js")));
 
-		// 3. Admin user detail security tab shows passkey list and remove button
+		// 3. Admin user detail security tab shows passkey list, remove button, and redesigned password card
 		Cookie adminSession = formLogin(Realm.MASTER_NAME, "admin", ADMIN_PASSWORD);
 		this.mockMvc.perform(
 						get("/admin/realms/" + this.acmeRealm.name() + "/users/" + this.alice.id())
@@ -626,7 +626,10 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("id=\"user-passkeys-section\"")))
 				.andExpect(content().string(containsString("MacBook Pro")))
 				.andExpect(content().string(containsString(
-						"/admin/realms/" + this.acmeRealm.name() + "/users/" + this.alice.id() + "/passkeys/" + aliceKey.id())));
+						"/admin/realms/" + this.acmeRealm.name() + "/users/" + this.alice.id() + "/passkeys/" + aliceKey.id())))
+				.andExpect(content().string(containsString("data-password-toggle=\"user-new-password\"")))
+				.andExpect(content().string(containsString("data-password-toggle=\"user-confirm-new-password\"")))
+				.andExpect(content().string(containsString("Passwords are stored using Argon2.")));
 
 		// 4. Admin realm detail shows passkeysEnabled toggle and updates realm policy
 		this.mockMvc.perform(

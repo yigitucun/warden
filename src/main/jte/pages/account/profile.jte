@@ -75,38 +75,18 @@
                         </div>
                     @endif
 
-                    <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-6">
-                        <div class="flex flex-col gap-5 sm:flex-row sm:items-start">
-                            <div class="flex size-14 shrink-0 items-center justify-center rounded-full bg-muted text-xl font-semibold text-foreground" aria-hidden="true">
-                                ${initial}
+                    <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
+                        <div class="flex items-center justify-between gap-4">
+                            <div class="flex items-center gap-3.5 min-w-0">
+                                <div class="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-base font-semibold text-foreground" aria-hidden="true">
+                                    ${initial}
+                                </div>
+                                <div class="min-w-0 space-y-0.5">
+                                    <p class="text-sm font-semibold text-foreground truncate">${displayName}</p>
+                                    <p class="font-mono text-xs text-muted-foreground truncate">${user.username()}</p>
+                                </div>
                             </div>
-                            <dl class="grid flex-1 gap-4 grid-cols-1 sm:grid-cols-2 min-w-0">
-                                <div class="space-y-1 min-w-0">
-                                    <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("account.profile.summary.name")}</dt>
-                                    <dd class="text-sm font-medium text-foreground truncate">${displayName}</dd>
-                                </div>
-                                <div class="space-y-1 min-w-0">
-                                    <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("account.profile.summary.email")}</dt>
-                                    <dd class="flex flex-wrap items-center gap-2 min-w-0">
-                                        <span class="text-sm text-foreground break-all">${user.email() != null && !user.email().isBlank() ? user.email() : "—"}</span>
-                                        @if(user.email() != null && !user.email().isBlank())
-                                            @if(user.emailVerified())
-                                                <span class="badge" data-variant="outline">${localizer.localize("account.profile.badge.verified")}</span>
-                                            @else
-                                                <span class="badge" data-variant="secondary">${localizer.localize("account.profile.badge.unverified")}</span>
-                                            @endif
-                                        @endif
-                                    </dd>
-                                </div>
-                                <div class="space-y-1 min-w-0">
-                                    <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("account.profile.summary.username")}</dt>
-                                    <dd class="font-mono text-xs text-foreground truncate">${user.username()}</dd>
-                                </div>
-                                <div class="space-y-1 min-w-0">
-                                    <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("account.profile.summary.provider")}</dt>
-                                    <dd class="text-sm text-foreground truncate">${providerLabel}</dd>
-                                </div>
-                            </dl>
+                            <span class="badge shrink-0" data-variant="secondary">${providerLabel}</span>
                         </div>
 
                         <div class="border-t pt-5">

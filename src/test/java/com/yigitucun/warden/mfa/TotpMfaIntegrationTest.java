@@ -148,6 +148,10 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("data:image/svg+xml;base64,")))
+				.andExpect(content().string(containsString("Manual setup key")))
+				.andExpect(content().string(containsString("action=\"/realms/acme/account/mfa/confirm\"")))
+				.andExpect(content().string(containsString("formaction=\"/realms/acme/account/mfa/cancel\"")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
 				.andReturn();
 
 		String setupHtml = setupResult.getResponse().getContentAsString();

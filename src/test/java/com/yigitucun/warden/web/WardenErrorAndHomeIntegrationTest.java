@@ -107,9 +107,12 @@ class WardenErrorAndHomeIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isNotFound())
 				.andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
 				.andExpect(content().string(containsString("404")))
-				.andExpect(content().string(containsString("Page not found")))
+				.andExpect(content().string(containsString("Page Not Found")))
+				.andExpect(content().string(containsString("Your admin console is one click away.")))
 				.andExpect(content().string(containsString("href=\"/admin\"")))
 				.andExpect(content().string(containsString("Go to Admin Console")))
+				.andExpect(content().string(not(containsString("bg-card"))))
+				.andExpect(content().string(not(containsString("class=\"badge"))))
 				.andExpect(content().string(not(containsString("Internal secret exception detail"))))
 				.andExpect(content().string(not(containsString("Whitelabel"))));
 
