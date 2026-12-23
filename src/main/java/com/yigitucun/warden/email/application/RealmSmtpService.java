@@ -19,7 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class RealmSmtpService {
 
-	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+	private static final int MAX_EMAIL_LENGTH = 254;
+	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
 
 	private final RealmSmtpSettingsRepository repository;
 	private final RealmService realmService;
@@ -87,11 +88,11 @@ public class RealmSmtpService {
 			if (normalizedHost == null) {
 				throw new IllegalArgumentException("SMTP host is required when email is enabled");
 			}
-			if (normalizedFromAddress == null || !EMAIL_PATTERN.matcher(normalizedFromAddress).matches()) {
+			if (normalizedFromAddress == null || !isValidEmail(normalizedFromAddress)) {
 				throw new IllegalArgumentException("A valid from email address is required when email is enabled");
 			}
 		}
-		else if (normalizedFromAddress != null && !EMAIL_PATTERN.matcher(normalizedFromAddress).matches()) {
+		else if (normalizedFromAddress != null && !isValidEmail(normalizedFromAddress)) {
 			throw new IllegalArgumentException("From email address must be valid");
 		}
 
@@ -129,7 +130,13 @@ public class RealmSmtpService {
 	}
 
 	public static boolean isValidEmail(String email) {
-		return email != null && EMAIL_PATTERN.matcher(email.trim()).matches();
+		if (email == null) {
+			return false;
+		}
+		String trimmed = email.trim();
+		return !trimmed.isEmpty()
+				&& trimmed.length() <= MAX_EMAIL_LENGTH
+				&& EMAIL_PATTERN.matcher(trimmed).matches();
 	}
 
 	private Instant now() {

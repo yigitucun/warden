@@ -28,7 +28,7 @@ public class UserService {
 	private static final int MAX_USERNAME_LENGTH = 64;
 	private static final int MAX_EMAIL_LENGTH = 254;
 	private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
-	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
 
 	private final UserRepository userRepository;
 	private final UserQueryRepository userQueryRepository;

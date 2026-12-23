@@ -60,12 +60,29 @@
             : '#0a0a0a';
     }
 
-    function isSafePreviewAssetUrl(url) {
-        if (!url) return false;
+    function toSafePreviewAssetUrl(url) {
+        if (!url) return null;
         const trimmed = url.trim();
-        if (!trimmed || /[\x00-\x1f\x7f\s\\]/.test(trimmed)) return false;
-        if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
-        return /^https:\/\/[^/\s]+/i.test(trimmed);
+        if (!trimmed || /[\x00-\x1f\x7f\s\\]/.test(trimmed)) return null;
+        if (trimmed.startsWith('/')) {
+            if (trimmed.startsWith('//')) return null;
+            try {
+                const parsed = new URL(trimmed, window.location.origin);
+                return parsed.origin === window.location.origin ? parsed.pathname + parsed.search : null;
+            } catch {
+                return null;
+            }
+        }
+        try {
+            const parsed = new URL(trimmed);
+            return parsed.protocol === 'https:' && parsed.hostname ? parsed.href : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function isSafePreviewAssetUrl(url) {
+        return toSafePreviewAssetUrl(url) !== null;
     }
 
     function isSafeHttpsUrl(url) {
@@ -217,15 +234,15 @@
         // Logo (light/dark aware; dark mode falls back to light logo)
         const lightLogo = fieldValue('branding-logo-url');
         const darkLogo = fieldValue('branding-logo-dark-url');
-        const chosenLogo = isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo);
+        const safeLogoUrl = toSafePreviewAssetUrl(isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo));
         const logoImg = root.querySelector('[data-preview-logo]');
         const defaultLogo = root.querySelector('[data-preview-default-logo]');
         if (logoImg && defaultLogo) {
-            if (isSafePreviewAssetUrl(chosenLogo)) {
-                if (logoImg.getAttribute('src') !== chosenLogo) {
-                    logoImg.setAttribute('src', chosenLogo);
+            if (safeLogoUrl) {
+                if (logoImg.getAttribute('src') !== safeLogoUrl) {
+                    logoImg.src = safeLogoUrl;
                 }
-                logoImg.setAttribute('alt', resolvedBrandName);
+                logoImg.alt = resolvedBrandName;
                 setVisible(logoImg, true);
                 setVisible(defaultLogo, false);
             } else {
@@ -236,16 +253,13 @@
         }
 
         // Browser tab favicon (falls back to logo, then default icon)
-        const faviconUrl = fieldValue('branding-favicon-url');
-        const chosenFavicon = isSafePreviewAssetUrl(faviconUrl)
-            ? faviconUrl
-            : (isSafePreviewAssetUrl(chosenLogo) ? chosenLogo : '');
+        const safeFaviconUrl = toSafePreviewAssetUrl(fieldValue('branding-favicon-url')) || safeLogoUrl;
         const faviconImg = root.querySelector('[data-preview-favicon]');
         const defaultFavicon = root.querySelector('[data-preview-default-favicon]');
         if (faviconImg && defaultFavicon) {
-            if (chosenFavicon) {
-                if (faviconImg.getAttribute('src') !== chosenFavicon) {
-                    faviconImg.setAttribute('src', chosenFavicon);
+            if (safeFaviconUrl) {
+                if (faviconImg.getAttribute('src') !== safeFaviconUrl) {
+                    faviconImg.src = safeFaviconUrl;
                 }
                 setVisible(faviconImg, true);
                 setVisible(defaultFavicon, false);
