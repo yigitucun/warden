@@ -1,16 +1,23 @@
 package com.yigitucun.warden.retention.application;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.IntSupplier;
 
+import javax.sql.DataSource;
+
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -20,9 +27,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class DataRetentionService {
 
 	private static final Logger log = LoggerFactory.getLogger(DataRetentionService.class);
-	private static final long ADVISORY_LOCK_KEY = 0x57415244454E5254L; // "WARDENRT"
-	private static final int MAX_BATCHES_PER_TABLE = 20;
+	public static final long ADVISORY_LOCK_KEY = 0x57415244454E5254L; // "WARDENRT"
+	private static final int MAX_BATCHES_PER_TABLE = 10_000;
 
+	private final DataSource dataSource;
 	private final JdbcClient jdbcClient;
 	private final TransactionTemplate transactionTemplate;
 	private final DataRetentionProperties properties;
@@ -31,21 +39,24 @@ public class DataRetentionService {
 
 	@Autowired
 	public DataRetentionService(
+			DataSource dataSource,
 			JdbcClient jdbcClient,
 			PlatformTransactionManager transactionManager,
 			DataRetentionProperties properties,
 			MeterRegistry meterRegistry
 	) {
-		this(jdbcClient, transactionManager, properties, meterRegistry, Clock.systemUTC());
+		this(dataSource, jdbcClient, transactionManager, properties, meterRegistry, Clock.systemUTC());
 	}
 
-	DataRetentionService(
+	public DataRetentionService(
+			DataSource dataSource,
 			JdbcClient jdbcClient,
 			PlatformTransactionManager transactionManager,
 			DataRetentionProperties properties,
 			MeterRegistry meterRegistry,
 			Clock clock
 	) {
+		this.dataSource = dataSource;
 		this.jdbcClient = jdbcClient;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 		this.properties = properties;
@@ -55,39 +66,44 @@ public class DataRetentionService {
 
 	/**
 	 * Runs a single multi-node-safe retention sweep across all eligible tables.
-	 * Uses a PostgreSQL transaction-scoped advisory lock so concurrent nodes do not contend.
+	 * Holds a PostgreSQL session-scoped advisory lock on a dedicated JDBC connection while
+	 * committing each delete batch in its own short transaction within the configured time budget.
 	 */
 	public DataRetentionResult runCleanup() {
 		Instant now = this.clock.instant();
-		DataRetentionResult result = this.transactionTemplate.execute(status -> {
-			Boolean locked = this.jdbcClient.sql("SELECT pg_try_advisory_xact_lock(:lockKey)")
-					.param("lockKey", ADVISORY_LOCK_KEY)
-					.query(Boolean.class)
-					.single();
-			if (!Boolean.TRUE.equals(locked)) {
+		Instant deadline = now.plus(this.properties.getMaxRunDuration());
+
+		DataRetentionResult result;
+		try (Connection lockConnection = this.dataSource.getConnection()) {
+			if (!tryAcquireAdvisoryLock(lockConnection)) {
 				log.debug("Skipping retention cleanup; another node holds the advisory lock");
 				return DataRetentionResult.skipped();
 			}
+			try {
+				int batchSize = this.properties.getBatchSize();
+				int auditLogs = purgeAuditLogs(now, batchSize, deadline);
+				int webhookDeliveries = purgeWebhookDeliveries(now, batchSize, deadline);
+				int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize, deadline);
+				int actionTokens = purgeActionTokens(now, batchSize, deadline);
+				int userSessions = purgeUserSessions(now, batchSize, deadline);
+				int springSessions = purgeSpringSessions(now, batchSize, deadline);
 
-			int batchSize = this.properties.getBatchSize();
-			int auditLogs = purgeAuditLogs(now, batchSize);
-			int webhookDeliveries = purgeWebhookDeliveries(now, batchSize);
-			int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize);
-			int actionTokens = purgeActionTokens(now, batchSize);
-			int userSessions = purgeUserSessions(now, batchSize);
-
-			return new DataRetentionResult(
-					auditLogs,
-					webhookDeliveries,
-					oauth2Authorizations,
-					actionTokens,
-					userSessions,
-					true
-			);
-		});
-
-		if (result == null) {
-			return DataRetentionResult.skipped();
+				result = new DataRetentionResult(
+						auditLogs,
+						webhookDeliveries,
+						oauth2Authorizations,
+						actionTokens,
+						userSessions,
+						springSessions,
+						true
+				);
+			}
+			finally {
+				releaseAdvisoryLock(lockConnection);
+			}
+		}
+		catch (SQLException ex) {
+			throw new DataAccessResourceFailureException("Failed to coordinate retention advisory lock", ex);
 		}
 
 		recordDeletedMetric("audit_logs", result.auditLogsDeleted());
@@ -95,29 +111,63 @@ public class DataRetentionService {
 		recordDeletedMetric("oauth2_authorizations", result.oauth2AuthorizationsDeleted());
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
 		recordDeletedMetric("user_sessions", result.userSessionsDeleted());
+		recordDeletedMetric("spring_session", result.springSessionsDeleted());
 
+		if (isBudgetExhausted(deadline)) {
+			log.info(
+					"Data retention cleanup reached max run duration ({}); remaining rows will be processed on the next run",
+					this.properties.getMaxRunDuration()
+			);
+		}
 		if (result.totalDeleted() > 0) {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
-							+ "oauth2_authorizations={}, user_action_tokens={}, user_sessions={})",
+							+ "oauth2_authorizations={}, user_action_tokens={}, user_sessions={}, spring_session={})",
 					result.totalDeleted(),
 					result.auditLogsDeleted(),
 					result.webhookDeliveriesDeleted(),
 					result.oauth2AuthorizationsDeleted(),
 					result.actionTokensDeleted(),
-					result.userSessionsDeleted()
+					result.userSessionsDeleted(),
+					result.springSessionsDeleted()
 			);
 		}
 		return result;
 	}
 
-	private int purgeAuditLogs(Instant now, int batchSize) {
+	private boolean tryAcquireAdvisoryLock(Connection connection) throws SQLException {
+		try (PreparedStatement stmt = connection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+			stmt.setLong(1, ADVISORY_LOCK_KEY);
+			try (ResultSet rs = stmt.executeQuery()) {
+				boolean locked = rs.next() && rs.getBoolean(1);
+				if (!connection.getAutoCommit()) {
+					connection.commit();
+				}
+				return locked;
+			}
+		}
+	}
+
+	private void releaseAdvisoryLock(Connection connection) {
+		try (PreparedStatement stmt = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+			stmt.setLong(1, ADVISORY_LOCK_KEY);
+			stmt.execute();
+			if (!connection.getAutoCommit()) {
+				connection.commit();
+			}
+		}
+		catch (SQLException ex) {
+			log.warn("Failed to release retention advisory lock: {}", ex.getMessage());
+		}
+	}
+
+	private int purgeAuditLogs(Instant now, int batchSize, Instant deadline) {
 		Duration maxAge = this.properties.getAuditLogMaxAge();
 		if (!isRetentionActive(maxAge)) {
 			return 0;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, () -> this.jdbcClient.sql("""
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
 				DELETE FROM audit_logs
 				WHERE id IN (
 					SELECT id FROM audit_logs
@@ -130,33 +180,51 @@ public class DataRetentionService {
 				.update());
 	}
 
-	private int purgeWebhookDeliveries(Instant now, int batchSize) {
+	private int purgeWebhookDeliveries(Instant now, int batchSize, Instant deadline) {
+		int total = 0;
 		Duration maxAge = this.properties.getWebhookDeliveryMaxAge();
-		if (!isRetentionActive(maxAge)) {
-			return 0;
+		if (isRetentionActive(maxAge)) {
+			Timestamp cutoff = Timestamp.from(now.minus(maxAge));
+			total += runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+					DELETE FROM webhook_deliveries
+					WHERE id IN (
+						SELECT id FROM webhook_deliveries
+						WHERE status IN ('SUCCEEDED', 'DEAD')
+						  AND created_at < :cutoff
+						LIMIT :batchSize
+					)
+					""")
+					.param("cutoff", cutoff)
+					.param("batchSize", batchSize)
+					.update());
 		}
-		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, () -> this.jdbcClient.sql("""
-				DELETE FROM webhook_deliveries
-				WHERE id IN (
-					SELECT id FROM webhook_deliveries
-					WHERE status IN ('SUCCEEDED', 'DEAD')
-					  AND created_at < :cutoff
-					LIMIT :batchSize
-				)
-				""")
-				.param("cutoff", cutoff)
-				.param("batchSize", batchSize)
-				.update());
+
+		Duration stalePendingMaxAge = this.properties.getWebhookDeliveryStalePendingMaxAge();
+		if (isRetentionActive(stalePendingMaxAge)) {
+			Timestamp staleCutoff = Timestamp.from(now.minus(stalePendingMaxAge));
+			total += runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+					DELETE FROM webhook_deliveries
+					WHERE id IN (
+						SELECT id FROM webhook_deliveries
+						WHERE status IN ('PENDING', 'FAILED')
+						  AND created_at < :staleCutoff
+						LIMIT :batchSize
+					)
+					""")
+					.param("staleCutoff", staleCutoff)
+					.param("batchSize", batchSize)
+					.update());
+		}
+		return total;
 	}
 
-	private int purgeOAuth2Authorizations(Instant now, int batchSize) {
+	private int purgeOAuth2Authorizations(Instant now, int batchSize, Instant deadline) {
 		Duration grace = this.properties.getOauth2AuthorizationGracePeriod();
 		if (!isRetentionActive(grace)) {
 			return 0;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, () -> this.jdbcClient.sql("""
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
 				DELETE FROM oauth2_authorizations
 				WHERE id IN (
 					SELECT id FROM oauth2_authorizations
@@ -184,13 +252,13 @@ public class DataRetentionService {
 				.update());
 	}
 
-	private int purgeActionTokens(Instant now, int batchSize) {
+	private int purgeActionTokens(Instant now, int batchSize, Instant deadline) {
 		Duration grace = this.properties.getActionTokenGracePeriod();
 		if (!isRetentionActive(grace)) {
 			return 0;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, () -> this.jdbcClient.sql("""
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
 				DELETE FROM user_action_tokens
 				WHERE id IN (
 					SELECT id FROM user_action_tokens
@@ -204,13 +272,13 @@ public class DataRetentionService {
 				.update());
 	}
 
-	private int purgeUserSessions(Instant now, int batchSize) {
+	private int purgeUserSessions(Instant now, int batchSize, Instant deadline) {
 		Duration maxAge = this.properties.getUserSessionMaxAge();
 		if (!isRetentionActive(maxAge)) {
 			return 0;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, () -> this.jdbcClient.sql("""
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
 				DELETE FROM user_sessions
 				WHERE id IN (
 					SELECT id FROM user_sessions
@@ -224,16 +292,42 @@ public class DataRetentionService {
 				.update());
 	}
 
-	private static int runBoundedBatches(int batchSize, IntSupplier batchDelete) {
+	private int purgeSpringSessions(Instant now, int batchSize, Instant deadline) {
+		if (!this.properties.isSpringSessionEnabled()) {
+			return 0;
+		}
+		long cutoffEpochMillis = now.toEpochMilli();
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM SPRING_SESSION
+				WHERE PRIMARY_ID IN (
+					SELECT PRIMARY_ID FROM SPRING_SESSION
+					WHERE EXPIRY_TIME < :cutoffEpochMillis
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoffEpochMillis", cutoffEpochMillis)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int runBoundedBatches(int batchSize, Instant deadline, IntSupplier batchDelete) {
 		int total = 0;
 		for (int i = 0; i < MAX_BATCHES_PER_TABLE; i++) {
-			int deleted = batchDelete.getAsInt();
-			total += deleted;
-			if (deleted < batchSize) {
+			if (isBudgetExhausted(deadline)) {
+				break;
+			}
+			Integer deleted = this.transactionTemplate.execute(status -> batchDelete.getAsInt());
+			int batchDeleted = deleted != null ? deleted : 0;
+			total += batchDeleted;
+			if (batchDeleted < batchSize) {
 				break;
 			}
 		}
 		return total;
+	}
+
+	private boolean isBudgetExhausted(Instant deadline) {
+		return !this.clock.instant().isBefore(deadline);
 	}
 
 	private static boolean isRetentionActive(Duration duration) {

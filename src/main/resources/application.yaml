@@ -16,11 +16,19 @@ spring:
     url: ${WARDEN_DB_URL:jdbc:postgresql://localhost:5432/warden}
     username: ${WARDEN_DB_USERNAME:warden}
     password: ${WARDEN_DB_PASSWORD:}
+    hikari:
+      # PgCacheInvalidationListener holds 1 dedicated DriverManager connection outside this pool.
+      maximum-pool-size: ${WARDEN_DB_POOL_MAX_SIZE:20}
+      minimum-idle: ${WARDEN_DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${WARDEN_DB_POOL_CONNECTION_TIMEOUT_MS:5000}
+      max-lifetime: ${WARDEN_DB_POOL_MAX_LIFETIME_MS:1800000}
+      leak-detection-threshold: ${WARDEN_DB_POOL_LEAK_DETECTION_MS:0}
   flyway:
     enabled: true
   session:
     jdbc:
       initialize-schema: never
+      cleanup-cron: "-"
   web:
     resources:
       cache:
@@ -89,11 +97,14 @@ warden:
     interval: ${WARDEN_RETENTION_INTERVAL:6h}
     initial-delay: ${WARDEN_RETENTION_INITIAL_DELAY:5m}
     batch-size: ${WARDEN_RETENTION_BATCH_SIZE:1000}
+    max-run-duration: ${WARDEN_RETENTION_MAX_RUN_DURATION:30s}
     audit-log-max-age: ${WARDEN_RETENTION_AUDIT_LOG_MAX_AGE:90d}
     webhook-delivery-max-age: ${WARDEN_RETENTION_WEBHOOK_DELIVERY_MAX_AGE:30d}
+    webhook-delivery-stale-pending-max-age: ${WARDEN_RETENTION_WEBHOOK_DELIVERY_STALE_PENDING_MAX_AGE:30d}
     oauth2-authorization-grace-period: ${WARDEN_RETENTION_OAUTH2_AUTHORIZATION_GRACE_PERIOD:7d}
     action-token-grace-period: ${WARDEN_RETENTION_ACTION_TOKEN_GRACE_PERIOD:7d}
     user-session-max-age: ${WARDEN_RETENTION_USER_SESSION_MAX_AGE:30d}
+    spring-session-enabled: ${WARDEN_RETENTION_SPRING_SESSION_ENABLED:true}
   import:
     locations: ${WARDEN_IMPORT_LOCATIONS:}
     mode: ${WARDEN_IMPORT_MODE:skip-existing}
