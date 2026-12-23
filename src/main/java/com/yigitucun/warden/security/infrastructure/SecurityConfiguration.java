@@ -10,6 +10,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import jakarta.servlet.DispatcherType;
@@ -155,7 +156,12 @@ public class SecurityConfiguration {
 						.successHandler((request, response, authentication) -> {
 							LoginCompletionResult result = loginCompletionService.completeFormLogin(
 									authentication, request, response);
-							response.sendRedirect(result.targetUrl());
+							String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
+									result.targetUrl(),
+									result.externalRedirect(),
+									request.getContextPath() + "/"
+							);
+							response.sendRedirect(redirectTarget);
 						})
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();

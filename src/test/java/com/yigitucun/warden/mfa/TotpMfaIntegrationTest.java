@@ -274,7 +274,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("code", freshOtp))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("http://localhost/realms/acme/account?continue"))
+				.andExpect(redirectedUrl("/realms/acme/account?continue"))
 				.andExpect(authenticated())
 				.andReturn();
 

@@ -1,6 +1,5 @@
 package com.yigitucun.warden.security.application;
 
-import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -188,8 +187,13 @@ public class LoginCompletionService {
 			);
 		}
 
-		String targetUrl = resolvePostLoginTargetUrl(realm.id(), request, response);
-		return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authToken);
+		ResolvedRedirect target = resolvePostLoginTargetUrl(realm.id(), request, response);
+		return new LoginCompletionResult(
+				LoginCompletionResult.Status.AUTHENTICATED,
+				target.url(),
+				authToken,
+				target.external()
+		);
 	}
 
 	/**
@@ -203,7 +207,7 @@ public class LoginCompletionService {
 	) {
 		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
 			String targetUrl = resolveSavedRequestOrDefault(request, response);
-			return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authentication);
+			return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authentication, false);
 		}
 
 		Realm realm = this.realmService.findById(userDetails.getRealmId())
@@ -253,8 +257,13 @@ public class LoginCompletionService {
 			);
 		}
 
-		String targetUrl = resolvePostLoginTargetUrl(userDetails.getRealmId(), request, response);
-		return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authentication);
+		ResolvedRedirect target = resolvePostLoginTargetUrl(userDetails.getRealmId(), request, response);
+		return new LoginCompletionResult(
+				LoginCompletionResult.Status.AUTHENTICATED,
+				target.url(),
+				authentication,
+				target.external()
+		);
 	}
 
 	private void clearSecurityContext(HttpServletRequest request, HttpServletResponse response) {
@@ -262,7 +271,7 @@ public class LoginCompletionService {
 		this.securityContextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
 	}
 
-	private String resolvePostLoginTargetUrl(
+	private ResolvedRedirect resolvePostLoginTargetUrl(
 			java.util.UUID realmId,
 			HttpServletRequest request,
 			HttpServletResponse response
@@ -272,45 +281,27 @@ public class LoginCompletionService {
 				request.getParameter(FORWARD_AUTH_REDIRECT_PARAM)
 		);
 		if (validatedForwardAuthRedirect != null) {
-			return validatedForwardAuthRedirect;
+			return new ResolvedRedirect(validatedForwardAuthRedirect, true);
 		}
-		return resolveSavedRequestOrDefault(request, response);
+		return new ResolvedRedirect(resolveSavedRequestOrDefault(request, response), false);
 	}
 
 	private String resolveSavedRequestOrDefault(HttpServletRequest request, HttpServletResponse response) {
 		SavedRequest savedRequest = this.requestCache.getRequest(request, response);
 		if (savedRequest != null) {
 			this.requestCache.removeRequest(request, response);
-			String redirectUrl = savedRequest.getRedirectUrl();
-			if (isAllowedSavedRedirectTarget(redirectUrl, request.getContextPath())) {
-				return redirectUrl;
+			String safeRelativeTarget = SafeRedirectValidator.extractSafeRelativePathFromSavedRequest(
+					savedRequest.getRedirectUrl(),
+					request.getContextPath()
+			);
+			if (safeRelativeTarget != null) {
+				return safeRelativeTarget;
 			}
 		}
-		return request.getContextPath() + "/";
+		return SafeRedirectValidator.sanitizeRelativePath(request.getContextPath() + "/", "/");
 	}
 
-	private static boolean isAllowedSavedRedirectTarget(String redirectUrl, String contextPath) {
-		if (redirectUrl == null || redirectUrl.isBlank()) {
-			return false;
-		}
-		String path;
-		try {
-			path = URI.create(redirectUrl).getPath();
-		}
-		catch (IllegalArgumentException ex) {
-			return false;
-		}
-		if (path == null) {
-			return false;
-		}
-		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
-			path = path.substring(contextPath.length());
-		}
-		return !path.startsWith("/.well-known/")
-				&& !"/favicon.ico".equals(path)
-				&& !"/robots.txt".equals(path)
-				&& !"/error".equals(path)
-				&& !path.startsWith("/error/");
+	private record ResolvedRedirect(String url, boolean external) {
 	}
 
 }

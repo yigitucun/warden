@@ -13,6 +13,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -195,7 +196,12 @@ public class MfaLoginController {
 				null
 		);
 
-		response.sendRedirect(result.targetUrl());
+		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
+				result.targetUrl(),
+				result.externalRedirect(),
+				request.getContextPath() + "/"
+		);
+		response.sendRedirect(redirectTarget);
 	}
 
 	private static PendingMfaAuthentication getPendingForRealm(HttpSession session, Realm realm) {

@@ -166,9 +166,37 @@ class LoginCompletionServiceTest {
 				this.realm, this.user, true, false, request, response);
 
 		assertThat(result.status()).isEqualTo(LoginCompletionResult.Status.AUTHENTICATED);
-		assertThat(result.targetUrl()).isEqualTo("http://localhost/realms/acme/oauth2/authorize?client_id=app");
+		assertThat(result.targetUrl()).isEqualTo("/realms/acme/oauth2/authorize?client_id=app");
+		assertThat(result.externalRedirect()).isFalse();
 		verify(this.totpMfaService, never()).isMfaEnabled(any(), any());
 		verify(this.requestCache).removeRequest(request, response);
+	}
+
+	@Test
+	void completeUserLoginStripsSpoofedHostFromSavedRequestAndRejectsMaliciousSavedPaths() {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		SavedRequest spoofedHostRequest = mock(SavedRequest.class);
+		when(spoofedHostRequest.getRedirectUrl()).thenReturn("https://evil.example/realms/acme/account?tab=security");
+		when(this.requestCache.getRequest(request, response)).thenReturn(spoofedHostRequest);
+		when(this.groupService.findEffectiveRoleNamesByUser(this.realm.id(), this.user.id()))
+				.thenReturn(List.of("USER"));
+
+		LoginCompletionResult strippedResult = this.service.completeUserLogin(
+				this.realm, this.user, true, false, request, response);
+
+		assertThat(strippedResult.targetUrl()).isEqualTo("/realms/acme/account?tab=security");
+		assertThat(strippedResult.externalRedirect()).isFalse();
+
+		SavedRequest protocolRelativeRequest = mock(SavedRequest.class);
+		when(protocolRelativeRequest.getRedirectUrl()).thenReturn("//evil.example/phish");
+		when(this.requestCache.getRequest(request, response)).thenReturn(protocolRelativeRequest);
+
+		LoginCompletionResult fallbackResult = this.service.completeUserLogin(
+				this.realm, this.user, true, false, request, response);
+
+		assertThat(fallbackResult.targetUrl()).isEqualTo("/");
+		assertThat(fallbackResult.externalRedirect()).isFalse();
 	}
 
 	@Test

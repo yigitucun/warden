@@ -61,21 +61,26 @@
     }
 
     function toSafePreviewAssetUrl(url) {
-        if (!url) return null;
+        if (typeof url !== 'string') return null;
         const trimmed = url.trim();
-        if (!trimmed || /[\x00-\x1f\x7f\s\\]/.test(trimmed)) return null;
+        if (!trimmed || /[\x00-\x1f\x7f\s\\<>'"`]/.test(trimmed)) return null;
         if (trimmed.startsWith('/')) {
             if (trimmed.startsWith('//')) return null;
             try {
                 const parsed = new URL(trimmed, window.location.origin);
-                return parsed.origin === window.location.origin ? parsed.pathname + parsed.search : null;
+                if (parsed.origin !== window.location.origin) return null;
+                if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return null;
+                return '/' + parsed.pathname.replace(/^\/+/, '') + parsed.search;
             } catch {
                 return null;
             }
         }
         try {
             const parsed = new URL(trimmed);
-            return parsed.protocol === 'https:' && parsed.hostname ? parsed.href : null;
+            if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+                return null;
+            }
+            return 'https://' + parsed.host + parsed.pathname + parsed.search;
         } catch {
             return null;
         }
@@ -235,40 +240,15 @@
         const lightLogo = fieldValue('branding-logo-url');
         const darkLogo = fieldValue('branding-logo-dark-url');
         const safeLogoUrl = toSafePreviewAssetUrl(isDark ? (darkLogo || lightLogo) : (lightLogo || darkLogo));
-        const logoImg = root.querySelector('[data-preview-logo]');
+        const logoImg = root.querySelector('img[data-preview-logo]');
         const defaultLogo = root.querySelector('[data-preview-default-logo]');
-        if (logoImg && defaultLogo) {
-            if (safeLogoUrl) {
-                if (logoImg.getAttribute('src') !== safeLogoUrl) {
-                    logoImg.src = safeLogoUrl;
-                }
-                logoImg.alt = resolvedBrandName;
-                setVisible(logoImg, true);
-                setVisible(defaultLogo, false);
-            } else {
-                logoImg.removeAttribute('src');
-                setVisible(logoImg, false);
-                setVisible(defaultLogo, true);
-            }
-        }
+        applySafePreviewImage(logoImg, defaultLogo, safeLogoUrl, resolvedBrandName);
 
         // Browser tab favicon (falls back to logo, then default icon)
         const safeFaviconUrl = toSafePreviewAssetUrl(fieldValue('branding-favicon-url')) || safeLogoUrl;
-        const faviconImg = root.querySelector('[data-preview-favicon]');
+        const faviconImg = root.querySelector('img[data-preview-favicon]');
         const defaultFavicon = root.querySelector('[data-preview-default-favicon]');
-        if (faviconImg && defaultFavicon) {
-            if (safeFaviconUrl) {
-                if (faviconImg.getAttribute('src') !== safeFaviconUrl) {
-                    faviconImg.src = safeFaviconUrl;
-                }
-                setVisible(faviconImg, true);
-                setVisible(defaultFavicon, false);
-            } else {
-                faviconImg.removeAttribute('src');
-                setVisible(faviconImg, false);
-                setVisible(defaultFavicon, true);
-            }
-        }
+        applySafePreviewImage(faviconImg, defaultFavicon, safeFaviconUrl, null);
 
         // CSS variables scoped strictly to the preview surface
         const primary = isDark ? validHex(fieldValue('branding-primary-dark')) : validHex(fieldValue('branding-primary-light'));
@@ -308,6 +288,26 @@
         toggleEl(root.querySelector('[data-preview-link-privacy]'), hasPrivacy);
         toggleEl(root.querySelector('[data-preview-sep-2]'), hasPrivacy && hasTerms);
         toggleEl(root.querySelector('[data-preview-link-terms]'), hasTerms);
+    }
+
+    function applySafePreviewImage(imgEl, defaultEl, safeUrl, altText) {
+        if (!(imgEl instanceof HTMLImageElement) || !defaultEl) {
+            return;
+        }
+        if (safeUrl && (safeUrl.startsWith('https://') || (safeUrl.startsWith('/') && !safeUrl.startsWith('//')))) {
+            if (imgEl.getAttribute('src') !== safeUrl) {
+                imgEl.setAttribute('src', safeUrl);
+            }
+            if (altText !== null) {
+                imgEl.setAttribute('alt', altText);
+            }
+            setVisible(imgEl, true);
+            setVisible(defaultEl, false);
+        } else {
+            imgEl.removeAttribute('src');
+            setVisible(imgEl, false);
+            setVisible(defaultEl, true);
+        }
     }
 
     function setOrRemoveVar(el, name, value) {
@@ -378,7 +378,7 @@
                 if (target.dataset && target.dataset.colorPickerFor) {
                     const hexInput = document.getElementById(target.dataset.colorPickerFor);
                     if (hexInput) hexInput.value = target.value.toLowerCase();
-                } else if (target.id && validHex(target.value)) {
+                } else if (target.id && COLOR_INPUT_IDS.includes(target.id) && validHex(target.value)) {
                     const picker = form.querySelector(`[data-color-picker-for="${target.id}"]`);
                     if (picker) picker.value = target.value.toLowerCase();
                 }
@@ -398,6 +398,7 @@
                 const clearBtn = e.target?.closest?.('[data-color-clear]');
                 if (!clearBtn) return;
                 const inputId = clearBtn.dataset.colorClear;
+                if (!inputId || !COLOR_INPUT_IDS.includes(inputId)) return;
                 const hexInput = document.getElementById(inputId);
                 if (hexInput) hexInput.value = '';
                 const picker = form.querySelector(`[data-color-picker-for="${inputId}"]`);
@@ -425,7 +426,10 @@
         updatePreview();
     }
 
-    window.wardenBrandingPreview = { init: init };
+    window.wardenBrandingPreview = {
+        init: init,
+        toSafePreviewAssetUrl: toSafePreviewAssetUrl
+    };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
