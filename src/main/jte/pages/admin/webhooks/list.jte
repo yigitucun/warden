@@ -178,7 +178,7 @@
                 </form>
             </section>
 
-            <section class="rounded-xl border bg-card overflow-hidden">
+            <section class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
                 <div class="border-b px-5 py-4">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.webhooks.list.title")}</h2>
                 </div>
@@ -200,17 +200,18 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.table.name")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.table.targetUrl")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.table.status")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.webhooks.table.events")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.webhooks.table.actions")}</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @for(RealmWebhook webhook : webhooks)
+                                    !{String webhookId = webhook.id().toString();}
                                     <tr>
                                         <td class="text-left text-sm font-medium text-foreground align-middle">
                                             ${webhook.name()}
                                         </td>
-                                        <td class="text-left font-mono text-xs text-muted-foreground align-middle max-w-[18rem] truncate">
+                                        <td class="text-left font-mono text-xs text-muted-foreground align-middle max-w-[20rem] truncate"
+                                            title="${webhook.targetUrl()}">
                                             ${webhook.targetUrl()}
                                         </td>
                                         <td class="text-left align-middle whitespace-nowrap">
@@ -220,37 +221,45 @@
                                                 <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
                                             @endif
                                         </td>
-                                        <td class="text-left align-middle">
-                                            <span class="font-mono text-xs text-muted-foreground">
-                                                ${String.join(", ", webhook.eventTypes())}
-                                            </span>
-                                        </td>
                                         <td class="text-right align-middle whitespace-nowrap">
-                                            <div class="inline-flex items-center justify-end gap-1.5">
-                                                <a href="/admin/realms/${realm.name()}/webhooks?edit=${webhook.id().toString()}"
-                                                   class="btn"
-                                                   data-variant="outline"
-                                                   data-size="xs">
-                                                    ${localizer.localize("admin.webhooks.action.edit")}
-                                                </a>
-                                                <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhook.id().toString()}/ping" class="inline">
-                                                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                    <button type="submit" class="btn" data-variant="outline" data-size="xs">
-                                                        ${localizer.localize("admin.webhooks.action.ping")}
-                                                    </button>
-                                                </form>
-                                                <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhook.id().toString()}/rotate-secret" class="inline">
-                                                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                    <button type="submit" class="btn" data-variant="outline" data-size="xs">
-                                                        ${localizer.localize("admin.webhooks.action.rotateSecret")}
-                                                    </button>
-                                                </form>
-                                                <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhook.id().toString()}/delete" class="inline">
-                                                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                    <button type="submit" class="btn" data-variant="destructive" data-size="xs">
-                                                        ${localizer.localize("admin.webhooks.action.delete")}
-                                                    </button>
-                                                </form>
+                                            <div id="webhook-actions-${webhookId}" class="dropdown-menu">
+                                                <button type="button"
+                                                        id="webhook-actions-${webhookId}-trigger"
+                                                        class="btn"
+                                                        data-variant="ghost"
+                                                        data-size="icon-sm"
+                                                        aria-haspopup="menu"
+                                                        aria-controls="webhook-actions-${webhookId}-menu"
+                                                        aria-expanded="false"
+                                                        aria-label="${localizer.text("common.actions")}">
+                                                    @template.tag.icon(name = "more-horizontal")
+                                                </button>
+                                                <div id="webhook-actions-${webhookId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[11rem]">
+                                                    <div role="menu" id="webhook-actions-${webhookId}-menu" aria-labelledby="webhook-actions-${webhookId}-trigger">
+                                                        <a href="/admin/realms/${realm.name()}/webhooks?edit=${webhookId}" role="menuitem">
+                                                            <span>${localizer.localize("admin.webhooks.action.edit")}</span>
+                                                        </a>
+                                                        <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhookId}/ping" class="w-full">
+                                                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                                            <button type="submit" role="menuitem" class="w-full text-left">
+                                                                <span>${localizer.localize("admin.webhooks.action.ping")}</span>
+                                                            </button>
+                                                        </form>
+                                                        <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhookId}/rotate-secret" class="w-full">
+                                                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                                            <button type="submit" role="menuitem" class="w-full text-left">
+                                                                <span>${localizer.localize("admin.webhooks.action.rotateSecret")}</span>
+                                                            </button>
+                                                        </form>
+                                                        <hr role="separator" />
+                                                        <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhookId}/delete" class="w-full">
+                                                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                                                <span>${localizer.localize("admin.webhooks.action.delete")}</span>
+                                                            </button>
+                                                        </form>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </td>
                                     </tr>
