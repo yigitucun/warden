@@ -134,7 +134,9 @@ docker compose -f compose.dev.yaml up -d
 ./gradlew test --console=plain
 
 # 4. Run locally with dev profile (hot-reloaded JTE templates, seeded admin/admin123)
-cp .env.local.example .env.local
+# Optionally set a persistent 32-byte Base64 WARDEN_SECURITY_MASTER_KEY via env var or .env.local
+# (otherwise the dev profile generates an ephemeral in-memory key on each restart):
+echo "WARDEN_SECURITY_MASTER_KEY=$(openssl rand -base64 32)" > .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
 # 5. Build a local GraalVM Native Image container
