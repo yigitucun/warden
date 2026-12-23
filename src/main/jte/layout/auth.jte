@@ -10,6 +10,7 @@
 @param String csrfHeaderName = null
 @param String csrfToken = null
 @param boolean includePasskeys = false
+@param boolean includeMfaOtp = false
 @param Content content
 
 !{
@@ -40,6 +41,11 @@
         @endif
         @if(includePasskeys)
             <script src="/js/passkeys.js" defer></script>
+        @endif
+        @if(includeMfaOtp)
+            <script src="/js/basecoat.min.js" defer></script>
+            <script src="/js/input-otp.min.js" defer></script>
+            <script src="/js/mfa-login.js" defer></script>
         @endif
     `,
     content = @`

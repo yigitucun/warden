@@ -362,7 +362,7 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(not(containsString("/admin?realm="))))
 				.andExpect(content().string(not(containsString("Admin Console"))));
 
-		// Master realm ADMIN user DOES see Admin Console link pointing to /admin?realm=master
+		// Master realm ADMIN user DOES see Admin Console link (defaults to /admin when no active realm in session)
 		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
 		User masterAdmin = userService.create(masterRealm.id(), "sysadmin", "sysadmin@master.test", "System", "Admin");
 		credentialService.setPassword(masterRealm.id(), masterAdmin.id(), INITIAL_PASSWORD);
@@ -371,8 +371,28 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 		Cookie adminSession = login("master", "sysadmin", INITIAL_PASSWORD, "AdminBrowser/1.0");
 		mockMvc.perform(get("/realms/master/account").cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("href=\"/admin?realm=master\"")))
+				.andExpect(content().string(containsString("href=\"/admin\"")))
 				.andExpect(content().string(containsString("Admin Console")));
+
+		// Visiting /admin/realms/acme/users persists active realm in session; My Account returns to /admin/realms/acme
+		mockMvc.perform(get("/admin/realms/acme/users").cookie(adminSession))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/realms/master/account").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/admin/realms/acme\"")))
+				.andExpect(content().string(containsString("Admin Console")));
+		mockMvc.perform(get("/admin/realms/acme").cookie(adminSession))
+				.andExpect(status().isOk());
+
+		// Deleted/non-existent active realm in session falls back safely to /admin
+		Realm tempRealm = realmService.create("temp-return-realm", "Temp Return");
+		mockMvc.perform(get("/admin/realms/temp-return-realm/users").cookie(adminSession))
+				.andExpect(status().isOk());
+		realmService.delete(tempRealm.id());
+		mockMvc.perform(get("/realms/master/account").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/admin\"")))
+				.andExpect(content().string(not(containsString("temp-return-realm"))));
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {

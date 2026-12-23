@@ -11,6 +11,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param Content content
 
 @template.layout.main(
@@ -37,7 +38,7 @@
                         <span class="badge font-mono truncate" data-variant="secondary">${realmName}</span>
                     </div>
                     @if(canAccessAdminConsole)
-                        <a href="/admin?realm=${realmName}"
+                        <a href="${adminConsoleUrl}"
                            hx-boost="false"
                            class="btn shrink-0 whitespace-nowrap"
                            data-variant="ghost">

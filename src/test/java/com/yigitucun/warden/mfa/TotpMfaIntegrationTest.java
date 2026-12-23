@@ -239,6 +239,17 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 		assertThat(auditLogService.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_SUCCESS.name(), 0, 10).items())
 				.isEmpty();
 
+		// MFA challenge page renders Basecoat 3+3 input-otp and recovery code toggle without inline scripts
+		mockMvc.perform(get("/realms/acme/login/mfa").cookie(pendingCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("class=\"input-otp\"")))
+				.andExpect(content().string(containsString("/js/input-otp.min.js")))
+				.andExpect(content().string(containsString("/js/mfa-login.js")))
+				.andExpect(content().string(containsString("data-mfa-mode-toggle")))
+				.andExpect(content().string(containsString("Use a recovery code")))
+				.andExpect(content().string(containsString("XXXX-XXXX")))
+				.andExpect(content().string(not(containsString("onclick="))));
+
 		// Cannot bypass MFA challenge to access protected pages
 		mockMvc.perform(get("/realms/acme/account").cookie(pendingCookie))
 				.andExpect(status().is3xxRedirection())

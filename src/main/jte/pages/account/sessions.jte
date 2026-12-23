@@ -12,6 +12,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param List<UserSession> activeSessions = List.of()
 @param String currentSessionId = ""
 @param String sessionsStatusMessage = null
@@ -26,6 +27,7 @@
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
+    adminConsoleUrl = adminConsoleUrl,
     content = @`
         <div class="w-full space-y-6">
             <div class="space-y-1">

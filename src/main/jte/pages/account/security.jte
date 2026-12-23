@@ -15,6 +15,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 @param boolean mfaEnabled = false
@@ -37,6 +38,7 @@
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
+    adminConsoleUrl = adminConsoleUrl,
     content = @`
         <div class="w-full space-y-6">
             <div class="space-y-1">

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -27,8 +28,10 @@ import com.yigitucun.warden.mfa.application.TotpSetupData;
 import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -59,6 +62,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
@@ -70,7 +75,9 @@ public class AccountController {
 
 	private static final Logger log = LoggerFactory.getLogger(AccountController.class);
 	private static final String HX_REQUEST_HEADER = "HX-Request";
+	private static final String ADMIN_ACTIVE_REALM_SESSION_ATTRIBUTE = "WARDEN_ADMIN_ACTIVE_REALM";
 
+	private final RealmService realmService;
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final UserSessionService userSessionService;
@@ -89,6 +96,7 @@ public class AccountController {
 	private final WardenPublicUrl publicUrl;
 
 	public AccountController(
+			RealmService realmService,
 			UserService userService,
 			CredentialService credentialService,
 			UserSessionService userSessionService,
@@ -106,6 +114,7 @@ public class AccountController {
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
+		this.realmService = realmService;
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.userSessionService = userSessionService;
@@ -808,7 +817,7 @@ public class AccountController {
 		return userDetails;
 	}
 
-	private static void populateCommon(
+	private void populateCommon(
 			Model model,
 			Realm realm,
 			User user,
@@ -823,8 +832,29 @@ public class AccountController {
 		model.addAttribute("csrfHeaderName", csrfToken.getHeaderName());
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
-		model.addAttribute("canAccessAdminConsole",
-				canAccessAdminConsole(SecurityContextHolder.getContext().getAuthentication(), realm));
+		boolean adminAccess = canAccessAdminConsole(SecurityContextHolder.getContext().getAuthentication(), realm);
+		model.addAttribute("canAccessAdminConsole", adminAccess);
+		model.addAttribute("adminConsoleUrl", adminAccess ? resolveAdminConsoleReturnUrl() : "/admin");
+	}
+
+	private String resolveAdminConsoleReturnUrl() {
+		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+			HttpSession session = attributes.getRequest().getSession(false);
+			if (session != null
+					&& session.getAttribute(ADMIN_ACTIVE_REALM_SESSION_ATTRIBUTE) instanceof String storedRealm
+					&& !storedRealm.isBlank()) {
+				String trimmed = storedRealm.trim();
+				Optional<Realm> matched = this.realmService.findByName(trimmed);
+				if (matched.isPresent()) {
+					String candidate = "/admin/realms/" + matched.get().name();
+					String safe = SafeRedirectValidator.sanitizeRelativePath(candidate, "/admin");
+					if (safe != null) {
+						return safe;
+					}
+				}
+			}
+		}
+		return "/admin";
 	}
 
 	private static boolean canAccessAdminConsole(Authentication authentication, Realm realm) {
