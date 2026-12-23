@@ -8,6 +8,7 @@
 @import com.yigitucun.warden.audit.domain.AuditLog
 @import com.yigitucun.warden.group.application.InheritedUserRole
 @import com.yigitucun.warden.group.domain.Group
+@import com.yigitucun.warden.passkey.domain.UserPasskey
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.role.domain.Role
 @import com.yigitucun.warden.session.domain.UserSession
@@ -21,6 +22,7 @@
 @param String activeTab = "details"
 @param boolean hasPassword
 @param boolean mfaEnabled = false
+@param List<UserPasskey> passkeys = List.of()
 @param boolean smtpEnabled = false
 @param List<Group> assignedGroups = List.of()
 @param List<Group> availableGroups = List.of()
@@ -448,6 +450,13 @@
                         user = user,
                         mfaEnabled = mfaEnabled,
                         mfaStatusMessage = mfaStatusMessage
+                    )
+
+                    @template.pages.admin.users.passkeysSection(
+                        localizer = localizer,
+                        realm = realm,
+                        user = user,
+                        passkeys = passkeys
                     )
 
                     @template.pages.admin.users.dangerSection(

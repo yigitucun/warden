@@ -12,6 +12,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param List<UserSession> activeSessions = List.of()
 @param String currentSessionId = ""
 @param String sessionsStatusMessage = null
@@ -26,12 +27,19 @@
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
+    adminConsoleUrl = adminConsoleUrl,
     content = @`
-        <div class="space-y-6">
+        <div class="w-full space-y-6">
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("account.sessions.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.sessions.description")}</p>
             </div>
+
+            @template.pages.account.tabs(
+                localizer = localizer,
+                realmName = realmName,
+                activeAccountTab = "sessions"
+            )
 
             @template.pages.account.sessionsSection(
                 localizer = localizer,

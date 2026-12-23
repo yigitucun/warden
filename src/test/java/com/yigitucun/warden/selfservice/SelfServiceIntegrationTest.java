@@ -16,6 +16,8 @@ import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -87,6 +89,9 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 	private RealmSmtpService realmSmtpService;
 
 	@Autowired
+	private IdentityProviderService identityProviderService;
+
+	@Autowired
 	private ActionTokenService actionTokenService;
 
 	@Autowired
@@ -134,6 +139,8 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
+		jdbcClient.sql("DELETE FROM user_federated_identities").update();
+		jdbcClient.sql("DELETE FROM realm_identity_providers").update();
 		jdbcClient.sql("DELETE FROM user_action_tokens").update();
 		jdbcClient.sql("DELETE FROM realm_smtp_settings").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
@@ -200,7 +207,26 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/realms/acme/register"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Create a new account")));
+				.andExpect(content().string(containsString("Create a new account")))
+				.andExpect(content().string(not(containsString("Or continue with"))))
+				.andExpect(content().string(not(containsString("Sign in with a passkey"))));
+
+		// Enabled IdPs appear on register page without Passkey button; disabled IdPs stay hidden
+		identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GITHUB, "GitHub", true,
+				"acme-github-id", "acme-github-secret", "", true);
+		identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GOOGLE, "Google", false,
+				"acme-google-id", "acme-google-secret", "", true);
+
+		mockMvc.perform(get("/realms/acme/register"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Or continue with")))
+				.andExpect(content().string(containsString("Continue with GitHub")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/broker/github/login\"")))
+				.andExpect(content().string(not(containsString("Continue with Google"))))
+				.andExpect(content().string(not(containsString("Sign in with a passkey"))))
+				.andExpect(content().string(not(containsString("data-passkey-login"))));
 
 		mockMvc.perform(get("/realms/acme/forgot-password"))
 				.andExpect(status().isNotFound());
@@ -260,14 +286,47 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 				.single();
 		assertThat(storedHash).hasSize(64).matches("^[0-9a-f]{64}$").isNotEqualTo(rawVerifyToken);
 
-		// Unverified user cannot sign in when emailVerificationRequired = true
+		// Wrong password for unverified user keeps generic error (anti-enumeration) and tracks brute-force failures
+		mockMvc.perform(post("/realms/acme/login")
+						.with(csrf())
+						.param("username", "charlie")
+						.param("password", "WrongPass999!"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/login?error"))
+				.andExpect(unauthenticated());
+		assertThat(userService.getById(acmeRealm.id(), charlie.id()).failedLoginAttempts()).isEqualTo(1);
+
+		mockMvc.perform(get("/realms/acme/login").param("error", ""))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Invalid username or password, or your account is temporarily locked.")))
+				.andExpect(content().string(not(containsString("Please verify your email address before signing in."))));
+
+		// Correct password for unverified user is still rejected, shows email verification warning, and logs clear audit reason
 		mockMvc.perform(post("/realms/acme/login")
 						.with(csrf())
 						.param("username", "charlie")
 						.param("password", INITIAL_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/realms/acme/login?error"))
+				.andExpect(redirectedUrl("/realms/acme/login?error=email_unverified"))
 				.andExpect(unauthenticated());
+
+		mockMvc.perform(get("/realms/acme/login").param("error", "email_unverified"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Please verify your email address before signing in.")))
+				.andExpect(content().string(not(containsString("Invalid username or password"))));
+
+		mockMvc.perform(get("/realms/acme/login")
+						.param("error", "email_unverified")
+						.cookie(new Cookie("WARDEN_LANG", "tr")))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Giriş yapmadan önce lütfen e-posta adresinizi doğrulayın.")));
+
+		List<AuditLog> loginFailures = auditLogService
+				.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_FAILURE.name(), 0, 10)
+				.items();
+		assertThat(loginFailures)
+				.extracting(AuditLog::details)
+				.contains("Invalid credentials", "Email not verified");
 
 		// Cross-realm verification attempt is rejected and does not consume token
 		mockMvc.perform(get("/realms/globex/verify-email").param("token", rawVerifyToken))
@@ -294,7 +353,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "charlie")
 						.param("password", INITIAL_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 	}
 
@@ -377,7 +436,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD);
 		mockMvc.perform(get("/").cookie(aliceSession))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 		OAuth2Client client = createClient(acmeRealm.id(), "acme-web");
 		insertOAuth2Authorization("auth-reset-test", acmeRealm.id(), client.id(), "alice");
 
@@ -445,7 +504,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "alice")
 						.param("password", NEW_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 	}
 

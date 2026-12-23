@@ -1,5 +1,6 @@
 @import java.util.List
 @import com.yigitucun.warden.mfa.application.TotpSetupData
+@import com.yigitucun.warden.passkey.domain.UserPasskey
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -14,6 +15,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 @param boolean mfaEnabled = false
@@ -23,6 +25,8 @@
 @param List<String> oneTimeRecoveryCodes = List.of()
 @param String mfaErrorMessage = null
 @param String mfaStatusMessage = null
+@param boolean passkeysEnabled = true
+@param List<UserPasskey> passkeys = List.of()
 
 @template.layout.account(
     localizer = localizer,
@@ -34,12 +38,19 @@
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
+    adminConsoleUrl = adminConsoleUrl,
     content = @`
-        <div class="space-y-6">
+        <div class="w-full space-y-6">
             <div class="space-y-1">
                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("account.security.title")}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("account.security.description")}</p>
             </div>
+
+            @template.pages.account.tabs(
+                localizer = localizer,
+                realmName = realmName,
+                activeAccountTab = "security"
+            )
 
             @if(mfaSetupRequired)
                 <div role="alert" class="alert" data-variant="destructive">
@@ -62,16 +73,29 @@
                 mfaStatusMessage = mfaStatusMessage
             )
 
-            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
-                @template.pages.account.passwordForm(
-                    localizer = localizer,
-                    realm = realm,
-                    realmName = realmName,
-                    csrfParameterName = csrfParameterName,
-                    csrfToken = csrfToken,
-                    passwordErrorMessage = passwordErrorMessage,
-                    passwordStatusMessage = passwordStatusMessage
-                )
+            @template.pages.account.passkeysSection(
+                localizer = localizer,
+                realmName = realmName,
+                passkeysEnabled = passkeysEnabled,
+                passkeys = passkeys
+            )
+
+            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
+                <div class="space-y-1">
+                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.profile.passwordSection.title")}</h2>
+                    <p class="text-sm text-muted-foreground">${localizer.localize("account.password.subtitle")}</p>
+                </div>
+                <div class="border-t pt-5">
+                    @template.pages.account.passwordForm(
+                        localizer = localizer,
+                        realm = realm,
+                        realmName = realmName,
+                        csrfParameterName = csrfParameterName,
+                        csrfToken = csrfToken,
+                        passwordErrorMessage = passwordErrorMessage,
+                        passwordStatusMessage = passwordStatusMessage
+                    )
+                </div>
             </section>
         </div>
     `

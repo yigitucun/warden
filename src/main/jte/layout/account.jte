@@ -11,15 +11,19 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
+@param String adminConsoleUrl = "/admin"
 @param Content content
 
 @template.layout.main(
     title = localizer.text("account.pageTitle", pageTitle, realmDisplayName),
     head = @`
+        <meta name="_csrf" content="${csrfToken}">
+        <meta name="_csrf_header" content="${csrfHeaderName}">
         <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
         <script src="/js/htmx.min.js" defer></script>
         <script src="/js/basecoat.min.js" defer></script>
         <script src="/js/admin.js" defer></script>
+        <script src="/js/passkeys.js" defer></script>
     `,
     content = @`
         <div class="min-h-screen flex flex-col bg-background">
@@ -34,7 +38,7 @@
                         <span class="badge font-mono truncate" data-variant="secondary">${realmName}</span>
                     </div>
                     @if(canAccessAdminConsole)
-                        <a href="/admin?realm=${realmName}"
+                        <a href="${adminConsoleUrl}"
                            hx-boost="false"
                            class="btn shrink-0 whitespace-nowrap"
                            data-variant="ghost">

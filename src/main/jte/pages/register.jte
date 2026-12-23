@@ -1,5 +1,7 @@
+@import java.util.List
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.credential.application.CredentialService
+@import com.yigitucun.warden.idp.domain.IdentityProvider
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -15,6 +17,7 @@
 @param String firstName = ""
 @param String lastName = ""
 @param String errorMessage = null
+@param List<IdentityProvider> identityProviders = List.of()
 
 @template.layout.auth(
     localizer = localizer,
@@ -25,10 +28,7 @@
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">${realmDisplayName}</h1>
-                    <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
-                </div>
+                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("register.subtitle")}</p>
             </div>
 
@@ -129,6 +129,31 @@
                     ${localizer.localize("register.action.submit")}
                 </button>
             </form>
+
+            @if(!identityProviders.isEmpty())
+                <div class="space-y-4">
+                    <div class="relative">
+                        <div class="absolute inset-0 flex items-center" aria-hidden="true">
+                            <span class="w-full border-t"></span>
+                        </div>
+                        <div class="relative flex justify-center text-xs">
+                            <span class="bg-card px-2 text-muted-foreground">${localizer.localize("login.divider.orContinueWith")}</span>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2">
+                        @for(IdentityProvider provider : identityProviders)
+                            <a href="/realms/${realmName}/broker/${provider.alias()}/login"
+                               class="btn w-full"
+                               data-variant="outline"
+                               data-size="default">
+                                @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
+                                <span>${localizer.localize("login.action.continueWith", provider.displayName())}</span>
+                            </a>
+                        @endfor
+                    </div>
+                </div>
+            @endif
 
             <div class="border-t pt-4 text-center text-sm text-muted-foreground">
                 <span>${localizer.localize("register.prompt.haveAccount")}</span>

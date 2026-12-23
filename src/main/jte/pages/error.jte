@@ -7,46 +7,54 @@
 @param String errorDescription
 @param String realmName = null
 @param RealmBranding realmBranding = null
+@param String accountPortalUrl = null
 
-@template.layout.auth(
-    localizer = localizer,
+!{
+    String customFavicon = realmBranding != null ? realmBranding.faviconUrl() : null;
+}
+
+@template.layout.main(
     title = localizer.text("error.pageTitle", statusCode, errorTitle),
-    realmName = realmName,
-    branding = realmBranding,
-    maxWidthClass = "max-w-md",
+    faviconUrl = customFavicon,
+    head = @`
+        @if(realmName != null && !realmName.isBlank())
+            <link rel="stylesheet" href="/realms/${realmName}/branding.css">
+        @endif
+    `,
     content = @`
-        <section class="rounded-lg border bg-card p-8 text-center space-y-5">
-            <div class="flex flex-col items-center gap-3">
-                <div class="size-12 rounded-full border bg-muted/50 flex items-center justify-center text-muted-foreground">
-                    @if(statusCode == 403 || statusCode == 401)
-                        @template.tag.icon(name = "lock", className = "size-5 shrink-0")
-                    @elseif(statusCode >= 500)
-                        @template.tag.icon(name = "alert-triangle", className = "size-5 shrink-0")
-                    @else
-                        @template.tag.icon(name = "alert-circle", className = "size-5 shrink-0")
+        <main class="min-h-screen bg-background flex flex-col items-center justify-center px-6 py-12 text-center">
+            <div class="w-full max-w-md space-y-6">
+                <p class="text-7xl sm:text-8xl font-bold tracking-tight tabular-nums text-foreground leading-none">
+                    ${statusCode}
+                </p>
+
+                <div class="space-y-2">
+                    <h1 class="text-2xl font-semibold tracking-tight text-foreground">${errorTitle}</h1>
+                    <p class="text-sm text-muted-foreground leading-relaxed">${errorDescription}</p>
+                    @if(statusCode == 404)
+                        <p class="text-sm font-medium text-foreground">${localizer.localize("error.404.hint")}</p>
                     @endif
                 </div>
-                <span class="badge font-mono" data-variant="secondary">${statusCode}</span>
-            </div>
 
-            <div class="space-y-2">
-                <h1 class="text-xl font-semibold tracking-tight text-foreground">${errorTitle}</h1>
-                <p class="text-sm text-muted-foreground leading-relaxed">${errorDescription}</p>
+                <div class="pt-2">
+                    @if(statusCode == 403 && accountPortalUrl != null && !accountPortalUrl.isBlank())
+                        <a href="${accountPortalUrl}" class="btn" data-variant="primary" data-size="default">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("error.action.backToAccount")}</span>
+                        </a>
+                    @elseif(statusCode != 404 && realmName != null && !realmName.isBlank())
+                        <a href="/realms/${realmName}/login" class="btn" data-variant="primary" data-size="default">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("forgotPassword.action.backToLogin")}</span>
+                        </a>
+                    @else
+                        <a href="/admin" class="btn" data-variant="primary" data-size="default">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("error.action.backToAdmin")}</span>
+                        </a>
+                    @endif
+                </div>
             </div>
-
-            <div class="pt-2">
-                @if(realmName != null && !realmName.isBlank())
-                    <a href="/realms/${realmName}/login" class="btn w-full sm:w-auto" data-variant="primary">
-                        @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
-                        <span>${localizer.localize("forgotPassword.action.backToLogin")}</span>
-                    </a>
-                @else
-                    <a href="/admin" class="btn w-full sm:w-auto" data-variant="primary">
-                        @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
-                        <span>${localizer.localize("error.action.backToAdmin")}</span>
-                    </a>
-                @endif
-            </div>
-        </section>
+        </main>
     `
 )

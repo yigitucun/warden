@@ -18,6 +18,23 @@ function wardenCopy(btn) {
 }
 
 document.addEventListener('click', function (e) {
+    const passwordToggleBtn = e.target?.closest?.('[data-password-toggle]');
+    if (passwordToggleBtn) {
+        const targetId = passwordToggleBtn.dataset.passwordToggle;
+        const input = targetId ? document.getElementById(targetId) : null;
+        if (input && (input.type === 'password' || input.type === 'text')) {
+            const revealing = input.type === 'password';
+            input.type = revealing ? 'text' : 'password';
+            passwordToggleBtn.setAttribute('aria-pressed', revealing ? 'true' : 'false');
+            const label = revealing
+                ? (passwordToggleBtn.dataset.hideLabel || 'Hide password')
+                : (passwordToggleBtn.dataset.showLabel || 'Show password');
+            passwordToggleBtn.setAttribute('aria-label', label);
+            passwordToggleBtn.setAttribute('title', label);
+            passwordToggleBtn.dataset.visible = revealing ? 'true' : 'false';
+        }
+        return;
+    }
     const copyBtn = e.target?.closest?.('[data-copy-value]');
     if (copyBtn) {
         wardenCopy(copyBtn);

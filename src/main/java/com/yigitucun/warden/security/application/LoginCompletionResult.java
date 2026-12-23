@@ -6,8 +6,17 @@ import org.springframework.security.core.Authentication;
 public record LoginCompletionResult(
 		Status status,
 		String targetUrl,
-		@Nullable Authentication authentication
+		@Nullable Authentication authentication,
+		boolean externalRedirect
 ) {
+
+	public LoginCompletionResult(
+			Status status,
+			String targetUrl,
+			@Nullable Authentication authentication
+	) {
+		this(status, targetUrl, authentication, false);
+	}
 
 	public enum Status {
 		AUTHENTICATED,

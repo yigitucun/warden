@@ -131,6 +131,36 @@ public class RealmService {
 			int lockoutDurationSeconds,
 			boolean mfaRequired
 	) {
+		Realm existing = getById(id);
+		return updateSecurityPolicy(
+				id,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				mfaRequired,
+				existing.passkeysEnabled()
+		);
+	}
+
+	@Transactional
+	public Realm updateSecurityPolicy(
+			UUID id,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired,
+			boolean passkeysEnabled
+	) {
 		if (passwordMinLength < Realm.MIN_PASSWORD_MIN_LENGTH || passwordMinLength > Realm.MAX_PASSWORD_MIN_LENGTH) {
 			throw new IllegalArgumentException(
 					"Password minimum length must be between " + Realm.MIN_PASSWORD_MIN_LENGTH
@@ -158,6 +188,7 @@ public class RealmService {
 				maxLoginFailures,
 				lockoutDurationSeconds,
 				mfaRequired,
+				passkeysEnabled,
 				Instant.now(clock)
 		));
 		evict(saved);

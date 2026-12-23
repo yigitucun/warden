@@ -154,7 +154,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/").cookie(aliceCookie))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 
 		List<UserSession> activeSessions = userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id());
 		assertThat(activeSessions).hasSize(1);
@@ -247,7 +247,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/").cookie(globexAliceSession))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/globex/account"));
 
 		List<AuditLog> revokeAllLogs = auditLogService
 				.findPageByRealm(acmeRealm.id(), AuditAction.USER_SESSIONS_REVOKED.name(), 0, 10)
@@ -277,7 +277,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id())).hasSize(1);
 		mockMvc.perform(get("/").cookie(acmeAliceCookie))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {

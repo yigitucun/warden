@@ -6,6 +6,7 @@ import java.util.Locale;
 
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
@@ -28,15 +29,18 @@ import org.springframework.web.server.ResponseStatusException;
 public class RegistrationController {
 
 	private final RegistrationService registrationService;
+	private final IdentityProviderService identityProviderService;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 
 	public RegistrationController(
 			RegistrationService registrationService,
+			IdentityProviderService identityProviderService,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
 		this.registrationService = registrationService;
+		this.identityProviderService = identityProviderService;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 	}
@@ -148,7 +152,7 @@ public class RegistrationController {
 		return realm;
 	}
 
-	private static void populateRegisterModel(
+	private void populateRegisterModel(
 			Model model,
 			Realm realm,
 			CsrfToken csrfToken,
@@ -168,6 +172,7 @@ public class RegistrationController {
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
 		model.addAttribute("errorMessage", errorMessage);
+		model.addAttribute("identityProviders", this.identityProviderService.findEnabledByRealm(realm.id()));
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {

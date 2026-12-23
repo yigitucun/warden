@@ -1,0 +1,251 @@
+package com.yigitucun.warden.passkey.web;
+
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
+import com.yigitucun.warden.passkey.application.PasskeyAuthenticationStart;
+import com.yigitucun.warden.passkey.application.PasskeyException;
+import com.yigitucun.warden.passkey.application.PasskeyService;
+import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.LoginCompletionResult;
+import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@RestController
+@RequestMapping("/realms/{realm}/login/passkey")
+public class PasskeyLoginController {
+
+	private final PasskeyService passkeyService;
+	private final UserService userService;
+	private final LoginCompletionService loginCompletionService;
+	private final AuditLogService auditLogService;
+	private final JsonMapper jsonMapper;
+
+	public PasskeyLoginController(
+			PasskeyService passkeyService,
+			UserService userService,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			JsonMapper jsonMapper
+	) {
+		this.passkeyService = passkeyService;
+		this.userService = userService;
+		this.loginCompletionService = loginCompletionService;
+		this.auditLogService = auditLogService;
+		this.jsonMapper = jsonMapper;
+	}
+
+	@PostMapping(value = "/options", produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<?> options(
+			@RequestBody(required = false) PasskeyWebDtos.PasskeyLoginOptionsRequest body,
+			HttpServletRequest request
+	) {
+		Realm realm = RealmContext.current();
+		if (!realm.enabled() || !realm.passkeysEnabled()) {
+			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
+		}
+
+		User optionalUser = null;
+		if (body != null && body.username() != null && !body.username().isBlank()) {
+			optionalUser = this.userService.findByUsername(realm.id(), body.username().trim()).orElse(null);
+		}
+
+		PasskeyAuthenticationStart start = this.passkeyService.beginAuthentication(realm, optionalUser);
+		HttpSession session = request.getSession(true);
+		session.setAttribute(PendingPasskeyChallenge.AUTHENTICATION_SESSION_ATTRIBUTE, start.pendingChallenge());
+
+		return ResponseEntity.ok()
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(start.optionsJson());
+	}
+
+	@PostMapping(value = "/verify", produces = MediaType.APPLICATION_JSON_VALUE)
+	public ResponseEntity<?> verify(
+			@RequestBody(required = false) String rawBody,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
+		Realm realm = RealmContext.current();
+
+		// Consume pending challenge from session immediately before any verification (prevents replay)
+		PendingPasskeyChallenge pendingChallenge = consumeAuthenticationChallenge(request);
+
+		if (!realm.enabled() || !realm.passkeysEnabled()) {
+			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
+		}
+
+		ExtractedVerifyPayload payload = extractVerifyPayload(rawBody);
+		if (payload == null || payload.credentialJson() == null || payload.credentialJson().isBlank()) {
+			recordFailureAudit(realm, request, "Missing passkey assertion payload");
+			return error(HttpStatus.BAD_REQUEST, "Passkey assertion payload is required");
+		}
+
+		PasskeyAuthenticationResult authResult;
+		try {
+			authResult = this.passkeyService.completeAuthentication(
+					realm, pendingChallenge, payload.credentialJson());
+		}
+		catch (PasskeyException ex) {
+			recordFailureAudit(realm, request, ex.getMessage());
+			return error(HttpStatus.UNAUTHORIZED, "Passkey authentication failed");
+		}
+
+		User user = authResult.user();
+		if (realm.emailVerificationRequired() && !user.emailVerified()) {
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.PASSKEY_LOGIN_FAILED,
+					"PASSKEY",
+					authResult.passkey().id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"Email not verified"
+			);
+			String fallbackRedirect = "/realms/" + realm.name() + "/login?error=email_unverified";
+			String redirectUrl = SafeRedirectValidator.sanitizeRelativePath(
+					request.getContextPath() + fallbackRedirect,
+					fallbackRedirect
+			);
+			return ResponseEntity.status(HttpStatus.FORBIDDEN)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PasskeyWebDtos.PasskeyErrorResponse(
+							HttpStatus.FORBIDDEN.value(),
+							HttpStatus.FORBIDDEN.getReasonPhrase(),
+							"Email not verified",
+							redirectUrl
+					));
+		}
+
+		boolean uvVerified = authResult.uvVerified();
+		HttpServletRequest effectiveRequest = withRedirectParamIfMissing(request, payload.redirectParam());
+
+		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
+				realm,
+				user,
+				uvVerified,
+				!uvVerified,
+				effectiveRequest,
+				response
+		);
+
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.PASSKEY_LOGIN_SUCCESS,
+				"PASSKEY",
+				authResult.passkey().id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"uv=" + uvVerified + ", status=" + completion.status().name()
+		);
+
+		return ResponseEntity.ok(new PasskeyWebDtos.PasskeyLoginVerifyResponse(
+				completion.status().name(),
+				completion.targetUrl(),
+				uvVerified
+		));
+	}
+
+	private PendingPasskeyChallenge consumeAuthenticationChallenge(HttpServletRequest request) {
+		HttpSession session = request.getSession(false);
+		if (session == null) {
+			return null;
+		}
+		Object attr = session.getAttribute(PendingPasskeyChallenge.AUTHENTICATION_SESSION_ATTRIBUTE);
+		session.removeAttribute(PendingPasskeyChallenge.AUTHENTICATION_SESSION_ATTRIBUTE);
+		return attr instanceof PendingPasskeyChallenge challenge ? challenge : null;
+	}
+
+	private ExtractedVerifyPayload extractVerifyPayload(String rawBody) {
+		if (rawBody == null || rawBody.isBlank()) {
+			return null;
+		}
+		try {
+			JsonNode root = this.jsonMapper.readTree(rawBody);
+			if (root == null || !root.isObject()) {
+				return null;
+			}
+			String rd = root.hasNonNull("rd") ? root.get("rd").asString() : null;
+			if (root.has("credential")) {
+				JsonNode credNode = root.get("credential");
+				if (credNode == null || credNode.isNull()) {
+					return null;
+				}
+				String credJson = credNode.isString()
+						? credNode.asString()
+						: this.jsonMapper.writeValueAsString(credNode);
+				return new ExtractedVerifyPayload(credJson, rd);
+			}
+			return new ExtractedVerifyPayload(rawBody, rd);
+		}
+		catch (RuntimeException ex) {
+			return null;
+		}
+	}
+
+	private void recordFailureAudit(Realm realm, HttpServletRequest request, String reason) {
+		String safeDetails = reason != null && reason.length() > 120
+				? reason.substring(0, 120)
+				: reason;
+		this.auditLogService.record(
+				realm.id(),
+				null,
+				null,
+				AuditAction.PASSKEY_LOGIN_FAILED,
+				"PASSKEY",
+				null,
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				safeDetails
+		);
+	}
+
+	private static HttpServletRequest withRedirectParamIfMissing(HttpServletRequest request, String bodyRd) {
+		if (bodyRd == null || bodyRd.isBlank()) {
+			return request;
+		}
+		String existingRd = request.getParameter(LoginCompletionService.FORWARD_AUTH_REDIRECT_PARAM);
+		if (existingRd != null && !existingRd.isBlank()) {
+			return request;
+		}
+		return new HttpServletRequestWrapper(request) {
+			@Override
+			public String getParameter(String name) {
+				if (LoginCompletionService.FORWARD_AUTH_REDIRECT_PARAM.equals(name)) {
+					return bodyRd;
+				}
+				return super.getParameter(name);
+			}
+		};
+	}
+
+	private static ResponseEntity<PasskeyWebDtos.PasskeyErrorResponse> error(HttpStatus status, String message) {
+		return ResponseEntity.status(status)
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(new PasskeyWebDtos.PasskeyErrorResponse(status.value(), status.getReasonPhrase(), message));
+	}
+
+	private record ExtractedVerifyPayload(String credentialJson, String redirectParam) {
+	}
+
+}

@@ -7,15 +7,18 @@
 @param String realmName
 @param String realmDisplayName
 @param RealmBranding realmBranding = null
+@param String csrfHeaderName = "X-CSRF-TOKEN"
 @param String csrfParameterName
 @param String csrfToken
 @param boolean hasError = false
+@param boolean emailUnverifiedError = false
 @param boolean loggedOut = false
 @param boolean registered = false
 @param boolean registeredVerifyRequired = false
 @param boolean passwordReset = false
 @param boolean registrationEnabled = false
 @param boolean passwordResetEnabled = false
+@param boolean passkeysEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
 @param String forwardAuthRedirect = null
 
@@ -24,6 +27,9 @@
     title = localizer.text("login.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
     realmName = realmName,
     branding = realmBranding,
+    csrfHeaderName = csrfHeaderName,
+    csrfToken = csrfToken,
+    includePasskeys = passkeysEnabled,
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
@@ -35,7 +41,13 @@
                 <div role="alert" class="alert" data-variant="destructive">
                     @template.tag.icon(name = "alert-circle")
                     <h2>${localizer.localize("login.error.title")}</h2>
-                    <section>${localizer.localize("login.error.invalidCredentials")}</section>
+                    <section>
+                        @if(emailUnverifiedError)
+                            ${localizer.localize("login.error.emailNotVerified")}
+                        @else
+                            ${localizer.localize("login.error.invalidCredentials")}
+                        @endif
+                    </section>
                 </div>
             @endif
             @if(loggedOut)
@@ -105,7 +117,7 @@
                 </button>
             </form>
 
-            @if(!identityProviders.isEmpty())
+            @if(passkeysEnabled || !identityProviders.isEmpty())
                 <div class="space-y-4">
                     <div class="relative">
                         <div class="absolute inset-0 flex items-center" aria-hidden="true">
@@ -117,6 +129,27 @@
                     </div>
 
                     <div class="space-y-2">
+                        @if(passkeysEnabled)
+                            <div data-passkey-login
+                                 data-options-url="/realms/${realmName}/login/passkey/options"
+                                 data-verify-url="/realms/${realmName}/login/passkey/verify"
+                                 data-forward-auth-rd="${forwardAuthRedirect != null ? forwardAuthRedirect : ""}"
+                                 data-msg-unsupported="${localizer.text("passkey.error.unsupported")}"
+                                 data-msg-cancelled="${localizer.text("passkey.error.cancelled")}"
+                                 data-msg-failed="${localizer.text("passkey.error.loginFailed")}"
+                                 data-msg-rate-limit="${localizer.text("passkey.error.rateLimited")}"
+                                 class="space-y-2">
+                                <button type="button"
+                                        data-passkey-login-btn
+                                        class="btn w-full"
+                                        data-variant="outline"
+                                        data-size="default">
+                                    @template.tag.icon(name = "keys", dataIcon = "inline-start")
+                                    <span>${localizer.localize("login.action.signInWithPasskey")}</span>
+                                </button>
+                                <div data-passkey-feedback class="hidden"></div>
+                            </div>
+                        @endif
                         @for(IdentityProvider provider : identityProviders)
                             <a href="/realms/${realmName}/broker/${provider.alias()}/login"
                                class="btn w-full"

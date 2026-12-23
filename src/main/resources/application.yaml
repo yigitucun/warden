@@ -67,6 +67,9 @@ logging:
 
 warden:
   public-url: ${WARDEN_PUBLIC_URL:http://localhost:8080}
+  webauthn:
+    rp-id: ${WARDEN_WEBAUTHN_RP_ID:}
+    allowed-origins: ${WARDEN_WEBAUTHN_ALLOWED_ORIGINS:}
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
     master-key-file: ${WARDEN_SECURITY_MASTER_KEY_FILE:}

@@ -156,6 +156,18 @@
                     <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.mfaRequiredHelp")}</span>
                 </span>
             </label>
+
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
+                <input type="checkbox"
+                       class="input shrink-0 mt-0.5"
+                       name="passkeysEnabled"
+                       value="true"
+                       checked="${realm.passkeysEnabled()}">
+                <span>
+                    <span class="block font-medium">${localizer.localize("admin.realms.field.passkeysEnabled")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.passkeysEnabledHelp")}</span>
+                </span>
+            </label>
         </fieldset>
     </div>
 

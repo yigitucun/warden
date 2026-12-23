@@ -1,0 +1,28 @@
+package com.yigitucun.warden.branding;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class BrandingPreviewScriptTest {
+
+	@Test
+	void brandingPreviewScriptAvoidsUnsafeHtmlSinksAndValidatesImageElements() throws IOException {
+		ClassPathResource scriptResource = new ClassPathResource("static/js/branding-preview.js");
+		assertThat(scriptResource.exists()).isTrue();
+		String script = scriptResource.getContentAsString(StandardCharsets.UTF_8);
+
+		assertThat(script).doesNotContain("innerHTML");
+		assertThat(script).doesNotContain("outerHTML");
+		assertThat(script).doesNotContain("insertAdjacentHTML");
+		assertThat(script).doesNotContain("document.write");
+		assertThat(script).contains("imgEl instanceof HTMLImageElement");
+		assertThat(script).contains("imgEl.setAttribute('src', safeUrl)");
+		assertThat(script).contains("parsed.protocol !== 'https:'");
+	}
+
+}

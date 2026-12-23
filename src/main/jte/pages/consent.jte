@@ -28,12 +28,9 @@
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-2">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground min-w-0 truncate">
-                        ${localizer.localize("consent.title")}
-                    </h1>
-                    <span class="badge font-mono shrink-0" data-variant="secondary">${realmName}</span>
-                </div>
+                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                    ${localizer.localize("consent.title")}
+                </h1>
                 <p class="text-sm text-muted-foreground">
                     ${localizer.localize("consent.subtitle", clientName)}
                 </p>

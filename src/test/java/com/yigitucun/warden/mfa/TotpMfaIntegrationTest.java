@@ -148,6 +148,10 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("data:image/svg+xml;base64,")))
+				.andExpect(content().string(containsString("Manual setup key")))
+				.andExpect(content().string(containsString("action=\"/realms/acme/account/mfa/confirm\"")))
+				.andExpect(content().string(containsString("formaction=\"/realms/acme/account/mfa/cancel\"")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
 				.andReturn();
 
 		String setupHtml = setupResult.getResponse().getContentAsString();
@@ -235,6 +239,17 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 		assertThat(auditLogService.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_SUCCESS.name(), 0, 10).items())
 				.isEmpty();
 
+		// MFA challenge page renders Basecoat 3+3 input-otp and recovery code toggle without inline scripts
+		mockMvc.perform(get("/realms/acme/login/mfa").cookie(pendingCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("class=\"input-otp\"")))
+				.andExpect(content().string(containsString("/js/input-otp.min.js")))
+				.andExpect(content().string(containsString("/js/mfa-login.js")))
+				.andExpect(content().string(containsString("data-mfa-mode-toggle")))
+				.andExpect(content().string(containsString("Use a recovery code")))
+				.andExpect(content().string(containsString("XXXX-XXXX")))
+				.andExpect(content().string(not(containsString("onclick="))));
+
 		// Cannot bypass MFA challenge to access protected pages
 		mockMvc.perform(get("/realms/acme/account").cookie(pendingCookie))
 				.andExpect(status().is3xxRedirection())
@@ -270,7 +285,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("code", freshOtp))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("http://localhost/realms/acme/account?continue"))
+				.andExpect(redirectedUrl("/realms/acme/account?continue"))
 				.andExpect(authenticated())
 				.andReturn();
 
@@ -305,7 +320,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("code", firstRecoveryCode))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated())
 				.andReturn()
 				.getResponse()
@@ -401,7 +416,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 		// Now Bob can freely access / and /realms/acme/account
 		mockMvc.perform(get("/").cookie(bobCookie))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 		mockMvc.perform(get("/realms/acme/account").cookie(bobCookie)).andExpect(status().isOk());
 
 		// Brute-force lockout on repeated MFA challenge failures

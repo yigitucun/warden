@@ -4,9 +4,12 @@ import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +22,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
@@ -44,6 +48,9 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private CredentialService credentialService;
+
+	@Autowired
+	private RoleService roleService;
 
 	private Realm acmeRealm;
 	private Realm globexRealm;
@@ -128,7 +135,7 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "alice")
 						.param("password", VALID_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated().withAuthentication(authentication -> {
 					assertThat(authentication.getPrincipal()).isInstanceOf(WardenUserDetails.class);
 					WardenUserDetails principal = (WardenUserDetails) authentication.getPrincipal();
@@ -145,7 +152,77 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 
 		mockMvc.perform(get("/").cookie(postLoginCookie))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
+
+		mockMvc.perform(get("/admin").cookie(postLoginCookie))
+				.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/admin/realms").cookie(postLoginCookie))
+				.andExpect(status().isForbidden());
+
+		// 403 error page for authenticated non-admin user links to their Account Portal instead of /admin
+		mockMvc.perform(get("/error")
+						.cookie(postLoginCookie)
+						.accept(MediaType.TEXT_HTML)
+						.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
+						.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/admin"))
+				.andExpect(status().isForbidden())
+				.andExpect(content().string(containsString("href=\"/realms/acme/account\"")))
+				.andExpect(content().string(containsString("Go to Account")))
+				.andExpect(content().string(not(containsString("href=\"/admin\""))));
+
+		mockMvc.perform(get("/error")
+						.cookie(postLoginCookie)
+						.cookie(new Cookie("WARDEN_LANG", "tr"))
+						.accept(MediaType.TEXT_HTML)
+						.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
+						.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/admin"))
+				.andExpect(status().isForbidden())
+				.andExpect(content().string(containsString("href=\"/realms/acme/account\"")))
+				.andExpect(content().string(containsString("Hesaba Dön")));
+	}
+
+	@Test
+	void masterAdminLoginAndRootRouteRedirectToAdmin() throws Exception {
+		Realm masterRealm = realmService.findByName(Realm.MASTER_NAME)
+				.orElseGet(() -> realmService.create(Realm.MASTER_NAME, "Master"));
+		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User admin = userService.findByUsername(masterRealm.id(), "admin-redirect-test")
+				.orElseGet(() -> userService.create(
+						masterRealm.id(), "admin-redirect-test", "admin-redirect@master.test", "Master", "Admin"));
+		credentialService.setPassword(masterRealm.id(), admin.id(), VALID_PASSWORD);
+		roleService.assignRoleToUser(masterRealm.id(), admin.id(), adminRole.id());
+
+		try {
+			MvcResult loginResult = mockMvc.perform(post("/realms/master/login")
+							.with(csrf())
+							.param("username", "admin-redirect-test")
+							.param("password", VALID_PASSWORD))
+					.andExpect(status().is3xxRedirection())
+					.andExpect(redirectedUrl("/admin"))
+					.andExpect(authenticated())
+					.andReturn();
+
+			Cookie adminCookie = loginResult.getResponse().getCookie("SESSION");
+			assertThat(adminCookie).isNotNull();
+
+			mockMvc.perform(get("/").cookie(adminCookie))
+					.andExpect(status().is3xxRedirection())
+					.andExpect(redirectedUrl("/admin"));
+
+			mockMvc.perform(get("/error")
+							.cookie(adminCookie)
+							.accept(MediaType.TEXT_HTML)
+							.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 403)
+							.requestAttr(RequestDispatcher.ERROR_REQUEST_URI, "/admin"))
+					.andExpect(status().isForbidden())
+					.andExpect(content().string(containsString("href=\"/admin\"")))
+					.andExpect(content().string(containsString("Go to Admin Console")));
+		}
+		finally {
+			credentialService.deleteAllForUser(masterRealm.id(), admin.id());
+			userService.delete(masterRealm.id(), admin.id());
+		}
 	}
 
 	@Test

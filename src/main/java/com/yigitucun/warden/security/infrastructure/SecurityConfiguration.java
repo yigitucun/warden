@@ -1,5 +1,8 @@
 package com.yigitucun.warden.security.infrastructure;
 
+import java.util.Locale;
+import java.util.Map;
+
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -8,15 +11,24 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.application.WardenUserDetailsService;
+import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.AuthenticationEventPublisher;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.event.AuthenticationFailureDisabledEvent;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -26,9 +38,17 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -59,15 +79,81 @@ public class SecurityConfiguration {
 	}
 
 	@Bean
+	DaoAuthenticationProvider daoAuthenticationProvider(
+			WardenUserDetailsService userDetailsService,
+			PasswordEncoder passwordEncoder
+	) {
+		DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+		provider.setPasswordEncoder(passwordEncoder);
+		provider.setPostAuthenticationChecks(user -> {
+			if (!user.isCredentialsNonExpired()) {
+				throw new CredentialsExpiredException("User credentials have expired");
+			}
+			if (user instanceof WardenUserDetails wardenUser && wardenUser.isEmailVerificationPending()) {
+				throw new EmailNotVerifiedException("Email not verified");
+			}
+		});
+		return provider;
+	}
+
+	@Bean
+	AuthenticationEventPublisher authenticationEventPublisher(ApplicationEventPublisher applicationEventPublisher) {
+		DefaultAuthenticationEventPublisher publisher = new DefaultAuthenticationEventPublisher(applicationEventPublisher);
+		publisher.setAdditionalExceptionMappings(Map.of(
+				EmailNotVerifiedException.class, AuthenticationFailureDisabledEvent.class
+		));
+		return publisher;
+	}
+
+	@Bean
+	RequestCache wardenRequestCache() {
+		HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
+		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+		RequestMatcher ignoredPaths = new OrRequestMatcher(
+				paths.matcher("/.well-known/**"),
+				paths.matcher("/favicon.ico"),
+				paths.matcher("/robots.txt"),
+				paths.matcher("/error"),
+				paths.matcher("/error/**")
+		);
+		RequestMatcher htmlNavigationMatcher = request -> {
+			if (!"GET".equalsIgnoreCase(request.getMethod())) {
+				return false;
+			}
+			if (request.getHeader("HX-Request") != null) {
+				return false;
+			}
+			if ("XMLHttpRequest".equalsIgnoreCase(request.getHeader("X-Requested-With"))) {
+				return false;
+			}
+			String accept = request.getHeader("Accept");
+			if (accept != null && !accept.isBlank()) {
+				String lower = accept.toLowerCase(Locale.ROOT);
+				if (lower.contains("application/json") && !lower.contains("text/html")) {
+					return false;
+				}
+			}
+			return true;
+		};
+		requestCache.setRequestMatcher(new AndRequestMatcher(
+				htmlNavigationMatcher,
+				new NegatedRequestMatcher(ignoredPaths)
+		));
+		return requestCache;
+	}
+
+	@Bean
 	SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
 			RealmService realmService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
 			LoginCompletionService loginCompletionService,
-			RateLimitingFilter rateLimitingFilter
+			RateLimitingFilter rateLimitingFilter,
+			RequestCache wardenRequestCache
 	) throws Exception {
 		http
+				.requestCache(cache -> cache.requestCache(wardenRequestCache))
 				.authorizeHttpRequests(authorize -> authorize
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/error").permitAll()
@@ -78,6 +164,8 @@ public class SecurityConfiguration {
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
+								"/realms/{realm}/login/passkey/options",
+								"/realms/{realm}/login/passkey/verify",
 								"/realms/{realm}/broker/{alias}/login",
 								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",
@@ -105,11 +193,19 @@ public class SecurityConfiguration {
 						.successHandler((request, response, authentication) -> {
 							LoginCompletionResult result = loginCompletionService.completeFormLogin(
 									authentication, request, response);
-							response.sendRedirect(result.targetUrl());
+							String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
+									result.targetUrl(),
+									result.externalRedirect(),
+									request.getContextPath() + "/"
+							);
+							response.sendRedirect(redirectTarget);
 						})
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();
-							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?error");
+							String errorQuery = exception instanceof EmailNotVerifiedException
+									? "error=email_unverified"
+									: "error";
+							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?" + errorQuery);
 						})
 				)
 				.logout(logout -> logout

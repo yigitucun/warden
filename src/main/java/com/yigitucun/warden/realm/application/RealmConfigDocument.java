@@ -49,8 +49,35 @@ public record RealmConfigDocument(
 			boolean bruteForceEnabled,
 			int maxLoginFailures,
 			int lockoutDurationSeconds,
-			boolean mfaRequired
+			boolean mfaRequired,
+			Boolean passkeysEnabled
 	) {
+
+		public SecurityPolicyConfig(
+				int passwordMinLength,
+				boolean passwordRequireUppercase,
+				boolean passwordRequireLowercase,
+				boolean passwordRequireDigit,
+				boolean passwordRequireSpecial,
+				boolean bruteForceEnabled,
+				int maxLoginFailures,
+				int lockoutDurationSeconds,
+				boolean mfaRequired
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					null
+			);
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

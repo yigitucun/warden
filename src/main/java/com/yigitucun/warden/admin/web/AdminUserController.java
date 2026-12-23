@@ -22,6 +22,7 @@ import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -75,6 +76,7 @@ public class AdminUserController {
 	private final GroupService groupService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
+	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
@@ -92,6 +94,7 @@ public class AdminUserController {
 			GroupService groupService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
@@ -108,6 +111,7 @@ public class AdminUserController {
 		this.groupService = groupService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
+		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
@@ -256,6 +260,7 @@ public class AdminUserController {
 		model.addAttribute("activeTab", activeTab);
 		model.addAttribute("hasPassword", hasPassword);
 		model.addAttribute("mfaEnabled", mfaEnabled);
+		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("smtpEnabled", smtpEnabled);
 		populateRoleAttributes(model, realm, user);
 		populateGroupAttributes(model, realm, user);
@@ -1054,6 +1059,7 @@ public class AdminUserController {
 		model.addAttribute("user", user);
 		model.addAttribute("hasPassword", hasPassword);
 		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("mfaStatusMessage", null);
 		populateRoleAttributes(model, realm, user);
 		populateGroupAttributes(model, realm, user);

@@ -193,6 +193,10 @@
                             @template.tag.icon(name = "circle-user", className = "size-4 shrink-0")
                             <span>${localizer.localize("admin.header.myAccount")}</span>
                         </a>
+                        <a href="/realms/${layout.logoutRealmName()}/account/security" role="menuitem" hx-boost="false">
+                            @template.tag.icon(name = "shield", className = "size-4 shrink-0")
+                            <span>${localizer.localize("admin.header.accountSecurity")}</span>
+                        </a>
                         <hr role="separator" />
                         <form method="post" action="/realms/${layout.logoutRealmName()}/logout" hx-boost="false" class="w-full">
                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
