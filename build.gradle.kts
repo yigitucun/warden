@@ -7,7 +7,10 @@ plugins {
 }
 
 group = "com.yigitucun"
-version = "0.2.0"
+version = providers.gradleProperty("version")
+	.orNull
+	?.takeIf { it.isNotBlank() && it != "unspecified" }
+	?: "0.0.0-dev"
 
 java {
 	toolchain {

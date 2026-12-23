@@ -16,7 +16,7 @@ services:
       start_period: 10s
 
   warden:
-    image: ${WARDEN_IMAGE:-ghcr.io/yigitucun/warden:0.2.0}
+    image: ${WARDEN_IMAGE:-ghcr.io/yigitucun/warden:latest}
     restart: unless-stopped
     depends_on:
       postgres:

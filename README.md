@@ -22,15 +22,15 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~360 MMS` startup) and a low memory footprint (`~125 MB` RSS) compared to traditional JVM IAM stacks.
+- **GraalVM Native Image:** Compiles to a standalone native binary container (`~182 MB` image) with fast cold starts (`~415 ms` startup) and a low memory footprint (`~109 MB` RSS) compared to traditional JVM IAM stacks.
 - **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC.
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS 4, and Basecoat CSS — zero SPA bundle, strict `script-src 'self'` CSP, and full offline asset delivery.
 
 ## Quickstart (Docker Compose)
 
-No local Java or Node.js build is required — `compose.yaml` pulls the published image from GitHub Container Registry (`ghcr.io/yigitucun/warden:0.2.0`).
+No local Java or Node.js build is required — `compose.yaml` pulls the published image from GitHub Container Registry (`ghcr.io/yigitucun/warden:latest`).
 
-1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD`, `WARDEN_SECURITY_MASTER_KEY`, and `WARDEN_BOOTSTRAP_ADMIN_PASSWORD`:
+1. Copy `.env.example` to `.env` and fill in `POSTGRES_PASSWORD`, `WARDEN_SECURITY_MASTER_KEY`, and `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` (the bootstrap password must satisfy the realm password policy — at least 8 characters by default — otherwise startup exits cleanly with a policy violation; default bootstrap account is `admin` / `admin@warden.local`):
 
 ```bash
 cp .env.example .env
@@ -46,14 +46,19 @@ docker compose up -d
 
 3. Open the Admin Console at `http://localhost:8080/admin` and sign in with your configured bootstrap admin credentials (`master` realm).
 
-## Features (v0.2.0)
+## Features
 
+- **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, Device Authorization Flow (RFC 8628), OIDC Discovery, JWKS rotation/revocation, UserInfo, Token Revocation, Introspection, and refresh token rotation (Spring Authorization Server).
+- **OAuth2 User Consent UI:** Branded per-realm authorization consent screen with scope details and connected application revocation in the User Account Portal.
+- **Realm Branding & Live Preview:** Per-realm logo, colors, display customization, themed auth layout, and live preview in the Admin Console.
+- **Forward Auth Outpost:** Multi-realm `/realms/{realm}/outpost/auth` endpoint for reverse proxies (Traefik, Nginx, Caddy) with per-realm Admin Console settings.
+- **Outbound Webhooks:** HMAC-SHA256 signed event delivery backed by a PostgreSQL transactional outbox, SSRF target validation, delivery history, and Alert Dialog delete confirmation.
+- **Admin REST API & OpenAPI / Swagger UI:** JWT-authenticated `/api/v1/**` management endpoints with optional OpenAPI 3 (`/v3/api-docs`) and Swagger UI (`/swagger-ui/index.html`).
+- **Realm Export / Import & Startup Seeding:** JSON and YAML realm configuration export, import with merge/skip strategies, and automated startup seeding.
 - **IP Rate Limiting:** Caffeine-backed, proxy-safe (`getRemoteAddr()`) rate limiting for auth and OAuth2 token/introspect/revoke endpoints with `Retry-After`, CSP-safe `429` responses, and flood-protected `RATE_LIMIT_EXCEEDED` audit logging (AOT compatible).
 - **User Groups & Role Inheritance:** Flat, realm-isolated groups with effective role inheritance (direct + group-inherited union) and Admin UI views showing direct vs. inherited role badges.
 - **OIDC `groups` & `roles` Claims:** Emits sorted, deduplicated `roles` and `groups` claims in Access Tokens, ID Tokens, and `/userinfo` via the `groups` scope or per-client `includeGroupsClaim` toggle.
 - **Custom Error Handling & Strict CSP:** Branded HTML/JSON error pages (`400`–`5xx`) without stack-trace leaks, `/` → `/admin` redirect, and strict `script-src 'self'` CSP compliance.
-
-- **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, OIDC Discovery, JWKS rotation/revocation, UserInfo, Token Revocation, Introspection, and refresh token rotation (Spring Authorization Server).
 - **Social Login & External IdPs:** Built-in presets for **Google**, **GitHub**, **Microsoft**, **Discord**, **GitLab**, **LinkedIn**, **Facebook**, and **X (Twitter)** with **PKCE (`S256`)**, plus unlimited **Generic OIDC** and **Generic OAuth2** providers, encrypted client secrets, CSRF `state` / OIDC `nonce` checks, and automatic user provisioning.
 - **RBAC:** Realm-scoped roles, user role assignments, and JWT role claims.
 - **TOTP MFA & Recovery Codes:** RFC 6238 authenticator enrollment with local inline SVG QR codes, replay protection, single-use hashed recovery codes, and optional realm-wide MFA enforcement.
@@ -87,8 +92,8 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_DB_USERNAME` | Yes | `warden` | Database username. |
 | `WARDEN_DB_PASSWORD` | Yes | — | Database password. |
 | `WARDEN_SECURITY_MASTER_KEY` | Yes | — | 32-byte Base64 AES-256-GCM key for JWKS private keys, TOTP secrets, SMTP passwords, and IdP client secrets. |
-| `WARDEN_BOOTSTRAP_ADMIN_USERNAME` | No | `admin` | Initial `master` realm administrator username. |
-| `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). |
+| `WARDEN_BOOTSTRAP_ADMIN_USERNAME` | No | `admin` | Initial `master` realm administrator username (email defaults to `<username>@warden.local`, i.e. `admin@warden.local`). |
+| `WARDEN_BOOTSTRAP_ADMIN_PASSWORD` | Recommended | — | Initial `master` realm administrator password (only runs when no admin exists). Must satisfy the realm password policy (at least 8 characters by default) or startup exits cleanly with a policy violation. |
 | `WARDEN_PORT` | No | `8080` | HTTP listen port. |
 | `WARDEN_HEALTH_SHOW_DETAILS` | No | `never` | `/actuator/health` detail visibility (`never`, `when-authorized`, `always`). |
 | `WARDEN_OPENAPI_ENABLED` | No | `false` | Enables OpenAPI 3 specification at `/v3/api-docs` (scoped to `/api/v1/**`). |
@@ -96,7 +101,7 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Set to `false` for PgBouncer transaction pooling (existing short Caffeine TTLs serve as fallback). |
 | `WARDEN_WEBHOOKS_ENABLED` | No | `true` | Enables outbound HMAC-SHA256 signed webhooks and the PostgreSQL outbox delivery worker (`warden.webhooks.enabled`). |
 | `WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS` | No | `false` | Allows `http://` and loopback (`127.0.0.0/8`, `::1`) webhook target URLs for local dev/testing only. Never enable in production. |
-| `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:0.2.0` | Container image override in `compose.yaml`. |
+| `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:latest` | Container image override in `compose.yaml`. |
 
 ## Reverse Proxy
 
@@ -128,16 +133,16 @@ cp .env.local.example .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
 # 5. Build a local GraalVM Native Image container
-./gradlew bootBuildImage --imageName=warden:0.2.0
+./gradlew bootBuildImage --imageName=warden:local
 ```
 
 ## Roadmap
 
 - Fine-Grained Authorization (Resources, Permissions, and Policies)
-- OAuth2 User Consent Management UI
 - Passkeys / WebAuthn Authentication
-- Realm Branding & Custom Login Themes
 - LDAP / Active Directory Federation
+- Interactive `/setup` onboarding UI
+- `WARDEN_SECURITY_MASTER_KEY_FILE` secret-file support
 
 ## Security
 

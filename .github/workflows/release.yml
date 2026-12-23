@@ -60,6 +60,7 @@ jobs:
       - name: Build GraalVM Native Image
         run: |
           ./gradlew bootBuildImage \
+            -Pversion="${{ steps.version.outputs.version }}" \
             --imageName="ghcr.io/yigitucun/warden:${{ steps.version.outputs.version }}" \
             --console=plain
 
