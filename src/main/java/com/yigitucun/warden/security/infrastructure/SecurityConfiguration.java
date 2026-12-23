@@ -1,5 +1,7 @@
 package com.yigitucun.warden.security.infrastructure;
 
+import java.util.Locale;
+
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -29,6 +31,13 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AndRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -59,15 +68,54 @@ public class SecurityConfiguration {
 	}
 
 	@Bean
+	RequestCache wardenRequestCache() {
+		HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
+		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+		RequestMatcher ignoredPaths = new OrRequestMatcher(
+				paths.matcher("/.well-known/**"),
+				paths.matcher("/favicon.ico"),
+				paths.matcher("/robots.txt"),
+				paths.matcher("/error"),
+				paths.matcher("/error/**")
+		);
+		RequestMatcher htmlNavigationMatcher = request -> {
+			if (!"GET".equalsIgnoreCase(request.getMethod())) {
+				return false;
+			}
+			if (request.getHeader("HX-Request") != null) {
+				return false;
+			}
+			if ("XMLHttpRequest".equalsIgnoreCase(request.getHeader("X-Requested-With"))) {
+				return false;
+			}
+			String accept = request.getHeader("Accept");
+			if (accept != null && !accept.isBlank()) {
+				String lower = accept.toLowerCase(Locale.ROOT);
+				if (lower.contains("application/json") && !lower.contains("text/html")) {
+					return false;
+				}
+			}
+			return true;
+		};
+		requestCache.setRequestMatcher(new AndRequestMatcher(
+				htmlNavigationMatcher,
+				new NegatedRequestMatcher(ignoredPaths)
+		));
+		return requestCache;
+	}
+
+	@Bean
 	SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
 			RealmService realmService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
 			LoginCompletionService loginCompletionService,
-			RateLimitingFilter rateLimitingFilter
+			RateLimitingFilter rateLimitingFilter,
+			RequestCache wardenRequestCache
 	) throws Exception {
 		http
+				.requestCache(cache -> cache.requestCache(wardenRequestCache))
 				.authorizeHttpRequests(authorize -> authorize
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						.requestMatchers("/error").permitAll()

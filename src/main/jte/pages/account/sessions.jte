@@ -22,6 +22,7 @@
     realmDisplayName = realmDisplayName,
     user = user,
     pageTitle = localizer.text("account.sessions.title"),
+    activeTab = activeTab,
     csrfHeaderName = csrfHeaderName,
     csrfParameterName = csrfParameterName,
     csrfToken = csrfToken,

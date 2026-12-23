@@ -654,6 +654,92 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(not(containsString("/js/passkeys.js"))));
 	}
 
+	@Test
+	void ignoresDevToolsAndBackgroundRequestsInSavedRequestCache() throws Exception {
+		// 1. Unauthenticated DevTools request should NOT be saved as login redirect target
+		MvcResult devToolsRes = this.mockMvc.perform(
+						get("/.well-known/appspecific/com.chrome.devtools.json")
+								.header("Accept", "application/json"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie anonCookie = extractSessionCookie(devToolsRes);
+
+		// Login with that session -> must redirect to "/" and NOT "/.well-known/..."
+		var loginBuilder = post("/realms/" + this.acmeRealm.name() + "/login")
+				.param("username", "alice")
+				.param("password", USER_PASSWORD)
+				.with(csrf());
+		if (anonCookie != null) {
+			loginBuilder.cookie(anonCookie);
+		}
+		this.mockMvc.perform(loginBuilder)
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/"));
+
+		// 2. Unauthenticated HX-Request should NOT be saved either
+		MvcResult htmxRes = this.mockMvc.perform(
+						get("/realms/" + this.acmeRealm.name() + "/account/sessions")
+								.header("HX-Request", "true"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie htmxCookie = extractSessionCookie(htmxRes);
+		var loginAfterHtmx = post("/realms/" + this.acmeRealm.name() + "/login")
+				.param("username", "alice")
+				.param("password", USER_PASSWORD)
+				.with(csrf());
+		if (htmxCookie != null) {
+			loginAfterHtmx.cookie(htmxCookie);
+		}
+		this.mockMvc.perform(loginAfterHtmx)
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/"));
+
+		// 3. Normal HTML browser navigation IS saved and restored after login
+		MvcResult navRes = this.mockMvc.perform(
+						get("/realms/" + this.acmeRealm.name() + "/account/sessions")
+								.header("Accept", "text/html"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie navCookie = extractSessionCookie(navRes);
+		assertThat(navCookie).isNotNull();
+		MvcResult loginAfterNav = this.mockMvc.perform(
+						post("/realms/" + this.acmeRealm.name() + "/login")
+								.cookie(navCookie)
+								.param("username", "alice")
+								.param("password", USER_PASSWORD)
+								.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		assertThat(loginAfterNav.getResponse().getRedirectedUrl())
+				.contains("/realms/" + this.acmeRealm.name() + "/account/sessions");
+	}
+
+	@Test
+	void rendersAdminAccountSecurityLinkForSessionRealmAndAccountNavigationTabs() throws Exception {
+		// Master admin managing acmeRealm must get Account & Security link pointing to master (session realm)
+		Cookie adminSession = formLogin(Realm.MASTER_NAME, "admin", ADMIN_PASSWORD);
+		this.mockMvc.perform(
+						get("/admin")
+								.param("realm", this.acmeRealm.name())
+								.cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/realms/" + Realm.MASTER_NAME + "/account/security\"")))
+				.andExpect(content().string(not(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/security\""))));
+
+		// Account security page renders Profile / Security / Sessions navigation tabs and updated subtitle
+		Cookie aliceSession = formLogin(this.acmeRealm.name(), "alice", USER_PASSWORD);
+		this.mockMvc.perform(
+						get("/realms/" + this.acmeRealm.name() + "/account/security")
+								.cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account\"")))
+				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/security\"")))
+				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/sessions\"")))
+				.andExpect(content().string(containsString("aria-current=\"page\"")))
+				.andExpect(content().string(containsString("TOTP")))
+				.andExpect(content().string(containsString("passkeys")));
+	}
+
 	private MvcResult performPasskeyLogin(
 			String realmName,
 			UUID realmId,

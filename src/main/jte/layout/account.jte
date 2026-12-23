@@ -7,6 +7,7 @@
 @param String realmDisplayName
 @param User user
 @param String pageTitle
+@param String activeTab = ""
 @param String csrfHeaderName
 @param String csrfParameterName
 @param String csrfToken
@@ -51,6 +52,26 @@
             <main class="flex-1 w-full max-w-4xl mx-auto px-6 py-6 space-y-6"
                   hx-boost="true"
                   hx-headers='{"${csrfHeaderName}": "${csrfToken}"}'>
+                <nav aria-label="${localizer.text("account.nav.label")}" class="flex flex-wrap items-center gap-1 border-b pb-3">
+                    <a href="/realms/${realmName}/account"
+                       aria-current="${"profile".equals(activeTab) ? "page" : null}"
+                       class="btn"
+                       data-variant="${"profile".equals(activeTab) ? "secondary" : "ghost"}">
+                        ${localizer.localize("account.nav.profile")}
+                    </a>
+                    <a href="/realms/${realmName}/account/security"
+                       aria-current="${"security".equals(activeTab) ? "page" : null}"
+                       class="btn"
+                       data-variant="${"security".equals(activeTab) ? "secondary" : "ghost"}">
+                        ${localizer.localize("account.nav.security")}
+                    </a>
+                    <a href="/realms/${realmName}/account/sessions"
+                       aria-current="${"sessions".equals(activeTab) ? "page" : null}"
+                       class="btn"
+                       data-variant="${"sessions".equals(activeTab) ? "secondary" : "ghost"}">
+                        ${localizer.localize("account.nav.sessions")}
+                    </a>
+                </nav>
                 ${content}
             </main>
         </div>

@@ -1,5 +1,6 @@
 package com.yigitucun.warden.security.application;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -62,7 +63,8 @@ public class LoginCompletionService {
 			GroupService groupService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
-			RealmForwardAuthService realmForwardAuthService
+			RealmForwardAuthService realmForwardAuthService,
+			RequestCache requestCache
 	) {
 		this(
 				realmService,
@@ -75,7 +77,7 @@ public class LoginCompletionService {
 						new RequestAttributeSecurityContextRepository(),
 						new HttpSessionSecurityContextRepository()
 				),
-				new HttpSessionRequestCache(),
+				requestCache != null ? requestCache : new HttpSessionRequestCache(),
 				Clock.systemUTC()
 		);
 	}
@@ -279,9 +281,36 @@ public class LoginCompletionService {
 		SavedRequest savedRequest = this.requestCache.getRequest(request, response);
 		if (savedRequest != null) {
 			this.requestCache.removeRequest(request, response);
-			return savedRequest.getRedirectUrl();
+			String redirectUrl = savedRequest.getRedirectUrl();
+			if (isAllowedSavedRedirectTarget(redirectUrl, request.getContextPath())) {
+				return redirectUrl;
+			}
 		}
 		return request.getContextPath() + "/";
+	}
+
+	private static boolean isAllowedSavedRedirectTarget(String redirectUrl, String contextPath) {
+		if (redirectUrl == null || redirectUrl.isBlank()) {
+			return false;
+		}
+		String path;
+		try {
+			path = URI.create(redirectUrl).getPath();
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
+		if (path == null) {
+			return false;
+		}
+		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
+			path = path.substring(contextPath.length());
+		}
+		return !path.startsWith("/.well-known/")
+				&& !"/favicon.ico".equals(path)
+				&& !"/robots.txt".equals(path)
+				&& !"/error".equals(path)
+				&& !path.startsWith("/error/");
 	}
 
 }
