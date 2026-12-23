@@ -78,6 +78,8 @@ public class SecurityConfiguration {
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
+								"/realms/{realm}/login/passkey/options",
+								"/realms/{realm}/login/passkey/verify",
 								"/realms/{realm}/broker/{alias}/login",
 								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",

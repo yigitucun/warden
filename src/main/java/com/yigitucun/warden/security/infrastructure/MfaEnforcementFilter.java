@@ -6,11 +6,13 @@ import java.util.Optional;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -40,7 +42,11 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 				Optional<Realm> realmOpt = this.realmService.findById(userDetails.getRealmId());
 				if (realmOpt.isPresent() && realmOpt.get().mfaRequired()) {
 					Realm userRealm = realmOpt.get();
-					if (!isAllowedDuringMandatoryEnrollment(path, userRealm.name())
+					HttpSession session = request.getSession(false);
+					boolean mfaSatisfiedInSession = session != null
+							&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));
+					if (!mfaSatisfiedInSession
+							&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
 							&& !this.totpMfaService.isMfaEnabled(userRealm.id(), userDetails.getUserId())) {
 						response.sendRedirect(
 								request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");

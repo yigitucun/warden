@@ -43,6 +43,7 @@ import org.springframework.stereotype.Service;
 public class LoginCompletionService {
 
 	public static final String FORWARD_AUTH_REDIRECT_PARAM = "rd";
+	public static final String MFA_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_MFA_SATISFIED";
 
 	private final RealmService realmService;
 	private final UserService userService;
@@ -137,6 +138,13 @@ public class LoginCompletionService {
 
 		request.getSession(true);
 		String newSessionId = request.changeSessionId();
+		HttpSession activeSession = request.getSession(true);
+		if (mfaSatisfied) {
+			activeSession.setAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE, Boolean.TRUE);
+		}
+		else {
+			activeSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
+		}
 		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
 
 		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
@@ -222,6 +230,7 @@ public class LoginCompletionService {
 
 		HttpSession session = request.getSession(false);
 		if (session != null) {
+			session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 			this.userSessionService.recordSession(
 					userDetails.getRealmId(),
 					userDetails.getUserId(),
