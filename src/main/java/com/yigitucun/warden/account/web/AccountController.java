@@ -25,6 +25,7 @@ import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
 import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
@@ -75,6 +76,7 @@ public class AccountController {
 	private final UserSessionService userSessionService;
 	private final ActionTokenService actionTokenService;
 	private final TotpMfaService totpMfaService;
+	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
@@ -92,6 +94,7 @@ public class AccountController {
 			UserSessionService userSessionService,
 			ActionTokenService actionTokenService,
 			TotpMfaService totpMfaService,
+			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
@@ -108,6 +111,7 @@ public class AccountController {
 		this.userSessionService = userSessionService;
 		this.actionTokenService = actionTokenService;
 		this.totpMfaService = totpMfaService;
+		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
@@ -754,6 +758,8 @@ public class AccountController {
 		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
 		model.addAttribute("mfaEnabled", mfaEnabled);
 		model.addAttribute("mfaSetupRequired", realm.mfaRequired() && !mfaEnabled);
+		model.addAttribute("passkeysEnabled", realm.passkeysEnabled());
+		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("unusedRecoveryCodes",
 				mfaEnabled ? this.totpMfaService.countUnusedRecoveryCodes(realm.id(), user.id()) : 0L);
 		if (!model.containsAttribute("mfaSetupData")) {

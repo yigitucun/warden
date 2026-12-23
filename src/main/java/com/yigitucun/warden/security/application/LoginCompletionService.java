@@ -125,7 +125,9 @@ public class LoginCompletionService {
 			clearSecurityContext(request, response);
 			request.getSession(true);
 			request.changeSessionId();
-			request.getSession(true).setAttribute(
+			HttpSession pendingSession = request.getSession(true);
+			pendingSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
+			pendingSession.setAttribute(
 					PendingMfaAuthentication.SESSION_ATTRIBUTE,
 					PendingMfaAuthentication.create(realm.id(), realm.name(), user.id(), user.username(), now)
 			);
@@ -211,6 +213,7 @@ public class LoginCompletionService {
 		if (this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
 			clearSecurityContext(request, response);
 			HttpSession session = request.getSession(true);
+			session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 			session.setAttribute(
 					PendingMfaAuthentication.SESSION_ATTRIBUTE,
 					PendingMfaAuthentication.create(

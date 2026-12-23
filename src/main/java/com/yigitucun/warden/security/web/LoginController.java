@@ -39,6 +39,7 @@ public class LoginController {
 		String validatedRedirect = this.realmForwardAuthService.validateReturnUrlForRealm(realm.id(), redirectUrl);
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("csrfHeaderName", csrfToken.getHeaderName());
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
 		model.addAttribute("hasError", error != null);
@@ -48,6 +49,7 @@ public class LoginController {
 		model.addAttribute("passwordReset", reset != null);
 		model.addAttribute("registrationEnabled", realm.registrationEnabled());
 		model.addAttribute("passwordResetEnabled", realm.passwordResetEnabled());
+		model.addAttribute("passkeysEnabled", realm.passkeysEnabled());
 		model.addAttribute("identityProviders", this.identityProviderService.findEnabledByRealm(realm.id()));
 		model.addAttribute("forwardAuthRedirect", validatedRedirect);
 		return "pages/login";

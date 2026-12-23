@@ -42,6 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
@@ -585,6 +586,72 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 								.content("{}"))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(header().exists("Retry-After"));
+	}
+
+	@Test
+	void rendersPasskeyUiOnLoginAccountAndAdminPages() throws Exception {
+		this.forwardAuthService.save(this.acmeRealm.id(), true, List.of("app.acme.test"));
+		TestSoftwareAuthenticator authenticator = new TestSoftwareAuthenticator();
+		UserPasskey aliceKey = registerPasskeyDirectly(this.acmeRealm, this.alice, authenticator, true, "MacBook Pro");
+
+		// 1. Login page when passkeysEnabled=true shows button, CSRF meta, passkeys.js, and Forward Auth rd
+		this.mockMvc.perform(
+						get("/realms/" + this.acmeRealm.name() + "/login")
+								.param("rd", "https://app.acme.test/app"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-passkey-login")))
+				.andExpect(content().string(containsString("/js/passkeys.js")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
+				.andExpect(content().string(containsString("data-forward-auth-rd=\"https://app.acme.test/app\"")));
+
+		// 2. Account security page renders passkey list, label, CSRF meta, and passkeys.js
+		Cookie aliceSession = formLogin(this.acmeRealm.name(), "alice", USER_PASSWORD);
+		this.mockMvc.perform(
+						get("/realms/" + this.acmeRealm.name() + "/account/security")
+								.cookie(aliceSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"account-passkeys-section\"")))
+				.andExpect(content().string(containsString("MacBook Pro")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
+				.andExpect(content().string(containsString("name=\"_csrf_header\"")))
+				.andExpect(content().string(containsString("/js/passkeys.js")));
+
+		// 3. Admin user detail security tab shows passkey list and remove button
+		Cookie adminSession = formLogin(Realm.MASTER_NAME, "admin", ADMIN_PASSWORD);
+		this.mockMvc.perform(
+						get("/admin/realms/" + this.acmeRealm.name() + "/users/" + this.alice.id())
+								.param("tab", "security")
+								.cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"user-passkeys-section\"")))
+				.andExpect(content().string(containsString("MacBook Pro")))
+				.andExpect(content().string(containsString(
+						"/admin/realms/" + this.acmeRealm.name() + "/users/" + this.alice.id() + "/passkeys/" + aliceKey.id())));
+
+		// 4. Admin realm detail shows passkeysEnabled toggle and updates realm policy
+		this.mockMvc.perform(
+						get("/admin/realms/" + this.acmeRealm.name())
+								.cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("name=\"passkeysEnabled\"")));
+
+		this.mockMvc.perform(
+						post("/admin/realms/" + this.acmeRealm.name() + "/security-policy")
+								.cookie(adminSession)
+								.with(csrf())
+								.param("passwordMinLength", "8")
+								.param("bruteForceEnabled", "true")
+								.param("maxLoginFailures", "5")
+								.param("lockoutDurationSeconds", "900"))
+				.andExpect(status().is3xxRedirection());
+
+		assertThat(this.realmService.getById(this.acmeRealm.id()).passkeysEnabled()).isFalse();
+
+		// 5. Login page when passkeysEnabled=false hides passkey button and passkeys.js
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/login"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("data-passkey-login"))))
+				.andExpect(content().string(not(containsString("/js/passkeys.js"))));
 	}
 
 	private MvcResult performPasskeyLogin(

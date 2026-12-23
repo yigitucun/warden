@@ -7,6 +7,9 @@
 @param String realmName = null
 @param RealmBranding branding = null
 @param String maxWidthClass = "max-w-sm"
+@param String csrfHeaderName = null
+@param String csrfToken = null
+@param boolean includePasskeys = false
 @param Content content
 
 !{
@@ -28,8 +31,15 @@
     title = title,
     faviconUrl = customFavicon,
     head = @`
+        @if(csrfToken != null && !csrfToken.isBlank())
+            <meta name="_csrf" content="${csrfToken}">
+            <meta name="_csrf_header" content="${csrfHeaderName != null && !csrfHeaderName.isBlank() ? csrfHeaderName : "X-CSRF-TOKEN"}">
+        @endif
         @if(realmName != null && !realmName.isBlank())
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">
+        @endif
+        @if(includePasskeys)
+            <script src="/js/passkeys.js" defer></script>
         @endif
     `,
     content = @`

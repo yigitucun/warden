@@ -1,5 +1,6 @@
 @import java.util.List
 @import com.yigitucun.warden.mfa.application.TotpSetupData
+@import com.yigitucun.warden.passkey.domain.UserPasskey
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -23,6 +24,8 @@
 @param List<String> oneTimeRecoveryCodes = List.of()
 @param String mfaErrorMessage = null
 @param String mfaStatusMessage = null
+@param boolean passkeysEnabled = true
+@param List<UserPasskey> passkeys = List.of()
 
 @template.layout.account(
     localizer = localizer,
@@ -60,6 +63,13 @@
                 oneTimeRecoveryCodes = oneTimeRecoveryCodes,
                 mfaErrorMessage = mfaErrorMessage,
                 mfaStatusMessage = mfaStatusMessage
+            )
+
+            @template.pages.account.passkeysSection(
+                localizer = localizer,
+                realmName = realmName,
+                passkeysEnabled = passkeysEnabled,
+                passkeys = passkeys
             )
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
