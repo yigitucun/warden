@@ -1,6 +1,7 @@
 package com.yigitucun.warden.security.infrastructure;
 
 import java.util.Locale;
+import java.util.Map;
 
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
@@ -11,15 +12,23 @@ import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.application.WardenUserDetailsService;
+import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.AuthenticationEventPublisher;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.authentication.event.AuthenticationFailureDisabledEvent;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -29,6 +38,7 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
@@ -66,6 +76,33 @@ public class SecurityConfiguration {
 						.contentTypeOptions(Customizer.withDefaults())
 				);
 		return http.build();
+	}
+
+	@Bean
+	DaoAuthenticationProvider daoAuthenticationProvider(
+			WardenUserDetailsService userDetailsService,
+			PasswordEncoder passwordEncoder
+	) {
+		DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
+		provider.setPasswordEncoder(passwordEncoder);
+		provider.setPostAuthenticationChecks(user -> {
+			if (!user.isCredentialsNonExpired()) {
+				throw new CredentialsExpiredException("User credentials have expired");
+			}
+			if (user instanceof WardenUserDetails wardenUser && wardenUser.isEmailVerificationPending()) {
+				throw new EmailNotVerifiedException("Email not verified");
+			}
+		});
+		return provider;
+	}
+
+	@Bean
+	AuthenticationEventPublisher authenticationEventPublisher(ApplicationEventPublisher applicationEventPublisher) {
+		DefaultAuthenticationEventPublisher publisher = new DefaultAuthenticationEventPublisher(applicationEventPublisher);
+		publisher.setAdditionalExceptionMappings(Map.of(
+				EmailNotVerifiedException.class, AuthenticationFailureDisabledEvent.class
+		));
+		return publisher;
 	}
 
 	@Bean
@@ -165,7 +202,10 @@ public class SecurityConfiguration {
 						})
 						.failureHandler((request, response, exception) -> {
 							String realmName = currentRealmNameOrMaster();
-							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?error");
+							String errorQuery = exception instanceof EmailNotVerifiedException
+									? "error=email_unverified"
+									: "error";
+							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?" + errorQuery);
 						})
 				)
 				.logout(logout -> logout

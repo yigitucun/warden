@@ -239,6 +239,15 @@
                     return;
                 }
                 if (!verifyResponse.ok) {
+                    try {
+                        var errData = await verifyResponse.json();
+                        if (errData && isSafeRedirectUrl(errData.redirectUrl)) {
+                            window.location.assign(errData.redirectUrl);
+                            return;
+                        }
+                    } catch (_) {
+                        // ignore non-JSON body
+                    }
                     showFeedback(feedback, root.dataset.msgFailed || "Passkey sign-in failed.", true);
                     return;
                 }

@@ -409,7 +409,7 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 						.param("code", "google-code-123")
 						.param("state", validGoogleQuery.get("state")))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated())
 				.andReturn();
 
@@ -474,7 +474,7 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 						.param("code", "google-code-456")
 						.param("state", validGoogleQuery2.get("state")))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 
 		assertThat(userService.findAllByRealm(acmeRealm.id())).hasSize(1);
@@ -621,7 +621,7 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("code", otp))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 
 		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), octodev.id())).hasSize(1);
@@ -853,7 +853,7 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 						.param("code", "x-auth-code-123")
 						.param("state", xQuery.get("state")))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 
 		ArgumentCaptor<String> verifierCaptor = ArgumentCaptor.forClass(String.class);

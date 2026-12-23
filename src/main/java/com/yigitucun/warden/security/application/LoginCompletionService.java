@@ -10,6 +10,7 @@ import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -44,6 +45,7 @@ public class LoginCompletionService {
 
 	public static final String FORWARD_AUTH_REDIRECT_PARAM = "rd";
 	public static final String MFA_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_MFA_SATISFIED";
+	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 
 	private final RealmService realmService;
 	private final UserService userService;
@@ -187,7 +189,7 @@ public class LoginCompletionService {
 			);
 		}
 
-		ResolvedRedirect target = resolvePostLoginTargetUrl(realm.id(), request, response);
+		ResolvedRedirect target = resolvePostLoginTargetUrl(realm, authToken, request, response);
 		return new LoginCompletionResult(
 				LoginCompletionResult.Status.AUTHENTICATED,
 				target.url(),
@@ -206,7 +208,7 @@ public class LoginCompletionService {
 			HttpServletResponse response
 	) {
 		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			String targetUrl = resolveSavedRequestOrDefault(request, response);
+			String targetUrl = resolveSavedRequestOrDefault(authentication, null, request, response);
 			return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authentication, false);
 		}
 
@@ -257,7 +259,7 @@ public class LoginCompletionService {
 			);
 		}
 
-		ResolvedRedirect target = resolvePostLoginTargetUrl(userDetails.getRealmId(), request, response);
+		ResolvedRedirect target = resolvePostLoginTargetUrl(realm, authentication, request, response);
 		return new LoginCompletionResult(
 				LoginCompletionResult.Status.AUTHENTICATED,
 				target.url(),
@@ -266,27 +268,88 @@ public class LoginCompletionService {
 		);
 	}
 
+	public boolean isMasterAdmin(Authentication authentication) {
+		return isMasterAdmin(authentication, null);
+	}
+
+	public String resolveAccountPath(Authentication authentication) {
+		String realmSlug = resolveSessionRealmSlug(authentication, null);
+		if (realmSlug == null) {
+			return null;
+		}
+		return SafeRedirectValidator.sanitizeRelativePath("/realms/" + realmSlug + "/account", null);
+	}
+
+	private boolean isMasterAdmin(Authentication authentication, Realm resolvedRealm) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return false;
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return false;
+		}
+		boolean hasAdminRole = authentication.getAuthorities().stream()
+				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+		if (!hasAdminRole) {
+			return false;
+		}
+		if (resolvedRealm != null && resolvedRealm.id().equals(userDetails.getRealmId())) {
+			return resolvedRealm.isMaster();
+		}
+		return this.realmService.findByName(Realm.MASTER_NAME)
+				.map(master -> master.id().equals(userDetails.getRealmId()))
+				.orElse(false);
+	}
+
+	private String resolveSessionRealmSlug(Authentication authentication, Realm resolvedRealm) {
+		if (resolvedRealm != null && resolvedRealm.name() != null && !resolvedRealm.name().isBlank()) {
+			return resolvedRealm.name();
+		}
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return null;
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return null;
+		}
+		return this.realmService.findById(userDetails.getRealmId())
+				.map(Realm::name)
+				.filter(name -> !name.isBlank())
+				.orElse(null);
+	}
+
 	private void clearSecurityContext(HttpServletRequest request, HttpServletResponse response) {
 		SecurityContextHolder.clearContext();
 		this.securityContextRepository.saveContext(SecurityContextHolder.createEmptyContext(), request, response);
 	}
 
 	private ResolvedRedirect resolvePostLoginTargetUrl(
-			java.util.UUID realmId,
+			Realm realm,
+			Authentication authentication,
 			HttpServletRequest request,
 			HttpServletResponse response
 	) {
-		String validatedForwardAuthRedirect = this.realmForwardAuthService.validateReturnUrlForRealm(
-				realmId,
-				request.getParameter(FORWARD_AUTH_REDIRECT_PARAM)
-		);
-		if (validatedForwardAuthRedirect != null) {
-			return new ResolvedRedirect(validatedForwardAuthRedirect, true);
+		java.util.UUID realmId = realm != null
+				? realm.id()
+				: (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails
+						? userDetails.getRealmId()
+						: null);
+		if (realmId != null) {
+			String validatedForwardAuthRedirect = this.realmForwardAuthService.validateReturnUrlForRealm(
+					realmId,
+					request.getParameter(FORWARD_AUTH_REDIRECT_PARAM)
+			);
+			if (validatedForwardAuthRedirect != null) {
+				return new ResolvedRedirect(validatedForwardAuthRedirect, true);
+			}
 		}
-		return new ResolvedRedirect(resolveSavedRequestOrDefault(request, response), false);
+		return new ResolvedRedirect(resolveSavedRequestOrDefault(authentication, realm, request, response), false);
 	}
 
-	private String resolveSavedRequestOrDefault(HttpServletRequest request, HttpServletResponse response) {
+	private String resolveSavedRequestOrDefault(
+			Authentication authentication,
+			Realm resolvedRealm,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
 		SavedRequest savedRequest = this.requestCache.getRequest(request, response);
 		if (savedRequest != null) {
 			this.requestCache.removeRequest(request, response);
@@ -298,7 +361,23 @@ public class LoginCompletionService {
 				return safeRelativeTarget;
 			}
 		}
-		return SafeRedirectValidator.sanitizeRelativePath(request.getContextPath() + "/", "/");
+		return resolveDefaultLandingPath(authentication, resolvedRealm, request.getContextPath());
+	}
+
+	private String resolveDefaultLandingPath(
+			Authentication authentication,
+			Realm resolvedRealm,
+			String contextPath
+	) {
+		String prefix = contextPath != null ? contextPath : "";
+		if (isMasterAdmin(authentication, resolvedRealm)) {
+			return SafeRedirectValidator.sanitizeRelativePath(prefix + "/admin", "/admin");
+		}
+		String realmSlug = resolveSessionRealmSlug(authentication, resolvedRealm);
+		if (realmSlug != null) {
+			return SafeRedirectValidator.sanitizeRelativePath(prefix + "/realms/" + realmSlug + "/account", "/");
+		}
+		return SafeRedirectValidator.sanitizeRelativePath(prefix + "/", "/");
 	}
 
 	private record ResolvedRedirect(String url, boolean external) {

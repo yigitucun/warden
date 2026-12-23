@@ -29,6 +29,10 @@ public class WardenUserDetailsDeserializer extends ValueDeserializer<WardenUserD
 		JsonNode accountNonLockedNode = readNode(root, "accountNonLocked");
 		boolean accountNonLocked = accountNonLockedNode.isMissingNode() || accountNonLockedNode.isNull()
 				|| accountNonLockedNode.asBoolean();
+		JsonNode emailVerificationPendingNode = readNode(root, "emailVerificationPending");
+		boolean emailVerificationPending = !emailVerificationPendingNode.isMissingNode()
+				&& !emailVerificationPendingNode.isNull()
+				&& emailVerificationPendingNode.asBoolean();
 
 		JsonNode authoritiesNode = readNode(root, "authorities");
 		List<String> roles = Collections.emptyList();
@@ -44,7 +48,8 @@ public class WardenUserDetailsDeserializer extends ValueDeserializer<WardenUserD
 			}
 		}
 
-		return new WardenUserDetails(realmId, userId, username, null, enabled, accountNonLocked, roles);
+		return new WardenUserDetails(
+				realmId, userId, username, null, enabled, accountNonLocked, emailVerificationPending, roles);
 	}
 
 	private static JsonNode readNode(JsonNode root, String fieldName) {

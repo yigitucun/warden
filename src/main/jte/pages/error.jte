@@ -7,6 +7,7 @@
 @param String errorDescription
 @param String realmName = null
 @param RealmBranding realmBranding = null
+@param String accountPortalUrl = null
 
 !{
     String customFavicon = realmBranding != null ? realmBranding.faviconUrl() : null;
@@ -36,7 +37,12 @@
                 </div>
 
                 <div class="pt-2">
-                    @if(statusCode != 404 && realmName != null && !realmName.isBlank())
+                    @if(statusCode == 403 && accountPortalUrl != null && !accountPortalUrl.isBlank())
+                        <a href="${accountPortalUrl}" class="btn" data-variant="primary" data-size="default">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("error.action.backToAccount")}</span>
+                        </a>
+                    @elseif(statusCode != 404 && realmName != null && !realmName.isBlank())
                         <a href="/realms/${realmName}/login" class="btn" data-variant="primary" data-size="default">
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("forgotPassword.action.backToLogin")}</span>

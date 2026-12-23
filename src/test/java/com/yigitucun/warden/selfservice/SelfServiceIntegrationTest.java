@@ -260,14 +260,47 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 				.single();
 		assertThat(storedHash).hasSize(64).matches("^[0-9a-f]{64}$").isNotEqualTo(rawVerifyToken);
 
-		// Unverified user cannot sign in when emailVerificationRequired = true
+		// Wrong password for unverified user keeps generic error (anti-enumeration) and tracks brute-force failures
+		mockMvc.perform(post("/realms/acme/login")
+						.with(csrf())
+						.param("username", "charlie")
+						.param("password", "WrongPass999!"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/login?error"))
+				.andExpect(unauthenticated());
+		assertThat(userService.getById(acmeRealm.id(), charlie.id()).failedLoginAttempts()).isEqualTo(1);
+
+		mockMvc.perform(get("/realms/acme/login").param("error", ""))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Invalid username or password, or your account is temporarily locked.")))
+				.andExpect(content().string(not(containsString("Please verify your email address before signing in."))));
+
+		// Correct password for unverified user is still rejected, shows email verification warning, and logs clear audit reason
 		mockMvc.perform(post("/realms/acme/login")
 						.with(csrf())
 						.param("username", "charlie")
 						.param("password", INITIAL_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/realms/acme/login?error"))
+				.andExpect(redirectedUrl("/realms/acme/login?error=email_unverified"))
 				.andExpect(unauthenticated());
+
+		mockMvc.perform(get("/realms/acme/login").param("error", "email_unverified"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Please verify your email address before signing in.")))
+				.andExpect(content().string(not(containsString("Invalid username or password"))));
+
+		mockMvc.perform(get("/realms/acme/login")
+						.param("error", "email_unverified")
+						.cookie(new Cookie("WARDEN_LANG", "tr")))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Giriş yapmadan önce lütfen e-posta adresinizi doğrulayın.")));
+
+		List<AuditLog> loginFailures = auditLogService
+				.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_FAILURE.name(), 0, 10)
+				.items();
+		assertThat(loginFailures)
+				.extracting(AuditLog::details)
+				.contains("Invalid credentials", "Email not verified");
 
 		// Cross-realm verification attempt is rejected and does not consume token
 		mockMvc.perform(get("/realms/globex/verify-email").param("token", rawVerifyToken))
@@ -294,7 +327,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "charlie")
 						.param("password", INITIAL_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 	}
 
@@ -377,7 +410,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD);
 		mockMvc.perform(get("/").cookie(aliceSession))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 		OAuth2Client client = createClient(acmeRealm.id(), "acme-web");
 		insertOAuth2Authorization("auth-reset-test", acmeRealm.id(), client.id(), "alice");
 
@@ -445,7 +478,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "alice")
 						.param("password", NEW_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 	}
 

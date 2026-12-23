@@ -6,6 +6,7 @@ import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.LoginCompletionService;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -13,6 +14,7 @@ import org.springframework.boot.webmvc.error.ErrorController;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,22 +31,26 @@ public class WardenErrorController implements ErrorController {
 	private final WardenLocalizer localizer;
 	private final RealmService realmService;
 	private final RealmBrandingService realmBrandingService;
+	private final LoginCompletionService loginCompletionService;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 	public WardenErrorController(
 			WardenLocalizer localizer,
 			RealmService realmService,
-			RealmBrandingService realmBrandingService
+			RealmBrandingService realmBrandingService,
+			LoginCompletionService loginCompletionService
 	) {
 		this.localizer = localizer;
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
+		this.loginCompletionService = loginCompletionService;
 	}
 
 	@RequestMapping(produces = MediaType.TEXT_HTML_VALUE)
 	public String handleHtmlError(
 			HttpServletRequest request,
 			HttpServletResponse response,
+			Authentication authentication,
 			Model model
 	) {
 		HttpStatus status = resolveStatus(request);
@@ -66,6 +72,15 @@ public class WardenErrorController implements ErrorController {
 		else {
 			model.addAttribute("realmName", null);
 		}
+
+		String accountPortalUrl = null;
+		if (status == HttpStatus.FORBIDDEN
+				&& authentication != null
+				&& authentication.isAuthenticated()
+				&& !this.loginCompletionService.isMasterAdmin(authentication)) {
+			accountPortalUrl = this.loginCompletionService.resolveAccountPath(authentication);
+		}
+		model.addAttribute("accountPortalUrl", accountPortalUrl);
 		return "pages/error";
 	}
 

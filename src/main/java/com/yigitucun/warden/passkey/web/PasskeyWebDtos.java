@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.yigitucun.warden.passkey.domain.UserPasskey;
 
 public final class PasskeyWebDtos {
@@ -50,11 +51,18 @@ public final class PasskeyWebDtos {
 
 	}
 
+	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record PasskeyErrorResponse(
 			int status,
 			String error,
-			String message
+			String message,
+			String redirectUrl
 	) {
+
+		public PasskeyErrorResponse(int status, String error, String message) {
+			this(status, error, message, null);
+		}
+
 	}
 
 }

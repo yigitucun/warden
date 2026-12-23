@@ -677,7 +677,7 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 		}
 		this.mockMvc.perform(loginBuilder)
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"));
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/account"));
 
 		// 2. Unauthenticated HX-Request should NOT be saved either
 		MvcResult htmxRes = this.mockMvc.perform(
@@ -695,7 +695,7 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 		}
 		this.mockMvc.perform(loginAfterHtmx)
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"));
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/account"));
 
 		// 3. Normal HTML browser navigation IS saved and restored after login
 		MvcResult navRes = this.mockMvc.perform(
@@ -816,6 +816,77 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 								.contentType(MediaType.APPLICATION_JSON)
 								.content(assertionJson))
 				.andReturn();
+	}
+
+	@Test
+	void enforcesEmailVerificationAfterPasskeyAssertionVerification() throws Exception {
+		TestSoftwareAuthenticator authenticator = new TestSoftwareAuthenticator();
+		registerPasskeyDirectly(this.acmeRealm, this.alice, authenticator, true, "Email Verify Key");
+		assertThat(this.alice.emailVerified()).isFalse();
+
+		// 1. requireEmailVerification=false + unverified user -> normal login succeeds
+		this.realmService.updateSelfServiceSettings(this.acmeRealm.id(), false, false, true);
+		MvcResult allowedWhenNotRequired = performPasskeyLogin(
+				this.acmeRealm.name(), this.acmeRealm.id(), this.alice.id(), authenticator, true, 1L);
+		assertThat(allowedWhenNotRequired.getResponse().getStatus()).isEqualTo(200);
+		JsonNode allowedBody = this.jsonMapper.readTree(allowedWhenNotRequired.getResponse().getContentAsString());
+		assertThat(allowedBody.get("status").asString()).isEqualTo("AUTHENTICATED");
+		assertThat(allowedBody.get("redirectUrl").asString())
+				.isEqualTo("/realms/" + this.acmeRealm.name() + "/account");
+
+		// 2. requireEmailVerification=true + unverified user -> login rejected after assertion, no session, audit logged
+		this.realmService.updateSelfServiceSettings(this.acmeRealm.id(), false, true, true);
+		this.jdbcClient.sql("DELETE FROM user_sessions").update();
+		this.jdbcClient.sql("DELETE FROM audit_logs").update();
+
+		MvcResult optRes = this.mockMvc.perform(
+						post("/realms/" + this.acmeRealm.name() + "/login/passkey/options")
+								.with(csrf()))
+				.andExpect(status().isOk())
+				.andReturn();
+		Cookie optCookie = extractSessionCookie(optRes);
+		String challenge = this.jsonMapper.readTree(optRes.getResponse().getContentAsString()).get("challenge").asString();
+		byte[] storedHandle = this.handleRepository.findByRealmIdAndUserId(this.acmeRealm.id(), this.alice.id())
+				.orElseThrow()
+				.userHandle();
+		String assertionJson = authenticator.createAuthenticationResponseJson(
+				DEFAULT_RP_ID, DEFAULT_ORIGIN, challenge, storedHandle, true, 2L);
+
+		String expectedRedirect = "/realms/" + this.acmeRealm.name() + "/login?error=email_unverified";
+		this.mockMvc.perform(
+						post("/realms/" + this.acmeRealm.name() + "/login/passkey/verify")
+								.cookie(optCookie)
+								.with(csrf())
+								.contentType(MediaType.APPLICATION_JSON)
+								.content(assertionJson))
+				.andExpect(status().isForbidden())
+				.andExpect(unauthenticated())
+				.andExpect(jsonPath("$.message").value("Email not verified"))
+				.andExpect(jsonPath("$.redirectUrl").value(expectedRedirect));
+
+		assertThat(this.userSessionService.findActiveByUser(this.acmeRealm.id(), this.alice.id())).isEmpty();
+
+		List<AuditLog> failedPasskeyLogs = this.auditLogService
+				.findPageByRealm(this.acmeRealm.id(), AuditAction.PASSKEY_LOGIN_FAILED.name(), 0, 10)
+				.items();
+		assertThat(failedPasskeyLogs).hasSize(1);
+		assertThat(failedPasskeyLogs.getFirst().actorUserId()).isEqualTo(this.alice.id());
+		assertThat(failedPasskeyLogs.getFirst().details()).isEqualTo("Email not verified");
+
+		this.mockMvc.perform(get(expectedRedirect))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Please verify your email address before signing in.")));
+
+		// 3. requireEmailVerification=true + verified user -> normal login succeeds
+		this.userService.setEmailVerified(this.acmeRealm.id(), this.alice.id(), true);
+		MvcResult allowedWhenVerified = performPasskeyLogin(
+				this.acmeRealm.name(), this.acmeRealm.id(), this.alice.id(), authenticator, true, 3L);
+		assertThat(allowedWhenVerified.getResponse().getStatus()).isEqualTo(200);
+		JsonNode verifiedBody = this.jsonMapper.readTree(allowedWhenVerified.getResponse().getContentAsString());
+		assertThat(verifiedBody.get("status").asString()).isEqualTo("AUTHENTICATED");
+		assertThat(verifiedBody.get("redirectUrl").asString())
+				.isEqualTo("/realms/" + this.acmeRealm.name() + "/account");
+		assertThat(this.userSessionService.findActiveByUser(this.acmeRealm.id(), this.alice.id())).hasSize(1);
 	}
 
 	private Cookie formLogin(String realmName, String username, String password) throws Exception {

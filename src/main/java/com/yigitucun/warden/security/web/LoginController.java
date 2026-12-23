@@ -43,6 +43,7 @@ public class LoginController {
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
 		model.addAttribute("hasError", error != null);
+		model.addAttribute("emailUnverifiedError", "email_unverified".equals(error));
 		model.addAttribute("loggedOut", logout != null);
 		model.addAttribute("registered", registered != null);
 		model.addAttribute("registeredVerifyRequired", "verify".equals(registered));

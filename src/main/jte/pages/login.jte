@@ -11,6 +11,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean hasError = false
+@param boolean emailUnverifiedError = false
 @param boolean loggedOut = false
 @param boolean registered = false
 @param boolean registeredVerifyRequired = false
@@ -40,7 +41,13 @@
                 <div role="alert" class="alert" data-variant="destructive">
                     @template.tag.icon(name = "alert-circle")
                     <h2>${localizer.localize("login.error.title")}</h2>
-                    <section>${localizer.localize("login.error.invalidCredentials")}</section>
+                    <section>
+                        @if(emailUnverifiedError)
+                            ${localizer.localize("login.error.emailNotVerified")}
+                        @else
+                            ${localizer.localize("login.error.invalidCredentials")}
+                        @endif
+                    </section>
                 </div>
             @endif
             @if(loggedOut)

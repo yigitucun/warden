@@ -195,7 +195,7 @@ class LoginCompletionServiceTest {
 		LoginCompletionResult fallbackResult = this.service.completeUserLogin(
 				this.realm, this.user, true, false, request, response);
 
-		assertThat(fallbackResult.targetUrl()).isEqualTo("/");
+		assertThat(fallbackResult.targetUrl()).isEqualTo("/realms/acme/account");
 		assertThat(fallbackResult.externalRedirect()).isFalse();
 	}
 
@@ -239,9 +239,30 @@ class LoginCompletionServiceTest {
 		LoginCompletionResult result = this.service.completeFormLogin(auth, request, response);
 
 		assertThat(result.status()).isEqualTo(LoginCompletionResult.Status.AUTHENTICATED);
-		assertThat(result.targetUrl()).isEqualTo("/");
+		assertThat(result.targetUrl()).isEqualTo("/realms/acme/account");
 		verify(this.userSessionService).recordSession(
 				eq(this.realm.id()), eq(this.user.id()), eq(request.getSession(false).getId()), any(), any());
+	}
+
+	@Test
+	void completeFormLoginRedirectsMasterAdminToAdminConsoleByDefault() {
+		Realm masterRealm = new Realm(UUID.randomUUID(), Realm.MASTER_NAME, "Master", true, FIXED_NOW, FIXED_NOW);
+		WardenUserDetails adminDetails = new WardenUserDetails(
+				masterRealm.id(), UUID.randomUUID(), "admin", null, true, true, List.of("ADMIN"));
+		Authentication auth = UsernamePasswordAuthenticationToken.authenticated(
+				adminDetails, null, adminDetails.getAuthorities());
+
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.getSession(true);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		when(this.realmService.findById(masterRealm.id())).thenReturn(Optional.of(masterRealm));
+		when(this.totpMfaService.isMfaEnabled(masterRealm.id(), adminDetails.getUserId())).thenReturn(false);
+
+		LoginCompletionResult result = this.service.completeFormLogin(auth, request, response);
+
+		assertThat(result.status()).isEqualTo(LoginCompletionResult.Status.AUTHENTICATED);
+		assertThat(result.targetUrl()).isEqualTo("/admin");
 	}
 
 }

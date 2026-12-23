@@ -6,13 +6,21 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.event.EventListener;
+import org.springframework.security.authentication.AccountExpiredException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.event.AbstractAuthenticationFailureEvent;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -60,7 +68,7 @@ public class AuthenticationAuditListener {
 		UUID realmId = RealmContext.currentOptional().map(Realm::id).orElse(null);
 		String username = authentication.getName();
 		HttpServletRequest request = currentRequest();
-		String reason = event.getException() != null ? event.getException().getClass().getSimpleName() : null;
+		String reason = resolveFailureReason(event.getException());
 		this.auditLogService.record(
 				realmId,
 				null,
@@ -72,6 +80,31 @@ public class AuthenticationAuditListener {
 				request != null ? request.getHeader("User-Agent") : null,
 				reason
 		);
+	}
+
+	private static String resolveFailureReason(AuthenticationException exception) {
+		if (exception == null) {
+			return null;
+		}
+		if (exception instanceof EmailNotVerifiedException) {
+			return "Email not verified";
+		}
+		if (exception instanceof DisabledException) {
+			return "Account disabled";
+		}
+		if (exception instanceof LockedException) {
+			return "Account locked";
+		}
+		if (exception instanceof BadCredentialsException || exception instanceof UsernameNotFoundException) {
+			return "Invalid credentials";
+		}
+		if (exception instanceof AccountExpiredException) {
+			return "Account expired";
+		}
+		if (exception instanceof CredentialsExpiredException) {
+			return "Credentials expired";
+		}
+		return exception.getClass().getSimpleName();
 	}
 
 	private static HttpServletRequest currentRequest() {

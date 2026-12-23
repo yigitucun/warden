@@ -61,6 +61,7 @@ import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
+import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.springframework.aot.hint.MemberCategory;
@@ -117,6 +118,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				CopyOnWriteArrayList.class,
 				BadCredentialsException.class,
 				DisabledException.class,
+				EmailNotVerifiedException.class,
 				LockedException.class,
 				AccountExpiredException.class,
 				CredentialsExpiredException.class,

@@ -11,6 +11,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -107,6 +108,33 @@ public class PasskeyLoginController {
 		}
 
 		User user = authResult.user();
+		if (realm.emailVerificationRequired() && !user.emailVerified()) {
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.PASSKEY_LOGIN_FAILED,
+					"PASSKEY",
+					authResult.passkey().id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"Email not verified"
+			);
+			String fallbackRedirect = "/realms/" + realm.name() + "/login?error=email_unverified";
+			String redirectUrl = SafeRedirectValidator.sanitizeRelativePath(
+					request.getContextPath() + fallbackRedirect,
+					fallbackRedirect
+			);
+			return ResponseEntity.status(HttpStatus.FORBIDDEN)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PasskeyWebDtos.PasskeyErrorResponse(
+							HttpStatus.FORBIDDEN.value(),
+							HttpStatus.FORBIDDEN.getReasonPhrase(),
+							"Email not verified",
+							redirectUrl
+					));
+		}
+
 		boolean uvVerified = authResult.uvVerified();
 		HttpServletRequest effectiveRequest = withRedirectParamIfMissing(request, payload.redirectParam());
 

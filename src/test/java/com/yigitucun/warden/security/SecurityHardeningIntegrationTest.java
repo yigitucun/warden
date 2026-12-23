@@ -168,7 +168,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 						.param("username", "alice")
 						.param("password", ALICE_PASSWORD))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated());
 
 		User unlockedAfterSuccess = userService.getById(acmeRealm.id(), alice.id());

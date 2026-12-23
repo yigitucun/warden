@@ -309,7 +309,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("code", firstRecoveryCode))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/"))
+				.andExpect(redirectedUrl("/realms/acme/account"))
 				.andExpect(authenticated())
 				.andReturn()
 				.getResponse()
@@ -405,7 +405,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 		// Now Bob can freely access / and /realms/acme/account
 		mockMvc.perform(get("/").cookie(bobCookie))
 				.andExpect(status().is3xxRedirection())
-				.andExpect(redirectedUrl("/admin"));
+				.andExpect(redirectedUrl("/realms/acme/account"));
 		mockMvc.perform(get("/realms/acme/account").cookie(bobCookie)).andExpect(status().isOk());
 
 		// Brute-force lockout on repeated MFA challenge failures

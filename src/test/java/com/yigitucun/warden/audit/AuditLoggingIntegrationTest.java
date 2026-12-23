@@ -135,12 +135,28 @@ class AuditLoggingIntegrationTest extends AbstractIntegrationTest {
 						.param("password", WRONG_PASSWORD))
 				.andExpect(status().is3xxRedirection());
 
+		userService.setEnabled(acmeRealm.id(), alice.id(), false);
+		mockMvc.perform(post("/realms/acme/login")
+						.with(csrf())
+						.param("username", "alice")
+						.param("password", VALID_PASSWORD))
+				.andExpect(status().is3xxRedirection());
+		userService.setEnabled(acmeRealm.id(), alice.id(), true);
+
 		login("acme", "alice");
 
 		AuditLogPage acmeLogs = auditLogService.findPageByRealm(acmeRealm.id(), null, 0, 20);
 		assertThat(acmeLogs.items())
 				.extracting(AuditLog::action)
 				.contains(AuditAction.LOGIN_SUCCESS.name(), AuditAction.LOGIN_FAILURE.name());
+
+		List<AuditLog> failureLogs = auditLogService
+				.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_FAILURE.name(), 0, 20)
+				.items();
+		assertThat(failureLogs)
+				.extracting(AuditLog::details)
+				.contains("Invalid credentials", "Account disabled")
+				.doesNotContain("DisabledException", "BadCredentialsException");
 
 		assertThat(acmeLogs.items()).allSatisfy(log -> {
 			assertThat(String.valueOf(log.details())).doesNotContain(VALID_PASSWORD).doesNotContain(WRONG_PASSWORD);
