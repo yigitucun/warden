@@ -58,23 +58,24 @@ docker compose up -d
 - **IP Rate Limiting:** Caffeine-backed, proxy-safe (`getRemoteAddr()`) rate limiting for auth and OAuth2 token/introspect/revoke endpoints with `Retry-After`, CSP-safe `429` responses, and flood-protected `RATE_LIMIT_EXCEEDED` audit logging (AOT compatible).
 - **User Groups & Role Inheritance:** Flat, realm-isolated groups with effective role inheritance (direct + group-inherited union) and Admin UI views showing direct vs. inherited role badges.
 - **OIDC `groups` & `roles` Claims:** Emits sorted, deduplicated `roles` and `groups` claims in Access Tokens, ID Tokens, and `/userinfo` via the `groups` scope or per-client `includeGroupsClaim` toggle.
-- **Custom Error Handling & Strict CSP:** Branded HTML/JSON error pages (`400`–`5xx`) without stack-trace leaks, `/` → `/admin` redirect, and strict `script-src 'self'` CSP compliance.
+- **Passkeys / WebAuthn Authentication:** Passwordless WebAuthn/Passkey registration and sign-in (`webauthn4j-core`, per-realm enablement, Account Portal & Admin Console management, UV-aware MFA satisfaction, post-assertion email verification enforcement, rate limiting, and strict-CSP client JS).
+- **Custom Error Handling & Strict CSP:** Branded HTML/JSON error pages (`400`–`5xx`) without stack-trace leaks, role-aware default redirects (`/` → `/admin` for `master` admins, `/realms/{realm}/account` for standard users), Account Portal fallback on `403` responses, and strict `script-src 'self'` CSP compliance.
 - **Social Login & External IdPs:** Built-in presets for **Google**, **GitHub**, **Microsoft**, **Discord**, **GitLab**, **LinkedIn**, **Facebook**, and **X (Twitter)** with **PKCE (`S256`)**, plus unlimited **Generic OIDC** and **Generic OAuth2** providers, encrypted client secrets, CSRF `state` / OIDC `nonce` checks, and automatic user provisioning.
 - **RBAC:** Realm-scoped roles, user role assignments, and JWT role claims.
-- **TOTP MFA & Recovery Codes:** RFC 6238 authenticator enrollment with local inline SVG QR codes, replay protection, single-use hashed recovery codes, and optional realm-wide MFA enforcement.
+- **TOTP MFA & Recovery Codes:** RFC 6238 authenticator enrollment with local inline SVG QR codes, 3+3 Input OTP challenge with recovery code toggle, replay protection, single-use hashed recovery codes, and optional realm-wide MFA enforcement.
 - **Admin Console & Activity Dashboard:** Server-side paginated Data Tables (`Users`, `Audit Logs`, `Sessions`), tabbed user management, and `7d` / `30d` / `90d` Activity charts (Daily Active Users, Successful Logins, Signups, Failed Logins).
-- **Self-Service & Account Portal:** User profile editing, password changes, MFA management, active session revocation, self-registration, email verification, and anti-enumeration password reset.
+- **Self-Service & Account Portal:** User profile editing, password changes with CSP-safe visibility toggle, Passkeys & MFA management, active session revocation, active realm preservation when returning to Admin Console, self-registration with enabled social/OIDC IdP buttons, post-authentication email verification feedback, and anti-enumeration password reset.
 - **Transactional Email & Per-Realm SMTP:** Encrypted per-realm SMTP settings with StartTLS/SSL support and minimalist HTML + plain-text (`multipart/alternative`) email templates.
 - **Dark / Light Theme & i18n:** System-aware Dark / Light mode and full **English (`en`)** + **Turkish (`tr`)** localization.
-- **Security & Performance:** Argon2 password hashing, AES-256-GCM encryption at rest, brute-force lockout, password policies, security audit logging, and built-in Caffeine in-memory caching.
+- **Security & Performance:** Argon2 password hashing, AES-256-GCM encryption at rest, brute-force lockout, password policies, open-redirect hardening (`SafeRedirectValidator`), human-readable security audit logging, and built-in Caffeine in-memory caching.
 
 ## Key Endpoints
 
 | Endpoint | Purpose |
 | --- | --- |
 | `/admin` | Admin Console (requires `ADMIN` role in `master` realm) |
-| `/realms/{realm}/login` | Realm login page (local + enabled social/OIDC IdPs) |
-| `/realms/{realm}/account` | User Account Portal (profile, MFA, theme, language, sessions) |
+| `/realms/{realm}/login` | Realm login page (local, passkeys, and enabled social/OIDC IdPs) |
+| `/realms/{realm}/account` | User Account Portal (profile, passkeys, MFA, theme, language, sessions) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
 | `/realms/{realm}/.well-known/jwks.json` | Realm-specific JSON Web Key Set (JWKS) |
 | `/api/v1/realms/{realm}/webhooks` | Admin REST API for realm webhooks, secret rotation, test pings, and delivery history/retry |
@@ -160,7 +161,6 @@ echo "WARDEN_SECURITY_MASTER_KEY=$(openssl rand -base64 32)" > .env.local
 ## Roadmap
 
 - Fine-Grained Authorization (Resources, Permissions, and Policies)
-- Passkeys / WebAuthn Authentication
 - LDAP / Active Directory Federation
 - Interactive `/setup` onboarding UI
 
