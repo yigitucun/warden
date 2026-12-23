@@ -105,7 +105,7 @@
                                      src=""
                                      alt=""
                                      class="hidden size-3.5 shrink-0 object-contain">
-                                <span data-preview-default-favicon class="inline-flex items-center shrink-0">
+                                <span data-preview-default-favicon class="shrink-0">
                                     @template.tag.icon(name = "logo", className = "size-3.5 shrink-0")
                                 </span>
                                 <span data-preview-tab-title class="truncate">
@@ -127,7 +127,7 @@
                                      src=""
                                      alt=""
                                      class="hidden h-8 w-auto max-w-[160px] object-contain">
-                                <span data-preview-default-logo class="inline-flex items-center">
+                                <span data-preview-default-logo class="shrink-0">
                                     @template.tag.icon(name = "logo", className = "size-6 shrink-0")
                                 </span>
                                 <span data-preview-brand-name class="text-base font-semibold tracking-tight">${localizer.localize("app.name")}</span>
@@ -135,10 +135,7 @@
 
                             <div data-preview-card class="branding-preview-card w-full max-w-sm border p-6 space-y-5">
                                 <div class="space-y-1">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <span class="text-base font-semibold tracking-tight truncate">${realm.displayName() != null ? realm.displayName() : realm.name()}</span>
-                                        <span class="branding-preview-badge font-mono text-[10px]">${realm.name()}</span>
-                                    </div>
+                                    <span class="block text-base font-semibold tracking-tight truncate">${realm.displayName() != null ? realm.displayName() : realm.name()}</span>
                                     <p data-preview-subtitle-login class="branding-preview-muted text-xs">${localizer.localize("login.subtitle")}</p>
                                     <p data-preview-subtitle-consent class="hidden branding-preview-muted text-xs">${localizer.localize("admin.branding.preview.consentSubtitle")}</p>
                                     <p data-preview-subtitle-device class="hidden branding-preview-muted text-xs">${localizer.localize("admin.branding.preview.deviceSubtitle")}</p>

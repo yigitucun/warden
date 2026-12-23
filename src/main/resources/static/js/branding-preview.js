@@ -226,12 +226,12 @@
                     logoImg.setAttribute('src', chosenLogo);
                 }
                 logoImg.setAttribute('alt', resolvedBrandName);
-                logoImg.classList.remove('hidden');
-                defaultLogo.classList.add('hidden');
+                setVisible(logoImg, true);
+                setVisible(defaultLogo, false);
             } else {
                 logoImg.removeAttribute('src');
-                logoImg.classList.add('hidden');
-                defaultLogo.classList.remove('hidden');
+                setVisible(logoImg, false);
+                setVisible(defaultLogo, true);
             }
         }
 
@@ -247,12 +247,12 @@
                 if (faviconImg.getAttribute('src') !== chosenFavicon) {
                     faviconImg.setAttribute('src', chosenFavicon);
                 }
-                faviconImg.classList.remove('hidden');
-                defaultFavicon.classList.add('hidden');
+                setVisible(faviconImg, true);
+                setVisible(defaultFavicon, false);
             } else {
                 faviconImg.removeAttribute('src');
-                faviconImg.classList.add('hidden');
-                defaultFavicon.classList.remove('hidden');
+                setVisible(faviconImg, false);
+                setVisible(defaultFavicon, true);
             }
         }
 
@@ -304,6 +304,12 @@
         }
     }
 
+    function setVisible(el, show) {
+        if (!el) return;
+        el.classList.toggle('hidden', !show);
+        el.hidden = !show;
+    }
+
     function toggleEl(el, show) {
         if (el) el.classList.toggle('hidden', !show);
     }
@@ -316,16 +322,16 @@
             const defaultLogo = root.querySelector('[data-preview-default-logo]');
             if (logoImg && defaultLogo) {
                 logoImg.addEventListener('error', function () {
-                    logoImg.classList.add('hidden');
-                    defaultLogo.classList.remove('hidden');
+                    setVisible(logoImg, false);
+                    setVisible(defaultLogo, true);
                 });
             }
             const faviconImg = root.querySelector('[data-preview-favicon]');
             const defaultFavicon = root.querySelector('[data-preview-default-favicon]');
             if (faviconImg && defaultFavicon) {
                 faviconImg.addEventListener('error', function () {
-                    faviconImg.classList.add('hidden');
-                    defaultFavicon.classList.remove('hidden');
+                    setVisible(faviconImg, false);
+                    setVisible(defaultFavicon, true);
                 });
             }
             root.addEventListener('click', function (e) {

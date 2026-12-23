@@ -254,7 +254,13 @@
                                                         <hr role="separator" />
                                                         <form method="post" action="/admin/realms/${realm.name()}/webhooks/${webhookId}/delete" class="w-full">
                                                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                                            <button type="button"
+                                                                    role="menuitem"
+                                                                    class="w-full text-left text-destructive"
+                                                                    data-confirm-submit
+                                                                    data-confirm-title="${localizer.text("admin.webhooks.delete.confirmTitle")}"
+                                                                    data-confirm-message="${localizer.text("admin.webhooks.delete.confirmMessage", webhook.name())}"
+                                                                    data-confirm-action="${localizer.text("admin.webhooks.action.delete")}">
                                                                 <span>${localizer.localize("admin.webhooks.action.delete")}</span>
                                                             </button>
                                                         </form>

@@ -48,6 +48,24 @@ document.addEventListener('click', function (e) {
         }
         return;
     }
+    const confirmSubmitBtn = e.target?.closest?.('[data-confirm-submit]');
+    if (confirmSubmitBtn) {
+        const form = confirmSubmitBtn.closest('form');
+        const dropdown = confirmSubmitBtn.closest('.dropdown-menu');
+        if (dropdown) {
+            dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
+            dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
+        }
+        if (form) {
+            openConfirmDialog({
+                title: confirmSubmitBtn.dataset.confirmTitle,
+                message: confirmSubmitBtn.dataset.confirmMessage,
+                confirmLabel: confirmSubmitBtn.dataset.confirmAction,
+                onConfirm: () => form.submit()
+            });
+        }
+        return;
+    }
     const toggleBtn = e.target?.closest?.('[data-sidebar-toggle]');
     if (toggleBtn) {
         document.getElementById('sidebar')?.toggle?.();
@@ -111,34 +129,59 @@ document.addEventListener('change', function (e) {
     }
 });
 
+function openConfirmDialog({ title, message, confirmLabel, onConfirm }) {
+    const dialog = document.getElementById('warden-confirm-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') {
+        onConfirm();
+        return;
+    }
+    const titleEl = document.getElementById('warden-confirm-dialog-title');
+    const descEl = document.getElementById('warden-confirm-dialog-description');
+    const confirmBtn = dialog.querySelector('[data-confirm-ok]');
+    const cancelBtn = dialog.querySelector('[data-confirm-cancel]');
+
+    const origTitle = titleEl ? titleEl.textContent : '';
+    const origConfirmLabel = confirmBtn ? confirmBtn.textContent : '';
+
+    if (titleEl && title) titleEl.textContent = title;
+    if (descEl) descEl.textContent = message || '';
+    if (confirmBtn && confirmLabel) confirmBtn.textContent = confirmLabel;
+
+    const cleanup = () => {
+        confirmBtn?.removeEventListener('click', handleConfirm);
+        cancelBtn?.removeEventListener('click', handleCancel);
+        dialog.removeEventListener('cancel', handleCancel);
+        dialog.removeEventListener('click', handleBackdropClick);
+        if (titleEl) titleEl.textContent = origTitle;
+        if (confirmBtn) confirmBtn.textContent = origConfirmLabel;
+    };
+    const handleConfirm = () => {
+        cleanup();
+        dialog.close();
+        onConfirm();
+    };
+    const handleCancel = () => {
+        cleanup();
+        if (dialog.open) dialog.close();
+    };
+    const handleBackdropClick = (event) => {
+        if (event.target === dialog) {
+            handleCancel();
+        }
+    };
+
+    confirmBtn?.addEventListener('click', handleConfirm);
+    cancelBtn?.addEventListener('click', handleCancel);
+    dialog.addEventListener('cancel', handleCancel);
+    dialog.addEventListener('click', handleBackdropClick);
+    dialog.showModal();
+}
+
 document.addEventListener('htmx:confirm', function (e) {
     if (!e.detail || !e.detail.question) return;
     e.preventDefault();
-    const dialog = document.getElementById('warden-confirm-dialog');
-    if (!dialog || typeof dialog.showModal !== 'function') {
-        e.detail.issueRequest(true);
-        return;
-    }
-    const desc = document.getElementById('warden-confirm-dialog-description');
-    if (desc) desc.textContent = e.detail.question;
-    const confirmBtn = dialog.querySelector('[data-confirm-ok]');
-    const cancelBtn = dialog.querySelector('[data-confirm-cancel]');
-    const cleanup = () => {
-        confirmBtn?.removeEventListener('click', onConfirm);
-        cancelBtn?.removeEventListener('click', onCancel);
-        dialog.removeEventListener('cancel', onCancel);
-    };
-    const onConfirm = () => {
-        cleanup();
-        dialog.close();
-        e.detail.issueRequest(true);
-    };
-    const onCancel = () => {
-        cleanup();
-        dialog.close();
-    };
-    confirmBtn?.addEventListener('click', onConfirm);
-    cancelBtn?.addEventListener('click', onCancel);
-    dialog.addEventListener('cancel', onCancel);
-    dialog.showModal();
+    openConfirmDialog({
+        message: e.detail.question,
+        onConfirm: () => e.detail.issueRequest(true)
+    });
 });
