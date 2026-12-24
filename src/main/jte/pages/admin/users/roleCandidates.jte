@@ -16,44 +16,29 @@
 @param int roleSize = 25
 @param int candidateLimit = 20
 
-!{String userBaseUrl = "/admin/realms/" + realm.name() + "/users/" + user.id().toString();}
-
 @if(candidates.isEmpty())
-    <p class="text-xs text-muted-foreground">
+    <p class="py-8 px-4 text-center text-sm text-muted-foreground">
         ${localizer.localize("admin.users.detail.roles.candidatesEmpty")}
     </p>
 @else
-    <div class="divide-y rounded-lg border">
+    <div class="space-y-0.5">
         @for(Role candidate : candidates)
-            <div class="flex items-center justify-between gap-4 px-4 py-2">
-                <div class="flex flex-col gap-0.5 min-w-0">
-                    <span class="font-mono text-xs font-medium text-foreground truncate">${candidate.name()}</span>
+            <label class="flex items-center gap-3 rounded-md px-3 py-2 cursor-pointer transition-colors hover:bg-muted/60 has-[:checked]:bg-muted/80">
+                <input type="checkbox"
+                       class="input"
+                       value="${candidate.id().toString()}"
+                       data-multiselect-checkbox>
+                <span class="flex flex-col gap-0.5 min-w-0 flex-1">
+                    <span class="text-sm font-medium text-foreground truncate">${candidate.name()}</span>
                     @if(candidate.description() != null && !candidate.description().isBlank())
                         <span class="text-xs text-muted-foreground truncate">${candidate.description()}</span>
                     @endif
-                </div>
-                <form method="post"
-                      action="${userBaseUrl}/roles"
-                      hx-post="${userBaseUrl}/roles"
-                      hx-target="#user-roles-section"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      class="shrink-0">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <input type="hidden" name="roleId" value="${candidate.id().toString()}">
-                    <input type="hidden" name="roleQ" value="${roleSearchQuery}">
-                    <input type="hidden" name="rolePage" value="${rolePage}">
-                    <input type="hidden" name="roleSize" value="${roleSize}">
-                    <button type="submit" class="btn" data-variant="outline" data-size="xs">
-                        @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                        <span>${localizer.localize("admin.users.detail.roles.assignAction")}</span>
-                    </button>
-                </form>
-            </div>
+                </span>
+            </label>
         @endfor
     </div>
     @if(candidates.size() >= candidateLimit)
-        <p class="mt-2 text-xs text-muted-foreground">
+        <p class="px-3 pt-2 pb-1 text-xs text-muted-foreground">
             ${localizer.localize("admin.users.detail.roles.candidatesLimitHint")}
         </p>
     @endif

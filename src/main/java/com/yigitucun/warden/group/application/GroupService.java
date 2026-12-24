@@ -4,8 +4,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +38,7 @@ public class GroupService {
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
 	public static final int DEFAULT_CANDIDATE_LIMIT = 20;
+	public static final int MAX_BULK_ASSIGN_SIZE = 50;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int MAX_NAME_LENGTH = 64;
@@ -212,6 +215,48 @@ public class GroupService {
 	}
 
 	@Transactional
+	public List<User> addMembers(UUID realmId, UUID groupId, Collection<UUID> userIds) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		List<UUID> uniqueIds = normalizeBulkIds(userIds, "User IDs");
+		Group group = getById(realmId, groupId);
+		List<User> validatedUsers = new ArrayList<>(uniqueIds.size());
+		for (UUID userId : uniqueIds) {
+			validatedUsers.add(this.userService.getById(realmId, userId));
+		}
+		List<User> addedUsers = new ArrayList<>();
+		for (User user : validatedUsers) {
+			if (this.groupQueryRepository.addMember(realmId, group.id(), user.id())) {
+				addedUsers.add(user);
+				evictForwardAuthUser(realmId, user.id());
+			}
+		}
+		return List.copyOf(addedUsers);
+	}
+
+	@Transactional
+	public List<Group> addUserToGroups(UUID realmId, UUID userId, Collection<UUID> groupIds) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		List<UUID> uniqueIds = normalizeBulkIds(groupIds, "Group IDs");
+		User user = this.userService.getById(realmId, userId);
+		List<Group> validatedGroups = new ArrayList<>(uniqueIds.size());
+		for (UUID groupId : uniqueIds) {
+			validatedGroups.add(getById(realmId, groupId));
+		}
+		List<Group> addedGroups = new ArrayList<>();
+		for (Group group : validatedGroups) {
+			if (this.groupQueryRepository.addMember(realmId, group.id(), user.id())) {
+				addedGroups.add(group);
+			}
+		}
+		if (!addedGroups.isEmpty()) {
+			evictForwardAuthUser(realmId, user.id());
+		}
+		return List.copyOf(addedGroups);
+	}
+
+	@Transactional
 	public void removeMember(UUID realmId, UUID groupId, UUID userId) {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
@@ -314,6 +359,28 @@ public class GroupService {
 		Role role = this.roleService.getById(realmId, roleId);
 		this.groupQueryRepository.addRole(realmId, group.id(), role.id());
 		evictForwardAuthRealm(realmId);
+	}
+
+	@Transactional
+	public List<Role> addRoles(UUID realmId, UUID groupId, Collection<UUID> roleIds) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		List<UUID> uniqueIds = normalizeBulkIds(roleIds, "Role IDs");
+		Group group = getById(realmId, groupId);
+		List<Role> validatedRoles = new ArrayList<>(uniqueIds.size());
+		for (UUID roleId : uniqueIds) {
+			validatedRoles.add(this.roleService.getById(realmId, roleId));
+		}
+		List<Role> addedRoles = new ArrayList<>();
+		for (Role role : validatedRoles) {
+			if (this.groupQueryRepository.addRole(realmId, group.id(), role.id())) {
+				addedRoles.add(role);
+			}
+		}
+		if (!addedRoles.isEmpty()) {
+			evictForwardAuthRealm(realmId);
+		}
+		return List.copyOf(addedRoles);
 	}
 
 	@Transactional
@@ -447,6 +514,25 @@ public class GroupService {
 		if (id == null) {
 			throw new IllegalArgumentException(fieldName + " must not be null");
 		}
+	}
+
+	private static List<UUID> normalizeBulkIds(Collection<UUID> ids, String fieldName) {
+		if (ids == null || ids.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		LinkedHashSet<UUID> unique = new LinkedHashSet<>();
+		for (UUID id : ids) {
+			if (id != null) {
+				unique.add(id);
+			}
+		}
+		if (unique.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		if (unique.size() > MAX_BULK_ASSIGN_SIZE) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_BULK_ASSIGN_SIZE + " items");
+		}
+		return List.copyOf(unique);
 	}
 
 	private static String normalizeName(String name) {

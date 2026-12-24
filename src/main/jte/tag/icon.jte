@@ -263,6 +263,9 @@
         <path d="m2 2 20 20"></path>
     @elseif("minus".equals(name))
         <path d="M5 12h14"></path>
+    @elseif("search".equals(name))
+        <circle cx="11" cy="11" r="8"></circle>
+        <path d="m21 21-4.3-4.3"></path>
     @endif
 </svg>
 @endif

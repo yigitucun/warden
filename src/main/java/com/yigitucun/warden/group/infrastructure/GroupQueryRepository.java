@@ -203,8 +203,8 @@ public class GroupQueryRepository {
 				.single();
 	}
 
-	public void addMember(UUID realmId, UUID groupId, UUID userId) {
-		this.jdbcClient.sql("""
+	public boolean addMember(UUID realmId, UUID groupId, UUID userId) {
+		return this.jdbcClient.sql("""
 				INSERT INTO user_groups (realm_id, user_id, group_id)
 				VALUES (:realmId, :userId, :groupId)
 				ON CONFLICT (user_id, group_id) DO NOTHING
@@ -212,7 +212,7 @@ public class GroupQueryRepository {
 				.param("realmId", realmId)
 				.param("userId", userId)
 				.param("groupId", groupId)
-				.update();
+				.update() > 0;
 	}
 
 	public void removeMember(UUID realmId, UUID groupId, UUID userId) {
@@ -507,8 +507,8 @@ public class GroupQueryRepository {
 				.list();
 	}
 
-	public void addRole(UUID realmId, UUID groupId, UUID roleId) {
-		this.jdbcClient.sql("""
+	public boolean addRole(UUID realmId, UUID groupId, UUID roleId) {
+		return this.jdbcClient.sql("""
 				INSERT INTO group_roles (realm_id, group_id, role_id)
 				VALUES (:realmId, :groupId, :roleId)
 				ON CONFLICT (group_id, role_id) DO NOTHING
@@ -516,7 +516,7 @@ public class GroupQueryRepository {
 				.param("realmId", realmId)
 				.param("groupId", groupId)
 				.param("roleId", roleId)
-				.update();
+				.update() > 0;
 	}
 
 	public void removeRole(UUID realmId, UUID groupId, UUID roleId) {

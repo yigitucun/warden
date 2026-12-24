@@ -3,6 +3,7 @@ package com.yigitucun.warden.admin.web;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -795,7 +796,8 @@ public class AdminUserController {
 	public String assignRole(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
-			@RequestParam("roleId") UUID roleId,
+			@RequestParam(name = "roleIds", required = false) List<UUID> roleIds,
+			@RequestParam(name = "roleId", required = false) UUID roleId,
 			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
 			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
 			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
@@ -808,12 +810,23 @@ public class AdminUserController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		User existing = getUserOrNotFound(realm, userId);
+		List<UUID> requestedIds = collectRequestedIds(roleIds, roleId, RoleService.MAX_BULK_ASSIGN_SIZE, "role");
 		try {
-			Role role = this.roleService.getById(realm.id(), roleId);
-			this.roleService.assignRoleToUser(realm.id(), existing.id(), role.id());
-			this.auditLogService.recordForActor(
-					realm.id(), authentication, AuditAction.USER_ROLE_ASSIGNED, "USER", existing.id().toString(), request, role.name());
-			String statusMessage = this.localizer.text("admin.users.detail.roles.assigned", role.name());
+			List<Role> addedRoles = this.roleService.assignRolesToUser(realm.id(), existing.id(), requestedIds);
+			for (Role role : addedRoles) {
+				this.auditLogService.recordForActor(
+						realm.id(), authentication, AuditAction.USER_ROLE_ASSIGNED, "USER", existing.id().toString(), request, role.name());
+			}
+			String statusMessage;
+			if (addedRoles.size() == 1) {
+				statusMessage = this.localizer.text("admin.users.detail.roles.assigned", addedRoles.getFirst().name());
+			}
+			else if (addedRoles.size() > 1) {
+				statusMessage = this.localizer.text("admin.users.detail.roles.assignedBulk", addedRoles.size());
+			}
+			else {
+				statusMessage = this.localizer.text("admin.users.detail.roles.alreadyAssigned");
+			}
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
@@ -829,6 +842,9 @@ public class AdminUserController {
 		}
 		catch (UserNotFoundException | RoleNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
 		}
 	}
 
@@ -897,7 +913,8 @@ public class AdminUserController {
 	public String addGroup(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
-			@RequestParam("groupId") UUID groupId,
+			@RequestParam(name = "groupIds", required = false) List<UUID> groupIds,
+			@RequestParam(name = "groupId", required = false) UUID groupId,
 			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
 			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
 			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
@@ -910,19 +927,30 @@ public class AdminUserController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		User existing = getUserOrNotFound(realm, userId);
+		List<UUID> requestedIds = collectRequestedIds(groupIds, groupId, GroupService.MAX_BULK_ASSIGN_SIZE, "group");
 		try {
-			Group group = this.groupService.getById(realm.id(), groupId);
-			this.groupService.addMember(realm.id(), group.id(), existing.id());
-			this.auditLogService.recordForActor(
-					realm.id(),
-					authentication,
-					AuditAction.GROUP_MEMBER_ADDED,
-					"GROUP",
-					group.id().toString(),
-					request,
-					group.name() + ": " + existing.username()
-			);
-			String statusMessage = this.localizer.text("admin.users.detail.groups.added", group.name());
+			List<Group> addedGroups = this.groupService.addUserToGroups(realm.id(), existing.id(), requestedIds);
+			for (Group group : addedGroups) {
+				this.auditLogService.recordForActor(
+						realm.id(),
+						authentication,
+						AuditAction.GROUP_MEMBER_ADDED,
+						"GROUP",
+						group.id().toString(),
+						request,
+						group.name() + ": " + existing.username()
+				);
+			}
+			String statusMessage;
+			if (addedGroups.size() == 1) {
+				statusMessage = this.localizer.text("admin.users.detail.groups.added", addedGroups.getFirst().name());
+			}
+			else if (addedGroups.size() > 1) {
+				statusMessage = this.localizer.text("admin.users.detail.groups.addedBulk", addedGroups.size());
+			}
+			else {
+				statusMessage = this.localizer.text("admin.users.detail.groups.alreadyAssigned");
+			}
 			if (isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
@@ -938,6 +966,9 @@ public class AdminUserController {
 		}
 		catch (UserNotFoundException | GroupNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
 		}
 	}
 
@@ -1338,6 +1369,27 @@ public class AdminUserController {
 			return this.localizer.text("admin.users.error.emailInvalid");
 		}
 		return this.localizer.text("admin.users.error.usernameInvalid");
+	}
+
+	private static List<UUID> collectRequestedIds(List<UUID> ids, UUID singleId, int maxSize, String itemLabel) {
+		LinkedHashSet<UUID> unique = new LinkedHashSet<>();
+		if (ids != null) {
+			for (UUID id : ids) {
+				if (id != null) {
+					unique.add(id);
+				}
+			}
+		}
+		if (singleId != null) {
+			unique.add(singleId);
+		}
+		if (unique.isEmpty()) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "At least one " + itemLabel + " must be selected");
+		}
+		if (unique.size() > maxSize) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cannot select more than " + maxSize + " " + itemLabel + "s at once");
+		}
+		return List.copyOf(unique);
 	}
 
 	private void populateRoleAttributes(

@@ -3,7 +3,9 @@ package com.yigitucun.warden.role.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +31,7 @@ public class RoleService {
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
 	public static final int DEFAULT_CANDIDATE_LIMIT = 20;
+	public static final int MAX_BULK_ASSIGN_SIZE = 50;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int MAX_NAME_LENGTH = 64;
@@ -217,6 +220,32 @@ public class RoleService {
 	}
 
 	@Transactional
+	public List<Role> assignRolesToUser(UUID realmId, UUID userId, Collection<UUID> roleIds) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		List<UUID> uniqueIds = normalizeBulkIds(roleIds, "Role IDs");
+		this.userService.getById(realmId, userId);
+		List<Role> validatedRoles = new ArrayList<>(uniqueIds.size());
+		for (UUID roleId : uniqueIds) {
+			validatedRoles.add(getById(realmId, roleId));
+		}
+		Instant assignedAt = now();
+		List<Role> addedRoles = new ArrayList<>();
+		for (Role role : validatedRoles) {
+			if (this.userRoleRepository.assign(realmId, userId, role.id(), assignedAt)) {
+				addedRoles.add(role);
+			}
+		}
+		if (!addedRoles.isEmpty()) {
+			this.cacheInvalidationService.publishAndInvalidateLocal(
+					CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+					realmId + "/" + userId
+			);
+		}
+		return List.copyOf(addedRoles);
+	}
+
+	@Transactional
 	public void removeRoleFromUser(UUID realmId, UUID userId, UUID roleId) {
 		requireRealmId(realmId);
 		requireId(userId, "User ID");
@@ -298,6 +327,25 @@ public class RoleService {
 		if (id == null) {
 			throw new IllegalArgumentException(fieldName + " must not be null");
 		}
+	}
+
+	private static List<UUID> normalizeBulkIds(Collection<UUID> ids, String fieldName) {
+		if (ids == null || ids.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		LinkedHashSet<UUID> unique = new LinkedHashSet<>();
+		for (UUID id : ids) {
+			if (id != null) {
+				unique.add(id);
+			}
+		}
+		if (unique.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		if (unique.size() > MAX_BULK_ASSIGN_SIZE) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_BULK_ASSIGN_SIZE + " items");
+		}
+		return List.copyOf(unique);
 	}
 
 	private static String normalizeName(String name) {

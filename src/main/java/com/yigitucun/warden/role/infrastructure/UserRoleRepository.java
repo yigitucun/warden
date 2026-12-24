@@ -24,8 +24,8 @@ public class UserRoleRepository {
 		this.jdbcClient = jdbcClient;
 	}
 
-	public void assign(UUID realmId, UUID userId, UUID roleId, Instant assignedAt) {
-		this.jdbcClient.sql("""
+	public boolean assign(UUID realmId, UUID userId, UUID roleId, Instant assignedAt) {
+		return this.jdbcClient.sql("""
 				INSERT INTO user_roles (user_id, role_id, realm_id, assigned_at)
 				VALUES (:userId, :roleId, :realmId, :assignedAt)
 				ON CONFLICT (user_id, role_id) DO NOTHING
@@ -34,7 +34,7 @@ public class UserRoleRepository {
 				.param("roleId", roleId)
 				.param("realmId", realmId)
 				.param("assignedAt", Timestamp.from(assignedAt))
-				.update();
+				.update() > 0;
 	}
 
 	public void unassign(UUID realmId, UUID userId, UUID roleId) {

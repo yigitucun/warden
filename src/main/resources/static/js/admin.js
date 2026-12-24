@@ -47,6 +47,35 @@ document.addEventListener('click', function (e) {
         document.getElementById('sidebar')?.toggle?.();
         return;
     }
+    const openDialogBtn = e.target?.closest?.('[data-dialog-open]');
+    if (openDialogBtn) {
+        const dialogId = openDialogBtn.dataset.dialogOpen;
+        const dialog = dialogId ? document.getElementById(dialogId) : null;
+        if (dialog && typeof dialog.showModal === 'function') {
+            openWardenDialog(dialog);
+        }
+        return;
+    }
+    const closeDialogBtn = e.target?.closest?.('[data-dialog-close]');
+    if (closeDialogBtn) {
+        const dialog = closeDialogBtn.closest('dialog');
+        if (dialog && dialog.open) {
+            dialog.close();
+        }
+        return;
+    }
+    const clearBtn = e.target?.closest?.('[data-multiselect-clear]');
+    if (clearBtn) {
+        const modal = clearBtn.closest('[data-multiselect-modal]');
+        if (modal) {
+            resetMultiselectSelection(modal);
+        }
+        return;
+    }
+    if (e.target && e.target.tagName === 'DIALOG' && e.target.classList.contains('dialog') && e.target.open) {
+        e.target.close();
+        return;
+    }
     document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
         if (!details.contains(e.target)) {
             details.removeAttribute('open');
@@ -102,16 +131,143 @@ function initLazyAdminModules() {
     }
 }
 
+function getMultiselectSet(modal) {
+    if (!modal._wardenSelectedIds) {
+        modal._wardenSelectedIds = new Set();
+    }
+    return modal._wardenSelectedIds;
+}
+
+function syncMultiselectUi(modal) {
+    const selectedIds = getMultiselectSet(modal);
+    const paramName = modal.dataset.multiselectParam || 'ids';
+    const inputsHost = modal.querySelector('[data-multiselect-inputs]');
+    if (inputsHost) {
+        inputsHost.replaceChildren();
+        selectedIds.forEach(id => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = paramName;
+            input.value = id;
+            inputsHost.appendChild(input);
+        });
+    }
+    const count = selectedIds.size;
+    const countEl = modal.querySelector('[data-multiselect-count]');
+    if (countEl) {
+        if (count === 0) {
+            countEl.textContent = countEl.dataset.emptyLabel || '';
+        } else {
+            const tpl = countEl.dataset.labelTemplate || '{0} selected';
+            countEl.textContent = tpl.replace('{0}', String(count));
+        }
+    }
+    const clearBtn = modal.querySelector('[data-multiselect-clear]');
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', count === 0);
+    }
+    const submitBtn = modal.querySelector('[data-multiselect-submit]');
+    if (submitBtn) {
+        submitBtn.disabled = count === 0;
+        const label = count === 0
+            ? (submitBtn.dataset.labelEmpty || 'Add')
+            : (submitBtn.dataset.labelCount || 'Add ({0})').replace('{0}', String(count));
+        submitBtn.textContent = label;
+    }
+}
+
+function syncMultiselectCheckboxes(container, modal) {
+    const selectedIds = getMultiselectSet(modal);
+    container.querySelectorAll('input[type="checkbox"][data-multiselect-checkbox]').forEach(cb => {
+        cb.checked = selectedIds.has(cb.value);
+    });
+}
+
+function resetMultiselectSelection(modal) {
+    const selectedIds = getMultiselectSet(modal);
+    selectedIds.clear();
+    modal.querySelectorAll('input[type="checkbox"][data-multiselect-checkbox]').forEach(cb => {
+        cb.checked = false;
+    });
+    syncMultiselectUi(modal);
+}
+
+function resetMultiselectModal(modal) {
+    resetMultiselectSelection(modal);
+    const searchInput = modal.querySelector('[data-multiselect-search]');
+    if (searchInput) {
+        searchInput.value = '';
+    }
+}
+
+function openWardenDialog(dialog) {
+    if (!dialog.dataset.dialogCloseBound) {
+        dialog.dataset.dialogCloseBound = 'true';
+        dialog.addEventListener('close', function () {
+            const modal = dialog.matches('[data-multiselect-modal]')
+                ? dialog
+                : dialog.querySelector('[data-multiselect-modal]');
+            if (modal) {
+                resetMultiselectModal(modal);
+            }
+        });
+    }
+    const modal = dialog.matches('[data-multiselect-modal]')
+        ? dialog
+        : dialog.querySelector('[data-multiselect-modal]');
+    if (modal) {
+        resetMultiselectModal(modal);
+    }
+    dialog.showModal();
+    const searchInput = dialog.querySelector('[data-multiselect-search]');
+    if (searchInput) {
+        searchInput.focus();
+        if (window.htmx && typeof window.htmx.trigger === 'function') {
+            window.htmx.trigger(searchInput, 'warden:load');
+        }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
 });
 
-document.addEventListener('htmx:afterSwap', function () {
+document.addEventListener('htmx:beforeSwap', function (e) {
+    const target = e.detail && e.detail.target;
+    if (!target || typeof target.querySelectorAll !== 'function') return;
+    target.querySelectorAll('dialog.dialog[open]').forEach(dialog => {
+        dialog.close();
+    });
+});
+
+document.addEventListener('htmx:afterSwap', function (e) {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     initLazyAdminModules();
+    const target = e.detail && e.detail.target;
+    if (target && typeof target.closest === 'function') {
+        const modal = target.closest('[data-multiselect-modal]');
+        if (modal) {
+            syncMultiselectCheckboxes(target, modal);
+            syncMultiselectUi(modal);
+        }
+    }
 });
 
 document.addEventListener('change', function (e) {
+    const multiselectCheckbox = e.target?.closest?.('input[type="checkbox"][data-multiselect-checkbox]');
+    if (multiselectCheckbox) {
+        const modal = multiselectCheckbox.closest('[data-multiselect-modal]');
+        if (modal) {
+            const selectedIds = getMultiselectSet(modal);
+            if (multiselectCheckbox.checked) {
+                selectedIds.add(multiselectCheckbox.value);
+            } else {
+                selectedIds.delete(multiselectCheckbox.value);
+            }
+            syncMultiselectUi(modal);
+        }
+        return;
+    }
     const clientTypeSelect = e.target?.closest?.('[data-client-type-toggle]');
     if (clientTypeSelect) {
         syncClientTypeFields(clientTypeSelect);
