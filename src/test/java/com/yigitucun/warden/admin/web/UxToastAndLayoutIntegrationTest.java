@@ -272,6 +272,50 @@ class UxToastAndLayoutIntegrationTest extends AbstractIntegrationTest {
 		assertSuccessToastHeader(removeUserGroupResult, "engineering");
 	}
 
+	@Test
+	void responsiveLayoutAndTableContainersPreventHorizontalOverflow() throws Exception {
+		userService.create(acmeRealm.id(), "alice", "alice@acme.test", "Alice", "Smith");
+		roleService.create(acmeRealm.id(), "editor", "Editor");
+
+		// Admin users list: proper sidebar+main shell, min-w-0, table-container, no md:overflow-visible
+		mockMvc.perform(get("/admin/realms/acme/users").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("<aside id=\"sidebar\" class=\"sidebar\"")))
+				.andExpect(content().string(containsString("<main class=\"min-h-screen min-w-0 flex flex-col bg-background\"")))
+				.andExpect(content().string(containsString("id=\"main-content\" tabindex=\"-1\" class=\"w-full min-w-0")))
+				.andExpect(content().string(containsString("<div class=\"table-container\"")))
+				.andExpect(content().string(not(containsString("md:overflow-visible"))));
+
+		// Admin realms & roles lists: table-container without md:overflow-visible
+		mockMvc.perform(get("/admin/realms").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("<div class=\"table-container\"")))
+				.andExpect(content().string(not(containsString("md:overflow-visible"))));
+
+		mockMvc.perform(get("/admin/realms/acme/roles").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("<div class=\"table-container\"")))
+				.andExpect(content().string(not(containsString("md:overflow-visible"))));
+
+		// Account layout: min-w-0 on main
+		mockMvc.perform(get("/realms/master/account").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("<main class=\"flex-1 w-full min-w-0")))
+				.andExpect(content().string(not(containsString("md:overflow-visible"))));
+
+		// Compiled CSS keeps table-container scrollable and supports fixed floating dropdowns
+		mockMvc.perform(get("/css/main.css"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-warden-floating=true")))
+				.andExpect(content().string(not(containsString(".table-container{overflow:visible}"))));
+
+		// Centralized table dropdown positioning in warden-ui.js
+		mockMvc.perform(get("/js/warden-ui.js"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("positionTableDropdown")))
+				.andExpect(content().string(containsString("basecoat:popover")));
+	}
+
 	private void assertSuccessToastHeader(MvcResult result, String expectedSubstring) throws Exception {
 		String header = result.getResponse().getHeader(WardenToastHeaders.HX_TRIGGER_HEADER);
 		assertThat(header).isNotBlank();

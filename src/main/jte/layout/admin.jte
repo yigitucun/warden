@@ -52,7 +52,7 @@
               hx-boost="true"
               hx-headers='{"${layout.csrfHeaderName()}": "${layout.csrfToken()}"}'>
             @template.components.header(localizer = localizer, layout = layout)
-            <div id="main-content" tabindex="-1" class="w-full ${wideContent ? "max-w-[1440px]" : "max-w-6xl"} mx-auto px-6 py-6 flex-1 focus:outline-none">
+            <div id="main-content" tabindex="-1" class="w-full min-w-0 ${wideContent ? "max-w-[1440px]" : "max-w-6xl"} mx-auto px-6 py-6 flex-1 focus:outline-none">
                 ${content}
             </div>
         </main>

@@ -16,7 +16,7 @@
 @param String statusMessage = null
 
 <div id="sessions-section" class="space-y-4">
-    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+    <div class="rounded-xl border bg-card overflow-hidden">
         <form method="get"
               action="/admin/realms/${realm.name()}/sessions"
               hx-indicator="#sessions-search-spinner, #sessions-list-content"
@@ -63,8 +63,8 @@
                         <tr>
                             <th scope="col" class="text-left">${localizer.localize("admin.sessions.table.user")}</th>
                             <th scope="col" class="text-left">${localizer.localize("admin.sessions.table.ip")}</th>
-                            <th scope="col" class="text-left">${localizer.localize("admin.sessions.table.userAgent")}</th>
-                            <th scope="col" class="text-right">${localizer.localize("admin.sessions.table.createdAt")}</th>
+                            <th scope="col" class="text-left hidden lg:table-cell">${localizer.localize("admin.sessions.table.userAgent")}</th>
+                            <th scope="col" class="text-right hidden md:table-cell">${localizer.localize("admin.sessions.table.createdAt")}</th>
                             <th scope="col" class="text-right">${localizer.localize("admin.sessions.table.actions")}</th>
                         </tr>
                     </thead>
@@ -80,11 +80,11 @@
                                 <td class="text-left align-middle font-mono text-xs text-muted-foreground whitespace-nowrap">
                                     ${session.ipAddress() != null ? session.ipAddress() : "—"}
                                 </td>
-                                <td class="text-left align-middle text-xs text-muted-foreground max-w-xs truncate"
+                                <td class="text-left align-middle text-xs text-muted-foreground max-w-xs truncate hidden lg:table-cell"
                                     title="${session.userAgent() != null ? session.userAgent() : ""}">
                                     ${session.userAgent() != null ? session.userAgent() : "—"}
                                 </td>
-                                <td class="text-right align-middle text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+                                <td class="text-right align-middle text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden md:table-cell">
                                     ${AdminLayoutModel.formatTimestamp(session.createdAt())}
                                 </td>
                                 <td class="text-right align-middle whitespace-nowrap">

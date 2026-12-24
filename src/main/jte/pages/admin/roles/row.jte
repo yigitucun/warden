@@ -27,10 +27,11 @@
             @endif
         </div>
     </td>
-    <td class="text-left text-sm text-muted-foreground">
+    <td class="text-left text-sm text-muted-foreground max-w-[20rem] truncate"
+        title="${role.description() != null ? role.description() : ""}">
         ${role.description() != null ? role.description() : "—"}
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(role.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">

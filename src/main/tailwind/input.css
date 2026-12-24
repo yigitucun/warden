@@ -137,10 +137,23 @@
         @apply px-4 py-3;
     }
 
-    @media (min-width: 768px) {
-        .table-container {
-            overflow: visible;
-        }
+    .table-container {
+        @apply w-full max-w-full overflow-x-auto;
+    }
+
+    .table-container .dropdown-menu > [data-popover][data-warden-floating="true"] {
+        position: fixed;
+        inset: auto;
+        top: var(--warden-popover-top, 0px);
+        left: var(--warden-popover-left, 0px);
+        margin: 0;
+        min-width: auto;
+        max-height: calc(100vh - 1rem);
+        z-index: 50;
+    }
+
+    .table-container .dropdown-menu > [data-popover][data-warden-floating="true"][aria-hidden="true"] {
+        pointer-events: none;
     }
 
     /* Compact grouped sidebar */

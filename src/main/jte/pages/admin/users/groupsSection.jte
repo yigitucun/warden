@@ -91,7 +91,7 @@
         </form>
     @endif
 
-    <div id="user-groups-list" class="rounded-xl border bg-card overflow-hidden md:overflow-visible warden-search-target">
+    <div id="user-groups-list" class="rounded-xl border bg-card overflow-hidden warden-search-target">
         @if(groupPage.items().isEmpty())
             <div class="py-8 px-6">
                 @if(!groupSearchQuery.isEmpty())
@@ -129,7 +129,8 @@
                                         ${group.name()}
                                     </a>
                                 </td>
-                                <td class="text-left text-sm text-muted-foreground">
+                                <td class="text-left text-sm text-muted-foreground max-w-[20rem] truncate"
+                                    title="${group.description() != null && !group.description().isBlank() ? group.description() : ""}">
                                     ${group.description() != null && !group.description().isBlank() ? group.description() : "—"}
                                 </td>
                                 <td class="text-right">

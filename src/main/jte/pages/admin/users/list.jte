@@ -31,7 +31,7 @@
                 </a>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <div class="rounded-xl border bg-card overflow-hidden">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/users"
                       hx-indicator="#users-search-spinner, #users-list-content"
@@ -84,7 +84,7 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.user")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.email")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.status")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.users.table.createdAt")}</th>
+                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.users.table.createdAt")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.users.table.actions")}</th>
                                 </tr>
                             </thead>

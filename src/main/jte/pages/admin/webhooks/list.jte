@@ -172,7 +172,7 @@
                 </form>
             </section>
 
-            <section class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <section class="rounded-xl border bg-card overflow-hidden">
                 <div class="border-b px-5 py-4">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.webhooks.list.title")}</h2>
                 </div>
@@ -288,9 +288,9 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.deliveries.webhook")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.deliveries.event")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.webhooks.deliveries.status")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.webhooks.deliveries.httpStatus")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.webhooks.deliveries.attempts")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.webhooks.deliveries.error")}</th>
+                                    <th scope="col" class="text-right hidden md:table-cell">${localizer.localize("admin.webhooks.deliveries.httpStatus")}</th>
+                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.webhooks.deliveries.attempts")}</th>
+                                    <th scope="col" class="text-left hidden lg:table-cell">${localizer.localize("admin.webhooks.deliveries.error")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.webhooks.table.actions")}</th>
                                 </tr>
                             </thead>
@@ -311,13 +311,14 @@
                                                 ${delivery.status().name()}
                                             </span>
                                         </td>
-                                        <td class="text-right font-mono text-xs text-muted-foreground tabular-nums align-middle">
+                                        <td class="text-right font-mono text-xs text-muted-foreground tabular-nums align-middle hidden md:table-cell">
                                             ${delivery.lastHttpStatus() != null ? delivery.lastHttpStatus().toString() : "—"}
                                         </td>
-                                        <td class="text-right text-xs text-muted-foreground tabular-nums align-middle">
+                                        <td class="text-right text-xs text-muted-foreground tabular-nums align-middle hidden lg:table-cell">
                                             ${delivery.attemptCount()}
                                         </td>
-                                        <td class="text-left text-xs text-muted-foreground max-w-[16rem] truncate align-middle">
+                                        <td class="text-left text-xs text-muted-foreground max-w-[16rem] truncate align-middle hidden lg:table-cell"
+                                            title="${delivery.lastError() != null ? delivery.lastError() : ""}">
                                             ${delivery.lastError() != null ? delivery.lastError() : "—"}
                                         </td>
                                         <td class="text-right whitespace-nowrap align-middle">

@@ -91,7 +91,7 @@
         </form>
     @endif
 
-    <div id="group-roles-list" class="rounded-xl border bg-card overflow-hidden md:overflow-visible warden-search-target">
+    <div id="group-roles-list" class="rounded-xl border bg-card overflow-hidden warden-search-target">
         @if(rolePage.items().isEmpty())
             <div class="py-8 px-6">
                 @if(!roleSearchQuery.isEmpty())
@@ -126,7 +126,8 @@
                                 <td class="text-left">
                                     <span class="text-sm font-medium text-foreground">${role.name()}</span>
                                 </td>
-                                <td class="text-left text-sm text-muted-foreground">
+                                <td class="text-left text-sm text-muted-foreground max-w-[20rem] truncate"
+                                    title="${role.description() != null && !role.description().isBlank() ? role.description() : ""}">
                                     ${role.description() != null && !role.description().isBlank() ? role.description() : "—"}
                                 </td>
                                 <td class="text-right">

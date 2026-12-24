@@ -73,16 +73,16 @@
                 description = localizer.text("admin.groups.emptySearch.description", searchQuery)
             )
         @else
-            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <div class="rounded-xl border bg-card overflow-hidden">
                 <div class="table-container" tabindex="0">
                     <table class="table">
                         <thead>
                             <tr>
                                 <th scope="col" class="text-left">${localizer.localize("admin.groups.table.group")}</th>
-                                <th scope="col" class="text-left">${localizer.localize("admin.groups.table.description")}</th>
+                                <th scope="col" class="text-left hidden md:table-cell">${localizer.localize("admin.groups.table.description")}</th>
                                 <th scope="col" class="text-right">${localizer.localize("admin.groups.table.members")}</th>
                                 <th scope="col" class="text-right">${localizer.localize("admin.groups.table.roles")}</th>
-                                <th scope="col" class="text-right">${localizer.localize("admin.groups.table.createdAt")}</th>
+                                <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.groups.table.createdAt")}</th>
                                 <th scope="col" class="text-right">${localizer.localize("admin.groups.table.actions")}</th>
                             </tr>
                         </thead>

@@ -27,7 +27,7 @@
                 </div>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <div class="rounded-xl border bg-card overflow-hidden">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/audit-logs"
                       class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -70,7 +70,7 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.audit.table.action")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.audit.table.actor")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.audit.table.target")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.audit.table.ip")}</th>
+                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.audit.table.ip")}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -101,7 +101,7 @@
                                                 @endif
                                             </div>
                                         </td>
-                                        <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap">
+                                        <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap hidden lg:table-cell">
                                             ${entry.ipAddress() != null ? entry.ipAddress() : "—"}
                                         </td>
                                     </tr>

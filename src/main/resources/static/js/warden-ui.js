@@ -9,6 +9,61 @@
     let activeBoostCount = 0;
     let progressDelayTimer = null;
     let progressResetTimer = null;
+    let activeTableDropdown = null;
+
+    function closeActiveTableDropdown(focusOnTrigger = false) {
+        const root = activeTableDropdown;
+        if (!root) return;
+        activeTableDropdown = null;
+        if (!root.isConnected) return;
+        const popover = root.querySelector(':scope > [data-popover]');
+        if (popover && popover.getAttribute('aria-hidden') === 'true') return;
+        if (typeof root.close === 'function') {
+            root.close(focusOnTrigger);
+        } else {
+            root.querySelector(':scope > button')?.setAttribute('aria-expanded', 'false');
+            popover?.setAttribute('aria-hidden', 'true');
+        }
+    }
+
+    function positionTableDropdown(root) {
+        if (!root || !root.isConnected) return;
+        const trigger = root.querySelector(':scope > button');
+        const popover = root.querySelector(':scope > [data-popover]');
+        if (!trigger || !popover || popover.getAttribute('aria-hidden') === 'true') return;
+
+        popover.dataset.wardenFloating = 'true';
+
+        const gap = 4;
+        const margin = 8;
+        const triggerRect = trigger.getBoundingClientRect();
+        const popoverWidth = popover.offsetWidth;
+        const popoverHeight = popover.offsetHeight;
+        const align = popover.dataset.align || 'start';
+
+        let left;
+        if (align === 'end') {
+            left = triggerRect.right - popoverWidth;
+        } else if (align === 'center') {
+            left = triggerRect.left + (triggerRect.width - popoverWidth) / 2;
+        } else {
+            left = triggerRect.left;
+        }
+        left = Math.max(margin, Math.min(left, window.innerWidth - popoverWidth - margin));
+
+        const spaceBelow = window.innerHeight - triggerRect.bottom - gap - margin;
+        const spaceAbove = triggerRect.top - gap - margin;
+        const preferTop = popover.dataset.side === 'top' || (spaceBelow < popoverHeight && spaceAbove > spaceBelow);
+
+        let top = preferTop
+            ? triggerRect.top - popoverHeight - gap
+            : triggerRect.bottom + gap;
+        top = Math.max(margin, Math.min(top, window.innerHeight - popoverHeight - margin));
+
+        popover.style.setProperty('--warden-popover-top', `${Math.round(top)}px`);
+        popover.style.setProperty('--warden-popover-left', `${Math.round(left)}px`);
+        activeTableDropdown = root;
+    }
 
     function getUiText(key, fallback, param) {
         const el = document.getElementById('warden-ui-i18n');
@@ -341,7 +396,31 @@
         resetAllLoadingButtons();
     });
 
+    document.addEventListener('basecoat:popover', (e) => {
+        const source = e.detail?.source;
+        if (source && source.classList?.contains('dropdown-menu') && source.closest('.table-container')) {
+            queueMicrotask(() => positionTableDropdown(source));
+        } else {
+            activeTableDropdown = null;
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        closeActiveTableDropdown(false);
+    }, { passive: true });
+
+    window.addEventListener('scroll', (e) => {
+        if (!activeTableDropdown) return;
+        if (e.target instanceof Node && activeTableDropdown.contains(e.target)) return;
+        closeActiveTableDropdown(false);
+    }, { capture: true, passive: true });
+
+    document.addEventListener('htmx:beforeSwap', () => {
+        closeActiveTableDropdown(false);
+    });
+
     document.addEventListener('htmx:historyRestore', () => {
+        closeActiveTableDropdown(false);
         resetAllLoadingButtons();
     });
 

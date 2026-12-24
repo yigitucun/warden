@@ -43,7 +43,7 @@
                     `
                 )
             @else
-                <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                <div class="rounded-xl border bg-card overflow-hidden">
                     <form method="get"
                           action="/admin/realms/${realm.name()}/clients"
                           hx-indicator="#clients-search-spinner, #clients-list-content"
@@ -90,9 +90,9 @@
                                     <tr>
                                         <th scope="col" class="text-left">${localizer.localize("admin.clients.table.client")}</th>
                                         <th scope="col" class="text-left">${localizer.localize("admin.clients.table.type")}</th>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.clients.table.grants")}</th>
+                                        <th scope="col" class="text-left hidden lg:table-cell">${localizer.localize("admin.clients.table.grants")}</th>
                                         <th scope="col" class="text-left">${localizer.localize("admin.clients.table.status")}</th>
-                                        <th scope="col" class="text-right">${localizer.localize("admin.clients.table.createdAt")}</th>
+                                        <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.clients.table.createdAt")}</th>
                                         <th scope="col" class="text-right">${localizer.localize("admin.clients.table.actions")}</th>
                                     </tr>
                                 </thead>

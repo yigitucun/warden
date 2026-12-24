@@ -91,7 +91,7 @@
         </form>
     @endif
 
-    <div id="group-members-list" class="rounded-xl border bg-card overflow-hidden md:overflow-visible warden-search-target">
+    <div id="group-members-list" class="rounded-xl border bg-card overflow-hidden warden-search-target">
         @if(memberPage.items().isEmpty())
             <div class="py-8 px-6">
                 @if(!memberSearchQuery.isEmpty())
@@ -129,7 +129,8 @@
                                         ${member.username()}
                                     </a>
                                 </td>
-                                <td class="text-left text-sm text-muted-foreground">
+                                <td class="text-left text-sm text-muted-foreground max-w-[16rem] truncate"
+                                    title="${member.email() != null && !member.email().isBlank() ? member.email() : ""}">
                                     ${member.email() != null && !member.email().isBlank() ? member.email() : "—"}
                                 </td>
                                 <td class="text-right">

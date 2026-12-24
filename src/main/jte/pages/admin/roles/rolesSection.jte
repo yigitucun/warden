@@ -73,14 +73,14 @@
                 description = localizer.text("admin.roles.emptySearch.description", searchQuery)
             )
         @else
-            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <div class="rounded-xl border bg-card overflow-hidden">
                 <div class="table-container" tabindex="0">
                     <table class="table">
                         <thead>
                             <tr>
                                 <th scope="col" class="text-left">${localizer.localize("admin.roles.table.role")}</th>
                                 <th scope="col" class="text-left">${localizer.localize("admin.roles.table.description")}</th>
-                                <th scope="col" class="text-right">${localizer.localize("admin.roles.table.createdAt")}</th>
+                                <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.roles.table.createdAt")}</th>
                                 <th scope="col" class="text-right">${localizer.localize("admin.roles.table.actions")}</th>
                             </tr>
                         </thead>

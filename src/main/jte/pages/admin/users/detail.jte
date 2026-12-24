@@ -290,7 +290,7 @@
                         <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.history.title")}</h2>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.history.description")}</p>
                     </div>
-                    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                    <div class="rounded-xl border bg-card overflow-hidden">
                         @if(historyPage == null || historyPage.items().isEmpty())
                             <div class="p-6">
                                 @template.components.empty_state(
@@ -308,7 +308,7 @@
                                             <th scope="col" class="text-left">${localizer.localize("admin.users.history.table.event")}</th>
                                             <th scope="col" class="text-left">${localizer.localize("admin.users.history.table.when")}</th>
                                             <th scope="col" class="text-left">${localizer.localize("admin.users.history.table.details")}</th>
-                                            <th scope="col" class="text-right">${localizer.localize("admin.users.history.table.ip")}</th>
+                                            <th scope="col" class="text-right hidden md:table-cell">${localizer.localize("admin.users.history.table.ip")}</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -336,7 +336,7 @@
                                                         @endif
                                                     </div>
                                                 </td>
-                                                <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap">
+                                                <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap hidden md:table-cell">
                                                     ${entry.ipAddress() != null ? entry.ipAddress() : "—"}
                                                 </td>
                                             </tr>
@@ -469,7 +469,7 @@
                         <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.connectedAccounts.title")}</h2>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.connectedAccounts.description")}</p>
                     </div>
-                    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                    <div class="rounded-xl border bg-card overflow-hidden">
                         @if(connectedAccounts.isEmpty())
                             <div class="p-6">
                                 @template.components.empty_state(
@@ -502,8 +502,8 @@
                                                         </div>
                                                     </div>
                                                 </td>
-                                                <td class="text-left font-mono text-xs text-foreground">${account.externalUserId()}</td>
-                                                <td class="text-left text-sm text-muted-foreground">${account.externalEmail() != null ? account.externalEmail() : "—"}</td>
+                                                <td class="text-left font-mono text-xs text-foreground max-w-[14rem] truncate" title="${account.externalUserId()}">${account.externalUserId()}</td>
+                                                <td class="text-left text-sm text-muted-foreground max-w-[16rem] truncate" title="${account.externalEmail() != null ? account.externalEmail() : ""}">${account.externalEmail() != null ? account.externalEmail() : "—"}</td>
                                                 <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
                                                     ${AdminLayoutModel.formatTimestamp(account.createdAt())}
                                                 </td>

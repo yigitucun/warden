@@ -52,7 +52,7 @@
                 </div>
             </header>
 
-            <main class="flex-1 w-full max-w-4xl mx-auto px-6 py-6 space-y-6"
+            <main class="flex-1 w-full min-w-0 max-w-4xl mx-auto px-6 py-6 space-y-6"
                   hx-boost="true"
                   hx-headers='{"${csrfHeaderName}": "${csrfToken}"}'>
                 ${content}

@@ -98,7 +98,7 @@
         </form>
     @endif
 
-    <div id="user-roles-list" class="rounded-xl border bg-card overflow-hidden md:overflow-visible warden-search-target">
+    <div id="user-roles-list" class="rounded-xl border bg-card overflow-hidden warden-search-target">
         @if(rolePage.items().isEmpty() && inheritedOnlyRoles.isEmpty())
             <div class="py-8 px-6">
                 @if(!roleSearchQuery.isEmpty())

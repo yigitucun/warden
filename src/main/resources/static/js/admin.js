@@ -29,8 +29,12 @@ document.addEventListener('click', function (e) {
         const form = confirmSubmitBtn.closest('form');
         const dropdown = confirmSubmitBtn.closest('.dropdown-menu');
         if (dropdown) {
-            dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
-            dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
+            if (typeof dropdown.close === 'function') {
+                dropdown.close(false);
+            } else {
+                dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
+                dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
+            }
         }
         if (form && typeof window.wardenOpenConfirmDialog === 'function') {
             window.wardenOpenConfirmDialog({
