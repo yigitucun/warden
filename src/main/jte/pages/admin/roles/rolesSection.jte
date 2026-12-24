@@ -23,14 +23,6 @@
         </div>
     @endif
 
-    @if(statusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${statusMessage}</section>
-        </div>
-    @endif
-
     @if(rolePage.items().isEmpty() && searchQuery.isEmpty())
         @template.components.empty_state(
             iconName = "shield",
@@ -46,15 +38,23 @@
     @else
         <form method="get"
               action="/admin/realms/${realm.name()}/roles"
+              hx-indicator="#roles-search-spinner, #roles-list-content"
               class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${rolePage.pageSize()}">
             <label for="roles-search" class="sr-only">${localizer.localize("admin.roles.filter.placeholder")}</label>
-            <input id="roles-search"
-                   type="search"
-                   name="q"
-                   value="${searchQuery}"
-                   placeholder="${localizer.text("admin.roles.filter.placeholder")}"
-                   class="input w-full sm:max-w-sm">
+            <div class="input-group input w-full sm:max-w-sm gap-1.5">
+                <input id="roles-search"
+                       type="search"
+                       name="q"
+                       value="${searchQuery}"
+                       placeholder="${localizer.text("admin.roles.filter.placeholder")}">
+                <span id="roles-search-spinner"
+                      data-align="inline-end"
+                      class="warden-search-spinner text-muted-foreground"
+                      aria-hidden="true">
+                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                </span>
+            </div>
             <div class="flex items-center gap-2">
                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.roles.filter.apply")}</button>
                 @if(!searchQuery.isEmpty())
@@ -65,6 +65,7 @@
             </div>
         </form>
 
+        <div id="roles-list-content" class="warden-search-target">
         @if(rolePage.items().isEmpty())
             @template.components.empty_state(
                 iconName = "shield",
@@ -130,5 +131,6 @@
                 </div>
             </div>
         @endif
+        </div>
     @endif
 </div>

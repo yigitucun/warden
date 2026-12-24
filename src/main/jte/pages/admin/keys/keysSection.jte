@@ -11,13 +11,6 @@
 @param String statusMessage = null
 
 <div id="keys-section" class="space-y-4">
-    @if(statusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${statusMessage}</section>
-        </div>
-    @endif
 
     @if(keys.isEmpty())
         @template.components.empty_state(

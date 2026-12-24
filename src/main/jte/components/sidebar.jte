@@ -36,19 +36,28 @@
                          class="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-lg border bg-popover text-popover-foreground shadow-sm p-1.5 space-y-1.5">
                         <div class="px-1 pt-0.5">
                             <label for="active-realm-search" class="sr-only">${localizer.localize("admin.realmSelector.searchPlaceholder")}</label>
-                            <input id="active-realm-search"
-                                   type="search"
-                                   name="q"
-                                   autocomplete="off"
-                                   placeholder="${localizer.text("admin.realmSelector.searchPlaceholder")}"
-                                   hx-get="/admin/realms/search?active=${layout.activeRealm().name()}&limit=20"
-                                   hx-trigger="input changed delay:250ms, search"
-                                   hx-target="#active-realm-switcher-options"
-                                   hx-swap="innerHTML"
-                                   hx-disinherit="hx-target hx-swap"
-                                   class="input h-8 w-full text-xs">
+                            <div class="input-group input h-8 w-full px-2 gap-1.5">
+                                <input id="active-realm-search"
+                                       type="search"
+                                       name="q"
+                                       autocomplete="off"
+                                       placeholder="${localizer.text("admin.realmSelector.searchPlaceholder")}"
+                                       hx-get="/admin/realms/search?active=${layout.activeRealm().name()}&limit=20"
+                                       hx-trigger="input changed delay:250ms, search"
+                                       hx-target="#active-realm-switcher-options"
+                                       hx-indicator="#active-realm-search-spinner, #active-realm-switcher-options"
+                                       hx-swap="innerHTML"
+                                       hx-disinherit="hx-target hx-swap"
+                                       class="text-xs">
+                                <span id="active-realm-search-spinner"
+                                      data-align="inline-end"
+                                      class="warden-search-spinner text-muted-foreground"
+                                      aria-hidden="true">
+                                    @template.tag.icon(name = "loader-circle", className = "size-3.5 shrink-0 motion-safe:animate-spin")
+                                </span>
+                            </div>
                         </div>
-                        <div id="active-realm-switcher-options" aria-live="polite">
+                        <div id="active-realm-switcher-options" class="warden-search-target" aria-live="polite">
                             @template.pages.admin.realms.switcherOptions(
                                 localizer = localizer,
                                 realms = layout.realms(),

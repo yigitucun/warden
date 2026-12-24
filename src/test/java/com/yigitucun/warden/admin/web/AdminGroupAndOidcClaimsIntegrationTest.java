@@ -198,7 +198,7 @@ class AdminGroupAndOidcClaimsIntegrationTest extends AbstractIntegrationTest {
 						.param("name", "platform-eng")
 						.param("description", "Platform engineering"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Group settings updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Group settings updated.")));
 
 		// Assign role to group & reject cross-realm role
 		mockMvc.perform(post("/admin/realms/acme/groups/" + platform.id() + "/roles")

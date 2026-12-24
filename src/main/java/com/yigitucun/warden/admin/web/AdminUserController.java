@@ -44,6 +44,7 @@ import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenToastHeaders;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -805,6 +806,7 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -828,6 +830,7 @@ public class AdminUserController {
 				statusMessage = this.localizer.text("admin.users.detail.roles.alreadyAssigned");
 			}
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -922,6 +925,7 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -952,6 +956,7 @@ public class AdminUserController {
 				statusMessage = this.localizer.text("admin.users.detail.groups.alreadyAssigned");
 			}
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -984,10 +989,11 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/groups/{groupId}/delete")
@@ -1002,10 +1008,11 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	private String performRemoveGroup(
@@ -1019,6 +1026,7 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -1038,6 +1046,7 @@ public class AdminUserController {
 			);
 			String statusMessage = this.localizer.text("admin.users.detail.groups.removed", group.name());
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -1067,10 +1076,11 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/roles/{roleId}/delete")
@@ -1085,10 +1095,11 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	private String performRemoveRole(
@@ -1102,6 +1113,7 @@ public class AdminUserController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -1114,6 +1126,7 @@ public class AdminUserController {
 					realm.id(), authentication, AuditAction.USER_ROLE_REVOKED, "USER", existing.id().toString(), request, role.name());
 			String statusMessage = this.localizer.text("admin.users.detail.roles.removed", role.name());
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);

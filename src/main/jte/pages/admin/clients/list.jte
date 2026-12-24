@@ -46,15 +46,23 @@
                 <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
                     <form method="get"
                           action="/admin/realms/${realm.name()}/clients"
+                          hx-indicator="#clients-search-spinner, #clients-list-content"
                           class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                         <input type="hidden" name="size" value="${clientPage.pageSize()}">
                         <label for="clients-search" class="sr-only">${localizer.localize("admin.clients.filter.placeholder")}</label>
-                        <input id="clients-search"
-                               type="search"
-                               name="q"
-                               value="${searchQuery}"
-                               placeholder="${localizer.text("admin.clients.filter.placeholder")}"
-                               class="input w-full sm:max-w-sm">
+                        <div class="input-group input w-full sm:max-w-sm gap-1.5">
+                            <input id="clients-search"
+                                   type="search"
+                                   name="q"
+                                   value="${searchQuery}"
+                                   placeholder="${localizer.text("admin.clients.filter.placeholder")}">
+                            <span id="clients-search-spinner"
+                                  data-align="inline-end"
+                                  class="warden-search-spinner text-muted-foreground"
+                                  aria-hidden="true">
+                                @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                            </span>
+                        </div>
                         <div class="flex items-center gap-2">
                             <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.clients.filter.apply")}</button>
                             @if(!searchQuery.isEmpty())
@@ -65,6 +73,7 @@
                         </div>
                     </form>
 
+                    <div id="clients-list-content" class="warden-search-target">
                     @if(clientPage.items().isEmpty())
                         <div class="p-6">
                             @template.components.empty_state(
@@ -130,6 +139,7 @@
                             </div>
                         </div>
                     @endif
+                    </div>
                 </div>
             @endif
         </div>

@@ -25,6 +25,7 @@ import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenToastHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -369,6 +370,7 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -399,6 +401,7 @@ public class AdminGroupController {
 				statusMessage = this.localizer.text("admin.groups.detail.members.alreadyMembers");
 			}
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -431,10 +434,11 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/members/{userId}/delete")
@@ -449,10 +453,11 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@GetMapping("/{id}/roles")
@@ -529,6 +534,7 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -559,6 +565,7 @@ public class AdminGroupController {
 				statusMessage = this.localizer.text("admin.groups.detail.roles.alreadyAssigned");
 			}
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -591,10 +598,11 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, groupId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, groupId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/roles/{roleId}/delete")
@@ -609,10 +617,11 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, groupId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, groupId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	private String performDelete(
@@ -640,6 +649,7 @@ public class AdminGroupController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				if ("list".equals(view)) {
+					WardenToastHeaders.addSuccess(response, statusMessage);
 					model.addAttribute(
 							"groupPage",
 							this.groupService.findSummariesPage(realm.id(), null, 0, GroupService.DEFAULT_PAGE_SIZE)
@@ -673,6 +683,7 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -692,6 +703,7 @@ public class AdminGroupController {
 			);
 			String statusMessage = this.localizer.text("admin.groups.detail.members.removed", user.username());
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -720,6 +732,7 @@ public class AdminGroupController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -739,6 +752,7 @@ public class AdminGroupController {
 			);
 			String statusMessage = this.localizer.text("admin.groups.detail.roles.removed", role.name());
 			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
 				AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);

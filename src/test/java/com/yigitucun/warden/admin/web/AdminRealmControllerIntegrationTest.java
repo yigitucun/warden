@@ -226,7 +226,7 @@ class AdminRealmControllerIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true")
 						.param("displayName", "Globex Corporation"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Realm updated.")))
+				.andExpect(header().string("HX-Trigger", containsString("Realm updated.")))
 				.andExpect(content().string(containsString("Globex Corporation")));
 
 		assertThat(realmService.getByName("globex").displayName()).isEqualTo("Globex Corporation");
@@ -273,7 +273,7 @@ class AdminRealmControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("view", "detail"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"realm-status-section\"")))
-				.andExpect(content().string(containsString("Realm enabled.")))
+				.andExpect(header().string("HX-Trigger", containsString("Realm enabled.")))
 				.andExpect(content().string(containsString("Enabled")));
 
 		assertThat(realmService.getByName("globex").enabled()).isTrue();

@@ -50,30 +50,30 @@
         </div>
     @endif
 
-    @if(rolesStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${rolesStatusMessage}</section>
-        </div>
-    @endif
-
     @if(rolePage.totalItems() > 0 || !roleSearchQuery.isEmpty())
         <form method="get"
               action="${groupBaseUrl}/roles"
               hx-get="${groupBaseUrl}/roles"
               hx-target="#group-roles-section"
+              hx-indicator="#group-roles-search-spinner, #group-roles-list"
               hx-swap="outerHTML"
               hx-disinherit="hx-target hx-swap"
               class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${rolePage.pageSize()}">
             <label for="group-roles-search" class="sr-only">${localizer.localize("admin.groups.detail.roles.filterPlaceholder")}</label>
-            <input id="group-roles-search"
-                   type="search"
-                   name="q"
-                   value="${roleSearchQuery}"
-                   placeholder="${localizer.text("admin.groups.detail.roles.filterPlaceholder")}"
-                   class="input w-full sm:max-w-xs">
+            <div class="input-group input w-full sm:max-w-xs gap-1.5">
+                <input id="group-roles-search"
+                       type="search"
+                       name="q"
+                       value="${roleSearchQuery}"
+                       placeholder="${localizer.text("admin.groups.detail.roles.filterPlaceholder")}">
+                <span id="group-roles-search-spinner"
+                      data-align="inline-end"
+                      class="warden-search-spinner text-muted-foreground"
+                      aria-hidden="true">
+                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                </span>
+            </div>
             <div class="flex items-center gap-2">
                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.groups.filter.apply")}</button>
                 @if(!roleSearchQuery.isEmpty())
@@ -91,7 +91,7 @@
         </form>
     @endif
 
-    <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+    <div id="group-roles-list" class="rounded-xl border bg-card overflow-hidden md:overflow-visible warden-search-target">
         @if(rolePage.items().isEmpty())
             <div class="py-8 px-6">
                 @if(!roleSearchQuery.isEmpty())
@@ -211,7 +211,7 @@
                     class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
                 @template.tag.icon(name = "close")
             </button>
-            <div class="flex items-center gap-2.5 border-b px-4">
+            <div class="input-group flex items-center gap-2.5 border-b px-4">
                 @template.tag.icon(name = "search", className = "size-4 shrink-0 text-muted-foreground")
                 <label for="group-role-candidate-search" class="sr-only">${localizer.localize("admin.groups.detail.roles.candidatePlaceholder")}</label>
                 <input id="group-role-candidate-search"
@@ -223,12 +223,19 @@
                        hx-get="${groupBaseUrl}/roles/candidates?rolePage=${rolePage.page()}&roleSize=${rolePage.pageSize()}${detailRoleQueryParam}"
                        hx-trigger="input changed delay:250ms, search, warden:load"
                        hx-target="#group-role-candidates"
+                       hx-indicator="#group-role-candidate-spinner, #group-role-candidates"
                        hx-swap="innerHTML"
                        hx-disinherit="hx-target hx-swap"
                        class="h-11 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none">
+                <span id="group-role-candidate-spinner"
+                      data-align="inline-end"
+                      class="warden-search-spinner text-muted-foreground"
+                      aria-hidden="true">
+                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                </span>
             </div>
             <section id="group-role-candidates"
-                     class="max-h-72 sm:max-h-80 overflow-y-auto p-1.5"
+                     class="max-h-72 sm:max-h-80 overflow-y-auto p-1.5 warden-search-target"
                      aria-live="polite">
             </section>
             <form method="post"

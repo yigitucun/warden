@@ -49,11 +49,4 @@
         </form>
     </div>
 
-    @if(statusUpdateMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${statusUpdateMessage}</section>
-        </div>
-    @endif
 </section>

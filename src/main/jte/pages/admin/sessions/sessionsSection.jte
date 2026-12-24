@@ -16,26 +16,26 @@
 @param String statusMessage = null
 
 <div id="sessions-section" class="space-y-4">
-    @if(statusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${statusMessage}</section>
-        </div>
-    @endif
-
     <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
         <form method="get"
               action="/admin/realms/${realm.name()}/sessions"
+              hx-indicator="#sessions-search-spinner, #sessions-list-content"
               class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${sessionPage.pageSize()}">
             <label for="sessions-search" class="sr-only">${localizer.localize("admin.sessions.filter.placeholder")}</label>
-            <input id="sessions-search"
-                   type="search"
-                   name="q"
-                   value="${searchQuery}"
-                   placeholder="${localizer.text("admin.sessions.filter.placeholder")}"
-                   class="input w-full sm:max-w-sm">
+            <div class="input-group input w-full sm:max-w-sm gap-1.5">
+                <input id="sessions-search"
+                       type="search"
+                       name="q"
+                       value="${searchQuery}"
+                       placeholder="${localizer.text("admin.sessions.filter.placeholder")}">
+                <span id="sessions-search-spinner"
+                      data-align="inline-end"
+                      class="warden-search-spinner text-muted-foreground"
+                      aria-hidden="true">
+                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                </span>
+            </div>
             <div class="flex items-center gap-2">
                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.sessions.filter.apply")}</button>
                 @if(!searchQuery.isEmpty())
@@ -46,6 +46,7 @@
             </div>
         </form>
 
+        <div id="sessions-list-content" class="warden-search-target">
         @if(sessions.isEmpty())
             <div class="p-6">
                 @template.components.empty_state(
@@ -159,5 +160,6 @@
                 </div>
             </div>
         @endif
+        </div>
     </div>
 </div>

@@ -30,13 +30,6 @@
         </div>
     @endif
 
-    @if(editStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${editStatusMessage}</section>
-        </div>
-    @endif
 
     <div class="space-y-2">
         <label for="edit-group-name" class="label">${localizer.localize("admin.groups.field.name")}</label>

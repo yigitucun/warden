@@ -28,13 +28,6 @@
         </div>
     @endif
 
-    @if(testStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${testStatusMessage}</section>
-        </div>
-    @endif
 
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div class="flex-1 max-w-md space-y-2">

@@ -19,11 +19,110 @@
     body {
         @apply antialiased;
     }
+
+    button:not(:disabled):not([aria-disabled="true"]),
+    [role="button"]:not(:disabled):not([aria-disabled="true"]),
+    summary,
+    label:has(input[type="checkbox"]:not(:disabled)),
+    label:has(input[type="radio"]:not(:disabled)) {
+        cursor: pointer;
+    }
+
+    button:disabled,
+    [role="button"][aria-disabled="true"] {
+        cursor: not-allowed;
+    }
 }
 
 @layer components {
     .btn:not([data-size]) {
         @apply h-8 px-2.5 gap-1.5 has-[[data-icon='inline-start']]:ps-2 has-[[data-icon='inline-end']]:pe-2;
+    }
+
+    .btn:not(:disabled):not([aria-disabled="true"]):active {
+        opacity: 0.92;
+        transform: translateY(0.5px);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .btn:not(:disabled):not([aria-disabled="true"]):active {
+            transform: none;
+        }
+    }
+
+    /* Global hx-boost top progress bar */
+    #warden-progress {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 2px;
+        z-index: 60;
+        pointer-events: none;
+        background-color: var(--primary);
+        transform-origin: left center;
+        transform: scaleX(0);
+        opacity: 0;
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out;
+    }
+
+    #warden-progress[data-state="active"] {
+        opacity: 1;
+        transform: scaleX(0.35);
+    }
+
+    #warden-progress[data-state="trickle"] {
+        opacity: 1;
+        transform: scaleX(0.82);
+        transition: transform 1.8s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 180ms ease-out;
+    }
+
+    #warden-progress[data-state="done"] {
+        opacity: 0;
+        transform: scaleX(1);
+        transition: transform 140ms ease-out, opacity 220ms ease-out 100ms;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        #warden-progress,
+        #warden-progress[data-state="trickle"],
+        #warden-progress[data-state="done"] {
+            transition: opacity 120ms linear;
+        }
+        #warden-progress[data-state="active"],
+        #warden-progress[data-state="trickle"] {
+            transform: scaleX(1);
+        }
+    }
+
+    /* Button loading & icon swap state */
+    [data-warden-loading="true"] {
+        pointer-events: none;
+    }
+
+    [data-warden-hidden-icon="true"] {
+        display: none !important;
+    }
+
+    /* HTMX search spinner & soft list dimming */
+    .warden-search-spinner {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 150ms ease;
+    }
+
+    .htmx-request .warden-search-spinner,
+    .warden-search-spinner.htmx-request {
+        opacity: 1;
+    }
+
+    .warden-search-target {
+        @apply transition-opacity duration-150;
+    }
+
+    .warden-search-target.htmx-request,
+    .warden-search-target[data-search-loading="true"] {
+        @apply opacity-60;
     }
 
     .table thead tr {

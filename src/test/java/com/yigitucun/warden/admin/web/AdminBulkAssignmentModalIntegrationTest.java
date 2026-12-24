@@ -34,6 +34,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @AutoConfigureMockMvc
@@ -136,7 +137,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("alice")))
 				.andExpect(content().string(containsString("bob")))
-				.andExpect(content().string(containsString("Added 2 members to group.")));
+				.andExpect(header().string("HX-Trigger", containsString("Added 2 members to group.")));
 
 		assertThat(groupService.findMembers(acmeRealm.id(), engineering.id()))
 				.extracting(User::username)
@@ -154,7 +155,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 						.param("userIds", alice.id().toString(), bob.id().toString())
 						.cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("already members")));
+				.andExpect(header().string("HX-Trigger", containsString("already members")));
 		assertThat(countAuditActions(acmeRealm.id(), AuditAction.GROUP_MEMBER_ADDED)).isEqualTo(2);
 
 		// Bulk assign roles to group
@@ -166,7 +167,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("developer")))
 				.andExpect(content().string(containsString("ops")))
-				.andExpect(content().string(containsString("Assigned 2 roles to group.")));
+				.andExpect(header().string("HX-Trigger", containsString("Assigned 2 roles to group.")));
 
 		assertThat(countAuditActions(acmeRealm.id(), AuditAction.GROUP_ROLE_ASSIGNED)).isEqualTo(2);
 
@@ -197,7 +198,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("alpha")))
 				.andExpect(content().string(containsString("beta")))
-				.andExpect(content().string(containsString("Added user to 2 groups.")));
+				.andExpect(header().string("HX-Trigger", containsString("Added user to 2 groups.")));
 
 		assertThat(groupService.findGroupNamesByUser(acmeRealm.id(), alice.id()))
 				.containsExactly("alpha", "beta");
@@ -214,7 +215,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("reader")))
 				.andExpect(content().string(containsString("writer")))
-				.andExpect(content().string(containsString("Assigned 2 roles to user.")));
+				.andExpect(header().string("HX-Trigger", containsString("Assigned 2 roles to user.")));
 
 		assertThat(countAuditActions(acmeRealm.id(), AuditAction.USER_ROLE_ASSIGNED)).isEqualTo(2);
 
@@ -228,7 +229,7 @@ class AdminBulkAssignmentModalIntegrationTest extends AbstractIntegrationTest {
 						.param("roleIds", reader.id().toString(), writer.id().toString())
 						.cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("already assigned")));
+				.andExpect(header().string("HX-Trigger", containsString("already assigned")));
 		assertThat(countAuditActions(acmeRealm.id(), AuditAction.USER_ROLE_ASSIGNED)).isEqualTo(2);
 	}
 

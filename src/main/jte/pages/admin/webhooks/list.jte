@@ -68,13 +68,6 @@
                 </div>
             @endif
 
-            @if(webhookStatusMessage != null && generatedWebhookSecret == null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${webhookStatusMessage}</section>
-                </div>
-            @endif
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="flex items-center justify-between gap-2">

@@ -32,6 +32,7 @@
 @template.layout.main(
     title = title,
     faviconUrl = customFavicon,
+    localizer = localizer,
     head = @`
         @if(csrfToken != null && !csrfToken.isBlank())
             <meta name="_csrf" content="${csrfToken}">
@@ -44,7 +45,6 @@
             <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>
         @endif
         @if(includeMfaOtp)
-            <script src="${WardenAssets.url("/js/basecoat.min.js")}" defer></script>
             <script src="${WardenAssets.url("/js/input-otp.min.js")}" defer></script>
             <script src="${WardenAssets.url("/js/mfa-login.js")}" defer></script>
         @endif

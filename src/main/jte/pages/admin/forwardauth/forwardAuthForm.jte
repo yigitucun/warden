@@ -28,13 +28,6 @@
         </div>
     @endif
 
-    @if(forwardAuthStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${forwardAuthStatusMessage}</section>
-        </div>
-    @endif
 
     <label for="forward-auth-enabled" class="flex items-start justify-between gap-3 rounded-lg border bg-muted/30 p-3.5 cursor-pointer">
         <span class="space-y-0.5">

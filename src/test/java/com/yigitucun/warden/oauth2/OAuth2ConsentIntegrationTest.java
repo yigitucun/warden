@@ -48,6 +48,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @AutoConfigureMockMvc
@@ -309,7 +310,7 @@ class OAuth2ConsentIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Application consent revoked.")))
+				.andExpect(header().string("HX-Trigger", containsString("Application consent revoked.")))
 				.andExpect(content().string(not(containsString("Acme Consent App"))));
 
 		List<AuditLog> revokeLogs = this.auditLogService.findPageByRealm(

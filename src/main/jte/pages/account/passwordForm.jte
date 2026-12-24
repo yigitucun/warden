@@ -34,13 +34,6 @@
         </div>
     @endif
 
-    @if(passwordStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${passwordStatusMessage}</section>
-        </div>
-    @endif
 
     <div class="space-y-4">
         <div class="space-y-2">

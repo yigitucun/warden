@@ -39,6 +39,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -184,7 +185,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true")
 						.param("code", enrollOtp))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Two-factor authentication enabled.")))
+				.andExpect(header().string("HX-Trigger", containsString("Two-factor authentication enabled.")))
 				.andExpect(content().string(containsString("Save your recovery codes now")))
 				.andReturn();
 
@@ -367,7 +368,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.param("lockoutDurationSeconds", "600")
 						.param("mfaRequired", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Security and password policy updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Security and password policy updated.")));
 		assertThat(realmService.getByName("acme").mfaRequired()).isTrue();
 
 		// Bob (without MFA) logs in -> redirected to mandatory MFA setup on /account/security?mfaRequired
@@ -456,7 +457,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Two-factor authentication reset for user.")))
+				.andExpect(header().string("HX-Trigger", containsString("Two-factor authentication reset for user.")))
 				.andExpect(content().string(containsString("Not configured")));
 
 		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), bob.id())).isFalse();
@@ -500,7 +501,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true")
 						.param("currentPassword", USER_PASSWORD))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Two-factor authentication disabled.")));
+				.andExpect(header().string("HX-Trigger", containsString("Two-factor authentication disabled.")));
 
 		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
 		assertThat(auditLogService.findPageByRealm(

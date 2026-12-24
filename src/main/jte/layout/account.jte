@@ -18,13 +18,12 @@
 
 @template.layout.main(
     title = localizer.text("account.pageTitle", pageTitle, realmDisplayName),
+    localizer = localizer,
     head = @`
         <meta name="_csrf" content="${csrfToken}">
         <meta name="_csrf_header" content="${csrfHeaderName}">
         <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
         <script src="${WardenAssets.url("/js/htmx.min.js")}" defer></script>
-        <script src="${WardenAssets.url("/js/basecoat.min.js")}" defer></script>
-        <script src="${WardenAssets.url("/js/warden-ui.js")}" defer></script>
         @if(includePasskeys)
             <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>
         @endif

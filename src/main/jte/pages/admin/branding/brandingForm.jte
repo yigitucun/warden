@@ -34,13 +34,6 @@
                 </div>
             @endif
 
-            @if(brandingStatusMessage != null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${brandingStatusMessage}</section>
-                </div>
-            @endif
 
             <div class="grid grid-cols-3 rounded-lg bg-muted p-1 gap-1"
                  role="tablist"

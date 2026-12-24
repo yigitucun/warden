@@ -47,11 +47,4 @@
         @endif
     </div>
 
-    @if(mfaStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${mfaStatusMessage}</section>
-        </div>
-    @endif
 </section>

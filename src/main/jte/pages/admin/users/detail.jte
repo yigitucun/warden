@@ -157,13 +157,6 @@
                 </div>
             </div>
 
-            @if(verificationStatusMessage != null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${verificationStatusMessage}</section>
-                </div>
-            @endif
 
             <nav aria-label="${localizer.text("admin.users.tabs.label")}" class="border-b overflow-x-auto">
                 <div class="flex items-center gap-6 min-w-max">

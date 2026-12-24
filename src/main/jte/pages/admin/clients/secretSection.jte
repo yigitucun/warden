@@ -45,13 +45,6 @@
         </div>
     @endif
 
-    @if(secretStatusMessage != null && generatedClientSecret == null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${secretStatusMessage}</section>
-        </div>
-    @endif
 
     @if(generatedClientSecret != null)
         <div id="one-time-client-secret" role="alert" class="rounded-lg border bg-muted/60 p-4 space-y-3">

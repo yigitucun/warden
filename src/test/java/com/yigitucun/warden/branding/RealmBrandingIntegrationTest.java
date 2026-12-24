@@ -313,7 +313,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 						.param("supportUrl", "https://support.acme.test")
 						.param("footerText", "Powered by Acme"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Branding settings saved.")));
+				.andExpect(header().string("HX-Trigger", containsString("Branding settings saved.")));
 
 		List<AuditLog> updateEvents = this.auditLogService.findPageByRealm(
 				this.acmeRealm.id(), AuditAction.REALM_BRANDING_UPDATED.name(), 0, 10).items();
@@ -339,7 +339,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Branding settings reset to defaults.")));
+				.andExpect(header().string("HX-Trigger", containsString("Branding settings reset to defaults.")));
 
 		assertThat(this.realmBrandingService.getOrDefaults(this.acmeRealm.id()).isCustomized()).isFalse();
 		List<AuditLog> resetEvents = this.auditLogService.findPageByRealm(
