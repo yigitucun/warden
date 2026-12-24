@@ -9,6 +9,15 @@ import com.github.benmanes.caffeine.cache.Ticker;
 import com.yigitucun.warden.ratelimit.application.RateLimitResult;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
 
+/**
+ * In-memory, per-node Caffeine rate limiter with separate bounded caches per bucket.
+ *
+ * <p>{@code warden.rate-limit.max-entries} is applied independently to each bucket
+ * ({@link #BUCKET_AUTH} and {@link #BUCKET_TOKEN}), so the total in-memory entry budget
+ * across both buckets is {@code 2 * max-entries}. Because counters are node-local,
+ * multi-replica deployments should also enforce rate limiting at the reverse proxy or
+ * ingress layer.
+ */
 public class CaffeineRateLimiter implements RateLimiter {
 
 	private static final long NANOS_PER_SECOND = 1_000_000_000L;
@@ -24,10 +33,11 @@ public class CaffeineRateLimiter implements RateLimiter {
 	public CaffeineRateLimiter(WardenRateLimitProperties properties, Ticker ticker) {
 		Objects.requireNonNull(properties, "WardenRateLimitProperties must not be null");
 		this.ticker = Objects.requireNonNull(ticker, "Ticker must not be null");
-		long maxEntries = properties.getMaxEntries();
+		// Applied per bucket (auth + token => worst-case total budget = 2 * maxEntries).
+		long maxEntriesPerBucket = properties.getMaxEntries();
 		this.buckets = Map.of(
-				BUCKET_AUTH, createBucketState(properties.getAuth(), maxEntries, this.ticker),
-				BUCKET_TOKEN, createBucketState(properties.getToken(), maxEntries, this.ticker)
+				BUCKET_AUTH, createBucketState(properties.getAuth(), maxEntriesPerBucket, this.ticker),
+				BUCKET_TOKEN, createBucketState(properties.getToken(), maxEntriesPerBucket, this.ticker)
 		);
 	}
 

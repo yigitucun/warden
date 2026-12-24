@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
+import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,10 +56,9 @@ class OAuth2ClientServiceTest {
 	}
 
 	@Test
-	void createsConfidentialClientWithGeneratedSecretAndHashedStorage() {
+	void createsConfidentialClientWithGeneratedSecretAndFastSha256HashedStorage() {
 		UUID id = UUID.randomUUID();
 		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "web-app")).thenReturn(false);
-		when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$hashed-secret");
 		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> withId(inv.getArgument(0), id));
 
 		OAuth2ClientSettings settings = new OAuth2ClientSettings(
@@ -77,9 +77,10 @@ class OAuth2ClientServiceTest {
 		OAuth2ClientWithSecret result = clientService.create(REALM_ID, "  web-app  ", settings);
 
 		assertThat(result.rawClientSecret()).isNotBlank().hasSize(43);
+		String expectedHash = Sha256SecretPasswordEncoder.encodePrefixed(result.rawClientSecret());
 		assertThat(result.toString())
 				.doesNotContain(result.rawClientSecret())
-				.doesNotContain("$argon2id$hashed-secret")
+				.doesNotContain(expectedHash)
 				.contains("[REDACTED]");
 
 		OAuth2Client client = result.client();
@@ -87,7 +88,7 @@ class OAuth2ClientServiceTest {
 		assertThat(client.realmId()).isEqualTo(REALM_ID);
 		assertThat(client.clientId()).isEqualTo("web-app");
 		assertThat(client.clientName()).isEqualTo("Web App");
-		assertThat(client.clientSecretHash()).isEqualTo("$argon2id$hashed-secret");
+		assertThat(client.clientSecretHash()).isEqualTo(expectedHash).startsWith("{sha256}");
 		assertThat(client.authenticationMethods()).containsExactly("client_secret_basic");
 		assertThat(client.grantTypes()).containsExactly("authorization_code", "refresh_token");
 		assertThat(client.redirectUris()).containsExactly("https://app.example.com/callback", "http://localhost:8080/callback");
@@ -99,9 +100,24 @@ class OAuth2ClientServiceTest {
 		assertThat(client.isPublic()).isFalse();
 		assertThat(client.createdAt()).isEqualTo(FIXED_NOW);
 		assertThat(client.updatedAt()).isEqualTo(FIXED_NOW);
-		assertThat(client.toString()).doesNotContain("$argon2id$hashed-secret").contains("[REDACTED]");
+		assertThat(client.toString()).doesNotContain(expectedHash).contains("[REDACTED]");
 
-		verify(passwordEncoder).encode(result.rawClientSecret());
+		verify(passwordEncoder, never()).encode(any());
+	}
+
+	@Test
+	void usesPasswordEncoderForCallerProvidedExplicitClientSecret() {
+		UUID id = UUID.randomUUID();
+		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "imported-app")).thenReturn(false);
+		when(passwordEncoder.encode("my-custom-secret")).thenReturn("{argon2}$argon2id$hashed-custom");
+		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> withId(inv.getArgument(0), id));
+
+		OAuth2ClientWithSecret result = clientService.createWithSecret(
+				REALM_ID, "imported-app", confidentialSettings(), "my-custom-secret");
+
+		assertThat(result.rawClientSecret()).isEqualTo("my-custom-secret");
+		assertThat(result.client().clientSecretHash()).isEqualTo("{argon2}$argon2id$hashed-custom");
+		verify(passwordEncoder).encode("my-custom-secret");
 	}
 
 	@Test
@@ -136,7 +152,6 @@ class OAuth2ClientServiceTest {
 	void createsClientCredentialsClientWithoutRedirectUris() {
 		UUID id = UUID.randomUUID();
 		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "service-worker")).thenReturn(false);
-		when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$hash");
 		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> withId(inv.getArgument(0), id));
 
 		OAuth2ClientSettings settings = new OAuth2ClientSettings(
@@ -320,7 +335,6 @@ class OAuth2ClientServiceTest {
 	@Test
 	void mapsDuplicateKeyExceptionOnCreateToAlreadyExists() {
 		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "web-app")).thenReturn(false);
-		when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$hash");
 		when(clientRepository.save(any(OAuth2Client.class))).thenThrow(new DuplicateKeyException("duplicate"));
 
 		assertThatThrownBy(() -> clientService.create(REALM_ID, "web-app", confidentialSettings()))
@@ -405,15 +419,16 @@ class OAuth2ClientServiceTest {
 				true, false, 900, 3600, true, FIXED_NOW, FIXED_NOW
 		);
 		when(clientRepository.findByRealmIdAndId(REALM_ID, confidentialId)).thenReturn(Optional.of(confidential));
-		when(passwordEncoder.encode(anyString())).thenReturn("$argon2id$rotated");
 		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> inv.getArgument(0));
 
 		OAuth2ClientWithSecret rotated = laterService.rotateSecret(REALM_ID, confidentialId);
 
 		assertThat(rotated.rawClientSecret()).isNotBlank().hasSize(43);
-		assertThat(rotated.client().clientSecretHash()).isEqualTo("$argon2id$rotated");
+		assertThat(rotated.client().clientSecretHash())
+				.isEqualTo(Sha256SecretPasswordEncoder.encodePrefixed(rotated.rawClientSecret()))
+				.startsWith("{sha256}");
 		assertThat(rotated.client().updatedAt()).isEqualTo(LATER);
-		verify(passwordEncoder).encode(rotated.rawClientSecret());
+		verify(passwordEncoder, never()).encode(any());
 
 		UUID publicId = UUID.randomUUID();
 		OAuth2Client publicClient = new OAuth2Client(

@@ -81,6 +81,10 @@ warden:
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
     master-key-file: ${WARDEN_SECURITY_MASTER_KEY_FILE:}
+    argon2:
+      # Default (empty) resolves to Math.max(1, availableProcessors()).
+      max-concurrency: ${WARDEN_ARGON2_MAX_CONCURRENCY:}
+      acquire-timeout-ms: ${WARDEN_ARGON2_ACQUIRE_TIMEOUT_MS:2000}
   bootstrap:
     admin-username: ${WARDEN_BOOTSTRAP_ADMIN_USERNAME:admin}
     admin-password: ${WARDEN_BOOTSTRAP_ADMIN_PASSWORD:}
@@ -110,6 +114,8 @@ warden:
     mode: ${WARDEN_IMPORT_MODE:skip-existing}
   rate-limit:
     enabled: ${WARDEN_RATE_LIMIT_ENABLED:true}
+    # Applied per bucket (auth + token), so total worst-case budget is 2 * max-entries per node.
+    # For multi-replica deployments, also enforce rate limiting at your reverse proxy / ingress.
     max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}
     auth:
       capacity: ${WARDEN_RATE_LIMIT_AUTH_CAPACITY:10}

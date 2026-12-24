@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,8 +60,17 @@ class CredentialServiceIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void usesArgon2PasswordEncoderBean() {
-		assertThat(passwordEncoder).isInstanceOf(Argon2PasswordEncoder.class);
+	void usesDelegatingArgon2PasswordEncoderWithLegacyHashCompatibility() {
+		assertThat(passwordEncoder).isInstanceOf(DelegatingPasswordEncoder.class);
+		String encoded = passwordEncoder.encode("TestPassword1!");
+		assertThat(encoded).startsWith("{argon2}$argon2id$");
+		assertThat(passwordEncoder.matches("TestPassword1!", encoded)).isTrue();
+
+		// Legacy unprefixed $argon2id$ hashes created prior to v0.6.0 remain verifiable
+		String legacyHash = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("LegacyPass1!");
+		assertThat(legacyHash).startsWith("$argon2id$");
+		assertThat(passwordEncoder.matches("LegacyPass1!", legacyHash)).isTrue();
+		assertThat(passwordEncoder.matches("WrongPass1!", legacyHash)).isFalse();
 	}
 
 	@Test
@@ -71,7 +81,7 @@ class CredentialServiceIntegrationTest extends AbstractIntegrationTest {
 		Credential created = credentialService.setPassword(realmAId, realmAUser.id(), "InitialSecret1!");
 		assertThat(created.id()).isNotNull();
 		assertThat(created.type()).isEqualTo(CredentialType.PASSWORD);
-		assertThat(created.secretHash()).startsWith("$argon2id$");
+		assertThat(created.secretHash()).startsWith("{argon2}$argon2id$");
 		assertThat(created.secretHash()).doesNotContain("InitialSecret1!");
 
 		assertThat(credentialService.hasPassword(realmAId, realmAUser.id())).isTrue();
@@ -81,7 +91,7 @@ class CredentialServiceIntegrationTest extends AbstractIntegrationTest {
 		Credential updated = credentialService.setPassword(realmAId, realmAUser.id(), "RotatedSecret2!");
 		assertThat(updated.id()).isEqualTo(created.id());
 		assertThat(updated.createdAt()).isEqualTo(created.createdAt());
-		assertThat(updated.secretHash()).startsWith("$argon2id$");
+		assertThat(updated.secretHash()).startsWith("{argon2}$argon2id$");
 		assertThat(updated.secretHash()).isNotEqualTo(created.secretHash());
 
 		assertThat(credentialService.verifyPassword(realmAId, realmAUser.id(), "InitialSecret1!")).isFalse();

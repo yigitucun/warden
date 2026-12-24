@@ -4,6 +4,7 @@ import java.net.URI;
 
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
+import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
 import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsException;
@@ -25,6 +26,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -154,6 +156,23 @@ public class AdminApiExceptionHandler {
 			HttpServletRequest request
 	) {
 		return problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "Unsupported Content-Type for this endpoint.", request);
+	}
+
+	@ExceptionHandler(PasswordHashingOverloadedException.class)
+	public ResponseEntity<ProblemDetail> handlePasswordHashingOverloaded(
+			PasswordHashingOverloadedException ex,
+			HttpServletRequest request
+	) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.SERVICE_UNAVAILABLE,
+				"Authentication service is temporarily overloaded. Please try again shortly."
+		);
+		problem.setTitle("Service Unavailable");
+		problem.setInstance(URI.create(request.getRequestURI()));
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+				.header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1L, ex.getRetryAfterSeconds())))
+				.contentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.body(problem);
 	}
 
 	@ExceptionHandler(Exception.class)

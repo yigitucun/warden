@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.webauthn4j.WebAuthnManager;
 import com.webauthn4j.converter.util.ObjectConverter;
@@ -47,10 +48,11 @@ import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class PasskeyService {
 
 	public static final int MAX_PASSKEYS_PER_USER = 20;
@@ -77,8 +79,31 @@ public class PasskeyService {
 	private final WebAuthnManager webAuthnManager;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
+	public PasskeyService(
+			UserPasskeyRepository passkeyRepository,
+			UserPasskeyHandleRepository handleRepository,
+			PasskeySettings settings,
+			UserService userService,
+			TotpMfaService totpMfaService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				passkeyRepository,
+				handleRepository,
+				settings,
+				userService,
+				totpMfaService,
+				new ObjectConverter(),
+				new SecureRandom(),
+				Clock.systemUTC(),
+				transactionManager
+		);
+	}
+
 	public PasskeyService(
 			UserPasskeyRepository passkeyRepository,
 			UserPasskeyHandleRepository handleRepository,
@@ -94,7 +119,8 @@ public class PasskeyService {
 				totpMfaService,
 				new ObjectConverter(),
 				new SecureRandom(),
-				Clock.systemUTC()
+				Clock.systemUTC(),
+				null
 		);
 	}
 
@@ -108,6 +134,30 @@ public class PasskeyService {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				passkeyRepository,
+				handleRepository,
+				settings,
+				userService,
+				totpMfaService,
+				objectConverter,
+				secureRandom,
+				clock,
+				null
+		);
+	}
+
+	PasskeyService(
+			UserPasskeyRepository passkeyRepository,
+			UserPasskeyHandleRepository handleRepository,
+			PasskeySettings settings,
+			UserService userService,
+			TotpMfaService totpMfaService,
+			ObjectConverter objectConverter,
+			SecureRandom secureRandom,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.passkeyRepository = Objects.requireNonNull(passkeyRepository, "passkeyRepository must not be null");
 		this.handleRepository = Objects.requireNonNull(handleRepository, "handleRepository must not be null");
 		this.settings = Objects.requireNonNull(settings, "settings must not be null");
@@ -117,38 +167,43 @@ public class PasskeyService {
 		this.webAuthnManager = WebAuthnManager.createNonStrictWebAuthnManager(this.objectConverter);
 		this.secureRandom = Objects.requireNonNull(secureRandom, "secureRandom must not be null");
 		this.clock = Objects.requireNonNull(clock, "clock must not be null");
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 	}
 
 	public List<UserPasskey> listPasskeys(UUID realmId, UUID userId) {
 		requireIds(realmId, userId);
-		return this.passkeyRepository.findAllByRealmIdAndUserId(realmId, userId);
+		return executeRead(() -> this.passkeyRepository.findAllByRealmIdAndUserId(realmId, userId));
 	}
 
 	public boolean hasPasskeys(UUID realmId, UUID userId) {
 		requireIds(realmId, userId);
-		return this.passkeyRepository.countByRealmIdAndUserId(realmId, userId) > 0;
+		return executeRead(() -> this.passkeyRepository.countByRealmIdAndUserId(realmId, userId) > 0);
 	}
 
-	@Transactional
 	public PasskeyRegistrationStart beginRegistration(Realm realm, User user) {
 		validateRealmPasskeysEnabled(realm);
 		validateUserMatchesRealm(realm, user);
 
 		Instant now = now();
-		User persistedUser = this.userService.getById(realm.id(), user.id());
-		validateUserActive(persistedUser, now);
+		byte[] candidateHandle = randomBytes(UserPasskeyHandle.HANDLE_BYTE_LENGTH);
+		RegistrationContext context = executeWrite(() -> {
+			User persistedUser = this.userService.getById(realm.id(), user.id());
+			validateUserActive(persistedUser, now);
 
-		List<UserPasskey> existing = this.passkeyRepository.findAllByRealmIdAndUserId(realm.id(), persistedUser.id());
-		if (existing.size() >= MAX_PASSKEYS_PER_USER) {
-			throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
-		}
+			List<UserPasskey> existing = this.passkeyRepository.findAllByRealmIdAndUserId(realm.id(), persistedUser.id());
+			if (existing.size() >= MAX_PASSKEYS_PER_USER) {
+				throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
+			}
 
-		UserPasskeyHandle handle = this.handleRepository.getOrCreate(
-				realm.id(),
-				persistedUser.id(),
-				randomBytes(UserPasskeyHandle.HANDLE_BYTE_LENGTH),
-				now
-		);
+			UserPasskeyHandle handle = this.handleRepository.getOrCreate(
+					realm.id(),
+					persistedUser.id(),
+					candidateHandle,
+					now
+			);
+			return new RegistrationContext(persistedUser, existing, handle);
+		});
 
 		boolean uvRequired = realm.mfaRequired();
 		String userVerification = uvRequired ? UV_REQUIRED : UV_PREFERRED;
@@ -156,7 +211,7 @@ public class PasskeyService {
 		PendingPasskeyChallenge pendingChallenge = PendingPasskeyChallenge.forRegistration(
 				challengeBytes,
 				realm.id(),
-				persistedUser.id(),
+				context.user().id(),
 				now,
 				uvRequired
 		);
@@ -164,10 +219,10 @@ public class PasskeyService {
 		String rpName = (realm.displayName() != null && !realm.displayName().isBlank())
 				? realm.displayName()
 				: realm.name();
-		String userHandleBase64Url = base64UrlEncode(handle.userHandle());
-		List<String> excludeIds = new ArrayList<>(existing.size());
-		List<Map<String, Object>> excludeDescriptors = new ArrayList<>(existing.size());
-		for (UserPasskey pk : existing) {
+		String userHandleBase64Url = base64UrlEncode(context.handle().userHandle());
+		List<String> excludeIds = new ArrayList<>(context.existing().size());
+		List<Map<String, Object>> excludeDescriptors = new ArrayList<>(context.existing().size());
+		for (UserPasskey pk : context.existing()) {
 			String encodedId = base64UrlEncode(pk.credentialId());
 			excludeIds.add(encodedId);
 			Map<String, Object> descriptor = new LinkedHashMap<>();
@@ -184,8 +239,8 @@ public class PasskeyService {
 		options.put("rp", Map.of("id", this.settings.rpId(), "name", rpName));
 		options.put("user", Map.of(
 				"id", userHandleBase64Url,
-				"name", persistedUser.username(),
-				"displayName", buildUserDisplayName(persistedUser)
+				"name", context.user().username(),
+				"displayName", buildUserDisplayName(context.user())
 		));
 		options.put("pubKeyCredParams", List.of(
 				Map.of("type", "public-key", "alg", COSEAlgorithmIdentifier.ES256.getValue()),
@@ -214,7 +269,6 @@ public class PasskeyService {
 		);
 	}
 
-	@Transactional
 	public UserPasskey completeRegistration(
 			Realm realm,
 			User user,
@@ -247,14 +301,19 @@ public class PasskeyService {
 		if (registrationResponseJson == null || registrationResponseJson.isBlank()) {
 			throw new PasskeyVerificationException("Registration response must not be blank");
 		}
+		String normalizedLabel = normalizeLabel(label);
 
-		User persistedUser = this.userService.getById(realm.id(), user.id());
-		validateUserActive(persistedUser, now);
+		// Short read-only pre-check before CBOR/WebAuthn crypto verification.
+		User persistedUser = executeRead(() -> {
+			User loaded = this.userService.getById(realm.id(), user.id());
+			validateUserActive(loaded, now);
+			if (this.passkeyRepository.countByRealmIdAndUserId(realm.id(), loaded.id()) >= MAX_PASSKEYS_PER_USER) {
+				throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
+			}
+			return loaded;
+		});
 
-		if (this.passkeyRepository.countByRealmIdAndUserId(realm.id(), persistedUser.id()) >= MAX_PASSKEYS_PER_USER) {
-			throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
-		}
-
+		// Perform CBOR parsing, WebAuthn verification, and COSE serialization outside any DB transaction.
 		ServerProperty serverProperty = ServerProperty.builder()
 				.origins(this.settings.allowedOrigins())
 				.rpId(this.settings.rpId())
@@ -289,10 +348,6 @@ public class PasskeyService {
 			throw new PasskeyVerificationException("Registration response is missing credential ID or public key");
 		}
 
-		if (this.passkeyRepository.findByRealmIdAndCredentialId(realm.id(), credentialId).isPresent()) {
-			throw new PasskeyVerificationException("Passkey credential is already registered in this realm");
-		}
-
 		byte[] publicKeyCose = writeCbor(coseKey);
 		AAGUID aaguid = attestedCredentialData.getAaguid();
 		UUID aaguidUuid = (aaguid != null && !AAGUID.ZERO.equals(aaguid)) ? aaguid.getValue() : null;
@@ -310,17 +365,25 @@ public class PasskeyService {
 				authData.isFlagBE(),
 				authData.isFlagBS(),
 				authData.isFlagUV(),
-				normalizeLabel(label),
+				normalizedLabel,
 				now,
 				null
 		);
 
-		try {
-			return this.passkeyRepository.insert(toSave);
-		}
-		catch (DuplicateKeyException ex) {
-			throw new PasskeyVerificationException("Passkey credential is already registered in this realm", ex);
-		}
+		return executeWrite(() -> {
+			if (this.passkeyRepository.countByRealmIdAndUserId(realm.id(), persistedUser.id()) >= MAX_PASSKEYS_PER_USER) {
+				throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
+			}
+			if (this.passkeyRepository.findByRealmIdAndCredentialId(realm.id(), credentialId).isPresent()) {
+				throw new PasskeyVerificationException("Passkey credential is already registered in this realm");
+			}
+			try {
+				return this.passkeyRepository.insert(toSave);
+			}
+			catch (DuplicateKeyException ex) {
+				throw new PasskeyVerificationException("Passkey credential is already registered in this realm", ex);
+			}
+		});
 	}
 
 	public PasskeyAuthenticationStart beginAuthentication(Realm realm, User optionalUser) {
@@ -333,8 +396,8 @@ public class PasskeyService {
 		if (optionalUser != null) {
 			validateUserMatchesRealm(realm, optionalUser);
 			scopedUserId = optionalUser.id();
-			List<UserPasskey> userPasskeys = this.passkeyRepository.findAllByRealmIdAndUserId(
-					realm.id(), optionalUser.id());
+			List<UserPasskey> userPasskeys = executeRead(
+					() -> this.passkeyRepository.findAllByRealmIdAndUserId(realm.id(), optionalUser.id()));
 			for (UserPasskey pk : userPasskeys) {
 				String encodedId = base64UrlEncode(pk.credentialId());
 				allowIds.add(encodedId);
@@ -379,7 +442,6 @@ public class PasskeyService {
 		);
 	}
 
-	@Transactional
 	public PasskeyAuthenticationResult completeAuthentication(
 			Realm realm,
 			PendingPasskeyChallenge pendingChallenge,
@@ -407,6 +469,7 @@ public class PasskeyService {
 			throw new PasskeyVerificationException("Authentication response must not be blank");
 		}
 
+		// Parse WebAuthn assertion JSON/CBOR outside any DB transaction.
 		AuthenticationData parsed;
 		try {
 			parsed = this.webAuthnManager.parseAuthenticationResponseJSON(authenticationResponseJson);
@@ -419,28 +482,34 @@ public class PasskeyService {
 		if (credentialId == null || credentialId.length == 0) {
 			throw new PasskeyVerificationException("Authentication response is missing credential ID");
 		}
-
-		UserPasskey passkey = this.passkeyRepository.findByRealmIdAndCredentialId(realm.id(), credentialId)
-				.orElseThrow(() -> new PasskeyVerificationException("Unknown passkey credential"));
-
-		if (pendingChallenge.userId() != null && !pendingChallenge.userId().equals(passkey.userId())) {
-			throw new PasskeyVerificationException("Passkey credential does not match expected user");
-		}
-
 		byte[] responseUserHandle = parsed.getUserHandle();
-		if (responseUserHandle != null && responseUserHandle.length > 0) {
-			UserPasskeyHandle storedHandle = this.handleRepository
-					.findByRealmIdAndUserId(realm.id(), passkey.userId())
-					.orElseThrow(() -> new PasskeyVerificationException("Passkey user handle not found"));
-			if (!MessageDigest.isEqual(storedHandle.userHandle(), responseUserHandle)) {
-				throw new PasskeyVerificationException("Passkey user handle does not match stored handle");
+
+		// Short read-only transaction to load passkey, user handle, and user state.
+		LoadedAuthenticationContext loaded = executeRead(() -> {
+			UserPasskey passkey = this.passkeyRepository.findByRealmIdAndCredentialId(realm.id(), credentialId)
+					.orElseThrow(() -> new PasskeyVerificationException("Unknown passkey credential"));
+
+			if (pendingChallenge.userId() != null && !pendingChallenge.userId().equals(passkey.userId())) {
+				throw new PasskeyVerificationException("Passkey credential does not match expected user");
 			}
-		}
 
-		User user = this.userService.findById(realm.id(), passkey.userId())
-				.orElseThrow(() -> new PasskeyVerificationException("User account not found for passkey"));
-		validateUserActive(user, now);
+			if (responseUserHandle != null && responseUserHandle.length > 0) {
+				UserPasskeyHandle storedHandle = this.handleRepository
+						.findByRealmIdAndUserId(realm.id(), passkey.userId())
+						.orElseThrow(() -> new PasskeyVerificationException("Passkey user handle not found"));
+				if (!MessageDigest.isEqual(storedHandle.userHandle(), responseUserHandle)) {
+					throw new PasskeyVerificationException("Passkey user handle does not match stored handle");
+				}
+			}
 
+			User user = this.userService.findById(realm.id(), passkey.userId())
+					.orElseThrow(() -> new PasskeyVerificationException("User account not found for passkey"));
+			validateUserActive(user, now);
+			return new LoadedAuthenticationContext(passkey, user);
+		});
+
+		// Perform COSE CBOR deserialization and WebAuthn signature verification outside any DB transaction.
+		UserPasskey passkey = loaded.passkey();
 		CredentialRecord credentialRecord = toCredentialRecord(passkey);
 		ServerProperty serverProperty = ServerProperty.builder()
 				.origins(this.settings.allowedOrigins())
@@ -469,7 +538,8 @@ public class PasskeyService {
 		boolean newBackupState = authData.isFlagBS();
 		boolean newUvInitialized = passkey.uvInitialized() || uvVerified;
 
-		boolean updated = this.passkeyRepository.updateUsageAtomically(
+		// Short write transaction for atomic sign-count update.
+		boolean updated = executeWrite(() -> this.passkeyRepository.updateUsageAtomically(
 				realm.id(),
 				passkey.id(),
 				passkey.signCount(),
@@ -477,17 +547,16 @@ public class PasskeyService {
 				newBackupState,
 				newUvInitialized,
 				now
-		);
+		));
 		if (!updated) {
 			throw new PasskeyVerificationException(
 					"Passkey sign count validation failed (possible cloned authenticator)");
 		}
 
 		UserPasskey updatedPasskey = passkey.withUsage(newSignCount, newBackupState, newUvInitialized, now);
-		return new PasskeyAuthenticationResult(user, updatedPasskey, uvVerified);
+		return new PasskeyAuthenticationResult(loaded.user(), updatedPasskey, uvVerified);
 	}
 
-	@Transactional
 	public void removePasskey(Realm realm, UUID userId, UUID passkeyId) {
 		if (realm == null) {
 			throw new IllegalArgumentException("Realm must not be null");
@@ -497,46 +566,84 @@ public class PasskeyService {
 			throw new IllegalArgumentException("Passkey ID must not be null");
 		}
 
-		UserPasskey existing = this.passkeyRepository.findByRealmIdAndId(realm.id(), passkeyId)
-				.filter(pk -> userId.equals(pk.userId()))
-				.orElseThrow(() -> new PasskeyNotFoundException("Passkey not found: " + passkeyId));
+		executeWrite(() -> {
+			UserPasskey existing = this.passkeyRepository.findByRealmIdAndId(realm.id(), passkeyId)
+					.filter(pk -> userId.equals(pk.userId()))
+					.orElseThrow(() -> new PasskeyNotFoundException("Passkey not found: " + passkeyId));
 
-		if (realm.mfaRequired() && !this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
-			long count = this.passkeyRepository.countByRealmIdAndUserId(realm.id(), userId);
-			if (count <= 1) {
-				throw new IllegalStateException(
-						"Cannot remove your last passkey while MFA is required and TOTP is not enabled");
+			if (realm.mfaRequired() && !this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
+				long count = this.passkeyRepository.countByRealmIdAndUserId(realm.id(), userId);
+				if (count <= 1) {
+					throw new IllegalStateException(
+							"Cannot remove your last passkey while MFA is required and TOTP is not enabled");
+				}
 			}
-		}
 
-		boolean deleted = this.passkeyRepository.deleteByRealmIdAndIdAndUserId(realm.id(), existing.id(), userId);
-		if (!deleted) {
-			throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
-		}
+			boolean deleted = this.passkeyRepository.deleteByRealmIdAndIdAndUserId(realm.id(), existing.id(), userId);
+			if (!deleted) {
+				throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
+			}
+			return null;
+		});
 	}
 
-	@Transactional
 	public void removePasskeyByAdmin(UUID realmId, UUID userId, UUID passkeyId) {
 		requireIds(realmId, userId);
 		if (passkeyId == null) {
 			throw new IllegalArgumentException("Passkey ID must not be null");
 		}
-		boolean deleted = this.passkeyRepository.deleteByRealmIdAndIdAndUserId(realmId, passkeyId, userId);
-		if (!deleted) {
-			throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
-		}
+		executeWrite(() -> {
+			boolean deleted = this.passkeyRepository.deleteByRealmIdAndIdAndUserId(realmId, passkeyId, userId);
+			if (!deleted) {
+				throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
+			}
+			return null;
+		});
 	}
 
-	@Transactional
 	public void renamePasskey(UUID realmId, UUID userId, UUID passkeyId, String label) {
 		requireIds(realmId, userId);
 		if (passkeyId == null) {
 			throw new IllegalArgumentException("Passkey ID must not be null");
 		}
-		boolean updated = this.passkeyRepository.updateLabel(realmId, passkeyId, userId, normalizeLabel(label));
-		if (!updated) {
-			throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
+		String normalizedLabel = normalizeLabel(label);
+		executeWrite(() -> {
+			boolean updated = this.passkeyRepository.updateLabel(realmId, passkeyId, userId, normalizedLabel);
+			if (!updated) {
+				throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
+			}
+			return null;
+		});
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
 		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
+	}
+
+	private record RegistrationContext(User user, List<UserPasskey> existing, UserPasskeyHandle handle) {
+	}
+
+	private record LoadedAuthenticationContext(UserPasskey passkey, User user) {
 	}
 
 	private CredentialRecord toCredentialRecord(UserPasskey passkey) {

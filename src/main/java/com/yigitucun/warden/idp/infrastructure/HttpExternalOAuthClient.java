@@ -1,6 +1,8 @@
 package com.yigitucun.warden.idp.infrastructure;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -12,7 +14,12 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.StringJoiner;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
@@ -28,12 +35,19 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class HttpExternalOAuthClient implements ExternalOAuthClient {
 
+	static final int DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
+	private static final int READ_BUFFER_SIZE = 8192;
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+	private static final Duration BODY_READ_TIMEOUT = Duration.ofSeconds(10);
 	private static final String USER_AGENT = "Warden-IAM";
+	private static final ScheduledThreadPoolExecutor BODY_TIMEOUT_EXECUTOR = createBodyTimeoutExecutor();
 
 	private final HttpClient httpClient;
 	private final JsonMapper jsonMapper;
+	private final int maxResponseBytes;
+	private final Duration requestTimeout;
+	private final Duration bodyReadTimeout;
 
 	@Autowired
 	public HttpExternalOAuthClient() {
@@ -42,13 +56,32 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 						.connectTimeout(CONNECT_TIMEOUT)
 						.followRedirects(HttpClient.Redirect.NEVER)
 						.build(),
-				JsonMapper.builder().build()
+				JsonMapper.builder().build(),
+				DEFAULT_MAX_RESPONSE_BYTES,
+				REQUEST_TIMEOUT,
+				BODY_READ_TIMEOUT
 		);
 	}
 
 	HttpExternalOAuthClient(HttpClient httpClient, JsonMapper jsonMapper) {
+		this(httpClient, jsonMapper, DEFAULT_MAX_RESPONSE_BYTES, REQUEST_TIMEOUT, BODY_READ_TIMEOUT);
+	}
+
+	HttpExternalOAuthClient(
+			HttpClient httpClient,
+			JsonMapper jsonMapper,
+			int maxResponseBytes,
+			Duration requestTimeout,
+			Duration bodyReadTimeout
+	) {
+		if (maxResponseBytes <= 0) {
+			throw new IllegalArgumentException("maxResponseBytes must be positive");
+		}
 		this.httpClient = httpClient;
 		this.jsonMapper = jsonMapper;
+		this.maxResponseBytes = maxResponseBytes;
+		this.requestTimeout = requestTimeout;
+		this.bodyReadTimeout = bodyReadTimeout;
 	}
 
 	@Override
@@ -103,7 +136,7 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 
 		HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
 				.uri(URI.create(tokenUri))
-				.timeout(REQUEST_TIMEOUT)
+				.timeout(this.requestTimeout)
 				.header("Accept", "application/json")
 				.header("Content-Type", "application/x-www-form-urlencoded")
 				.header("User-Agent", USER_AGENT);
@@ -122,7 +155,7 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 				.POST(HttpRequest.BodyPublishers.ofString(encodeForm(params), StandardCharsets.UTF_8))
 				.build();
 
-		HttpResponse<String> response = send(request, "token_exchange_failed");
+		BoundedHttpResponse response = send(request, "token_exchange_failed");
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			throw new FederatedAuthenticationException(
 					"token_exchange_failed",
@@ -185,13 +218,13 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	private ResolvedEmail fetchPrimaryVerifiedEmail(String emailsEndpoint, String acceptHeader, String accessToken) {
 		HttpRequest request = HttpRequest.newBuilder()
 				.uri(URI.create(emailsEndpoint))
-				.timeout(REQUEST_TIMEOUT)
+				.timeout(this.requestTimeout)
 				.header("Accept", acceptHeader)
 				.header("Authorization", "Bearer " + accessToken)
 				.header("User-Agent", USER_AGENT)
 				.GET()
 				.build();
-		HttpResponse<String> response = send(request, "userinfo_failed");
+		BoundedHttpResponse response = send(request, "userinfo_failed");
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			return null;
 		}
@@ -255,13 +288,13 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	private JsonNode sendBearerGetJson(String endpoint, String acceptHeader, String accessToken, String errorReason) {
 		HttpRequest request = HttpRequest.newBuilder()
 				.uri(URI.create(endpoint))
-				.timeout(REQUEST_TIMEOUT)
+				.timeout(this.requestTimeout)
 				.header("Accept", acceptHeader)
 				.header("Authorization", "Bearer " + accessToken)
 				.header("User-Agent", USER_AGENT)
 				.GET()
 				.build();
-		HttpResponse<String> response = send(request, errorReason);
+		BoundedHttpResponse response = send(request, errorReason);
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			throw new FederatedAuthenticationException(
 					errorReason,
@@ -271,9 +304,27 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		return parseJson(response.body(), errorReason);
 	}
 
-	private HttpResponse<String> send(HttpRequest request, String errorReason) {
+	private BoundedHttpResponse send(HttpRequest request, String errorReason) {
 		try {
-			return this.httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			HttpResponse<InputStream> response = this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+			int statusCode = response.statusCode();
+			if (statusCode < 200 || statusCode >= 300) {
+				closeQuietly(response.body());
+				return new BoundedHttpResponse(statusCode, "");
+			}
+			OptionalLong contentLength = response.headers().firstValueAsLong("Content-Length");
+			if (contentLength.isPresent() && contentLength.getAsLong() > this.maxResponseBytes) {
+				closeQuietly(response.body());
+				throw new FederatedAuthenticationException(
+						errorReason,
+						"External OAuth response exceeds maximum allowed size of " + this.maxResponseBytes + " bytes"
+				);
+			}
+			String body = readCappedBody(response.body(), errorReason);
+			return new BoundedHttpResponse(statusCode, body);
+		}
+		catch (FederatedAuthenticationException ex) {
+			throw ex;
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
@@ -282,6 +333,106 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		catch (IOException ex) {
 			throw new FederatedAuthenticationException(errorReason, "External OAuth request failed", ex);
 		}
+	}
+
+	private String readCappedBody(InputStream bodyStream, String errorReason) throws IOException {
+		if (bodyStream == null) {
+			return "";
+		}
+		long timeoutMillis = Math.max(1L, this.bodyReadTimeout.toMillis());
+		long deadlineNanos = System.nanoTime() + this.bodyReadTimeout.toNanos();
+		Object cancelLock = new Object();
+		AtomicBoolean finished = new AtomicBoolean(false);
+		AtomicBoolean timedOut = new AtomicBoolean(false);
+		Thread readerThread = Thread.currentThread();
+		ScheduledFuture<?> timeoutTask = BODY_TIMEOUT_EXECUTOR.schedule(() -> {
+			synchronized (cancelLock) {
+				if (finished.get()) {
+					return;
+				}
+				timedOut.set(true);
+				closeQuietly(bodyStream);
+				readerThread.interrupt();
+			}
+		}, timeoutMillis, TimeUnit.MILLISECONDS);
+
+		try (InputStream in = bodyStream) {
+			ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(4096, this.maxResponseBytes));
+			byte[] buffer = new byte[Math.min(READ_BUFFER_SIZE, this.maxResponseBytes + 1)];
+			int totalRead = 0;
+			while (true) {
+				if (timedOut.get() || System.nanoTime() >= deadlineNanos) {
+					timedOut.set(true);
+					throw new FederatedAuthenticationException(
+							errorReason,
+							"External OAuth response body read timed out after " + timeoutMillis + " ms"
+					);
+				}
+				int maxToRead = Math.min(buffer.length, (this.maxResponseBytes - totalRead) + 1);
+				int read = in.read(buffer, 0, maxToRead);
+				if (read == -1) {
+					break;
+				}
+				totalRead += read;
+				if (totalRead > this.maxResponseBytes) {
+					throw new FederatedAuthenticationException(
+							errorReason,
+							"External OAuth response exceeds maximum allowed size of " + this.maxResponseBytes + " bytes"
+					);
+				}
+				out.write(buffer, 0, read);
+			}
+			if (timedOut.get()) {
+				throw new FederatedAuthenticationException(
+						errorReason,
+						"External OAuth response body read timed out after " + timeoutMillis + " ms"
+				);
+			}
+			return out.toString(StandardCharsets.UTF_8);
+		}
+		catch (IOException ex) {
+			if (timedOut.get()) {
+				throw new FederatedAuthenticationException(
+						errorReason,
+						"External OAuth response body read timed out after " + timeoutMillis + " ms",
+						ex
+				);
+			}
+			throw ex;
+		}
+		finally {
+			timeoutTask.cancel(false);
+			synchronized (cancelLock) {
+				finished.set(true);
+				if (timedOut.get()) {
+					Thread.interrupted();
+				}
+			}
+		}
+	}
+
+	private static void closeQuietly(InputStream stream) {
+		if (stream == null) {
+			return;
+		}
+		try {
+			stream.close();
+		}
+		catch (IOException ignored) {
+		}
+	}
+
+	private static ScheduledThreadPoolExecutor createBodyTimeoutExecutor() {
+		ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, runnable -> {
+			Thread thread = new Thread(runnable, "warden-oauth-body-timeout");
+			thread.setDaemon(true);
+			return thread;
+		});
+		executor.setRemoveOnCancelPolicy(true);
+		return executor;
+	}
+
+	private record BoundedHttpResponse(int statusCode, String body) {
 	}
 
 	private JsonNode parseJson(String body, String errorReason) {

@@ -2,6 +2,7 @@ package com.yigitucun.warden;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
@@ -45,6 +46,9 @@ public abstract class AbstractIntegrationTest {
 	private IdentityProviderService cachedIdentityProviderService;
 
 	@Autowired(required = false)
+	private RealmSmtpService cachedRealmSmtpService;
+
+	@Autowired(required = false)
 	private RateLimiter rateLimiter;
 
 	@BeforeEach
@@ -67,6 +71,9 @@ public abstract class AbstractIntegrationTest {
 		}
 		if (this.cachedIdentityProviderService != null) {
 			this.cachedIdentityProviderService.clearCache();
+		}
+		if (this.cachedRealmSmtpService != null) {
+			this.cachedRealmSmtpService.clearCache();
 		}
 		if (this.rateLimiter != null) {
 			this.rateLimiter.clear();
