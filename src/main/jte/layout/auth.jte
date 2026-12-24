@@ -1,5 +1,6 @@
 @import gg.jte.Content
 @import com.yigitucun.warden.branding.domain.RealmBranding
+@import com.yigitucun.warden.web.WardenAssets
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -40,12 +41,12 @@
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">
         @endif
         @if(includePasskeys)
-            <script src="/js/passkeys.js" defer></script>
+            <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>
         @endif
         @if(includeMfaOtp)
-            <script src="/js/basecoat.min.js" defer></script>
-            <script src="/js/input-otp.min.js" defer></script>
-            <script src="/js/mfa-login.js" defer></script>
+            <script src="${WardenAssets.url("/js/basecoat.min.js")}" defer></script>
+            <script src="${WardenAssets.url("/js/input-otp.min.js")}" defer></script>
+            <script src="${WardenAssets.url("/js/mfa-login.js")}" defer></script>
         @endif
     `,
     content = @`

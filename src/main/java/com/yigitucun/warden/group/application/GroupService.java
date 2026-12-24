@@ -6,23 +6,22 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.group.infrastructure.GroupQueryRepository;
 import com.yigitucun.warden.group.infrastructure.GroupRepository;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +33,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class GroupService {
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	public static final int DEFAULT_CANDIDATE_LIMIT = 20;
+	private static final int MAX_PAGE_SIZE = 100;
+	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int MAX_NAME_LENGTH = 64;
 	private static final int MAX_DESCRIPTION_LENGTH = 255;
 	private static final Pattern GROUP_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._:-]*$");
@@ -43,6 +46,7 @@ public class GroupService {
 	private final RealmService realmService;
 	private final UserService userService;
 	private final RoleService roleService;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Clock clock;
 
 	@Autowired
@@ -51,9 +55,10 @@ public class GroupService {
 			GroupQueryRepository groupQueryRepository,
 			RealmService realmService,
 			UserService userService,
-			RoleService roleService
+			RoleService roleService,
+			CacheInvalidationService cacheInvalidationService
 	) {
-		this(groupRepository, groupQueryRepository, realmService, userService, roleService, Clock.systemUTC());
+		this(groupRepository, groupQueryRepository, realmService, userService, roleService, cacheInvalidationService, Clock.systemUTC());
 	}
 
 	GroupService(
@@ -64,11 +69,26 @@ public class GroupService {
 			RoleService roleService,
 			Clock clock
 	) {
+		this(groupRepository, groupQueryRepository, realmService, userService, roleService, CacheInvalidationService.noop(), clock);
+	}
+
+	GroupService(
+			GroupRepository groupRepository,
+			GroupQueryRepository groupQueryRepository,
+			RealmService realmService,
+			UserService userService,
+			RoleService roleService,
+			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
 		this.groupRepository = groupRepository;
 		this.groupQueryRepository = groupQueryRepository;
 		this.realmService = realmService;
 		this.userService = userService;
 		this.roleService = roleService;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
 		this.clock = clock;
 	}
 
@@ -105,7 +125,11 @@ public class GroupService {
 		}
 
 		try {
-			return this.groupRepository.save(existing.withDetails(normalizedName, normalizedDescription, now()));
+			Group saved = this.groupRepository.save(existing.withDetails(normalizedName, normalizedDescription, now()));
+			if (nameChanged) {
+				evictForwardAuthRealm(realmId);
+			}
+			return saved;
 		}
 		catch (DuplicateKeyException ex) {
 			throw new GroupAlreadyExistsException("Group already exists with name: " + normalizedName, ex);
@@ -118,6 +142,7 @@ public class GroupService {
 		requireId(groupId, "Group ID");
 		Group existing = getById(realmId, groupId);
 		this.groupRepository.deleteByRealmIdAndId(realmId, existing.id());
+		evictForwardAuthRealm(realmId);
 	}
 
 	public Optional<Group> findById(UUID realmId, UUID groupId) {
@@ -154,6 +179,26 @@ public class GroupService {
 		return this.groupQueryRepository.findSummariesByRealm(realmId, normalizedQuery);
 	}
 
+	public GroupSummaryPage findSummariesPage(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.groupQueryRepository.countByRealm(realmId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<GroupSummary> items = totalItems == 0
+				? List.of()
+				: this.groupQueryRepository.findSummariesPageByRealm(
+						realmId,
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new GroupSummaryPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
 	@Transactional
 	public void addMember(UUID realmId, UUID groupId, UUID userId) {
 		requireRealmId(realmId);
@@ -162,6 +207,7 @@ public class GroupService {
 		Group group = getById(realmId, groupId);
 		User user = this.userService.getById(realmId, userId);
 		this.groupQueryRepository.addMember(realmId, group.id(), user.id());
+		evictForwardAuthUser(realmId, user.id());
 	}
 
 	@Transactional
@@ -172,19 +218,46 @@ public class GroupService {
 		Group group = getById(realmId, groupId);
 		User user = this.userService.getById(realmId, userId);
 		this.groupQueryRepository.removeMember(realmId, group.id(), user.id());
+		evictForwardAuthUser(realmId, user.id());
 	}
 
 	public List<User> findMembers(UUID realmId, UUID groupId) {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
 		Group group = getById(realmId, groupId);
-		List<UUID> memberIds = this.groupQueryRepository.findMemberIdsByRealmAndGroup(realmId, group.id());
-		if (memberIds.isEmpty()) {
-			return List.of();
-		}
-		return this.userService.findByIds(realmId, memberIds).stream()
-				.sorted(Comparator.comparing(User::username))
-				.toList();
+		return this.groupQueryRepository.findMembersByRealmAndGroup(realmId, group.id());
+	}
+
+	public UserPage findMembersPage(UUID realmId, UUID groupId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		Group group = getById(realmId, groupId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.groupQueryRepository.countMembersByRealmAndGroup(realmId, group.id(), normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<User> items = totalItems == 0
+				? List.of()
+				: this.groupQueryRepository.findMembersPageByRealmAndGroup(
+						realmId,
+						group.id(),
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new UserPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public List<User> findMemberCandidates(UUID realmId, UUID groupId, String searchQuery, int limit) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		Group group = getById(realmId, groupId);
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, MAX_CANDIDATE_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return this.groupQueryRepository.findMemberCandidatesByRealmAndGroup(realmId, group.id(), normalizedQuery, safeLimit);
 	}
 
 	public List<Group> findGroupsByUser(UUID realmId, UUID userId) {
@@ -209,6 +282,7 @@ public class GroupService {
 		Group group = getById(realmId, groupId);
 		Role role = this.roleService.getById(realmId, roleId);
 		this.groupQueryRepository.addRole(realmId, group.id(), role.id());
+		evictForwardAuthRealm(realmId);
 	}
 
 	@Transactional
@@ -219,20 +293,19 @@ public class GroupService {
 		Group group = getById(realmId, groupId);
 		Role role = this.roleService.getById(realmId, roleId);
 		this.groupQueryRepository.removeRole(realmId, group.id(), role.id());
+		evictForwardAuthRealm(realmId);
 	}
 
 	public List<Role> findRoles(UUID realmId, UUID groupId) {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
 		Group group = getById(realmId, groupId);
-		Set<UUID> roleIds = new LinkedHashSet<>(this.groupQueryRepository.findRoleIdsByRealmAndGroup(realmId, group.id()));
-		if (roleIds.isEmpty()) {
-			return List.of();
-		}
-		return this.roleService.findAllByRealm(realmId).stream()
-				.filter(role -> roleIds.contains(role.id()))
-				.sorted(Comparator.comparing(Role::name))
-				.toList();
+		return this.groupQueryRepository.findRolesByRealmAndGroup(realmId, group.id());
+	}
+
+	public Map<UUID, List<String>> findRoleNamesByGroupForRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return this.groupQueryRepository.findRoleNamesByGroupForRealm(realmId);
 	}
 
 	public List<InheritedUserRole> findInheritedRolesByUser(UUID realmId, UUID userId) {
@@ -243,16 +316,17 @@ public class GroupService {
 		if (rows.isEmpty()) {
 			return List.of();
 		}
+		Map<UUID, Role> rolesById = new LinkedHashMap<>();
 		Map<UUID, TreeSet<String>> groupNamesByRoleId = new LinkedHashMap<>();
 		for (GroupQueryRepository.InheritedRoleGroupRow row : rows) {
-			groupNamesByRoleId.computeIfAbsent(row.roleId(), ignored -> new TreeSet<>()).add(row.groupName());
+			Role role = row.role();
+			rolesById.putIfAbsent(role.id(), role);
+			groupNamesByRoleId.computeIfAbsent(role.id(), ignored -> new TreeSet<>()).add(row.groupName());
 		}
-		Map<UUID, Role> realmRolesById = this.roleService.findAllByRealm(realmId).stream()
-				.collect(Collectors.toMap(Role::id, role -> role));
 
 		List<InheritedUserRole> inherited = new ArrayList<>(groupNamesByRoleId.size());
 		for (Map.Entry<UUID, TreeSet<String>> entry : groupNamesByRoleId.entrySet()) {
-			Role role = realmRolesById.get(entry.getKey());
+			Role role = rolesById.get(entry.getKey());
 			if (role != null) {
 				inherited.add(new InheritedUserRole(role, List.copyOf(entry.getValue())));
 			}
@@ -277,11 +351,23 @@ public class GroupService {
 	}
 
 	public List<String> findEffectiveRoleNamesByUser(UUID realmId, UUID userId) {
-		return findEffectiveRolesByUser(realmId, userId).stream()
-				.map(Role::name)
-				.distinct()
-				.sorted()
-				.toList();
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		return this.groupQueryRepository.findEffectiveRoleNamesByRealmAndUser(realmId, userId);
+	}
+
+	private void evictForwardAuthUser(UUID realmId, UUID userId) {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
+	}
+
+	private void evictForwardAuthRealm(UUID realmId) {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId.toString()
+		);
 	}
 
 	private Instant now() {

@@ -384,6 +384,11 @@ public class OAuth2ClientService {
 		return executeRead(() -> clientRepository.findAllByRealmIdOrderByClientIdAsc(realmId));
 	}
 
+	public long countByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return executeRead(() -> clientRepository.countByRealmId(realmId));
+	}
+
 	public void clearCache() {
 		this.cacheVersion.incrementAndGet();
 		this.clientByIdCache.invalidateAll();

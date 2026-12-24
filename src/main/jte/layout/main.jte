@@ -1,4 +1,5 @@
 @import gg.jte.Content
+@import com.yigitucun.warden.web.WardenAssets
 
 @param String title = "Warden"
 @param String faviconUrl = null
@@ -13,10 +14,10 @@
     @if(faviconUrl != null && !faviconUrl.isBlank())
         <link rel="icon" href="${faviconUrl}">
     @else
-        <link rel="icon" type="image/svg+xml" href="/images/favicon.svg">
+        <link rel="icon" type="image/svg+xml" href="${WardenAssets.url("/images/favicon.svg")}">
     @endif
-    <script src="/js/theme.js"></script>
-    <link rel="stylesheet" href="/css/main.css">
+    <script src="${WardenAssets.url("/js/theme.js")}"></script>
+    <link rel="stylesheet" href="${WardenAssets.url("/css/main.css")}">
     <title>${title}</title>
     @if(head != null)
         ${head}

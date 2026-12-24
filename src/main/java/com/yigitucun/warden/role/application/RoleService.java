@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
@@ -31,6 +32,7 @@ public class RoleService {
 	private final UserRoleRepository userRoleRepository;
 	private final RealmService realmService;
 	private final UserService userService;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Clock clock;
 
 	@Autowired
@@ -38,9 +40,10 @@ public class RoleService {
 			RoleRepository roleRepository,
 			UserRoleRepository userRoleRepository,
 			RealmService realmService,
-			UserService userService
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService
 	) {
-		this(roleRepository, userRoleRepository, realmService, userService, Clock.systemUTC());
+		this(roleRepository, userRoleRepository, realmService, userService, cacheInvalidationService, Clock.systemUTC());
 	}
 
 	RoleService(
@@ -50,10 +53,24 @@ public class RoleService {
 			UserService userService,
 			Clock clock
 	) {
+		this(roleRepository, userRoleRepository, realmService, userService, CacheInvalidationService.noop(), clock);
+	}
+
+	RoleService(
+			RoleRepository roleRepository,
+			UserRoleRepository userRoleRepository,
+			RealmService realmService,
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
 		this.roleRepository = roleRepository;
 		this.userRoleRepository = userRoleRepository;
 		this.realmService = realmService;
 		this.userService = userService;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
 		this.clock = clock;
 	}
 
@@ -137,6 +154,10 @@ public class RoleService {
 			throw new SystemRoleProtectedException("System role ADMIN in master realm cannot be deleted");
 		}
 		this.roleRepository.deleteByRealmIdAndId(realmId, existing.id());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId.toString()
+		);
 	}
 
 	@Transactional
@@ -147,6 +168,10 @@ public class RoleService {
 		this.userService.getById(realmId, userId);
 		Role role = getById(realmId, roleId);
 		this.userRoleRepository.assign(realmId, userId, role.id(), now());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
 	}
 
 	@Transactional
@@ -157,6 +182,10 @@ public class RoleService {
 		this.userService.getById(realmId, userId);
 		Role role = getById(realmId, roleId);
 		this.userRoleRepository.unassign(realmId, userId, role.id());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
 	}
 
 	public List<Role> findRolesByUser(UUID realmId, UUID userId) {

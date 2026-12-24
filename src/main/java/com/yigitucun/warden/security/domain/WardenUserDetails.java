@@ -2,13 +2,14 @@ package com.yigitucun.warden.security.domain;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -26,6 +27,9 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 	private final boolean enabled;
 	private final boolean accountNonLocked;
 	private final boolean emailVerificationPending;
+	private final @Nullable Boolean mfaEnabled;
+	private final int failedLoginAttempts;
+	private final @Nullable Instant lockedUntil;
 	private final ArrayList<SimpleGrantedAuthority> authorities;
 
 	public WardenUserDetails(
@@ -61,6 +65,34 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 			boolean emailVerificationPending,
 			Collection<String> roles
 	) {
+		this(
+				realmId,
+				userId,
+				username,
+				passwordHash,
+				enabled,
+				accountNonLocked,
+				emailVerificationPending,
+				null,
+				0,
+				null,
+				roles
+		);
+	}
+
+	public WardenUserDetails(
+			UUID realmId,
+			UUID userId,
+			String username,
+			String passwordHash,
+			boolean enabled,
+			boolean accountNonLocked,
+			boolean emailVerificationPending,
+			@Nullable Boolean mfaEnabled,
+			int failedLoginAttempts,
+			@Nullable Instant lockedUntil,
+			Collection<String> roles
+	) {
 		this.realmId = Objects.requireNonNull(realmId, "realmId must not be null");
 		this.userId = Objects.requireNonNull(userId, "userId must not be null");
 		this.username = Objects.requireNonNull(username, "username must not be null");
@@ -68,6 +100,9 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 		this.enabled = enabled;
 		this.accountNonLocked = accountNonLocked;
 		this.emailVerificationPending = emailVerificationPending;
+		this.mfaEnabled = mfaEnabled;
+		this.failedLoginAttempts = Math.max(0, failedLoginAttempts);
+		this.lockedUntil = lockedUntil;
 		this.authorities = new ArrayList<>();
 		if (roles != null) {
 			for (String role : roles) {
@@ -114,6 +149,22 @@ public class WardenUserDetails implements UserDetails, CredentialsContainer, Ser
 
 	public boolean isEmailVerificationPending() {
 		return this.emailVerificationPending;
+	}
+
+	public @Nullable Boolean getMfaEnabled() {
+		return this.mfaEnabled;
+	}
+
+	public int getFailedLoginAttempts() {
+		return this.failedLoginAttempts;
+	}
+
+	public @Nullable Instant getLockedUntil() {
+		return this.lockedUntil;
+	}
+
+	public boolean hasFailedLoginState() {
+		return this.failedLoginAttempts > 0 || this.lockedUntil != null;
 	}
 
 	@Override

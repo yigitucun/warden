@@ -312,7 +312,7 @@ class OAuth2DeviceFlowIntegrationTest extends AbstractIntegrationTest {
 
 		String verificationHtml = verificationPage.getResponse().getContentAsString();
 		assertThat(verificationHtml.indexOf("href=\"/realms/acme/branding.css\""))
-				.isGreaterThan(verificationHtml.indexOf("href=\"/css/main.css\""));
+				.isGreaterThan(verificationHtml.indexOf("href=\"/css/main.css?v="));
 		assertNoInlineScriptsOrStyles(verificationHtml);
 
 		// 4. Submit user_code -> redirects to custom realm consent page

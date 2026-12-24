@@ -2,6 +2,8 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import com.yigitucun.warden.api.web.dto.UserApiDtos.CreateUserRequest;
@@ -13,6 +15,7 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.group.application.InheritedUserRole;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -346,7 +349,12 @@ public class UserApiController {
 		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
 		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
 		List<String> groups = this.groupService.findGroupNamesByUser(realm.id(), user.id());
-		List<String> effectiveRoles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
+		List<InheritedUserRole> inheritedRoles = this.groupService.findInheritedRolesByUser(realm.id(), user.id());
+		Set<String> effectiveRoleSet = new TreeSet<>(roles);
+		for (InheritedUserRole inherited : inheritedRoles) {
+			effectiveRoleSet.add(inherited.role().name());
+		}
+		List<String> effectiveRoles = List.copyOf(effectiveRoleSet);
 		return UserResponse.from(user, hasPassword, mfaEnabled, roles, groups, effectiveRoles);
 	}
 

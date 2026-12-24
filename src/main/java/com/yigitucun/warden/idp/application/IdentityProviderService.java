@@ -138,6 +138,11 @@ public class IdentityProviderService {
 		return executeRead(() -> this.repository.findAllByRealmId(realmId));
 	}
 
+	public long countByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return executeRead(() -> this.repository.countByRealmId(realmId));
+	}
+
 	public List<IdentityProvider> findEnabledByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		if (CacheInvalidationService.isInWriteTransaction()) {

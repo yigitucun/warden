@@ -16,6 +16,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class CacheInvalidationService {
 
 	public static final String CHANNEL_NAME = "warden_cache_invalidation";
+	public static final String CACHE_FORWARD_AUTH_USER = "forward-auth-user";
+	public static final String CACHE_REALM_WEBHOOK = "realm-webhook";
 
 	private static final Logger log = LoggerFactory.getLogger(CacheInvalidationService.class);
 	private static final CacheInvalidationService NOOP = new CacheInvalidationService(null, false);
@@ -60,6 +62,21 @@ public class CacheInvalidationService {
 
 	public void publishAll(String cacheName) {
 		publish(cacheName, CacheInvalidationPayload.WILDCARD);
+	}
+
+	public void publishAndInvalidateLocal(String cacheName, String key) {
+		publish(cacheName, key);
+		runAfterCommit(() -> {
+			Consumer<String> handler = this.handlers.get(cacheName);
+			if (handler != null) {
+				try {
+					handler.accept(key);
+				}
+				catch (RuntimeException ex) {
+					log.warn("Local cache invalidation handler for '{}' failed: {}", cacheName, ex.getMessage());
+				}
+			}
+		});
 	}
 
 	public void dispatch(String rawPayload) {

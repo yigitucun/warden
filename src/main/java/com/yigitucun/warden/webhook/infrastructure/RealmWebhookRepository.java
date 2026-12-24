@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -57,6 +58,20 @@ public class RealmWebhookRepository {
 				.param("id", id)
 				.query(RealmWebhookRepository::mapRow)
 				.optional();
+	}
+
+	public List<RealmWebhook> findByIds(Collection<UUID> ids) {
+		if (ids == null || ids.isEmpty()) {
+			return List.of();
+		}
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, name, target_url, secret_encrypted, enabled, event_types, created_at, updated_at
+				FROM realm_webhooks
+				WHERE id IN (:ids)
+				""")
+				.param("ids", ids)
+				.query(RealmWebhookRepository::mapRow)
+				.list();
 	}
 
 	public RealmWebhook insert(RealmWebhook webhook) {

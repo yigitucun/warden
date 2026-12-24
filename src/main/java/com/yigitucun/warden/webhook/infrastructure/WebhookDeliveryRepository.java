@@ -52,19 +52,22 @@ public class WebhookDeliveryRepository {
 		return delivery;
 	}
 
+	/**
+	 * Lists recent deliveries for a realm, intentionally omitting the JSONB {@code payload} column.
+	 */
 	public List<WebhookDelivery> findRecentByRealmId(UUID realmId, int limit) {
 		return this.jdbcClient.sql("""
-				SELECT id, webhook_id, realm_id, event_id, event_type, payload::text AS payload,
+				SELECT id, webhook_id, realm_id, event_id, event_type,
 				       status, attempt_count, next_attempt_at, last_http_status,
 				       last_error, delivered_at, created_at
 				FROM webhook_deliveries
 				WHERE realm_id = :realmId
-				ORDER BY created_at DESC
+				ORDER BY created_at DESC, id DESC
 				LIMIT :limit
 				""")
 				.param("realmId", realmId)
 				.param("limit", limit)
-				.query(WebhookDeliveryRepository::mapRow)
+				.query(WebhookDeliveryRepository::mapSummaryRow)
 				.list();
 	}
 
@@ -170,6 +173,14 @@ public class WebhookDeliveryRepository {
 	}
 
 	private static WebhookDelivery mapRow(ResultSet rs, int rowNum) throws SQLException {
+		return mapRow(rs, rs.getString("payload"));
+	}
+
+	private static WebhookDelivery mapSummaryRow(ResultSet rs, int rowNum) throws SQLException {
+		return mapRow(rs, null);
+	}
+
+	private static WebhookDelivery mapRow(ResultSet rs, String payload) throws SQLException {
 		Timestamp nextAttemptAt = rs.getTimestamp("next_attempt_at");
 		Timestamp deliveredAt = rs.getTimestamp("delivered_at");
 		Timestamp createdAt = rs.getTimestamp("created_at");
@@ -181,7 +192,7 @@ public class WebhookDeliveryRepository {
 				rs.getObject("realm_id", UUID.class),
 				rs.getObject("event_id", UUID.class),
 				rs.getString("event_type"),
-				rs.getString("payload"),
+				payload,
 				WebhookDeliveryStatus.valueOf(rs.getString("status")),
 				rs.getInt("attempt_count"),
 				nextAttemptAt != null ? nextAttemptAt.toInstant() : Instant.EPOCH,

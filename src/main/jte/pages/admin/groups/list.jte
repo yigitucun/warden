@@ -1,13 +1,12 @@
-@import java.util.List
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
-@import com.yigitucun.warden.group.application.GroupSummary
+@import com.yigitucun.warden.group.application.GroupSummaryPage
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
 @param AdminLayoutModel layout
 @param Realm realm
-@param List<GroupSummary> groups
+@param GroupSummaryPage groupPage
 @param String searchQuery = ""
 @param String statusMessage = null
 @param String errorMessage = null
@@ -33,7 +32,7 @@
                 localizer = localizer,
                 layout = layout,
                 realm = realm,
-                groups = groups,
+                groupPage = groupPage,
                 searchQuery = searchQuery,
                 statusMessage = statusMessage,
                 errorMessage = errorMessage

@@ -111,7 +111,7 @@ document.addEventListener('htmx:afterSwap', function () {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     if (document.getElementById('activity-chart-data')
             && (!window.basecoat || typeof window.basecoat.chart !== 'function')
-            && !document.querySelector('script[src="/js/activity-metrics.min.js"]')) {
+            && !document.querySelector('script[src^="/js/activity-metrics.min.js"]')) {
         const script = document.createElement('script');
         script.src = '/js/activity-metrics.min.js';
         script.defer = true;
@@ -120,12 +120,19 @@ document.addEventListener('htmx:afterSwap', function () {
     if (document.getElementById('branding-preview-root')) {
         if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
             window.wardenBrandingPreview.init();
-        } else if (!document.querySelector('script[src="/js/branding-preview.js"]')) {
+        } else if (!document.querySelector('script[src^="/js/branding-preview.js"]')) {
             const script = document.createElement('script');
             script.src = '/js/branding-preview.js';
             script.defer = true;
             document.head.appendChild(script);
         }
+    }
+    if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')
+            && !document.querySelector('script[src^="/js/passkeys.js"]')) {
+        const script = document.createElement('script');
+        script.src = '/js/passkeys.js';
+        script.defer = true;
+        document.head.appendChild(script);
     }
 });
 

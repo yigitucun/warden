@@ -16,6 +16,12 @@ public class WardenLocaleConfiguration implements WebMvcConfigurer {
 
 	public static final String LANGUAGE_COOKIE_NAME = "WARDEN_LANG";
 
+	private final WardenWebModelAdvice webModelAdvice;
+
+	public WardenLocaleConfiguration(WardenWebModelAdvice webModelAdvice) {
+		this.webModelAdvice = webModelAdvice;
+	}
+
 	@Bean
 	public LocaleResolver localeResolver() {
 		CookieLocaleResolver resolver = new CookieLocaleResolver(LANGUAGE_COOKIE_NAME);
@@ -32,6 +38,7 @@ public class WardenLocaleConfiguration implements WebMvcConfigurer {
 		LocaleChangeInterceptor interceptor = new LocaleChangeInterceptor();
 		interceptor.setParamName("lang");
 		registry.addInterceptor(interceptor);
+		registry.addInterceptor(this.webModelAdvice);
 	}
 
 }

@@ -184,11 +184,22 @@ public class PasskeyService {
 	public PasskeyRegistrationStart beginRegistration(Realm realm, User user) {
 		validateRealmPasskeysEnabled(realm);
 		validateUserMatchesRealm(realm, user);
+		return beginRegistrationForUserId(realm, user.id());
+	}
 
+	public PasskeyRegistrationStart beginRegistration(Realm realm, UUID userId) {
+		validateRealmPasskeysEnabled(realm);
+		if (userId == null) {
+			throw new IllegalArgumentException("User ID must not be null");
+		}
+		return beginRegistrationForUserId(realm, userId);
+	}
+
+	private PasskeyRegistrationStart beginRegistrationForUserId(Realm realm, UUID userId) {
 		Instant now = now();
 		byte[] candidateHandle = randomBytes(UserPasskeyHandle.HANDLE_BYTE_LENGTH);
 		RegistrationContext context = executeWrite(() -> {
-			User persistedUser = this.userService.getById(realm.id(), user.id());
+			User persistedUser = this.userService.getById(realm.id(), userId);
 			validateUserActive(persistedUser, now);
 
 			List<UserPasskey> existing = this.passkeyRepository.findAllByRealmIdAndUserId(realm.id(), persistedUser.id());
@@ -278,6 +289,30 @@ public class PasskeyService {
 	) {
 		validateRealmPasskeysEnabled(realm);
 		validateUserMatchesRealm(realm, user);
+		return completeRegistrationForUserId(realm, user.id(), pendingChallenge, registrationResponseJson, label);
+	}
+
+	public UserPasskey completeRegistration(
+			Realm realm,
+			UUID userId,
+			PendingPasskeyChallenge pendingChallenge,
+			String registrationResponseJson,
+			String label
+	) {
+		validateRealmPasskeysEnabled(realm);
+		if (userId == null) {
+			throw new IllegalArgumentException("User ID must not be null");
+		}
+		return completeRegistrationForUserId(realm, userId, pendingChallenge, registrationResponseJson, label);
+	}
+
+	private UserPasskey completeRegistrationForUserId(
+			Realm realm,
+			UUID userId,
+			PendingPasskeyChallenge pendingChallenge,
+			String registrationResponseJson,
+			String label
+	) {
 		Instant now = now();
 
 		if (pendingChallenge == null) {
@@ -292,7 +327,7 @@ public class PasskeyService {
 		if (!realm.id().equals(pendingChallenge.realmId())) {
 			throw new PasskeyVerificationException("Passkey challenge does not match realm");
 		}
-		if (!user.id().equals(pendingChallenge.userId())) {
+		if (!userId.equals(pendingChallenge.userId())) {
 			throw new PasskeyVerificationException("Passkey challenge does not match user");
 		}
 		if (pendingChallenge.isExpired(now)) {
@@ -305,7 +340,7 @@ public class PasskeyService {
 
 		// Short read-only pre-check before CBOR/WebAuthn crypto verification.
 		User persistedUser = executeRead(() -> {
-			User loaded = this.userService.getById(realm.id(), user.id());
+			User loaded = this.userService.getById(realm.id(), userId);
 			validateUserActive(loaded, now);
 			if (this.passkeyRepository.countByRealmIdAndUserId(realm.id(), loaded.id()) >= MAX_PASSKEYS_PER_USER) {
 				throw new PasskeyException("Maximum number of passkeys (" + MAX_PASSKEYS_PER_USER + ") reached for user");
@@ -601,19 +636,15 @@ public class PasskeyService {
 		});
 	}
 
-	public void renamePasskey(UUID realmId, UUID userId, UUID passkeyId, String label) {
+	public UserPasskey renamePasskey(UUID realmId, UUID userId, UUID passkeyId, String label) {
 		requireIds(realmId, userId);
 		if (passkeyId == null) {
 			throw new IllegalArgumentException("Passkey ID must not be null");
 		}
 		String normalizedLabel = normalizeLabel(label);
-		executeWrite(() -> {
-			boolean updated = this.passkeyRepository.updateLabel(realmId, passkeyId, userId, normalizedLabel);
-			if (!updated) {
-				throw new PasskeyNotFoundException("Passkey not found: " + passkeyId);
-			}
-			return null;
-		});
+		return executeWrite(() -> this.passkeyRepository
+				.updateLabelReturning(realmId, passkeyId, userId, normalizedLabel)
+				.orElseThrow(() -> new PasskeyNotFoundException("Passkey not found: " + passkeyId)));
 	}
 
 	private <T> T executeRead(Supplier<T> action) {
@@ -647,7 +678,11 @@ public class PasskeyService {
 	}
 
 	private CredentialRecord toCredentialRecord(UserPasskey passkey) {
-		COSEKey coseKey = readCborCoseKey(passkey.publicKeyCose());
+		byte[] publicKeyCose = passkey.publicKeyCose();
+		if (publicKeyCose == null || publicKeyCose.length == 0) {
+			throw new PasskeyException("Passkey public key is missing");
+		}
+		COSEKey coseKey = readCborCoseKey(publicKeyCose);
 		AAGUID aaguid = passkey.aaguid() != null ? new AAGUID(passkey.aaguid()) : AAGUID.ZERO;
 		AttestedCredentialData attestedCredentialData = new AttestedCredentialData(
 				aaguid,

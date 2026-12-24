@@ -4,9 +4,16 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 import com.yigitucun.warden.audit.domain.AuditLog;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
@@ -41,6 +48,7 @@ public class WebhookDeliveryService {
 	};
 
 	private final RealmWebhookRepository webhookRepository;
+	private final RealmWebhookCache realmWebhookCache;
 	private final WebhookDeliveryRepository deliveryRepository;
 	private final KeyEncryptionService keyEncryptionService;
 	private final RealmService realmService;
@@ -53,6 +61,7 @@ public class WebhookDeliveryService {
 	@Autowired
 	public WebhookDeliveryService(
 			RealmWebhookRepository webhookRepository,
+			RealmWebhookCache realmWebhookCache,
 			WebhookDeliveryRepository deliveryRepository,
 			KeyEncryptionService keyEncryptionService,
 			RealmService realmService,
@@ -63,6 +72,7 @@ public class WebhookDeliveryService {
 	) {
 		this(
 				webhookRepository,
+				realmWebhookCache,
 				deliveryRepository,
 				keyEncryptionService,
 				realmService,
@@ -85,7 +95,34 @@ public class WebhookDeliveryService {
 			JsonMapper jsonMapper,
 			Clock clock
 	) {
+		this(
+				webhookRepository,
+				null,
+				deliveryRepository,
+				keyEncryptionService,
+				realmService,
+				httpClient,
+				properties,
+				transactionManager,
+				jsonMapper,
+				clock
+		);
+	}
+
+	WebhookDeliveryService(
+			RealmWebhookRepository webhookRepository,
+			RealmWebhookCache realmWebhookCache,
+			WebhookDeliveryRepository deliveryRepository,
+			KeyEncryptionService keyEncryptionService,
+			RealmService realmService,
+			WebhookHttpClient httpClient,
+			WebhookProperties properties,
+			PlatformTransactionManager transactionManager,
+			JsonMapper jsonMapper,
+			Clock clock
+	) {
 		this.webhookRepository = webhookRepository;
+		this.realmWebhookCache = realmWebhookCache;
 		this.deliveryRepository = deliveryRepository;
 		this.keyEncryptionService = keyEncryptionService;
 		this.realmService = realmService;
@@ -107,7 +144,9 @@ public class WebhookDeliveryService {
 		if (!WebhookEventCatalog.isOutboundAllowed(auditLog.action())) {
 			return;
 		}
-		List<RealmWebhook> enabledWebhooks = this.webhookRepository.findEnabledByRealmId(auditLog.realmId());
+		List<RealmWebhook> enabledWebhooks = this.realmWebhookCache != null
+				? this.realmWebhookCache.findEnabledByRealm(auditLog.realmId())
+				: this.webhookRepository.findEnabledByRealmId(auditLog.realmId());
 		if (enabledWebhooks.isEmpty()) {
 			return;
 		}
@@ -184,16 +223,77 @@ public class WebhookDeliveryService {
 		if (claimed == null || claimed.isEmpty()) {
 			return 0;
 		}
-		for (WebhookDelivery delivery : claimed) {
-			deliverSingle(delivery, Optional.empty());
+		Map<UUID, RealmWebhook> webhooksById = preloadWebhooks(claimed);
+		if (claimed.size() == 1) {
+			WebhookDelivery delivery = claimed.getFirst();
+			deliverSinglePreloaded(delivery, resolvePreloadedWebhook(webhooksById, delivery));
+			return 1;
+		}
+
+		Semaphore concurrencyPermits = new Semaphore(this.properties.getMaxConcurrency());
+		try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			for (WebhookDelivery delivery : claimed) {
+				Optional<RealmWebhook> matched = resolvePreloadedWebhook(webhooksById, delivery);
+				executor.submit(() -> {
+					try {
+						concurrencyPermits.acquire();
+					}
+					catch (InterruptedException ex) {
+						Thread.currentThread().interrupt();
+						return;
+					}
+					try {
+						deliverSinglePreloaded(delivery, matched);
+					}
+					catch (RuntimeException ex) {
+						log.warn("Unexpected webhook delivery error for delivery {}: {}", delivery.id(), ex.getMessage());
+					}
+					finally {
+						concurrencyPermits.release();
+					}
+				});
+			}
 		}
 		return claimed.size();
+	}
+
+	private Map<UUID, RealmWebhook> preloadWebhooks(List<WebhookDelivery> claimed) {
+		Set<UUID> webhookIds = new HashSet<>(claimed.size());
+		for (WebhookDelivery delivery : claimed) {
+			if (delivery.webhookId() != null) {
+				webhookIds.add(delivery.webhookId());
+			}
+		}
+		if (webhookIds.isEmpty()) {
+			return Map.of();
+		}
+		List<RealmWebhook> loaded = this.webhookRepository.findByIds(webhookIds);
+		Map<UUID, RealmWebhook> byId = new HashMap<>(loaded.size());
+		for (RealmWebhook webhook : loaded) {
+			byId.put(webhook.id(), webhook);
+		}
+		return byId;
+	}
+
+	private static Optional<RealmWebhook> resolvePreloadedWebhook(
+			Map<UUID, RealmWebhook> webhooksById,
+			WebhookDelivery delivery
+	) {
+		RealmWebhook webhook = webhooksById.get(delivery.webhookId());
+		if (webhook == null || !webhook.realmId().equals(delivery.realmId())) {
+			return Optional.empty();
+		}
+		return Optional.of(webhook);
 	}
 
 	void deliverSingle(WebhookDelivery delivery, Optional<RealmWebhook> preloadedWebhook) {
 		Optional<RealmWebhook> webhookOpt = preloadedWebhook.isPresent()
 				? preloadedWebhook
 				: this.webhookRepository.findByRealmIdAndId(delivery.realmId(), delivery.webhookId());
+		deliverSinglePreloaded(delivery, webhookOpt);
+	}
+
+	private void deliverSinglePreloaded(WebhookDelivery delivery, Optional<RealmWebhook> webhookOpt) {
 
 		Instant attemptTime = now();
 		int nextAttemptNumber = delivery.attemptCount() + 1;

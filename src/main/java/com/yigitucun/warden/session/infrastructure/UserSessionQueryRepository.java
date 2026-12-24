@@ -3,6 +3,7 @@ package com.yigitucun.warden.session.infrastructure;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -18,6 +19,97 @@ public class UserSessionQueryRepository {
 
 	public UserSessionQueryRepository(JdbcClient jdbcClient) {
 		this.jdbcClient = jdbcClient;
+	}
+
+	public UserSession upsertSession(
+			UUID realmId,
+			UUID userId,
+			String sessionId,
+			String ipAddress,
+			String userAgent,
+			Instant now
+	) {
+		Timestamp ts = Timestamp.from(now);
+		return this.jdbcClient.sql("""
+				INSERT INTO user_sessions (realm_id, user_id, session_id, ip_address, user_agent, created_at, last_accessed_at)
+				VALUES (:realmId, :userId, :sessionId, :ipAddress, :userAgent, :now, :now)
+				ON CONFLICT (session_id) DO UPDATE
+				SET last_accessed_at = EXCLUDED.last_accessed_at
+				RETURNING id, realm_id, user_id, session_id, ip_address, user_agent, created_at, last_accessed_at, revoked_at
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("sessionId", sessionId)
+				.param("ipAddress", ipAddress)
+				.param("userAgent", userAgent)
+				.param("now", ts)
+				.query(this::mapRow)
+				.single();
+	}
+
+	public int touchIfStale(String sessionId, Instant now, Instant staleCutoff) {
+		return this.jdbcClient.sql("""
+				UPDATE user_sessions
+				SET last_accessed_at = :now
+				WHERE session_id = :sessionId
+				  AND revoked_at IS NULL
+				  AND last_accessed_at <= :staleCutoff
+				""")
+				.param("now", Timestamp.from(now))
+				.param("sessionId", sessionId)
+				.param("staleCutoff", Timestamp.from(staleCutoff))
+				.update();
+	}
+
+	public int revokeAllActiveForUser(UUID realmId, UUID userId, Instant revokedAt) {
+		return this.jdbcClient.sql("""
+				UPDATE user_sessions
+				SET revoked_at = :revokedAt
+				WHERE realm_id = :realmId
+				  AND user_id = :userId
+				  AND revoked_at IS NULL
+				""")
+				.param("revokedAt", Timestamp.from(revokedAt))
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.update();
+	}
+
+	public int revokeOtherActiveForUser(UUID realmId, UUID userId, String keepSessionId, Instant revokedAt) {
+		if (keepSessionId == null) {
+			return revokeAllActiveForUser(realmId, userId, revokedAt);
+		}
+		return this.jdbcClient.sql("""
+				UPDATE user_sessions
+				SET revoked_at = :revokedAt
+				WHERE realm_id = :realmId
+				  AND user_id = :userId
+				  AND revoked_at IS NULL
+				  AND session_id <> :keepSessionId
+				""")
+				.param("revokedAt", Timestamp.from(revokedAt))
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("keepSessionId", keepSessionId)
+				.update();
+	}
+
+	public List<UserSession> findActiveByUser(UUID realmId, UUID userId, int limit) {
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, user_id, session_id, ip_address, user_agent,
+				       created_at, last_accessed_at, revoked_at
+				FROM user_sessions
+				WHERE realm_id = :realmId
+				  AND user_id = :userId
+				  AND revoked_at IS NULL
+				ORDER BY created_at DESC, id DESC
+				LIMIT :limit
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("limit", limit)
+				.query(this::mapRow)
+				.list();
 	}
 
 	public List<UserSession> findActiveByRealm(UUID realmId, String searchQuery, int limit, int offset) {

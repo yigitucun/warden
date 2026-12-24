@@ -245,35 +245,61 @@ public class AdminUserController {
 		Realm realm = getRealmOrNotFound(realmName);
 		User user = getUserOrNotFound(realm, userId);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
-		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
-		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
-		boolean smtpEnabled = this.realmSmtpService.getOrDefaults(realm.id()).enabled();
 		String activeTab = normalizeTab(tab);
-
-		List<AdminConnectedAccountView> connectedAccounts = loadConnectedAccounts(realm, user);
-		AuditLogPage historyLogPage = this.auditLogService.findPageByRealmAndUser(
-				realm.id(), user.id(), user.username(), historyPage, historySize > 0 ? historySize : DEFAULT_HISTORY_PAGE_SIZE);
+		boolean smtpEnabled = this.realmSmtpService.getOrDefaults(realm.id()).enabled();
 
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
 		model.addAttribute("activeTab", activeTab);
-		model.addAttribute("hasPassword", hasPassword);
-		model.addAttribute("mfaEnabled", mfaEnabled);
-		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("smtpEnabled", smtpEnabled);
-		populateRoleAttributes(model, realm, user);
-		populateGroupAttributes(model, realm, user);
-		List<Role> effectiveRoles = this.groupService.findEffectiveRolesByUser(realm.id(), user.id());
-		@SuppressWarnings("unchecked")
-		List<Group> assignedGroups = (List<Group>) model.getAttribute("assignedGroups");
-		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
-		model.addAttribute("connectedAccounts", connectedAccounts);
-		model.addAttribute("historyPage", historyLogPage);
-		model.addAttribute("rawJson", buildRawUserJson(realm, user, hasPassword, mfaEnabled, effectiveRoles, assignedGroups, connectedAccounts));
+		model.addAttribute("hasPassword", false);
+		model.addAttribute("mfaEnabled", false);
+		model.addAttribute("passkeys", List.of());
+		model.addAttribute("assignedGroups", List.of());
+		model.addAttribute("availableGroups", List.of());
+		model.addAttribute("assignedRoles", List.of());
+		model.addAttribute("inheritedOnlyRoles", List.of());
+		model.addAttribute("inheritedSourcesByRoleId", Map.of());
+		model.addAttribute("availableRoles", List.of());
+		model.addAttribute("activeSessions", List.of());
+		model.addAttribute("connectedAccounts", List.of());
+		model.addAttribute("historyPage", null);
+		model.addAttribute("rawJson", "{}");
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
+
+		switch (activeTab) {
+			case "sessions" -> model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+			case "history" -> model.addAttribute("historyPage", this.auditLogService.findPageByRealmAndUser(
+					realm.id(), user.id(), user.username(), historyPage,
+					historySize > 0 ? historySize : DEFAULT_HISTORY_PAGE_SIZE));
+			case "raw-json" -> {
+				boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+				boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+				List<String> effectiveRoleNames = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
+				List<String> groupNames = this.groupService.findGroupNamesByUser(realm.id(), user.id());
+				List<AdminConnectedAccountView> connectedAccounts = loadConnectedAccounts(realm, user);
+				model.addAttribute("hasPassword", hasPassword);
+				model.addAttribute("mfaEnabled", mfaEnabled);
+				model.addAttribute("connectedAccounts", connectedAccounts);
+				model.addAttribute("rawJson", buildRawUserJson(
+						realm, user, hasPassword, mfaEnabled, effectiveRoleNames, groupNames, connectedAccounts));
+			}
+			case "groups" -> populateGroupAttributes(model, realm, user);
+			case "roles" -> populateRoleAttributes(model, realm, user);
+			case "security" -> {
+				model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
+				model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+				model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
+			}
+			case "connected-accounts" -> model.addAttribute("connectedAccounts", loadConnectedAccounts(realm, user));
+			default -> {
+				// "details" tab only renders user profile & status fields already loaded above.
+			}
+		}
+
 		if (!model.containsAttribute("editErrorMessage")) {
 			model.addAttribute("editErrorMessage", null);
 		}
@@ -395,8 +421,7 @@ public class AdminUserController {
 				model.addAttribute("editStatusMessage", null);
 				return "pages/admin/users/editForm";
 			}
-			populateDetailModel(model, layout, realm, existing,
-					this.credentialService.hasPassword(realm.id(), existing.id()),
+			populateDetailModel(model, layout, realm, existing, "details", false,
 					trimmedEmail, trimmedFirstName, trimmedLastName,
 					errorMessage, null, null, null, null, null);
 			return "pages/admin/users/detail";
@@ -416,8 +441,7 @@ public class AdminUserController {
 				model.addAttribute("editStatusMessage", null);
 				return "pages/admin/users/editForm";
 			}
-			populateDetailModel(model, layout, realm, existing,
-					this.credentialService.hasPassword(realm.id(), existing.id()),
+			populateDetailModel(model, layout, realm, existing, "details", false,
 					trimmedEmail, trimmedFirstName, trimmedLastName,
 					errorMessage, null, null, null, null, null);
 			return "pages/admin/users/detail";
@@ -1001,7 +1025,7 @@ public class AdminUserController {
 			model.addAttribute("passwordStatusMessage", null);
 			return "pages/admin/users/passwordSection";
 		}
-		populateDetailModel(model, layout, realm, user, hasPassword,
+		populateDetailModel(model, layout, realm, user, "security", hasPassword,
 				emptyIfNull(user.email()), emptyIfNull(user.firstName()), emptyIfNull(user.lastName()),
 				null, null, errorMessage, null, null, null);
 		return "pages/admin/users/detail";
@@ -1043,6 +1067,7 @@ public class AdminUserController {
 			AdminLayoutModel layout,
 			Realm realm,
 			User user,
+			String activeTab,
 			boolean hasPassword,
 			String email,
 			String firstName,
@@ -1057,18 +1082,33 @@ public class AdminUserController {
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("user", user);
+		model.addAttribute("activeTab", activeTab);
+		model.addAttribute("smtpEnabled", this.realmSmtpService.getOrDefaults(realm.id()).enabled());
 		model.addAttribute("hasPassword", hasPassword);
-		model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
-		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
+		if ("security".equals(activeTab)) {
+			model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+			model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
+		}
+		else {
+			model.addAttribute("mfaEnabled", false);
+			model.addAttribute("passkeys", List.of());
+		}
 		model.addAttribute("mfaStatusMessage", null);
-		populateRoleAttributes(model, realm, user);
-		populateGroupAttributes(model, realm, user);
+		model.addAttribute("assignedGroups", List.of());
+		model.addAttribute("availableGroups", List.of());
+		model.addAttribute("assignedRoles", List.of());
+		model.addAttribute("inheritedOnlyRoles", List.of());
+		model.addAttribute("inheritedSourcesByRoleId", Map.of());
+		model.addAttribute("availableRoles", List.of());
 		model.addAttribute("groupsErrorMessage", null);
 		model.addAttribute("groupsStatusMessage", null);
 		model.addAttribute("rolesErrorMessage", null);
 		model.addAttribute("rolesStatusMessage", null);
-		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+		model.addAttribute("activeSessions", List.of());
 		model.addAttribute("sessionsStatusMessage", null);
+		model.addAttribute("connectedAccounts", List.of());
+		model.addAttribute("historyPage", null);
+		model.addAttribute("rawJson", "{}");
 		model.addAttribute("email", email);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
@@ -1077,6 +1117,7 @@ public class AdminUserController {
 		model.addAttribute("passwordErrorMessage", passwordErrorMessage);
 		model.addAttribute("passwordStatusMessage", passwordStatusMessage);
 		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
+		model.addAttribute("verificationStatusMessage", null);
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
 	}
 
@@ -1211,8 +1252,8 @@ public class AdminUserController {
 			User user,
 			boolean hasPassword,
 			boolean mfaEnabled,
-			List<Role> assignedRoles,
-			List<Group> assignedGroups,
+			List<String> effectiveRoleNames,
+			List<String> assignedGroupNames,
 			List<AdminConnectedAccountView> connectedAccounts
 	) {
 		StringBuilder sb = new StringBuilder(512);
@@ -1231,11 +1272,11 @@ public class AdminUserController {
 		sb.append("  \"failed_login_attempts\": ").append(user.failedLoginAttempts()).append(",\n");
 		appendJsonField(sb, "locked_until", user.lockedUntil() != null ? user.lockedUntil().toString() : null, true);
 		sb.append("  \"roles\": [");
-		if (assignedRoles != null && !assignedRoles.isEmpty()) {
+		if (effectiveRoleNames != null && !effectiveRoleNames.isEmpty()) {
 			sb.append('\n');
-			for (int i = 0; i < assignedRoles.size(); i++) {
-				sb.append("    ").append(jsonString(assignedRoles.get(i).name()));
-				if (i + 1 < assignedRoles.size()) {
+			for (int i = 0; i < effectiveRoleNames.size(); i++) {
+				sb.append("    ").append(jsonString(effectiveRoleNames.get(i)));
+				if (i + 1 < effectiveRoleNames.size()) {
 					sb.append(',');
 				}
 				sb.append('\n');
@@ -1244,11 +1285,11 @@ public class AdminUserController {
 		}
 		sb.append("],\n");
 		sb.append("  \"groups\": [");
-		if (assignedGroups != null && !assignedGroups.isEmpty()) {
+		if (assignedGroupNames != null && !assignedGroupNames.isEmpty()) {
 			sb.append('\n');
-			for (int i = 0; i < assignedGroups.size(); i++) {
-				sb.append("    ").append(jsonString(assignedGroups.get(i).name()));
-				if (i + 1 < assignedGroups.size()) {
+			for (int i = 0; i < assignedGroupNames.size(); i++) {
+				sb.append("    ").append(jsonString(assignedGroupNames.get(i)));
+				if (i + 1 < assignedGroupNames.size()) {
 					sb.append(',');
 				}
 				sb.append('\n');

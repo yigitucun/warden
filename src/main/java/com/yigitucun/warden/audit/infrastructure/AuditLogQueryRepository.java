@@ -122,9 +122,22 @@ public class AuditLogQueryRepository {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
 				       ip_address, user_agent, details, created_at
-				FROM audit_logs
-				WHERE realm_id = :realmId
-				  AND (actor_user_id = :userId OR target_id = :userIdStr OR actor_username = :username)
+				FROM (
+				    SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
+				           ip_address, user_agent, details, created_at
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND actor_user_id = :userId AND actor_user_id IS NOT NULL
+				    UNION
+				    SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
+				           ip_address, user_agent, details, created_at
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND target_id = :userIdStr AND target_id IS NOT NULL
+				    UNION
+				    SELECT id, realm_id, actor_user_id, actor_username, action, target_type, target_id,
+				           ip_address, user_agent, details, created_at
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND actor_username = :username AND actor_username IS NOT NULL
+				) user_audit_logs
 				ORDER BY created_at DESC, id DESC
 				LIMIT :limit OFFSET :offset
 				""")
@@ -141,9 +154,19 @@ public class AuditLogQueryRepository {
 	public long countByRealmAndUser(UUID realmId, UUID userId, String username) {
 		return this.jdbcClient.sql("""
 				SELECT COUNT(*)
-				FROM audit_logs
-				WHERE realm_id = :realmId
-				  AND (actor_user_id = :userId OR target_id = :userIdStr OR actor_username = :username)
+				FROM (
+				    SELECT id
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND actor_user_id = :userId AND actor_user_id IS NOT NULL
+				    UNION
+				    SELECT id
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND target_id = :userIdStr AND target_id IS NOT NULL
+				    UNION
+				    SELECT id
+				    FROM audit_logs
+				    WHERE realm_id = :realmId AND actor_username = :username AND actor_username IS NOT NULL
+				) user_audit_ids
 				""")
 				.param("realmId", realmId)
 				.param("userId", userId)

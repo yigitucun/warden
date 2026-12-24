@@ -1,5 +1,6 @@
 @import gg.jte.Content
 @import com.yigitucun.warden.user.domain.User
+@import com.yigitucun.warden.web.WardenAssets
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -12,6 +13,7 @@
 @param String csrfToken
 @param boolean canAccessAdminConsole = false
 @param String adminConsoleUrl = "/admin"
+@param boolean includePasskeys = false
 @param Content content
 
 @template.layout.main(
@@ -20,10 +22,12 @@
         <meta name="_csrf" content="${csrfToken}">
         <meta name="_csrf_header" content="${csrfHeaderName}">
         <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
-        <script src="/js/htmx.min.js" defer></script>
-        <script src="/js/basecoat.min.js" defer></script>
-        <script src="/js/admin.js" defer></script>
-        <script src="/js/passkeys.js" defer></script>
+        <script src="${WardenAssets.url("/js/htmx.min.js")}" defer></script>
+        <script src="${WardenAssets.url("/js/basecoat.min.js")}" defer></script>
+        <script src="${WardenAssets.url("/js/admin.js")}" defer></script>
+        @if(includePasskeys)
+            <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>
+        @endif
     `,
     content = @`
         <div class="min-h-screen flex flex-col bg-background">

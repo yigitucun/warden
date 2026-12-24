@@ -229,7 +229,7 @@ class OAuth2ConsentIntegrationTest extends AbstractIntegrationTest {
 
 		String consentHtml = consentPage.getResponse().getContentAsString();
 		assertThat(consentHtml.indexOf("href=\"/realms/acme/branding.css\""))
-				.isGreaterThan(consentHtml.indexOf("href=\"/css/main.css\""));
+				.isGreaterThan(consentHtml.indexOf("href=\"/css/main.css?v="));
 		assertNoInlineScriptsOrStyles(consentHtml);
 
 		// 3. Approve subset (only profile, not email)

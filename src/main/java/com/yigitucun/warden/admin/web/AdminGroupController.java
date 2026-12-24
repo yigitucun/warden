@@ -1,5 +1,7 @@
 package com.yigitucun.warden.admin.web;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -11,7 +13,7 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.group.application.GroupService;
-import com.yigitucun.warden.group.application.GroupSummary;
+import com.yigitucun.warden.group.application.GroupSummaryPage;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -19,6 +21,7 @@ import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -76,6 +79,8 @@ public class AdminGroupController {
 	public String list(
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
@@ -83,10 +88,10 @@ public class AdminGroupController {
 		Realm realm = getRealmOrNotFound(realmName);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
 		String trimmedQuery = query.trim();
-		List<GroupSummary> groups = this.groupService.findSummariesByRealm(realm.id(), trimmedQuery);
+		GroupSummaryPage groupPage = this.groupService.findSummariesPage(realm.id(), trimmedQuery, page, size);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("groups", groups);
+		model.addAttribute("groupPage", groupPage);
 		model.addAttribute("searchQuery", trimmedQuery);
 		if (!model.containsAttribute("statusMessage")) {
 			model.addAttribute("statusMessage", null);
@@ -160,6 +165,9 @@ public class AdminGroupController {
 	public String detail(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "memberQ", defaultValue = "") String memberQuery,
+			@RequestParam(name = "memberPage", defaultValue = "0") int memberPage,
+			@RequestParam(name = "memberSize", defaultValue = "25") int memberSize,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
@@ -173,7 +181,7 @@ public class AdminGroupController {
 		model.addAttribute("group", group);
 		model.addAttribute("name", group.name());
 		model.addAttribute("description", emptyIfNull(group.description()));
-		populateMemberAttributes(model, realm, group);
+		populateMemberAttributes(model, realm, group, memberQuery, memberPage, memberSize);
 		populateRoleAttributes(model, realm, group);
 		if (!model.containsAttribute("editErrorMessage")) {
 			model.addAttribute("editErrorMessage", null);
@@ -197,6 +205,67 @@ public class AdminGroupController {
 			model.addAttribute("deleteErrorMessage", null);
 		}
 		return "pages/admin/groups/detail";
+	}
+
+	@GetMapping("/{id}/members")
+	public String members(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		if (!isHtmxRequest(hxRequest)) {
+			return "redirect:" + buildGroupDetailUrl(realm.name(), group.id(), query.trim(), page, size);
+		}
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("group", group);
+		populateMemberAttributes(model, realm, group, query, page, size);
+		model.addAttribute("membersErrorMessage", null);
+		model.addAttribute("membersStatusMessage", null);
+		return "pages/admin/groups/membersSection";
+	}
+
+	@GetMapping("/{id}/members/candidates")
+	public String memberCandidates(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID groupId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "memberQ", defaultValue = "") String memberQuery,
+			@RequestParam(name = "memberPage", defaultValue = "0") int memberPage,
+			@RequestParam(name = "memberSize", defaultValue = "25") int memberSize,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		Group group = getGroupOrNotFound(realm, groupId);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("groups", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query.trim();
+		List<User> candidates = this.groupService.findMemberCandidates(
+				realm.id(),
+				group.id(),
+				trimmedQuery,
+				GroupService.DEFAULT_CANDIDATE_LIMIT
+		);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("group", group);
+		model.addAttribute("candidates", candidates);
+		model.addAttribute("candidateQuery", trimmedQuery);
+		model.addAttribute("memberSearchQuery", memberQuery.trim());
+		model.addAttribute("memberPage", Math.max(memberPage, 0));
+		model.addAttribute("memberSize", memberSize <= 0 ? GroupService.DEFAULT_PAGE_SIZE : memberSize);
+		model.addAttribute("candidateLimit", GroupService.DEFAULT_CANDIDATE_LIMIT);
+		return "pages/admin/groups/memberCandidates";
 	}
 
 	@PostMapping("/{id}")
@@ -289,6 +358,9 @@ public class AdminGroupController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID groupId,
 			@RequestParam("userId") UUID userId,
+			@RequestParam(name = "memberQ", defaultValue = "") String memberQuery,
+			@RequestParam(name = "memberPage", defaultValue = "0") int memberPage,
+			@RequestParam(name = "memberSize", defaultValue = "25") int memberSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -316,13 +388,13 @@ public class AdminGroupController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("group", group);
-				populateMemberAttributes(model, realm, group);
+				populateMemberAttributes(model, realm, group, memberQuery, memberPage, memberSize);
 				model.addAttribute("membersErrorMessage", null);
 				model.addAttribute("membersStatusMessage", statusMessage);
 				return "pages/admin/groups/membersSection";
 			}
 			redirectAttributes.addFlashAttribute("membersStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+			return "redirect:" + buildGroupDetailUrl(realm.name(), group.id(), memberQuery.trim(), memberPage, memberSize);
 		}
 		catch (GroupNotFoundException | UserNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -334,6 +406,9 @@ public class AdminGroupController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID groupId,
 			@PathVariable("userId") UUID userId,
+			@RequestParam(name = "memberQ", defaultValue = "") String memberQuery,
+			@RequestParam(name = "memberPage", defaultValue = "0") int memberPage,
+			@RequestParam(name = "memberSize", defaultValue = "25") int memberSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -341,7 +416,7 @@ public class AdminGroupController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveMember(realmName, groupId, userId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/members/{userId}/delete")
@@ -349,6 +424,9 @@ public class AdminGroupController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID groupId,
 			@PathVariable("userId") UUID userId,
+			@RequestParam(name = "memberQ", defaultValue = "") String memberQuery,
+			@RequestParam(name = "memberPage", defaultValue = "0") int memberPage,
+			@RequestParam(name = "memberSize", defaultValue = "25") int memberSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -356,7 +434,7 @@ public class AdminGroupController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveMember(realmName, groupId, userId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveMember(realmName, groupId, userId, memberQuery, memberPage, memberSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/roles")
@@ -459,7 +537,10 @@ public class AdminGroupController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				if ("list".equals(view)) {
-					model.addAttribute("groups", this.groupService.findSummariesByRealm(realm.id(), null));
+					model.addAttribute(
+							"groupPage",
+							this.groupService.findSummariesPage(realm.id(), null, 0, GroupService.DEFAULT_PAGE_SIZE)
+					);
 					model.addAttribute("searchQuery", "");
 					model.addAttribute("statusMessage", statusMessage);
 					model.addAttribute("errorMessage", null);
@@ -482,6 +563,9 @@ public class AdminGroupController {
 			String realmName,
 			UUID groupId,
 			UUID userId,
+			String memberQuery,
+			int memberPage,
+			int memberSize,
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -509,13 +593,13 @@ public class AdminGroupController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("group", group);
-				populateMemberAttributes(model, realm, group);
+				populateMemberAttributes(model, realm, group, memberQuery, memberPage, memberSize);
 				model.addAttribute("membersErrorMessage", null);
 				model.addAttribute("membersStatusMessage", statusMessage);
 				return "pages/admin/groups/membersSection";
 			}
 			redirectAttributes.addFlashAttribute("membersStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/groups/" + group.id();
+			return "redirect:" + buildGroupDetailUrl(realm.name(), group.id(), memberQuery.trim(), memberPage, memberSize);
 		}
 		catch (GroupNotFoundException | UserNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -588,7 +672,7 @@ public class AdminGroupController {
 		if (isHtmxRequest(hxRequest)) {
 			return "pages/admin/groups/editForm";
 		}
-		populateMemberAttributes(model, realm, group);
+		populateMemberAttributes(model, realm, group, "", 0, GroupService.DEFAULT_PAGE_SIZE);
 		populateRoleAttributes(model, realm, group);
 		model.addAttribute("membersErrorMessage", null);
 		model.addAttribute("membersStatusMessage", null);
@@ -615,14 +699,18 @@ public class AdminGroupController {
 		model.addAttribute("errorMessage", errorMessage);
 	}
 
-	private void populateMemberAttributes(Model model, Realm realm, Group group) {
-		List<User> members = this.groupService.findMembers(realm.id(), group.id());
-		Set<UUID> memberIds = members.stream().map(User::id).collect(Collectors.toSet());
-		List<User> availableUsers = this.userService.findAllByRealm(realm.id()).stream()
-				.filter(user -> !memberIds.contains(user.id()))
-				.toList();
-		model.addAttribute("members", members);
-		model.addAttribute("availableUsers", availableUsers);
+	private void populateMemberAttributes(
+			Model model,
+			Realm realm,
+			Group group,
+			String memberQuery,
+			int page,
+			int size
+	) {
+		String trimmedQuery = memberQuery != null ? memberQuery.trim() : "";
+		UserPage memberPage = this.groupService.findMembersPage(realm.id(), group.id(), trimmedQuery, page, size);
+		model.addAttribute("memberPage", memberPage);
+		model.addAttribute("memberSearchQuery", trimmedQuery);
 	}
 
 	private void populateRoleAttributes(Model model, Realm realm, Group group) {
@@ -654,6 +742,28 @@ public class AdminGroupController {
 			return this.localizer.text("admin.groups.error.descriptionTooLong");
 		}
 		return this.localizer.text("admin.groups.error.nameInvalid");
+	}
+
+	private static String buildGroupDetailUrl(String realmName, UUID groupId, String memberQuery, int page, int size) {
+		StringBuilder url = new StringBuilder("/admin/realms/")
+				.append(realmName)
+				.append("/groups/")
+				.append(groupId);
+		boolean hasParam = false;
+		if (page > 0) {
+			url.append("?memberPage=").append(page);
+			hasParam = true;
+		}
+		if (size > 0 && size != GroupService.DEFAULT_PAGE_SIZE) {
+			url.append(hasParam ? "&" : "?").append("memberSize=").append(size);
+			hasParam = true;
+		}
+		if (memberQuery != null && !memberQuery.isEmpty()) {
+			url.append(hasParam ? "&" : "?")
+					.append("memberQ=")
+					.append(URLEncoder.encode(memberQuery, StandardCharsets.UTF_8));
+		}
+		return url.toString();
 	}
 
 	private static String emptyIfNull(String value) {

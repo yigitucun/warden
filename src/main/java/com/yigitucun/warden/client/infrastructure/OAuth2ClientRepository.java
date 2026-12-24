@@ -17,6 +17,8 @@ public interface OAuth2ClientRepository extends CrudRepository<OAuth2Client, UUI
 
 	List<OAuth2Client> findAllByRealmIdOrderByClientIdAsc(UUID realmId);
 
+	long countByRealmId(UUID realmId);
+
 	void deleteByRealmIdAndId(UUID realmId, UUID id);
 
 }

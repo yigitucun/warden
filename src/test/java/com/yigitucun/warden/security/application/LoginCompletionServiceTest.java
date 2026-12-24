@@ -121,9 +121,24 @@ class LoginCompletionServiceTest {
 
 		String rotatedSessionId = request.getSession(false).getId();
 		assertThat(rotatedSessionId).isNotEqualTo(originalSessionId);
-		verify(this.userService).resetFailedLoginAttempts(this.realm.id(), this.user.id());
+		verify(this.userService, never()).resetFailedLoginAttempts(any(), any());
 		verify(this.userSessionService).recordSession(
 				this.realm.id(), this.user.id(), rotatedSessionId, "198.51.100.10", "WardenTest/1.0");
+	}
+
+	@Test
+	void completeUserLoginResetsFailedLoginAttemptsOnlyWhenUserHasFailedState() {
+		User userWithFailures = this.user.withLoginFailure(3, null, FIXED_NOW);
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		when(this.totpMfaService.isMfaEnabled(this.realm.id(), userWithFailures.id())).thenReturn(false);
+		when(this.groupService.findEffectiveRoleNamesByUser(this.realm.id(), userWithFailures.id()))
+				.thenReturn(List.of("USER"));
+
+		this.service.completeUserLogin(this.realm, userWithFailures, false, true, request, response);
+
+		verify(this.userService).resetFailedLoginAttempts(this.realm.id(), userWithFailures.id());
 	}
 
 	@Test

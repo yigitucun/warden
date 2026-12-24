@@ -2,6 +2,8 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos.CreateGroupRequest;
 import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos.GroupResponse;
@@ -57,8 +59,13 @@ public class GroupApiController {
 	@GetMapping
 	public List<GroupResponse> list(@PathVariable("realm") String realmSlug) {
 		Realm realm = this.realmService.getByName(realmSlug);
-		return this.groupService.findAllByRealm(realm.id()).stream()
-				.map(group -> toGroupResponse(realm, group))
+		List<Group> groups = this.groupService.findAllByRealm(realm.id());
+		if (groups.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, List<String>> roleNamesByGroup = this.groupService.findRoleNamesByGroupForRealm(realm.id());
+		return groups.stream()
+				.map(group -> GroupResponse.from(group, roleNamesByGroup.getOrDefault(group.id(), List.of())))
 				.toList();
 	}
 

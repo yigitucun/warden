@@ -32,18 +32,13 @@ public class UserSessionRevocationFilter extends OncePerRequestFilter {
 				&& authentication.isAuthenticated()
 				&& authentication.getPrincipal() instanceof WardenUserDetails) {
 			HttpSession session = request.getSession(false);
-			if (session != null) {
-				if (this.userSessionService.isRevoked(session.getId())) {
-					SecurityContextHolder.clearContext();
-					try {
-						session.invalidate();
-					}
-					catch (IllegalStateException ignored) {
-						// Session was already invalidated
-					}
+			if (session != null && this.userSessionService.checkRevokedAndTouch(session.getId())) {
+				SecurityContextHolder.clearContext();
+				try {
+					session.invalidate();
 				}
-				else {
-					this.userSessionService.touchSession(session.getId());
+				catch (IllegalStateException ignored) {
+					// Session was already invalidated
 				}
 			}
 		}

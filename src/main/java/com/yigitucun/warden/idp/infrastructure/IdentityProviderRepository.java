@@ -40,6 +40,17 @@ public class IdentityProviderRepository {
 				.list();
 	}
 
+	public long countByRealmId(UUID realmId) {
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM realm_identity_providers
+				WHERE realm_id = :realmId
+				""")
+				.param("realmId", realmId)
+				.query(Long.class)
+				.single();
+	}
+
 	public List<IdentityProvider> findEnabledByRealmId(UUID realmId) {
 		return this.jdbcClient.sql(SELECT_COLUMNS + """
 				WHERE realm_id = :realmId AND enabled = TRUE

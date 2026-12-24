@@ -1,5 +1,6 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
+import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -34,6 +35,16 @@ public class WardenUserDetailsDeserializer extends ValueDeserializer<WardenUserD
 				&& !emailVerificationPendingNode.isNull()
 				&& emailVerificationPendingNode.asBoolean();
 
+		JsonNode mfaEnabledNode = readNode(root, "mfaEnabled");
+		Boolean mfaEnabled = (!mfaEnabledNode.isMissingNode() && !mfaEnabledNode.isNull())
+				? mfaEnabledNode.asBoolean()
+				: null;
+		JsonNode failedAttemptsNode = readNode(root, "failedLoginAttempts");
+		int failedLoginAttempts = (!failedAttemptsNode.isMissingNode() && !failedAttemptsNode.isNull())
+				? failedAttemptsNode.asInt(0)
+				: 0;
+		Instant lockedUntil = readInstant(readNode(root, "lockedUntil"), context);
+
 		JsonNode authoritiesNode = readNode(root, "authorities");
 		List<String> roles = Collections.emptyList();
 		if (!authoritiesNode.isMissingNode() && !authoritiesNode.isNull()) {
@@ -49,7 +60,35 @@ public class WardenUserDetailsDeserializer extends ValueDeserializer<WardenUserD
 		}
 
 		return new WardenUserDetails(
-				realmId, userId, username, null, enabled, accountNonLocked, emailVerificationPending, roles);
+				realmId,
+				userId,
+				username,
+				null,
+				enabled,
+				accountNonLocked,
+				emailVerificationPending,
+				mfaEnabled,
+				failedLoginAttempts,
+				lockedUntil,
+				roles
+		);
+	}
+
+	private static Instant readInstant(JsonNode node, DeserializationContext context) throws JacksonException {
+		if (node.isMissingNode() || node.isNull()) {
+			return null;
+		}
+		if (node.isString()) {
+			String text = node.asString();
+			return (text == null || text.isBlank()) ? null : Instant.parse(text);
+		}
+		if (node.isNumber()) {
+			return context.readTreeAsValue(node, Instant.class);
+		}
+		if (node.isArray() && node.size() == 2) {
+			return context.readTreeAsValue(node, Instant.class);
+		}
+		return null;
 	}
 
 	private static JsonNode readNode(JsonNode root, String fieldName) {

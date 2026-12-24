@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
+
 public record UserPasskey(
 		UUID id,
 		UUID realmId,
 		UUID userId,
 		byte[] credentialId,
-		byte[] publicKeyCose,
+		@Nullable byte[] publicKeyCose,
 		long signCount,
 		UUID aaguid,
 		List<String> transports,
@@ -26,19 +28,18 @@ public record UserPasskey(
 		Objects.requireNonNull(realmId, "realmId must not be null");
 		Objects.requireNonNull(userId, "userId must not be null");
 		Objects.requireNonNull(credentialId, "credentialId must not be null");
-		Objects.requireNonNull(publicKeyCose, "publicKeyCose must not be null");
 		Objects.requireNonNull(createdAt, "createdAt must not be null");
 		if (credentialId.length == 0) {
 			throw new IllegalArgumentException("credentialId must not be empty");
 		}
-		if (publicKeyCose.length == 0) {
+		if (publicKeyCose != null && publicKeyCose.length == 0) {
 			throw new IllegalArgumentException("publicKeyCose must not be empty");
 		}
 		if (signCount < 0) {
 			throw new IllegalArgumentException("signCount must not be negative");
 		}
 		credentialId = credentialId.clone();
-		publicKeyCose = publicKeyCose.clone();
+		publicKeyCose = publicKeyCose != null ? publicKeyCose.clone() : null;
 		transports = transports == null ? List.of() : List.copyOf(transports);
 	}
 
@@ -48,8 +49,8 @@ public record UserPasskey(
 	}
 
 	@Override
-	public byte[] publicKeyCose() {
-		return this.publicKeyCose.clone();
+	public @Nullable byte[] publicKeyCose() {
+		return this.publicKeyCose != null ? this.publicKeyCose.clone() : null;
 	}
 
 	public UserPasskey withUsage(long newSignCount, boolean newBackupState, boolean newUvInitialized, Instant usedAt) {

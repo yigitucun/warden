@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.Optional;
 
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionService;
@@ -39,7 +40,9 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 				&& authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
 			String path = request.getRequestURI().substring(request.getContextPath().length());
 			if (!isStaticOrHealthPath(path)) {
-				Optional<Realm> realmOpt = this.realmService.findById(userDetails.getRealmId());
+				Optional<Realm> realmOpt = RealmContext.currentOptional()
+						.filter(realm -> realm.id().equals(userDetails.getRealmId()))
+						.or(() -> this.realmService.findById(userDetails.getRealmId()));
 				if (realmOpt.isPresent() && realmOpt.get().mfaRequired()) {
 					Realm userRealm = realmOpt.get();
 					HttpSession session = request.getSession(false);

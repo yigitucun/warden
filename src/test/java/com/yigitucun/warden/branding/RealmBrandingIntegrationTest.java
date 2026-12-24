@@ -210,7 +210,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")))
-				.andExpect(content().string(containsString("href=\"/images/favicon.svg\"")))
+				.andExpect(content().string(containsString("href=\"/images/favicon.svg?v=")))
 				.andExpect(content().string(containsString("href=\"/realms/acme/branding.css\"")))
 				.andReturn();
 
@@ -296,7 +296,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
 				.andExpect(content().string(containsString("id=\"realm-branding-form\"")))
 				.andExpect(content().string(containsString("id=\"branding-preview-root\"")))
-				.andExpect(content().string(containsString("src=\"/js/branding-preview.js\"")))
+				.andExpect(content().string(containsString("src=\"/js/branding-preview.js?v=")))
 				.andReturn();
 		assertNoInlineScriptsOrStyles(getResult.getResponse().getContentAsString());
 
@@ -362,7 +362,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private static void assertStylesheetOrder(String html, String brandingHref) {
-		int mainCssIdx = html.indexOf("href=\"/css/main.css\"");
+		int mainCssIdx = html.indexOf("href=\"/css/main.css?v=");
 		int brandingCssIdx = html.indexOf("href=\"" + brandingHref + "\"");
 		assertThat(mainCssIdx).isGreaterThan(-1);
 		assertThat(brandingCssIdx).isGreaterThan(mainCssIdx);

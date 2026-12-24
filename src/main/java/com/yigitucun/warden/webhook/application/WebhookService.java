@@ -36,6 +36,7 @@ public class WebhookService {
 	private final KeyEncryptionService keyEncryptionService;
 	private final WebhookUrlValidator urlValidator;
 	private final WebhookDeliveryService deliveryService;
+	private final RealmWebhookCache realmWebhookCache;
 	private final Clock clock;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
@@ -47,6 +48,7 @@ public class WebhookService {
 			KeyEncryptionService keyEncryptionService,
 			WebhookUrlValidator urlValidator,
 			WebhookDeliveryService deliveryService,
+			RealmWebhookCache realmWebhookCache,
 			PlatformTransactionManager transactionManager
 	) {
 		this(
@@ -55,6 +57,7 @@ public class WebhookService {
 				keyEncryptionService,
 				urlValidator,
 				deliveryService,
+				realmWebhookCache,
 				Clock.systemUTC(),
 				transactionManager
 		);
@@ -73,6 +76,7 @@ public class WebhookService {
 				keyEncryptionService,
 				urlValidator,
 				deliveryService,
+				null,
 				Clock.systemUTC(),
 				null
 		);
@@ -92,6 +96,7 @@ public class WebhookService {
 				keyEncryptionService,
 				urlValidator,
 				deliveryService,
+				null,
 				clock,
 				null
 		);
@@ -103,6 +108,7 @@ public class WebhookService {
 			KeyEncryptionService keyEncryptionService,
 			WebhookUrlValidator urlValidator,
 			WebhookDeliveryService deliveryService,
+			RealmWebhookCache realmWebhookCache,
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
@@ -111,6 +117,7 @@ public class WebhookService {
 		this.keyEncryptionService = keyEncryptionService;
 		this.urlValidator = urlValidator;
 		this.deliveryService = deliveryService;
+		this.realmWebhookCache = realmWebhookCache;
 		this.clock = clock;
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
@@ -158,6 +165,7 @@ public class WebhookService {
 					timestamp
 			);
 			this.webhookRepository.insert(webhook);
+			evictEnabledWebhooks(realmId);
 			return new WebhookWithSecret(webhook, rawSecret);
 		});
 	}
@@ -192,6 +200,7 @@ public class WebhookService {
 			if (rows == 0) {
 				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
 			}
+			evictEnabledWebhooks(realmId);
 			return updated;
 		});
 	}
@@ -209,6 +218,7 @@ public class WebhookService {
 			if (rows == 0) {
 				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
 			}
+			evictEnabledWebhooks(realmId);
 			RealmWebhook updated = new RealmWebhook(
 					existing.id(),
 					existing.realmId(),
@@ -231,6 +241,7 @@ public class WebhookService {
 			if (rows == 0) {
 				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
 			}
+			evictEnabledWebhooks(realmId);
 			return null;
 		});
 	}
@@ -255,6 +266,12 @@ public class WebhookService {
 			}
 			return null;
 		});
+	}
+
+	private void evictEnabledWebhooks(UUID realmId) {
+		if (this.realmWebhookCache != null) {
+			this.realmWebhookCache.evict(realmId);
+		}
 	}
 
 	private <T> T executeRead(Supplier<T> action) {
