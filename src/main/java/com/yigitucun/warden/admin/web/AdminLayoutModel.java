@@ -11,12 +11,26 @@ public record AdminLayoutModel(
 		String activeNav,
 		Realm activeRealm,
 		List<Realm> realms,
+		boolean hasMoreRealms,
 		String username,
 		String logoutRealmName,
 		String csrfHeaderName,
 		String csrfParameterName,
 		String csrfToken
 ) {
+
+	public AdminLayoutModel(
+			String activeNav,
+			Realm activeRealm,
+			List<Realm> realms,
+			String username,
+			String logoutRealmName,
+			String csrfHeaderName,
+			String csrfParameterName,
+			String csrfToken
+	) {
+		this(activeNav, activeRealm, realms, false, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken);
+	}
 
 	private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 			.withZone(ZoneOffset.UTC);

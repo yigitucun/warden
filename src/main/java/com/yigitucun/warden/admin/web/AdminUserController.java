@@ -1,5 +1,7 @@
 package com.yigitucun.warden.admin.web;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +16,7 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.group.application.GroupPage;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.application.InheritedUserRole;
 import com.yigitucun.warden.group.domain.Group;
@@ -28,6 +31,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.RolePage;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
@@ -238,6 +242,12 @@ public class AdminUserController {
 			@RequestParam(name = "tab", defaultValue = "details") String tab,
 			@RequestParam(name = "historyPage", defaultValue = "0") int historyPage,
 			@RequestParam(name = "historySize", defaultValue = "20") int historySize,
+			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
+			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
+			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
+			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
+			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
+			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
@@ -256,12 +266,12 @@ public class AdminUserController {
 		model.addAttribute("hasPassword", false);
 		model.addAttribute("mfaEnabled", false);
 		model.addAttribute("passkeys", List.of());
-		model.addAttribute("assignedGroups", List.of());
-		model.addAttribute("availableGroups", List.of());
-		model.addAttribute("assignedRoles", List.of());
+		model.addAttribute("groupPage", null);
+		model.addAttribute("groupSearchQuery", "");
+		model.addAttribute("rolePage", null);
+		model.addAttribute("roleSearchQuery", "");
 		model.addAttribute("inheritedOnlyRoles", List.of());
 		model.addAttribute("inheritedSourcesByRoleId", Map.of());
-		model.addAttribute("availableRoles", List.of());
 		model.addAttribute("activeSessions", List.of());
 		model.addAttribute("connectedAccounts", List.of());
 		model.addAttribute("historyPage", null);
@@ -287,8 +297,8 @@ public class AdminUserController {
 				model.addAttribute("rawJson", buildRawUserJson(
 						realm, user, hasPassword, mfaEnabled, effectiveRoleNames, groupNames, connectedAccounts));
 			}
-			case "groups" -> populateGroupAttributes(model, realm, user);
-			case "roles" -> populateRoleAttributes(model, realm, user);
+			case "groups" -> populateGroupAttributes(model, realm, user, groupQuery, groupPage, groupSize);
+			case "roles" -> populateRoleAttributes(model, realm, user, roleQuery, rolePage, roleSize);
 			case "security" -> {
 				model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
 				model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
@@ -720,11 +730,75 @@ public class AdminUserController {
 		}
 	}
 
+	@GetMapping("/{id}/roles")
+	public String roles(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		if (!isHtmxRequest(hxRequest)) {
+			return "redirect:" + buildUserRolesDetailUrl(realm.name(), existing.id(), query.trim(), page, size);
+		}
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", existing);
+		populateRoleAttributes(model, realm, existing, query, page, size);
+		model.addAttribute("rolesErrorMessage", null);
+		model.addAttribute("rolesStatusMessage", null);
+		return "pages/admin/users/rolesSection";
+	}
+
+	@GetMapping("/{id}/roles/candidates")
+	public String roleCandidates(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
+			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
+			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query.trim();
+		List<Role> candidates = this.roleService.findRoleCandidatesForUser(
+				realm.id(),
+				existing.id(),
+				trimmedQuery,
+				RoleService.DEFAULT_CANDIDATE_LIMIT
+		);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", existing);
+		model.addAttribute("candidates", candidates);
+		model.addAttribute("candidateQuery", trimmedQuery);
+		model.addAttribute("roleSearchQuery", roleQuery.trim());
+		model.addAttribute("rolePage", Math.max(rolePage, 0));
+		model.addAttribute("roleSize", roleSize <= 0 ? RoleService.DEFAULT_PAGE_SIZE : roleSize);
+		model.addAttribute("candidateLimit", RoleService.DEFAULT_CANDIDATE_LIMIT);
+		return "pages/admin/users/roleCandidates";
+	}
+
 	@PostMapping("/{id}/roles")
 	public String assignRole(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@RequestParam("roleId") UUID roleId,
+			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
+			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
+			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -745,17 +819,78 @@ public class AdminUserController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("user", existing);
-				populateRoleAttributes(model, realm, existing);
+				populateRoleAttributes(model, realm, existing, roleQuery, rolePage, roleSize);
 				model.addAttribute("rolesErrorMessage", null);
 				model.addAttribute("rolesStatusMessage", statusMessage);
 				return "pages/admin/users/rolesSection";
 			}
 			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=roles";
+			return "redirect:" + buildUserRolesDetailUrl(realm.name(), existing.id(), roleQuery.trim(), rolePage, roleSize);
 		}
 		catch (UserNotFoundException | RoleNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
 		}
+	}
+
+	@GetMapping("/{id}/groups")
+	public String groups(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		if (!isHtmxRequest(hxRequest)) {
+			return "redirect:" + buildUserGroupsDetailUrl(realm.name(), existing.id(), query.trim(), page, size);
+		}
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", existing);
+		populateGroupAttributes(model, realm, existing, query, page, size);
+		model.addAttribute("groupsErrorMessage", null);
+		model.addAttribute("groupsStatusMessage", null);
+		return "pages/admin/users/groupsSection";
+	}
+
+	@GetMapping("/{id}/groups/candidates")
+	public String groupCandidates(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
+			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
+			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query.trim();
+		List<Group> candidates = this.groupService.findGroupCandidatesForUser(
+				realm.id(),
+				existing.id(),
+				trimmedQuery,
+				GroupService.DEFAULT_CANDIDATE_LIMIT
+		);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("user", existing);
+		model.addAttribute("candidates", candidates);
+		model.addAttribute("candidateQuery", trimmedQuery);
+		model.addAttribute("groupSearchQuery", groupQuery.trim());
+		model.addAttribute("groupPage", Math.max(groupPage, 0));
+		model.addAttribute("groupSize", groupSize <= 0 ? GroupService.DEFAULT_PAGE_SIZE : groupSize);
+		model.addAttribute("candidateLimit", GroupService.DEFAULT_CANDIDATE_LIMIT);
+		return "pages/admin/users/groupCandidates";
 	}
 
 	@PostMapping("/{id}/groups")
@@ -763,6 +898,9 @@ public class AdminUserController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@RequestParam("groupId") UUID groupId,
+			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
+			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
+			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -790,13 +928,13 @@ public class AdminUserController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("user", existing);
-				populateGroupAttributes(model, realm, existing);
+				populateGroupAttributes(model, realm, existing, groupQuery, groupPage, groupSize);
 				model.addAttribute("groupsErrorMessage", null);
 				model.addAttribute("groupsStatusMessage", statusMessage);
 				return "pages/admin/users/groupsSection";
 			}
 			redirectAttributes.addFlashAttribute("groupsStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=groups";
+			return "redirect:" + buildUserGroupsDetailUrl(realm.name(), existing.id(), groupQuery.trim(), groupPage, groupSize);
 		}
 		catch (UserNotFoundException | GroupNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -808,6 +946,9 @@ public class AdminUserController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@PathVariable("groupId") UUID groupId,
+			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
+			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
+			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -815,7 +956,7 @@ public class AdminUserController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveGroup(realmName, userId, groupId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/groups/{groupId}/delete")
@@ -823,6 +964,9 @@ public class AdminUserController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@PathVariable("groupId") UUID groupId,
+			@RequestParam(name = "groupQ", defaultValue = "") String groupQuery,
+			@RequestParam(name = "groupPage", defaultValue = "0") int groupPage,
+			@RequestParam(name = "groupSize", defaultValue = "25") int groupSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -830,13 +974,16 @@ public class AdminUserController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveGroup(realmName, userId, groupId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveGroup(realmName, userId, groupId, groupQuery, groupPage, groupSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	private String performRemoveGroup(
 			String realmName,
 			UUID userId,
 			UUID groupId,
+			String groupQuery,
+			int groupPage,
+			int groupSize,
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -864,13 +1011,13 @@ public class AdminUserController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("user", existing);
-				populateGroupAttributes(model, realm, existing);
+				populateGroupAttributes(model, realm, existing, groupQuery, groupPage, groupSize);
 				model.addAttribute("groupsErrorMessage", null);
 				model.addAttribute("groupsStatusMessage", statusMessage);
 				return "pages/admin/users/groupsSection";
 			}
 			redirectAttributes.addFlashAttribute("groupsStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=groups";
+			return "redirect:" + buildUserGroupsDetailUrl(realm.name(), existing.id(), groupQuery.trim(), groupPage, groupSize);
 		}
 		catch (UserNotFoundException | GroupNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -882,6 +1029,9 @@ public class AdminUserController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@PathVariable("roleId") UUID roleId,
+			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
+			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
+			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -889,7 +1039,7 @@ public class AdminUserController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/roles/{roleId}/delete")
@@ -897,6 +1047,9 @@ public class AdminUserController {
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID userId,
 			@PathVariable("roleId") UUID roleId,
+			@RequestParam(name = "roleQ", defaultValue = "") String roleQuery,
+			@RequestParam(name = "rolePage", defaultValue = "0") int rolePage,
+			@RequestParam(name = "roleSize", defaultValue = "25") int roleSize,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -904,13 +1057,16 @@ public class AdminUserController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performRemoveRole(realmName, userId, roleId, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
+		return performRemoveRole(realmName, userId, roleId, roleQuery, rolePage, roleSize, hxRequest, authentication, csrfToken, request, redirectAttributes, model);
 	}
 
 	private String performRemoveRole(
 			String realmName,
 			UUID userId,
 			UUID roleId,
+			String roleQuery,
+			int rolePage,
+			int roleSize,
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -931,13 +1087,13 @@ public class AdminUserController {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
 				model.addAttribute("user", existing);
-				populateRoleAttributes(model, realm, existing);
+				populateRoleAttributes(model, realm, existing, roleQuery, rolePage, roleSize);
 				model.addAttribute("rolesErrorMessage", null);
 				model.addAttribute("rolesStatusMessage", statusMessage);
 				return "pages/admin/users/rolesSection";
 			}
 			redirectAttributes.addFlashAttribute("rolesStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=roles";
+			return "redirect:" + buildUserRolesDetailUrl(realm.name(), existing.id(), roleQuery.trim(), rolePage, roleSize);
 		}
 		catch (UserNotFoundException | RoleNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -1094,12 +1250,12 @@ public class AdminUserController {
 			model.addAttribute("passkeys", List.of());
 		}
 		model.addAttribute("mfaStatusMessage", null);
-		model.addAttribute("assignedGroups", List.of());
-		model.addAttribute("availableGroups", List.of());
-		model.addAttribute("assignedRoles", List.of());
+		model.addAttribute("groupPage", null);
+		model.addAttribute("groupSearchQuery", "");
+		model.addAttribute("rolePage", null);
+		model.addAttribute("roleSearchQuery", "");
 		model.addAttribute("inheritedOnlyRoles", List.of());
 		model.addAttribute("inheritedSourcesByRoleId", Map.of());
-		model.addAttribute("availableRoles", List.of());
 		model.addAttribute("groupsErrorMessage", null);
 		model.addAttribute("groupsStatusMessage", null);
 		model.addAttribute("rolesErrorMessage", null);
@@ -1184,32 +1340,92 @@ public class AdminUserController {
 		return this.localizer.text("admin.users.error.usernameInvalid");
 	}
 
-	private void populateRoleAttributes(Model model, Realm realm, User user) {
-		List<Role> assignedRoles = this.roleService.findRolesByUser(realm.id(), user.id());
+	private void populateRoleAttributes(
+			Model model,
+			Realm realm,
+			User user,
+			String roleQuery,
+			int page,
+			int size
+	) {
+		String trimmedQuery = roleQuery != null ? roleQuery.trim() : "";
+		RolePage rolePage = this.roleService.findRolesPageByUser(realm.id(), user.id(), trimmedQuery, page, size);
 		List<InheritedUserRole> inheritedRoles = this.groupService.findInheritedRolesByUser(realm.id(), user.id());
-		Set<UUID> assignedIds = assignedRoles.stream().map(Role::id).collect(Collectors.toSet());
+		Set<UUID> inheritedRoleIds = inheritedRoles.stream()
+				.map(item -> item.role().id())
+				.collect(Collectors.toSet());
+		Set<UUID> directlyAssignedInheritedIds = this.roleService.findAssignedRoleIds(realm.id(), user.id(), inheritedRoleIds);
 		Map<UUID, List<String>> inheritedSourcesByRoleId = inheritedRoles.stream()
 				.collect(Collectors.toMap(item -> item.role().id(), InheritedUserRole::sourceGroupNames));
 		List<InheritedUserRole> inheritedOnlyRoles = inheritedRoles.stream()
-				.filter(item -> !assignedIds.contains(item.role().id()))
+				.filter(item -> !directlyAssignedInheritedIds.contains(item.role().id()))
+				.filter(item -> matchesRoleQuery(item.role(), trimmedQuery))
 				.toList();
-		List<Role> availableRoles = this.roleService.findAllByRealm(realm.id()).stream()
-				.filter(role -> !assignedIds.contains(role.id()))
-				.toList();
-		model.addAttribute("assignedRoles", assignedRoles);
+		model.addAttribute("rolePage", rolePage);
+		model.addAttribute("roleSearchQuery", trimmedQuery);
 		model.addAttribute("inheritedOnlyRoles", inheritedOnlyRoles);
 		model.addAttribute("inheritedSourcesByRoleId", inheritedSourcesByRoleId);
-		model.addAttribute("availableRoles", availableRoles);
 	}
 
-	private void populateGroupAttributes(Model model, Realm realm, User user) {
-		List<Group> assignedGroups = this.groupService.findGroupsByUser(realm.id(), user.id());
-		Set<UUID> assignedIds = assignedGroups.stream().map(Group::id).collect(Collectors.toSet());
-		List<Group> availableGroups = this.groupService.findAllByRealm(realm.id()).stream()
-				.filter(group -> !assignedIds.contains(group.id()))
-				.toList();
-		model.addAttribute("assignedGroups", assignedGroups);
-		model.addAttribute("availableGroups", availableGroups);
+	private void populateGroupAttributes(
+			Model model,
+			Realm realm,
+			User user,
+			String groupQuery,
+			int page,
+			int size
+	) {
+		String trimmedQuery = groupQuery != null ? groupQuery.trim() : "";
+		GroupPage groupPage = this.groupService.findGroupsPageByUser(realm.id(), user.id(), trimmedQuery, page, size);
+		model.addAttribute("groupPage", groupPage);
+		model.addAttribute("groupSearchQuery", trimmedQuery);
+	}
+
+	private static boolean matchesRoleQuery(Role role, String query) {
+		if (query == null || query.isEmpty()) {
+			return true;
+		}
+		String lowerQuery = query.toLowerCase(Locale.ROOT);
+		if (role.name() != null && role.name().toLowerCase(Locale.ROOT).contains(lowerQuery)) {
+			return true;
+		}
+		return role.description() != null && role.description().toLowerCase(Locale.ROOT).contains(lowerQuery);
+	}
+
+	private static String buildUserGroupsDetailUrl(String realmName, UUID userId, String groupQuery, int page, int size) {
+		StringBuilder url = new StringBuilder("/admin/realms/")
+				.append(realmName)
+				.append("/users/")
+				.append(userId)
+				.append("?tab=groups");
+		if (page > 0) {
+			url.append("&groupPage=").append(page);
+		}
+		if (size > 0 && size != GroupService.DEFAULT_PAGE_SIZE) {
+			url.append("&groupSize=").append(size);
+		}
+		if (groupQuery != null && !groupQuery.isEmpty()) {
+			url.append("&groupQ=").append(URLEncoder.encode(groupQuery, StandardCharsets.UTF_8));
+		}
+		return url.toString();
+	}
+
+	private static String buildUserRolesDetailUrl(String realmName, UUID userId, String roleQuery, int page, int size) {
+		StringBuilder url = new StringBuilder("/admin/realms/")
+				.append(realmName)
+				.append("/users/")
+				.append(userId)
+				.append("?tab=roles");
+		if (page > 0) {
+			url.append("&rolePage=").append(page);
+		}
+		if (size > 0 && size != RoleService.DEFAULT_PAGE_SIZE) {
+			url.append("&roleSize=").append(size);
+		}
+		if (roleQuery != null && !roleQuery.isEmpty()) {
+			url.append("&roleQ=").append(URLEncoder.encode(roleQuery, StandardCharsets.UTF_8));
+		}
+		return url.toString();
 	}
 
 	private static String emptyIfNull(String value) {

@@ -11,6 +11,7 @@
     localizer = localizer,
     layout = layout,
     pageTitle = localizer.text("admin.realms.title"),
+    includeDropdownMenu = true,
     content = @`
         <div class="space-y-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

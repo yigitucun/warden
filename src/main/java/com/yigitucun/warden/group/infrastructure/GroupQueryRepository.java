@@ -384,6 +384,129 @@ public class GroupQueryRepository {
 				.list();
 	}
 
+	public List<Group> findGroupsPageByRealmAndUser(
+			UUID realmId,
+			UUID userId,
+			String searchQuery,
+			int limit,
+			int offset
+	) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at
+					FROM groups g
+					INNER JOIN user_groups ug ON ug.group_id = g.id AND ug.realm_id = g.realm_id
+					INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+					WHERE g.realm_id = :realmId AND ug.user_id = :userId
+					  AND (LOWER(g.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(g.description, '')) LIKE :pattern ESCAPE '\\')
+					ORDER BY g.name ASC, g.id ASC
+					LIMIT :limit OFFSET :offset
+					""")
+					.param("realmId", realmId)
+					.param("userId", userId)
+					.param("pattern", pattern)
+					.param("limit", limit)
+					.param("offset", offset)
+					.query(this::mapGroupRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at
+				FROM groups g
+				INNER JOIN user_groups ug ON ug.group_id = g.id AND ug.realm_id = g.realm_id
+				INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+				WHERE g.realm_id = :realmId AND ug.user_id = :userId
+				ORDER BY g.name ASC, g.id ASC
+				LIMIT :limit OFFSET :offset
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("limit", limit)
+				.param("offset", offset)
+				.query(this::mapGroupRow)
+				.list();
+	}
+
+	public long countGroupsByRealmAndUser(UUID realmId, UUID userId, String searchQuery) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT COUNT(*)
+					FROM groups g
+					INNER JOIN user_groups ug ON ug.group_id = g.id AND ug.realm_id = g.realm_id
+					INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+					WHERE g.realm_id = :realmId AND ug.user_id = :userId
+					  AND (LOWER(g.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(g.description, '')) LIKE :pattern ESCAPE '\\')
+					""")
+					.param("realmId", realmId)
+					.param("userId", userId)
+					.param("pattern", pattern)
+					.query(Long.class)
+					.single();
+		}
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM groups g
+				INNER JOIN user_groups ug ON ug.group_id = g.id AND ug.realm_id = g.realm_id
+				INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+				WHERE g.realm_id = :realmId AND ug.user_id = :userId
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.query(Long.class)
+				.single();
+	}
+
+	public List<Group> findGroupCandidatesByRealmAndUser(UUID realmId, UUID userId, String searchQuery, int limit) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at
+					FROM groups g
+					WHERE g.realm_id = :realmId
+					  AND NOT EXISTS (
+					      SELECT 1
+					      FROM user_groups ug
+					      WHERE ug.realm_id = g.realm_id
+					        AND ug.user_id = :userId
+					        AND ug.group_id = g.id
+					  )
+					  AND (LOWER(g.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(g.description, '')) LIKE :pattern ESCAPE '\\')
+					ORDER BY g.name ASC, g.id ASC
+					LIMIT :limit
+					""")
+					.param("realmId", realmId)
+					.param("userId", userId)
+					.param("pattern", pattern)
+					.param("limit", limit)
+					.query(this::mapGroupRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT g.id, g.realm_id, g.name, g.description, g.created_at, g.updated_at
+				FROM groups g
+				WHERE g.realm_id = :realmId
+				  AND NOT EXISTS (
+				      SELECT 1
+				      FROM user_groups ug
+				      WHERE ug.realm_id = g.realm_id
+				        AND ug.user_id = :userId
+				        AND ug.group_id = g.id
+				  )
+				ORDER BY g.name ASC, g.id ASC
+				LIMIT :limit
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("limit", limit)
+				.query(this::mapGroupRow)
+				.list();
+	}
+
 	public void addRole(UUID realmId, UUID groupId, UUID roleId) {
 		this.jdbcClient.sql("""
 				INSERT INTO group_roles (realm_id, group_id, role_id)
@@ -417,6 +540,125 @@ public class GroupQueryRepository {
 				""")
 				.param("realmId", realmId)
 				.param("groupId", groupId)
+				.query(this::mapRoleRow)
+				.list();
+	}
+
+	public List<Role> findRolesPageByRealmAndGroup(
+			UUID realmId,
+			UUID groupId,
+			String searchQuery,
+			int limit,
+			int offset
+	) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT r.id, r.realm_id, r.name, r.description, r.created_at
+					FROM group_roles gr
+					INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+					WHERE gr.realm_id = :realmId AND gr.group_id = :groupId
+					  AND (LOWER(r.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(r.description, '')) LIKE :pattern ESCAPE '\\')
+					ORDER BY r.name ASC, r.id ASC
+					LIMIT :limit OFFSET :offset
+					""")
+					.param("realmId", realmId)
+					.param("groupId", groupId)
+					.param("pattern", pattern)
+					.param("limit", limit)
+					.param("offset", offset)
+					.query(this::mapRoleRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT r.id, r.realm_id, r.name, r.description, r.created_at
+				FROM group_roles gr
+				INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+				WHERE gr.realm_id = :realmId AND gr.group_id = :groupId
+				ORDER BY r.name ASC, r.id ASC
+				LIMIT :limit OFFSET :offset
+				""")
+				.param("realmId", realmId)
+				.param("groupId", groupId)
+				.param("limit", limit)
+				.param("offset", offset)
+				.query(this::mapRoleRow)
+				.list();
+	}
+
+	public long countRolesByRealmAndGroup(UUID realmId, UUID groupId, String searchQuery) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT COUNT(*)
+					FROM group_roles gr
+					INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+					WHERE gr.realm_id = :realmId AND gr.group_id = :groupId
+					  AND (LOWER(r.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(r.description, '')) LIKE :pattern ESCAPE '\\')
+					""")
+					.param("realmId", realmId)
+					.param("groupId", groupId)
+					.param("pattern", pattern)
+					.query(Long.class)
+					.single();
+		}
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM group_roles gr
+				INNER JOIN roles r ON r.id = gr.role_id AND r.realm_id = gr.realm_id
+				WHERE gr.realm_id = :realmId AND gr.group_id = :groupId
+				""")
+				.param("realmId", realmId)
+				.param("groupId", groupId)
+				.query(Long.class)
+				.single();
+	}
+
+	public List<Role> findRoleCandidatesByRealmAndGroup(UUID realmId, UUID groupId, String searchQuery, int limit) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT r.id, r.realm_id, r.name, r.description, r.created_at
+					FROM roles r
+					WHERE r.realm_id = :realmId
+					  AND NOT EXISTS (
+					      SELECT 1
+					      FROM group_roles gr
+					      WHERE gr.realm_id = r.realm_id
+					        AND gr.group_id = :groupId
+					        AND gr.role_id = r.id
+					  )
+					  AND (LOWER(r.name) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(r.description, '')) LIKE :pattern ESCAPE '\\')
+					ORDER BY r.name ASC, r.id ASC
+					LIMIT :limit
+					""")
+					.param("realmId", realmId)
+					.param("groupId", groupId)
+					.param("pattern", pattern)
+					.param("limit", limit)
+					.query(this::mapRoleRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT r.id, r.realm_id, r.name, r.description, r.created_at
+				FROM roles r
+				WHERE r.realm_id = :realmId
+				  AND NOT EXISTS (
+				      SELECT 1
+				      FROM group_roles gr
+				      WHERE gr.realm_id = r.realm_id
+				        AND gr.group_id = :groupId
+				        AND gr.role_id = r.id
+				  )
+				ORDER BY r.name ASC, r.id ASC
+				LIMIT :limit
+				""")
+				.param("realmId", realmId)
+				.param("groupId", groupId)
+				.param("limit", limit)
 				.query(this::mapRoleRow)
 				.list();
 	}

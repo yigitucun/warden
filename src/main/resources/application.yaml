@@ -33,7 +33,7 @@ spring:
     resources:
       cache:
         cachecontrol:
-          max-age: 7d
+          max-age: 365d
           cache-public: true
 
 server:

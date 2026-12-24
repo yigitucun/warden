@@ -7,6 +7,8 @@
 @param AdminLayoutModel layout
 @param String pageTitle
 @param Content content
+@param boolean includeSelect = false
+@param boolean includeDropdownMenu = false
 @param boolean includeCharts = false
 @param boolean includeBrandingPreview = false
 @param boolean includePasskeys = false
@@ -21,8 +23,13 @@
         <script src="${WardenAssets.url("/js/htmx.min.js")}" defer></script>
         <script src="${WardenAssets.url("/js/basecoat.min.js")}" defer></script>
         <script src="${WardenAssets.url("/js/sidebar.min.js")}" defer></script>
-        <script src="${WardenAssets.url("/js/select.min.js")}" defer></script>
-        <script src="${WardenAssets.url("/js/dropdown-menu.min.js")}" defer></script>
+        @if(includeSelect)
+            <script src="${WardenAssets.url("/js/select.min.js")}" defer></script>
+        @endif
+        @if(includeDropdownMenu)
+            <script src="${WardenAssets.url("/js/dropdown-menu.min.js")}" defer></script>
+        @endif
+        <script src="${WardenAssets.url("/js/warden-ui.js")}" defer></script>
         <script src="${WardenAssets.url("/js/admin.js")}" defer></script>
         @if(includePasskeys)
             <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>

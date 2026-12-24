@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -15,6 +16,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,6 +28,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class RealmService {
 
+	public static final int DEFAULT_SEARCH_LIMIT = 20;
+	private static final int MAX_SEARCH_LIMIT = 50;
 	private static final int MAX_SLUG_LENGTH = 64;
 	private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final long CACHE_MAX_SIZE = 500;
@@ -33,6 +37,7 @@ public class RealmService {
 	private static final String CACHE_NAME = "realm";
 
 	private final RealmRepository realmRepository;
+	private final RealmQueryRepository realmQueryRepository;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
 	private final TransactionOperations readTx;
@@ -50,26 +55,27 @@ public class RealmService {
 	@Autowired
 	public RealmService(
 			RealmRepository realmRepository,
+			RealmQueryRepository realmQueryRepository,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(realmRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+		this(realmRepository, realmQueryRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager);
 	}
 
 	public RealmService(RealmRepository realmRepository, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, Clock.systemUTC(), cacheInvalidationService, null);
+		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public RealmService(RealmRepository realmRepository) {
-		this(realmRepository, Clock.systemUTC(), CacheInvalidationService.noop(), null);
+		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock) {
-		this(realmRepository, clock, CacheInvalidationService.noop(), null);
+		this(realmRepository, null, clock, CacheInvalidationService.noop(), null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, clock, cacheInvalidationService, null);
+		this(realmRepository, null, clock, cacheInvalidationService, null);
 	}
 
 	RealmService(
@@ -78,7 +84,18 @@ public class RealmService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
+		this(realmRepository, null, clock, cacheInvalidationService, transactionManager);
+	}
+
+	RealmService(
+			RealmRepository realmRepository,
+			RealmQueryRepository realmQueryRepository,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.realmRepository = realmRepository;
+		this.realmQueryRepository = realmQueryRepository;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
@@ -322,6 +339,24 @@ public class RealmService {
 
 	public List<Realm> findAll() {
 		return executeRead(realmRepository::findAllByOrderByNameAsc);
+	}
+
+	public List<Realm> search(String searchQuery, int limit) {
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_SEARCH_LIMIT : limit, 1, MAX_SEARCH_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		if (this.realmQueryRepository != null) {
+			return executeRead(() -> this.realmQueryRepository.search(normalizedQuery, safeLimit));
+		}
+		List<Realm> all = findAll();
+		if (normalizedQuery == null) {
+			return all.stream().limit(safeLimit).toList();
+		}
+		String lower = normalizedQuery.toLowerCase(Locale.ROOT);
+		return all.stream()
+				.filter(realm -> realm.name().toLowerCase(Locale.ROOT).contains(lower)
+						|| (realm.displayName() != null && realm.displayName().toLowerCase(Locale.ROOT).contains(lower)))
+				.limit(safeLimit)
+				.toList();
 	}
 
 	public void clearCache() {

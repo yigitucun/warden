@@ -1,0 +1,138 @@
+package com.yigitucun.warden.client.infrastructure;
+
+import java.sql.Array;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import com.yigitucun.warden.client.domain.OAuth2Client;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class OAuth2ClientQueryRepository {
+
+	private final JdbcClient jdbcClient;
+
+	public OAuth2ClientQueryRepository(JdbcClient jdbcClient) {
+		this.jdbcClient = jdbcClient;
+	}
+
+	public List<OAuth2Client> findPageByRealm(UUID realmId, String searchQuery, int limit, int offset) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT c.id, c.realm_id, c.client_id, c.client_secret_hash, c.client_name,
+					       c.authentication_methods, c.grant_types, c.redirect_uris,
+					       c.post_logout_redirect_uris, c.scopes, c.require_pkce, c.require_consent,
+					       c.include_groups_claim, c.access_token_ttl_seconds, c.refresh_token_ttl_seconds,
+					       c.enabled, c.created_at, c.updated_at
+					FROM oauth2_clients c
+					WHERE c.realm_id = :realmId
+					  AND (LOWER(c.client_id) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(c.client_name, '')) LIKE :pattern ESCAPE '\\')
+					ORDER BY c.client_id ASC, c.id ASC
+					LIMIT :limit OFFSET :offset
+					""")
+					.param("realmId", realmId)
+					.param("pattern", pattern)
+					.param("limit", limit)
+					.param("offset", offset)
+					.query(this::mapClientRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT c.id, c.realm_id, c.client_id, c.client_secret_hash, c.client_name,
+				       c.authentication_methods, c.grant_types, c.redirect_uris,
+				       c.post_logout_redirect_uris, c.scopes, c.require_pkce, c.require_consent,
+				       c.include_groups_claim, c.access_token_ttl_seconds, c.refresh_token_ttl_seconds,
+				       c.enabled, c.created_at, c.updated_at
+				FROM oauth2_clients c
+				WHERE c.realm_id = :realmId
+				ORDER BY c.client_id ASC, c.id ASC
+				LIMIT :limit OFFSET :offset
+				""")
+				.param("realmId", realmId)
+				.param("limit", limit)
+				.param("offset", offset)
+				.query(this::mapClientRow)
+				.list();
+	}
+
+	public long countByRealm(UUID realmId, String searchQuery) {
+		String pattern = toLikePattern(searchQuery);
+		if (pattern != null) {
+			return this.jdbcClient.sql("""
+					SELECT COUNT(*)
+					FROM oauth2_clients c
+					WHERE c.realm_id = :realmId
+					  AND (LOWER(c.client_id) LIKE :pattern ESCAPE '\\'
+					       OR LOWER(COALESCE(c.client_name, '')) LIKE :pattern ESCAPE '\\')
+					""")
+					.param("realmId", realmId)
+					.param("pattern", pattern)
+					.query(Long.class)
+					.single();
+		}
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM oauth2_clients c
+				WHERE c.realm_id = :realmId
+				""")
+				.param("realmId", realmId)
+				.query(Long.class)
+				.single();
+	}
+
+	private OAuth2Client mapClientRow(ResultSet rs, int rowNum) throws SQLException {
+		return new OAuth2Client(
+				rs.getObject("id", UUID.class),
+				rs.getObject("realm_id", UUID.class),
+				rs.getString("client_id"),
+				rs.getString("client_secret_hash"),
+				rs.getString("client_name"),
+				toStringList(rs.getArray("authentication_methods")),
+				toStringList(rs.getArray("grant_types")),
+				toStringList(rs.getArray("redirect_uris")),
+				toStringList(rs.getArray("post_logout_redirect_uris")),
+				toStringList(rs.getArray("scopes")),
+				rs.getBoolean("require_pkce"),
+				rs.getBoolean("require_consent"),
+				rs.getBoolean("include_groups_claim"),
+				rs.getInt("access_token_ttl_seconds"),
+				rs.getInt("refresh_token_ttl_seconds"),
+				rs.getBoolean("enabled"),
+				rs.getTimestamp("created_at").toInstant(),
+				rs.getTimestamp("updated_at").toInstant()
+		);
+	}
+
+	private static List<String> toStringList(Array sqlArray) throws SQLException {
+		if (sqlArray == null) {
+			return List.of();
+		}
+		Object raw = sqlArray.getArray();
+		if (raw instanceof String[] strings) {
+			return Arrays.asList(strings);
+		}
+		if (raw instanceof Object[] objects) {
+			return Arrays.stream(objects).map(String::valueOf).toList();
+		}
+		return List.of();
+	}
+
+	private static String toLikePattern(String searchQuery) {
+		if (searchQuery == null || searchQuery.isBlank()) {
+			return null;
+		}
+		String escaped = searchQuery.trim().toLowerCase(Locale.ROOT)
+				.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
+		return "%" + escaped + "%";
+	}
+
+}

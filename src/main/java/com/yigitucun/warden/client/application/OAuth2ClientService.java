@@ -22,6 +22,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.infrastructure.OAuth2ClientQueryRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +58,8 @@ public class OAuth2ClientService {
 	);
 	private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CLIENT_ID_LENGTH = 128;
 	private static final int MAX_CLIENT_NAME_LENGTH = 255;
 	private static final int SECRET_BYTE_LENGTH = 32;
@@ -67,6 +70,7 @@ public class OAuth2ClientService {
 	private static final String CACHE_NAME = "oauth2-client";
 
 	private final OAuth2ClientRepository clientRepository;
+	private final OAuth2ClientQueryRepository clientQueryRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
@@ -86,11 +90,12 @@ public class OAuth2ClientService {
 	@Autowired
 	public OAuth2ClientService(
 			OAuth2ClientRepository clientRepository,
+			OAuth2ClientQueryRepository clientQueryRepository,
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, transactionManager);
+		this(clientRepository, clientQueryRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, transactionManager);
 	}
 
 	public OAuth2ClientService(
@@ -98,11 +103,11 @@ public class OAuth2ClientService {
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
+		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
 	}
 
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
+		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -111,7 +116,7 @@ public class OAuth2ClientService {
 			Clock clock,
 			SecureRandom secureRandom
 	) {
-		this(clientRepository, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop(), null);
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -121,7 +126,7 @@ public class OAuth2ClientService {
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, passwordEncoder, clock, secureRandom, cacheInvalidationService, null);
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, null);
 	}
 
 	OAuth2ClientService(
@@ -132,7 +137,20 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, transactionManager);
+	}
+
+	OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			OAuth2ClientQueryRepository clientQueryRepository,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			SecureRandom secureRandom,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.clientRepository = clientRepository;
+		this.clientQueryRepository = clientQueryRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
 		this.secureRandom = secureRandom;
@@ -382,6 +400,27 @@ public class OAuth2ClientService {
 	public List<OAuth2Client> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		return executeRead(() -> clientRepository.findAllByRealmIdOrderByClientIdAsc(realmId));
+	}
+
+	public OAuth2ClientPage findPageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return executeRead(() -> {
+			long totalItems = this.clientQueryRepository.countByRealm(realmId, normalizedQuery);
+			int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+			int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+			List<OAuth2Client> items = totalItems == 0
+					? List.of()
+					: this.clientQueryRepository.findPageByRealm(
+							realmId,
+							normalizedQuery,
+							safeSize,
+							effectivePage * safeSize
+					);
+			return new OAuth2ClientPage(items, effectivePage, safeSize, totalItems, totalPages);
+		});
 	}
 
 	public long countByRealm(UUID realmId) {

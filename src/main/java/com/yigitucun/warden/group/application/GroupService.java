@@ -19,6 +19,7 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.group.infrastructure.GroupQueryRepository;
 import com.yigitucun.warden.group.infrastructure.GroupRepository;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.role.application.RolePage;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserPage;
@@ -266,6 +267,36 @@ public class GroupService {
 		return this.groupQueryRepository.findGroupsByRealmAndUser(realmId, userId);
 	}
 
+	public GroupPage findGroupsPageByUser(UUID realmId, UUID userId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.groupQueryRepository.countGroupsByRealmAndUser(realmId, userId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<Group> items = totalItems == 0
+				? List.of()
+				: this.groupQueryRepository.findGroupsPageByRealmAndUser(
+						realmId,
+						userId,
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new GroupPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public List<Group> findGroupCandidatesForUser(UUID realmId, UUID userId, String searchQuery, int limit) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, MAX_CANDIDATE_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return this.groupQueryRepository.findGroupCandidatesByRealmAndUser(realmId, userId, normalizedQuery, safeLimit);
+	}
+
 	public List<String> findGroupNamesByUser(UUID realmId, UUID userId) {
 		return findGroupsByUser(realmId, userId).stream()
 				.map(Group::name)
@@ -301,6 +332,38 @@ public class GroupService {
 		requireId(groupId, "Group ID");
 		Group group = getById(realmId, groupId);
 		return this.groupQueryRepository.findRolesByRealmAndGroup(realmId, group.id());
+	}
+
+	public RolePage findRolesPage(UUID realmId, UUID groupId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		Group group = getById(realmId, groupId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.groupQueryRepository.countRolesByRealmAndGroup(realmId, group.id(), normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<Role> items = totalItems == 0
+				? List.of()
+				: this.groupQueryRepository.findRolesPageByRealmAndGroup(
+						realmId,
+						group.id(),
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new RolePage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public List<Role> findRoleCandidates(UUID realmId, UUID groupId, String searchQuery, int limit) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		Group group = getById(realmId, groupId);
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, MAX_CANDIDATE_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return this.groupQueryRepository.findRoleCandidatesByRealmAndGroup(realmId, group.id(), normalizedQuery, safeLimit);
 	}
 
 	public Map<UUID, List<String>> findRoleNamesByGroupForRealm(UUID realmId) {

@@ -7,6 +7,9 @@
 @param AdminLayoutModel layout
 @param Realm realm
 @param Role role
+@param String searchQuery = ""
+@param int page = 0
+@param int pageSize = 25
 
 !{boolean isProtected = realm.isMaster() && Role.ADMIN_ROLE_NAME.equals(role.name());}
 !{String roleId = role.id().toString();}
@@ -59,6 +62,9 @@
                               hx-confirm="${localizer.text("admin.roles.delete.confirm", role.name())}"
                               class="w-full">
                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <input type="hidden" name="q" value="${searchQuery}">
+                            <input type="hidden" name="page" value="${page}">
+                            <input type="hidden" name="size" value="${pageSize}">
                             <button type="submit" role="menuitem" class="w-full text-left text-destructive">
                                 <span>${localizer.localize("common.delete")}</span>
                             </button>

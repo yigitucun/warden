@@ -6,11 +6,11 @@
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.audit.application.AuditLogPage
 @import com.yigitucun.warden.audit.domain.AuditLog
+@import com.yigitucun.warden.group.application.GroupPage
 @import com.yigitucun.warden.group.application.InheritedUserRole
-@import com.yigitucun.warden.group.domain.Group
 @import com.yigitucun.warden.passkey.domain.UserPasskey
 @import com.yigitucun.warden.realm.domain.Realm
-@import com.yigitucun.warden.role.domain.Role
+@import com.yigitucun.warden.role.application.RolePage
 @import com.yigitucun.warden.session.domain.UserSession
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -24,12 +24,12 @@
 @param boolean mfaEnabled = false
 @param List<UserPasskey> passkeys = List.of()
 @param boolean smtpEnabled = false
-@param List<Group> assignedGroups = List.of()
-@param List<Group> availableGroups = List.of()
-@param List<Role> assignedRoles = List.of()
+@param GroupPage groupPage = null
+@param String groupSearchQuery = ""
+@param RolePage rolePage = null
+@param String roleSearchQuery = ""
 @param List<InheritedUserRole> inheritedOnlyRoles = List.of()
 @param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
-@param List<Role> availableRoles = List.of()
 @param List<UserSession> activeSessions = List.of()
 @param List<AdminConnectedAccountView> connectedAccounts = List.of()
 @param AuditLogPage historyPage = null
@@ -59,6 +59,7 @@
     localizer = localizer,
     layout = layout,
     pageTitle = user.username(),
+    includeDropdownMenu = true,
     includePasskeys = true,
     content = @`
         <div class="space-y-6">
@@ -409,8 +410,8 @@
                         layout = layout,
                         realm = realm,
                         user = user,
-                        assignedGroups = assignedGroups,
-                        availableGroups = availableGroups,
+                        groupPage = groupPage,
+                        groupSearchQuery = groupSearchQuery,
                         groupsErrorMessage = groupsErrorMessage,
                         groupsStatusMessage = groupsStatusMessage
                     )
@@ -423,10 +424,10 @@
                         layout = layout,
                         realm = realm,
                         user = user,
-                        assignedRoles = assignedRoles,
+                        rolePage = rolePage,
+                        roleSearchQuery = roleSearchQuery,
                         inheritedOnlyRoles = inheritedOnlyRoles,
                         inheritedSourcesByRoleId = inheritedSourcesByRoleId,
-                        availableRoles = availableRoles,
                         rolesErrorMessage = rolesErrorMessage,
                         rolesStatusMessage = rolesStatusMessage
                     )

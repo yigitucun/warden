@@ -1,45 +1,4 @@
-function wardenCopy(btn) {
-    const value = btn?.dataset?.copyValue;
-    if (!value || !navigator.clipboard) return;
-    navigator.clipboard.writeText(value).then(() => {
-        const live = document.getElementById('warden-live-region');
-        const copiedLabel = btn.dataset.copiedLabel || 'Copied';
-        const origTitle = btn.dataset.origTitle ?? btn.getAttribute('title') ?? '';
-        btn.dataset.origTitle = origTitle;
-        btn.setAttribute('title', copiedLabel);
-        btn.dataset.copied = 'true';
-        if (live) live.textContent = copiedLabel;
-        clearTimeout(btn._copyTimer);
-        btn._copyTimer = setTimeout(() => {
-            btn.setAttribute('title', btn.dataset.origTitle || '');
-            delete btn.dataset.copied;
-        }, 1500);
-    });
-}
-
 document.addEventListener('click', function (e) {
-    const passwordToggleBtn = e.target?.closest?.('[data-password-toggle]');
-    if (passwordToggleBtn) {
-        const targetId = passwordToggleBtn.dataset.passwordToggle;
-        const input = targetId ? document.getElementById(targetId) : null;
-        if (input && (input.type === 'password' || input.type === 'text')) {
-            const revealing = input.type === 'password';
-            input.type = revealing ? 'text' : 'password';
-            passwordToggleBtn.setAttribute('aria-pressed', revealing ? 'true' : 'false');
-            const label = revealing
-                ? (passwordToggleBtn.dataset.hideLabel || 'Hide password')
-                : (passwordToggleBtn.dataset.showLabel || 'Show password');
-            passwordToggleBtn.setAttribute('aria-label', label);
-            passwordToggleBtn.setAttribute('title', label);
-            passwordToggleBtn.dataset.visible = revealing ? 'true' : 'false';
-        }
-        return;
-    }
-    const copyBtn = e.target?.closest?.('[data-copy-value]');
-    if (copyBtn) {
-        wardenCopy(copyBtn);
-        return;
-    }
     const proxyTab = e.target?.closest?.('[data-proxy-tab]');
     if (proxyTab) {
         const container = proxyTab.closest('[data-proxy-tabs]');
@@ -73,8 +32,8 @@ document.addEventListener('click', function (e) {
             dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
             dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
         }
-        if (form) {
-            openConfirmDialog({
+        if (form && typeof window.wardenOpenConfirmDialog === 'function') {
+            window.wardenOpenConfirmDialog({
                 title: confirmSubmitBtn.dataset.confirmTitle,
                 message: confirmSubmitBtn.dataset.confirmMessage,
                 confirmLabel: confirmSubmitBtn.dataset.confirmAction,
@@ -86,7 +45,20 @@ document.addEventListener('click', function (e) {
     const toggleBtn = e.target?.closest?.('[data-sidebar-toggle]');
     if (toggleBtn) {
         document.getElementById('sidebar')?.toggle?.();
+        return;
     }
+    document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
+        if (!details.contains(e.target)) {
+            details.removeAttribute('open');
+        }
+    });
+});
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
+        details.removeAttribute('open');
+    });
 });
 
 function syncClientTypeFields(select) {
@@ -100,40 +72,43 @@ function syncClientTypeFields(select) {
     }
 }
 
+function initLazyAdminModules() {
+    if (typeof window.wardenEnsureScript !== 'function') return;
+    const initBasecoat = () => {
+        if (window.basecoat && typeof window.basecoat.initAll === 'function') {
+            window.basecoat.initAll();
+        }
+    };
+    if (document.querySelector('div.select:not([data-select-initialized])')) {
+        window.wardenEnsureScript('/js/select.min.js', initBasecoat);
+    }
+    if (document.querySelector('.dropdown-menu:not([data-dropdown-menu-initialized])')) {
+        window.wardenEnsureScript('/js/dropdown-menu.min.js', initBasecoat);
+    }
+    if (document.getElementById('activity-chart-data')
+            && (!window.basecoat || typeof window.basecoat.chart !== 'function')) {
+        window.wardenEnsureScript('/js/activity-metrics.min.js');
+    }
+    if (document.getElementById('branding-preview-root')) {
+        if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
+            window.wardenBrandingPreview.init();
+        } else {
+            window.wardenEnsureScript('/js/branding-preview.js', () => {
+                if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
+                    window.wardenBrandingPreview.init();
+                }
+            });
+        }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', function () {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
 });
 
 document.addEventListener('htmx:afterSwap', function () {
-    if (window.basecoat && typeof window.basecoat.initAll === 'function') {
-        window.basecoat.initAll();
-    }
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
-    if (document.getElementById('activity-chart-data')
-            && (!window.basecoat || typeof window.basecoat.chart !== 'function')
-            && !document.querySelector('script[src^="/js/activity-metrics.min.js"]')) {
-        const script = document.createElement('script');
-        script.src = '/js/activity-metrics.min.js';
-        script.defer = true;
-        document.head.appendChild(script);
-    }
-    if (document.getElementById('branding-preview-root')) {
-        if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
-            window.wardenBrandingPreview.init();
-        } else if (!document.querySelector('script[src^="/js/branding-preview.js"]')) {
-            const script = document.createElement('script');
-            script.src = '/js/branding-preview.js';
-            script.defer = true;
-            document.head.appendChild(script);
-        }
-    }
-    if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')
-            && !document.querySelector('script[src^="/js/passkeys.js"]')) {
-        const script = document.createElement('script');
-        script.src = '/js/passkeys.js';
-        script.defer = true;
-        document.head.appendChild(script);
-    }
+    initLazyAdminModules();
 });
 
 document.addEventListener('change', function (e) {
@@ -142,7 +117,7 @@ document.addEventListener('change', function (e) {
         syncClientTypeFields(clientTypeSelect);
         return;
     }
-    const select = e.target?.closest?.('[data-realm-selector], [data-auto-submit="true"]');
+    const select = e.target?.closest?.('[data-realm-selector]');
     if (!select) return;
     const form = select.closest('form');
     if (!form) return;
@@ -151,61 +126,4 @@ document.addEventListener('change', function (e) {
     } else {
         form.submit();
     }
-});
-
-function openConfirmDialog({ title, message, confirmLabel, onConfirm }) {
-    const dialog = document.getElementById('warden-confirm-dialog');
-    if (!dialog || typeof dialog.showModal !== 'function') {
-        onConfirm();
-        return;
-    }
-    const titleEl = document.getElementById('warden-confirm-dialog-title');
-    const descEl = document.getElementById('warden-confirm-dialog-description');
-    const confirmBtn = dialog.querySelector('[data-confirm-ok]');
-    const cancelBtn = dialog.querySelector('[data-confirm-cancel]');
-
-    const origTitle = titleEl ? titleEl.textContent : '';
-    const origConfirmLabel = confirmBtn ? confirmBtn.textContent : '';
-
-    if (titleEl && title) titleEl.textContent = title;
-    if (descEl) descEl.textContent = message || '';
-    if (confirmBtn && confirmLabel) confirmBtn.textContent = confirmLabel;
-
-    const cleanup = () => {
-        confirmBtn?.removeEventListener('click', handleConfirm);
-        cancelBtn?.removeEventListener('click', handleCancel);
-        dialog.removeEventListener('cancel', handleCancel);
-        dialog.removeEventListener('click', handleBackdropClick);
-        if (titleEl) titleEl.textContent = origTitle;
-        if (confirmBtn) confirmBtn.textContent = origConfirmLabel;
-    };
-    const handleConfirm = () => {
-        cleanup();
-        dialog.close();
-        onConfirm();
-    };
-    const handleCancel = () => {
-        cleanup();
-        if (dialog.open) dialog.close();
-    };
-    const handleBackdropClick = (event) => {
-        if (event.target === dialog) {
-            handleCancel();
-        }
-    };
-
-    confirmBtn?.addEventListener('click', handleConfirm);
-    cancelBtn?.addEventListener('click', handleCancel);
-    dialog.addEventListener('cancel', handleCancel);
-    dialog.addEventListener('click', handleBackdropClick);
-    dialog.showModal();
-}
-
-document.addEventListener('htmx:confirm', function (e) {
-    if (!e.detail || !e.detail.question) return;
-    e.preventDefault();
-    openConfirmDialog({
-        message: e.detail.question,
-        onConfirm: () => e.detail.issueRequest(true)
-    });
 });

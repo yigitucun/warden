@@ -79,8 +79,25 @@ public class AdminRealmController {
 	) {
 		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realmName, authentication, csrfToken);
 		model.addAttribute("layout", layout);
-		model.addAttribute("realms", layout.realms());
+		model.addAttribute("realms", this.realmService.findAll());
 		return "pages/admin/realms/list";
+	}
+
+	@GetMapping("/search")
+	public String searchSwitcherRealms(
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "limit", defaultValue = "20") int limit,
+			@RequestParam(name = "active", defaultValue = "") String activeRealmName,
+			Model model
+	) {
+		String trimmedQuery = query.trim();
+		int effectiveLimit = Math.clamp(limit <= 0 ? RealmService.DEFAULT_SEARCH_LIMIT : limit, 1, 50);
+		java.util.List<Realm> matched = this.realmService.search(trimmedQuery, effectiveLimit);
+		model.addAttribute("realms", matched);
+		model.addAttribute("activeRealmName", activeRealmName.trim());
+		model.addAttribute("searchQuery", trimmedQuery);
+		model.addAttribute("hasMoreRealms", matched.size() >= effectiveLimit);
+		return "pages/admin/realms/switcherOptions";
 	}
 
 	@GetMapping("/new")

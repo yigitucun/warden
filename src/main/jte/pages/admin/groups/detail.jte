@@ -1,8 +1,7 @@
-@import java.util.List
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.group.domain.Group
 @import com.yigitucun.warden.realm.domain.Realm
-@import com.yigitucun.warden.role.domain.Role
+@import com.yigitucun.warden.role.application.RolePage
 @import com.yigitucun.warden.user.application.UserPage
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -14,8 +13,8 @@
 @param String description = ""
 @param UserPage memberPage
 @param String memberSearchQuery = ""
-@param List<Role> assignedRoles = List.of()
-@param List<Role> availableRoles = List.of()
+@param RolePage rolePage
+@param String roleSearchQuery = ""
 @param String editErrorMessage = null
 @param String editStatusMessage = null
 @param String membersErrorMessage = null
@@ -124,8 +123,8 @@
                 layout = layout,
                 realm = realm,
                 group = group,
-                assignedRoles = assignedRoles,
-                availableRoles = availableRoles,
+                rolePage = rolePage,
+                roleSearchQuery = roleSearchQuery,
                 rolesErrorMessage = rolesErrorMessage,
                 rolesStatusMessage = rolesStatusMessage
             )
