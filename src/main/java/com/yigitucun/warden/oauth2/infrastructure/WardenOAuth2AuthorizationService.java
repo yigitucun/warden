@@ -83,47 +83,60 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 
 	private static final String SELECT_BASE = "SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND ";
 
-	private static final String INSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") VALUES ("
-			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+	private static final String FIND_BY_ANY_TOKEN_SQL = "SELECT " + COLUMNS + " FROM ("
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND state = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND authorization_code_value = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND access_token_value = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND oidc_id_token_value = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND refresh_token_value = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND user_code_value = ? LIMIT 1) "
+			+ "UNION ALL "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND device_code_value = ? LIMIT 1)"
+			+ ") AS matched_authorization LIMIT 1";
 
-	private static final String UPDATE_SQL = """
-			UPDATE oauth2_authorizations SET
-				registered_client_id = ?,
-				principal_name = ?,
-				authorization_grant_type = ?,
-				authorized_scopes = ?,
-				attributes = ?,
-				state = ?,
-				authorization_code_value = ?,
-				authorization_code_issued_at = ?,
-				authorization_code_expires_at = ?,
-				authorization_code_metadata = ?,
-				access_token_value = ?,
-				access_token_issued_at = ?,
-				access_token_expires_at = ?,
-				access_token_metadata = ?,
-				access_token_type = ?,
-				access_token_scopes = ?,
-				oidc_id_token_value = ?,
-				oidc_id_token_issued_at = ?,
-				oidc_id_token_expires_at = ?,
-				oidc_id_token_metadata = ?,
-				refresh_token_value = ?,
-				refresh_token_issued_at = ?,
-				refresh_token_expires_at = ?,
-				refresh_token_metadata = ?,
-				user_code_value = ?,
-				user_code_issued_at = ?,
-				user_code_expires_at = ?,
-				user_code_metadata = ?,
-				device_code_value = ?,
-				device_code_issued_at = ?,
-				device_code_expires_at = ?,
-				device_code_metadata = ?
-			WHERE realm_id = ? AND id = ?
+	private static final String UPSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") VALUES ("
+			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+			+ """
+			ON CONFLICT (id) DO UPDATE SET
+				registered_client_id = EXCLUDED.registered_client_id,
+				principal_name = EXCLUDED.principal_name,
+				authorization_grant_type = EXCLUDED.authorization_grant_type,
+				authorized_scopes = EXCLUDED.authorized_scopes,
+				attributes = EXCLUDED.attributes,
+				state = EXCLUDED.state,
+				authorization_code_value = EXCLUDED.authorization_code_value,
+				authorization_code_issued_at = EXCLUDED.authorization_code_issued_at,
+				authorization_code_expires_at = EXCLUDED.authorization_code_expires_at,
+				authorization_code_metadata = EXCLUDED.authorization_code_metadata,
+				access_token_value = EXCLUDED.access_token_value,
+				access_token_issued_at = EXCLUDED.access_token_issued_at,
+				access_token_expires_at = EXCLUDED.access_token_expires_at,
+				access_token_metadata = EXCLUDED.access_token_metadata,
+				access_token_type = EXCLUDED.access_token_type,
+				access_token_scopes = EXCLUDED.access_token_scopes,
+				oidc_id_token_value = EXCLUDED.oidc_id_token_value,
+				oidc_id_token_issued_at = EXCLUDED.oidc_id_token_issued_at,
+				oidc_id_token_expires_at = EXCLUDED.oidc_id_token_expires_at,
+				oidc_id_token_metadata = EXCLUDED.oidc_id_token_metadata,
+				refresh_token_value = EXCLUDED.refresh_token_value,
+				refresh_token_issued_at = EXCLUDED.refresh_token_issued_at,
+				refresh_token_expires_at = EXCLUDED.refresh_token_expires_at,
+				refresh_token_metadata = EXCLUDED.refresh_token_metadata,
+				user_code_value = EXCLUDED.user_code_value,
+				user_code_issued_at = EXCLUDED.user_code_issued_at,
+				user_code_expires_at = EXCLUDED.user_code_expires_at,
+				user_code_metadata = EXCLUDED.user_code_metadata,
+				device_code_value = EXCLUDED.device_code_value,
+				device_code_issued_at = EXCLUDED.device_code_issued_at,
+				device_code_expires_at = EXCLUDED.device_code_expires_at,
+				device_code_metadata = EXCLUDED.device_code_metadata
+			WHERE oauth2_authorizations.realm_id = EXCLUDED.realm_id
 			""";
-
-	private static final String EXISTS_SQL = "SELECT COUNT(1) FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
 
 	private static final String DELETE_SQL = "DELETE FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
 
@@ -148,13 +161,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	public void save(OAuth2Authorization authorization) {
 		Assert.notNull(authorization, "authorization cannot be null");
 		UUID realmId = RealmContext.current().id();
-		Integer count = jdbcTemplate.queryForObject(EXISTS_SQL, Integer.class, realmId, authorization.getId());
-		if (count != null && count > 0) {
-			update(realmId, authorization);
-		}
-		else {
-			insert(realmId, authorization);
-		}
+		upsert(realmId, authorization);
 	}
 
 	@Override
@@ -188,11 +195,15 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 		List<OAuth2Authorization> results;
 		if (tokenType == null) {
 			results = jdbcTemplate.query(
-					SELECT_BASE + "(state = ? OR authorization_code_value = ? OR access_token_value = ? "
-							+ "OR oidc_id_token_value = ? OR refresh_token_value = ? "
-							+ "OR user_code_value = ? OR device_code_value = ?)",
+					FIND_BY_ANY_TOKEN_SQL,
 					this.rowMapper,
-					realmId, token, token, token, token, token, token, token
+					realmId, token,
+					realmId, token,
+					realmId, token,
+					realmId, token,
+					realmId, token,
+					realmId, token,
+					realmId, token
 			);
 		}
 		else if (OAuth2ParameterNames.STATE.equals(tokenType.getValue())) {
@@ -222,7 +233,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 		return results.isEmpty() ? null : results.getFirst();
 	}
 
-	private void insert(UUID realmId, OAuth2Authorization authorization) {
+	private void upsert(UUID realmId, OAuth2Authorization authorization) {
 		TokenFields authCode = extractTokenFields(authorization.getToken(OAuth2AuthorizationCode.class));
 		TokenFields accessToken = extractTokenFields(authorization.getAccessToken());
 		TokenFields oidcIdToken = extractTokenFields(authorization.getToken(OidcIdToken.class));
@@ -241,8 +252,8 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
 				: null;
 
-		jdbcTemplate.update(
-				INSERT_SQL,
+		int affected = jdbcTemplate.update(
+				UPSERT_SQL,
 				authorization.getId(),
 				realmId,
 				UUID.fromString(authorization.getRegisteredClientId()),
@@ -259,45 +270,10 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				userCode.value(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
 				deviceCode.value(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata()
 		);
-	}
-
-	private void update(UUID realmId, OAuth2Authorization authorization) {
-		TokenFields authCode = extractTokenFields(authorization.getToken(OAuth2AuthorizationCode.class));
-		TokenFields accessToken = extractTokenFields(authorization.getAccessToken());
-		TokenFields oidcIdToken = extractTokenFields(authorization.getToken(OidcIdToken.class));
-		TokenFields refreshToken = extractTokenFields(authorization.getRefreshToken());
-		TokenFields userCode = extractTokenFields(authorization.getToken(OAuth2UserCode.class));
-		TokenFields deviceCode = extractTokenFields(authorization.getToken(OAuth2DeviceCode.class));
-
-		OAuth2Authorization.Token<OAuth2AccessToken> accessTokenWrapper = authorization.getAccessToken();
-		String accessTokenType = accessTokenWrapper != null ? accessTokenWrapper.getToken().getTokenType().getValue() : null;
-		String accessTokenScopes = accessTokenWrapper != null
-				&& !CollectionUtils.isEmpty(accessTokenWrapper.getToken().getScopes())
-				? StringUtils.collectionToDelimitedString(accessTokenWrapper.getToken().getScopes(), ",")
-				: null;
-
-		String authorizedScopes = !CollectionUtils.isEmpty(authorization.getAuthorizedScopes())
-				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
-				: null;
-
-		jdbcTemplate.update(
-				UPDATE_SQL,
-				UUID.fromString(authorization.getRegisteredClientId()),
-				authorization.getPrincipalName(),
-				authorization.getAuthorizationGrantType().getValue(),
-				authorizedScopes,
-				writeMap(authorization.getAttributes()),
-				authorization.getAttribute(OAuth2ParameterNames.STATE),
-				authCode.value(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
-				accessToken.value(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
-				accessTokenType, accessTokenScopes,
-				oidcIdToken.value(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
-				refreshToken.value(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
-				userCode.value(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
-				deviceCode.value(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata(),
-				realmId,
-				authorization.getId()
-		);
+		if (affected == 0) {
+			throw new DataRetrievalFailureException(
+					"Cross-realm authorization ID collision for id '" + authorization.getId() + "'");
+		}
 	}
 
 	private TokenFields extractTokenFields(OAuth2Authorization.@Nullable Token<? extends OAuth2Token> token) {

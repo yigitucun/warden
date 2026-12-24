@@ -11,11 +11,14 @@ public class DataRetentionProperties {
 	private Duration interval = Duration.ofHours(6);
 	private Duration initialDelay = Duration.ofMinutes(5);
 	private int batchSize = 1000;
+	private Duration maxRunDuration = Duration.ofSeconds(30);
 	private Duration auditLogMaxAge = Duration.ofDays(90);
 	private Duration webhookDeliveryMaxAge = Duration.ofDays(30);
+	private Duration webhookDeliveryStalePendingMaxAge = Duration.ofDays(30);
 	private Duration oauth2AuthorizationGracePeriod = Duration.ofDays(7);
 	private Duration actionTokenGracePeriod = Duration.ofDays(7);
 	private Duration userSessionMaxAge = Duration.ofDays(30);
+	private boolean springSessionEnabled = true;
 
 	public boolean isEnabled() {
 		return this.enabled;
@@ -53,6 +56,16 @@ public class DataRetentionProperties {
 		this.batchSize = Math.max(1, batchSize);
 	}
 
+	public Duration getMaxRunDuration() {
+		return this.maxRunDuration;
+	}
+
+	public void setMaxRunDuration(Duration maxRunDuration) {
+		this.maxRunDuration = maxRunDuration != null && !maxRunDuration.isNegative() && !maxRunDuration.isZero()
+				? maxRunDuration
+				: Duration.ofSeconds(30);
+	}
+
 	public Duration getAuditLogMaxAge() {
 		return this.auditLogMaxAge;
 	}
@@ -67,6 +80,14 @@ public class DataRetentionProperties {
 
 	public void setWebhookDeliveryMaxAge(Duration webhookDeliveryMaxAge) {
 		this.webhookDeliveryMaxAge = webhookDeliveryMaxAge;
+	}
+
+	public Duration getWebhookDeliveryStalePendingMaxAge() {
+		return this.webhookDeliveryStalePendingMaxAge;
+	}
+
+	public void setWebhookDeliveryStalePendingMaxAge(Duration webhookDeliveryStalePendingMaxAge) {
+		this.webhookDeliveryStalePendingMaxAge = webhookDeliveryStalePendingMaxAge;
 	}
 
 	public Duration getOauth2AuthorizationGracePeriod() {
@@ -91,6 +112,14 @@ public class DataRetentionProperties {
 
 	public void setUserSessionMaxAge(Duration userSessionMaxAge) {
 		this.userSessionMaxAge = userSessionMaxAge;
+	}
+
+	public boolean isSpringSessionEnabled() {
+		return this.springSessionEnabled;
+	}
+
+	public void setSpringSessionEnabled(boolean springSessionEnabled) {
+		this.springSessionEnabled = springSessionEnabled;
 	}
 
 }

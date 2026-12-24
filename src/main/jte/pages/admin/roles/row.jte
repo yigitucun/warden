@@ -7,6 +7,9 @@
 @param AdminLayoutModel layout
 @param Realm realm
 @param Role role
+@param String searchQuery = ""
+@param int page = 0
+@param int pageSize = 25
 
 !{boolean isProtected = realm.isMaster() && Role.ADMIN_ROLE_NAME.equals(role.name());}
 !{String roleId = role.id().toString();}
@@ -24,10 +27,11 @@
             @endif
         </div>
     </td>
-    <td class="text-left text-sm text-muted-foreground">
+    <td class="text-left text-sm text-muted-foreground max-w-[20rem] truncate"
+        title="${role.description() != null ? role.description() : ""}">
         ${role.description() != null ? role.description() : "—"}
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(role.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">
@@ -59,6 +63,9 @@
                               hx-confirm="${localizer.text("admin.roles.delete.confirm", role.name())}"
                               class="w-full">
                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <input type="hidden" name="q" value="${searchQuery}">
+                            <input type="hidden" name="page" value="${page}">
+                            <input type="hidden" name="size" value="${pageSize}">
                             <button type="submit" role="menuitem" class="w-full text-left text-destructive">
                                 <span>${localizer.localize("common.delete")}</span>
                             </button>

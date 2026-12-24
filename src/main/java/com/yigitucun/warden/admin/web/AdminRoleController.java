@@ -1,6 +1,5 @@
 package com.yigitucun.warden.admin.web;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -10,6 +9,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
+import com.yigitucun.warden.role.application.RolePage;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
 import com.yigitucun.warden.role.domain.Role;
@@ -61,16 +61,21 @@ public class AdminRoleController {
 	@GetMapping
 	public String list(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("roles", realm.name(), authentication, csrfToken);
-		List<Role> roles = this.roleService.findAllByRealm(realm.id());
+		String trimmedQuery = query.trim();
+		RolePage rolePage = this.roleService.findPageByRealm(realm.id(), trimmedQuery, page, size);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("roles", roles);
+		model.addAttribute("rolePage", rolePage);
+		model.addAttribute("searchQuery", trimmedQuery);
 		if (!model.containsAttribute("statusMessage")) {
 			model.addAttribute("statusMessage", null);
 		}
@@ -143,6 +148,9 @@ public class AdminRoleController {
 	public String delete(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID roleId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -151,13 +159,16 @@ public class AdminRoleController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
+		return performDelete(realmName, roleId, query, page, size, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	@PostMapping("/{id}/delete")
 	public String deleteViaPost(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID roleId,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -166,12 +177,15 @@ public class AdminRoleController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
-		return performDelete(realmName, roleId, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
+		return performDelete(realmName, roleId, query, page, size, hxRequest, authentication, csrfToken, request, response, redirectAttributes, model);
 	}
 
 	private String performDelete(
 			String realmName,
 			UUID roleId,
+			String query,
+			int page,
+			int size,
 			String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -183,6 +197,7 @@ public class AdminRoleController {
 		Realm realm = getRealmOrNotFound(realmName);
 		Role existing = this.roleService.findById(realm.id(), roleId)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Role not found: " + roleId));
+		String trimmedQuery = query.trim();
 
 		try {
 			this.roleService.delete(realm.id(), existing.id());
@@ -193,7 +208,8 @@ public class AdminRoleController {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("roles", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
-				model.addAttribute("roles", this.roleService.findAllByRealm(realm.id()));
+				model.addAttribute("rolePage", this.roleService.findPageByRealm(realm.id(), trimmedQuery, page, size));
+				model.addAttribute("searchQuery", trimmedQuery);
 				model.addAttribute("statusMessage", statusMessage);
 				model.addAttribute("errorMessage", null);
 				return "pages/admin/roles/rolesSection";
@@ -211,7 +227,8 @@ public class AdminRoleController {
 				AdminLayoutModel layout = this.layoutSupport.createLayout("roles", realm.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
-				model.addAttribute("roles", this.roleService.findAllByRealm(realm.id()));
+				model.addAttribute("rolePage", this.roleService.findPageByRealm(realm.id(), trimmedQuery, page, size));
+				model.addAttribute("searchQuery", trimmedQuery);
 				model.addAttribute("statusMessage", null);
 				model.addAttribute("errorMessage", errorMessage);
 				return "pages/admin/roles/rolesSection";

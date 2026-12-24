@@ -103,7 +103,13 @@ public class LoginBruteForceListener {
 		if (authentication == null || !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
 			return;
 		}
-		if (this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
+		boolean mfaEnabled = userDetails.getMfaEnabled() != null
+				? userDetails.getMfaEnabled()
+				: this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId());
+		if (mfaEnabled) {
+			return;
+		}
+		if (userDetails.getMfaEnabled() != null && !userDetails.hasFailedLoginState()) {
 			return;
 		}
 		this.userService.resetFailedLoginAttempts(userDetails.getRealmId(), userDetails.getUserId());

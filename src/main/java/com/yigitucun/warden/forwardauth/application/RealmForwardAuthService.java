@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -23,10 +25,11 @@ import com.yigitucun.warden.realm.application.RealmService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class RealmForwardAuthService {
 
 	private static final long CACHE_MAX_SIZE = 500;
@@ -45,6 +48,9 @@ public class RealmForwardAuthService {
 	private final RealmService realmService;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
+	private final AtomicLong cacheVersion = new AtomicLong();
 	private final Cache<UUID, RealmForwardAuth> cacheByRealmId = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -54,17 +60,26 @@ public class RealmForwardAuthService {
 	public RealmForwardAuthService(
 			RealmForwardAuthRepository repository,
 			RealmService realmService,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+	}
+
+	public RealmForwardAuthService(
+			RealmForwardAuthRepository repository,
+			RealmService realmService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService);
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public RealmForwardAuthService(RealmForwardAuthRepository repository, RealmService realmService) {
-		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop());
+		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	public RealmForwardAuthService(RealmForwardAuthRepository repository, RealmService realmService, Clock clock) {
-		this(repository, realmService, clock, CacheInvalidationService.noop());
+		this(repository, realmService, clock, CacheInvalidationService.noop(), null);
 	}
 
 	public RealmForwardAuthService(
@@ -73,24 +88,43 @@ public class RealmForwardAuthService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
+		this(repository, realmService, clock, cacheInvalidationService, null);
+	}
+
+	public RealmForwardAuthService(
+			RealmForwardAuthRepository repository,
+			RealmService realmService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	public RealmForwardAuth getOrDefaults(UUID realmId) {
 		requireRealmId(realmId);
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return this.repository.findByRealmId(realmId)
+					.orElseGet(() -> RealmForwardAuth.defaults(realmId));
+		}
 		RealmForwardAuth cached = this.cacheByRealmId.getIfPresent(realmId);
 		if (cached != null) {
 			return cached;
 		}
-		RealmForwardAuth resolved = this.repository.findByRealmId(realmId)
-				.orElseGet(() -> RealmForwardAuth.defaults(realmId));
-		this.cacheByRealmId.put(realmId, resolved);
+		long version = this.cacheVersion.get();
+		RealmForwardAuth resolved = executeRead(() -> this.repository.findByRealmId(realmId)
+				.orElseGet(() -> RealmForwardAuth.defaults(realmId)));
+		if (this.cacheVersion.get() == version) {
+			this.cacheByRealmId.put(realmId, resolved);
+		}
 		return resolved;
 	}
 
@@ -99,20 +133,20 @@ public class RealmForwardAuthService {
 		return config.updatedAt() != null ? Optional.of(config) : Optional.empty();
 	}
 
-	@Transactional
 	public RealmForwardAuth save(UUID realmId, boolean enabled, List<String> rawAllowedHosts) {
 		requireRealmId(realmId);
-		this.realmService.getById(realmId);
-
 		List<String> normalizedHosts = normalizeAndValidateAllowedHosts(rawAllowedHosts);
 		if (enabled && normalizedHosts.isEmpty()) {
 			throw new IllegalArgumentException("At least one allowed host is required when Forward Auth is enabled");
 		}
 
-		RealmForwardAuth toSave = new RealmForwardAuth(realmId, enabled, normalizedHosts, now());
-		RealmForwardAuth saved = this.repository.save(toSave);
-		evict(realmId);
-		return saved;
+		return executeWrite(() -> {
+			this.realmService.getById(realmId);
+			RealmForwardAuth toSave = new RealmForwardAuth(realmId, enabled, normalizedHosts, now());
+			RealmForwardAuth saved = this.repository.save(toSave);
+			evict(realmId);
+			return saved;
+		});
 	}
 
 	public static List<String> parseAllowedHostsText(@Nullable String rawText) {
@@ -259,12 +293,16 @@ public class RealmForwardAuthService {
 	}
 
 	public void clearCache() {
+		this.cacheVersion.incrementAndGet();
 		this.cacheByRealmId.invalidateAll();
 	}
 
 	private void evict(UUID realmId) {
-		this.cacheByRealmId.invalidate(realmId);
 		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+		CacheInvalidationService.runAfterCommit(() -> {
+			this.cacheVersion.incrementAndGet();
+			this.cacheByRealmId.invalidate(realmId);
+		});
 	}
 
 	private void handleRemoteInvalidation(String key) {
@@ -273,10 +311,36 @@ public class RealmForwardAuthService {
 			return;
 		}
 		try {
-			this.cacheByRealmId.invalidate(UUID.fromString(key));
+			UUID realmId = UUID.fromString(key);
+			this.cacheVersion.incrementAndGet();
+			this.cacheByRealmId.invalidate(realmId);
 		}
 		catch (IllegalArgumentException ignored) {
 		}
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private Instant now() {

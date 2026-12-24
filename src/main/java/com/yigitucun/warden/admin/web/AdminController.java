@@ -74,10 +74,10 @@ public class AdminController {
 		Realm activeRealm = layout.activeRealm();
 		ActivityRange range = ActivityRange.parse(rangeParam);
 
-		long totalUsersCount = this.userService.findPageByRealm(activeRealm.id(), null, 0, 1).totalItems();
-		long totalClientsCount = this.oauth2ClientService.findAllByRealm(activeRealm.id()).size();
-		long activeSessionsCount = this.userSessionService.findActivePageByRealm(activeRealm.id(), null, 0, 1).totalItems();
-		long identityProvidersCount = this.identityProviderService.findAllByRealm(activeRealm.id()).size();
+		long totalUsersCount = this.userService.countByRealm(activeRealm.id());
+		long totalClientsCount = this.oauth2ClientService.countByRealm(activeRealm.id());
+		long activeSessionsCount = this.userSessionService.countActiveByRealm(activeRealm.id());
+		long identityProvidersCount = this.identityProviderService.countByRealm(activeRealm.id());
 
 		RealmActivityReport activity = this.auditLogService.getRealmActivity(activeRealm.id(), range);
 		String activityChartJson = buildActivityChartJson(activity);

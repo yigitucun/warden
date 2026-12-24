@@ -12,13 +12,6 @@
 @param String sessionsStatusMessage = null
 
 <div id="account-sessions-section" class="space-y-4">
-    @if(sessionsStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${sessionsStatusMessage}</section>
-        </div>
-    @endif
 
     @if(activeSessions.size() > 1)
         <div class="flex justify-end">
@@ -45,7 +38,7 @@
             description = localizer.text("account.sessions.empty.description")
         )
     @else
-        <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+        <div class="rounded-xl border bg-card overflow-hidden">
             <div class="table-container" tabindex="0">
                 <table class="table">
                     <thead>

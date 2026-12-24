@@ -11,6 +11,7 @@
     localizer = localizer,
     layout = layout,
     pageTitle = localizer.text("admin.realms.title"),
+    includeDropdownMenu = true,
     content = @`
         <div class="space-y-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -37,7 +38,7 @@
                     `
                 )
             @else
-                <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+                <div class="rounded-xl border bg-card overflow-hidden">
                     <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
@@ -45,7 +46,7 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.realms.table.realm")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.realms.table.slug")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.realms.table.status")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.realms.table.createdAt")}</th>
+                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.realms.table.createdAt")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.realms.table.actions")}</th>
                                 </tr>
                             </thead>

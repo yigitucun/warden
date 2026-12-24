@@ -15,13 +15,6 @@
         <p class="text-sm text-muted-foreground">${localizer.localize("account.connectedApps.description")}</p>
     </div>
 
-    @if(connectedAppsStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${connectedAppsStatusMessage}</section>
-        </div>
-    @endif
 
     @if(connectedApps.isEmpty())
         <div class="rounded-lg border border-dashed p-8 text-center space-y-1">

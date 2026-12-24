@@ -6,11 +6,12 @@ public record DataRetentionResult(
 		int oauth2AuthorizationsDeleted,
 		int actionTokensDeleted,
 		int userSessionsDeleted,
+		int springSessionsDeleted,
 		boolean lockAcquired
 ) {
 
 	public static DataRetentionResult skipped() {
-		return new DataRetentionResult(0, 0, 0, 0, 0, false);
+		return new DataRetentionResult(0, 0, 0, 0, 0, 0, false);
 	}
 
 	public int totalDeleted() {
@@ -18,7 +19,8 @@ public record DataRetentionResult(
 				+ this.webhookDeliveriesDeleted
 				+ this.oauth2AuthorizationsDeleted
 				+ this.actionTokensDeleted
-				+ this.userSessionsDeleted;
+				+ this.userSessionsDeleted
+				+ this.springSessionsDeleted;
 	}
 
 }

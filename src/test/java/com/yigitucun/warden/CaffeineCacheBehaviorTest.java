@@ -10,6 +10,9 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
+import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.RealmSmtpSettings;
+import com.yigitucun.warden.email.infrastructure.RealmSmtpSettingsRepository;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
@@ -24,6 +27,8 @@ import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -187,6 +192,121 @@ class CaffeineCacheBehaviorTest {
 		assertThat(service.findEnabledByRealm(realmId)).isEmpty();
 		verify(repository, times(2)).findByRealmIdAndAlias(realmId, "google");
 		verify(repository, times(2)).findEnabledByRealmId(realmId);
+	}
+
+	@Test
+	void realmSmtpServiceCachesReadsAndInvalidatesOnSave() {
+		RealmSmtpSettingsRepository repository = mock(RealmSmtpSettingsRepository.class);
+		RealmService realmService = mock(RealmService.class);
+		Environment env = mock(Environment.class);
+		KeyEncryptionService encryptionService = new KeyEncryptionService(
+				Base64.getEncoder().encodeToString(new byte[32]), env);
+		RealmSmtpService service = new RealmSmtpService(repository, realmService, encryptionService);
+
+		UUID realmId = UUID.randomUUID();
+		Instant now = Instant.now();
+		Realm realm = new Realm(realmId, "acme", "Acme", true, now, now);
+		when(realmService.getById(realmId)).thenReturn(realm);
+		when(repository.findByRealmId(realmId)).thenReturn(Optional.empty());
+
+		// First lookup hits DB; second hits Caffeine cache
+		assertThat(service.getOrDefaults(realmId).enabled()).isFalse();
+		assertThat(service.getOrDefaults(realmId).enabled()).isFalse();
+		assertThat(service.findByRealmId(realmId)).isEmpty();
+		verify(repository, times(1)).findByRealmId(realmId);
+
+		// Save invalidates cache
+		when(repository.save(any(RealmSmtpSettings.class))).thenAnswer(inv -> inv.getArgument(0));
+		RealmSmtpSettings saved = service.saveSettings(
+				realmId, true, "smtp.acme.test", 587, "user", "secret",
+				"noreply@acme.test", "Acme", true, false);
+		when(repository.findByRealmId(realmId)).thenReturn(Optional.of(saved));
+
+		assertThat(service.getOrDefaults(realmId).enabled()).isTrue();
+		assertThat(service.getOrDefaults(realmId).host()).isEqualTo("smtp.acme.test");
+		verify(repository, times(2)).findByRealmId(realmId);
+	}
+
+	@Test
+	void localEvictionDefersUntilAfterCommitAndDoesNotEvictOnRollback() {
+		RealmRepository repository = mock(RealmRepository.class);
+		RealmService service = new RealmService(repository);
+
+		UUID realmId = UUID.randomUUID();
+		Instant now = Instant.now();
+		Realm initial = new Realm(realmId, "acme", "Initial", true, now, now);
+		Realm updated = initial.withDisplayName("Updated", now.plusSeconds(10));
+
+		when(repository.findByName("acme")).thenReturn(Optional.of(initial));
+		when(repository.findById(realmId)).thenReturn(Optional.of(initial));
+		when(repository.save(any(Realm.class))).thenReturn(updated);
+
+		// Warm cache
+		assertThat(service.findByName("acme")).contains(initial);
+		verify(repository, times(1)).findByName("acme");
+
+		// Simulate an active transaction that rolls back -> afterCommit never runs, cache stays warm
+		TransactionSynchronizationManager.initSynchronization();
+		TransactionSynchronizationManager.setActualTransactionActive(true);
+		try {
+			service.update(realmId, "Updated");
+			// Still before commit: cache must NOT have been evicted yet
+			TransactionSynchronizationManager.setActualTransactionActive(false);
+			assertThat(service.findByName("acme")).contains(initial);
+			verify(repository, times(1)).findByName("acme");
+		}
+		finally {
+			TransactionSynchronizationManager.clearSynchronization();
+			TransactionSynchronizationManager.setActualTransactionActive(false);
+		}
+
+		// Simulate an active transaction that commits -> afterCommit evicts local cache
+		when(repository.findByName("acme")).thenReturn(Optional.of(updated));
+		TransactionSynchronizationManager.initSynchronization();
+		TransactionSynchronizationManager.setActualTransactionActive(true);
+		try {
+			service.update(realmId, "Updated");
+			List<TransactionSynchronization> syncs = List.copyOf(TransactionSynchronizationManager.getSynchronizations());
+			TransactionSynchronizationManager.clearSynchronization();
+			TransactionSynchronizationManager.setActualTransactionActive(false);
+
+			// Trigger afterCommit callbacks
+			syncs.forEach(TransactionSynchronization::afterCommit);
+
+			assertThat(service.findByName("acme")).contains(updated);
+			verify(repository, times(2)).findByName("acme");
+		}
+		finally {
+			if (TransactionSynchronizationManager.isSynchronizationActive()) {
+				TransactionSynchronizationManager.clearSynchronization();
+			}
+			TransactionSynchronizationManager.setActualTransactionActive(false);
+		}
+	}
+
+	@Test
+	void staleReadRacingWithInvalidationDoesNotPoisonCache() {
+		RealmRepository repository = mock(RealmRepository.class);
+		RealmService service = new RealmService(repository);
+
+		UUID realmId = UUID.randomUUID();
+		Instant now = Instant.now();
+		Realm stale = new Realm(realmId, "acme", "Stale", true, now, now);
+		Realm fresh = stale.withDisplayName("Fresh", now.plusSeconds(10));
+
+		// First DB read simulates a concurrent invalidation happening before the load returns
+		when(repository.findByName("acme")).thenAnswer(inv -> {
+			service.clearCache();
+			return Optional.of(stale);
+		}).thenReturn(Optional.of(fresh));
+
+		// First caller gets its loaded value, but cache must NOT be poisoned with stale
+		assertThat(service.findByName("acme")).contains(stale);
+
+		// Next caller must miss cache and read fresh from DB
+		assertThat(service.findByName("acme")).contains(fresh);
+		assertThat(service.findByName("acme")).contains(fresh);
+		verify(repository, times(2)).findByName("acme");
 	}
 
 }

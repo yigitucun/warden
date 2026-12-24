@@ -39,6 +39,7 @@
     csrfToken = csrfToken,
     canAccessAdminConsole = canAccessAdminConsole,
     adminConsoleUrl = adminConsoleUrl,
+    includePasskeys = true,
     content = @`
         <div class="w-full space-y-6">
             <div class="space-y-1">

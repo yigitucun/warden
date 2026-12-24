@@ -339,7 +339,7 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("accessTokenTtlSeconds", "1800")
 						.param("refreshTokenTtlSeconds", "604800"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Client settings updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Client settings updated.")));
 
 		OAuth2Client updated = clientService.getById(acmeRealm.id(), acmeConfidentialClient.id());
 		assertThat(updated.clientName()).isEqualTo("Acme Web Updated");
@@ -372,7 +372,7 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("enabled", "false")
 						.param("view", "detail"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Client disabled.")));
+				.andExpect(header().string("HX-Trigger", containsString("Client disabled.")));
 		assertThat(clientService.getById(acmeRealm.id(), acmeConfidentialClient.id()).enabled()).isFalse();
 
 		mockMvc.perform(delete("/admin/realms/acme/clients/" + acmeConfidentialClient.id())

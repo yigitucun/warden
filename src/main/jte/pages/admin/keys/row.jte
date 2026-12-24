@@ -38,10 +38,10 @@
             <span class="badge" data-variant="secondary">${localizer.localize("admin.keys.status.passive")}</span>
         @endif
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(key.createdAt())}
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(key.endedAt())}
     </td>
     <td class="text-right whitespace-nowrap">

@@ -20,8 +20,12 @@ import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 @Service
@@ -37,6 +41,32 @@ public class PasswordRecoveryService {
 	private final EmailSender emailSender;
 	private final TransactionalEmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
+	private final TransactionOperations writeTx;
+
+	@Autowired
+	public PasswordRecoveryService(
+			UserService userService,
+			CredentialService credentialService,
+			ActionTokenService actionTokenService,
+			UserSessionService userSessionService,
+			RealmSmtpService realmSmtpService,
+			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			PlatformTransactionManager transactionManager
+	) {
+		this.userService = userService;
+		this.credentialService = credentialService;
+		this.actionTokenService = actionTokenService;
+		this.userSessionService = userSessionService;
+		this.realmSmtpService = realmSmtpService;
+		this.emailSender = emailSender;
+		this.emailTemplateService = emailTemplateService;
+		this.auditLogService = auditLogService;
+		this.writeTx = transactionManager != null
+				? new TransactionTemplate(transactionManager)
+				: TransactionOperations.withoutTransaction();
+	}
 
 	public PasswordRecoveryService(
 			UserService userService,
@@ -48,17 +78,19 @@ public class PasswordRecoveryService {
 			TransactionalEmailTemplateService emailTemplateService,
 			AuditLogService auditLogService
 	) {
-		this.userService = userService;
-		this.credentialService = credentialService;
-		this.actionTokenService = actionTokenService;
-		this.userSessionService = userSessionService;
-		this.realmSmtpService = realmSmtpService;
-		this.emailSender = emailSender;
-		this.emailTemplateService = emailTemplateService;
-		this.auditLogService = auditLogService;
+		this(
+				userService,
+				credentialService,
+				actionTokenService,
+				userSessionService,
+				realmSmtpService,
+				emailSender,
+				emailTemplateService,
+				auditLogService,
+				null
+		);
 	}
 
-	@Transactional
 	public void requestPasswordReset(
 			Realm realm,
 			String email,
@@ -72,57 +104,64 @@ public class PasswordRecoveryService {
 		if (email == null || email.isBlank()) {
 			return;
 		}
-		Optional<User> userOpt = this.userService.findByEmail(realm.id(), email);
-		if (userOpt.isEmpty() || !userOpt.get().enabled()) {
-			return;
-		}
 		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			return;
 		}
 
-		User user = userOpt.get();
-		IssuedActionToken issued = this.actionTokenService.issueToken(
-				realm.id(),
-				user.id(),
-				ActionTokenType.PASSWORD_RESET
-		);
+		PendingResetEmail pending = this.writeTx.execute(status -> {
+			Optional<User> userOpt = this.userService.findByEmail(realm.id(), email);
+			if (userOpt.isEmpty() || !userOpt.get().enabled()) {
+				return null;
+			}
+			User user = userOpt.get();
+			IssuedActionToken issued = this.actionTokenService.issueToken(
+					realm.id(),
+					user.id(),
+					ActionTokenType.PASSWORD_RESET
+			);
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.PASSWORD_RESET_REQUESTED,
+					"USER",
+					user.id().toString(),
+					ipAddress,
+					userAgent,
+					null
+			);
+			return new PendingResetEmail(user, issued.rawToken());
+		});
 
+		if (pending == null) {
+			return;
+		}
+
+		// DB transaction is committed and connection released back to HikariCP before blocking SMTP I/O.
 		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
 		String resetUrl = UriComponentsBuilder.fromUriString(baseUrl)
 				.path("/realms/{realm}/reset-password")
-				.queryParam("token", issued.rawToken())
+				.queryParam("token", pending.rawToken())
 				.buildAndExpand(realm.name())
 				.toUriString();
 
 		RenderedEmail rendered = this.emailTemplateService.renderPasswordReset(
 				realmDisplay,
-				user.username(),
+				pending.user().username(),
 				resetUrl
 		);
 		try {
 			this.emailSender.send(
 					realm.id(),
-					user.email(),
+					pending.user().email(),
 					rendered.subject(),
 					rendered.plainTextBody(),
 					rendered.htmlBody()
 			);
 		}
 		catch (EmailDeliveryException ex) {
-			log.warn("Failed to deliver password reset email for user {} in realm {}", user.id(), realm.id());
+			log.warn("Failed to deliver password reset email for user {} in realm {}", pending.user().id(), realm.id());
 		}
-
-		this.auditLogService.record(
-				realm.id(),
-				user.id(),
-				user.username(),
-				AuditAction.PASSWORD_RESET_REQUESTED,
-				"USER",
-				user.id().toString(),
-				ipAddress,
-				userAgent,
-				null
-		);
 	}
 
 	@Transactional(readOnly = true)
@@ -133,7 +172,6 @@ public class PasswordRecoveryService {
 		this.actionTokenService.verifyToken(realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
 	}
 
-	@Transactional
 	public void completePasswordReset(
 			Realm realm,
 			String rawToken,
@@ -145,28 +183,34 @@ public class PasswordRecoveryService {
 			throw new IllegalStateException("Password reset is not enabled for this realm");
 		}
 		this.actionTokenService.verifyToken(realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
-		this.credentialService.validatePassword(realm.id(), newPassword);
+		// Hash password outside the DB transaction so Argon2 never holds a HikariCP connection.
+		String encodedPassword = this.credentialService.encodeValidatedPassword(realm.id(), newPassword);
 
-		UserActionToken consumed = this.actionTokenService.consumeToken(
-				realm.id(),
-				ActionTokenType.PASSWORD_RESET,
-				rawToken
-		);
-		this.credentialService.setPassword(realm.id(), consumed.userId(), newPassword);
-		User user = this.userService.unlock(realm.id(), consumed.userId());
-		this.userSessionService.revokeAllUserSessions(realm.id(), user.id());
+		this.writeTx.executeWithoutResult(status -> {
+			UserActionToken consumed = this.actionTokenService.consumeToken(
+					realm.id(),
+					ActionTokenType.PASSWORD_RESET,
+					rawToken
+			);
+			this.credentialService.setEncodedPassword(realm.id(), consumed.userId(), encodedPassword);
+			User user = this.userService.unlock(realm.id(), consumed.userId());
+			this.userSessionService.revokeAllUserSessions(realm.id(), user.id());
 
-		this.auditLogService.record(
-				realm.id(),
-				user.id(),
-				user.username(),
-				AuditAction.PASSWORD_RESET_COMPLETED,
-				"USER",
-				user.id().toString(),
-				ipAddress,
-				userAgent,
-				null
-		);
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.PASSWORD_RESET_COMPLETED,
+					"USER",
+					user.id().toString(),
+					ipAddress,
+					userAgent,
+					null
+			);
+		});
+	}
+
+	private record PendingResetEmail(User user, String rawToken) {
 	}
 
 }

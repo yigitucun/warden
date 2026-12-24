@@ -150,7 +150,9 @@ public class LoginCompletionService {
 		else {
 			activeSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 		}
-		this.userService.resetFailedLoginAttempts(realm.id(), user.id());
+		if (user.failedLoginAttempts() > 0 || user.lockedUntil() != null) {
+			this.userService.resetFailedLoginAttempts(realm.id(), user.id());
+		}
 
 		List<String> roles = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 		WardenUserDetails userDetails = new WardenUserDetails(
@@ -212,13 +214,18 @@ public class LoginCompletionService {
 			return new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, targetUrl, authentication, false);
 		}
 
-		Realm realm = this.realmService.findById(userDetails.getRealmId())
-				.orElseGet(() -> RealmContext.currentOptional().orElse(null));
+		Realm realm = RealmContext.currentOptional()
+				.filter(current -> current.id().equals(userDetails.getRealmId()))
+				.orElseGet(() -> this.realmService.findById(userDetails.getRealmId())
+						.orElseGet(() -> RealmContext.currentOptional().orElse(null)));
 		String realmName = realm != null
 				? realm.name()
 				: RealmContext.currentOptional().map(Realm::name).orElse(Realm.MASTER_NAME);
 
-		if (this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())) {
+		boolean mfaEnabled = userDetails.getMfaEnabled() != null
+				? userDetails.getMfaEnabled()
+				: this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId());
+		if (mfaEnabled) {
 			clearSecurityContext(request, response);
 			HttpSession session = request.getSession(true);
 			session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);

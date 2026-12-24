@@ -17,13 +17,6 @@
       class="space-y-4">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
-    @if(selfServiceStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${selfServiceStatusMessage}</section>
-        </div>
-    @endif
 
     <div class="space-y-3">
         <label class="flex items-start gap-2.5 text-sm text-foreground">

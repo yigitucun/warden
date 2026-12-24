@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.webhook.domain.RealmWebhook;
@@ -18,11 +19,13 @@ import com.yigitucun.warden.webhook.infrastructure.RealmWebhookRepository;
 import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class WebhookService {
 
 	private static final int MAX_NAME_LENGTH = 128;
@@ -33,7 +36,10 @@ public class WebhookService {
 	private final KeyEncryptionService keyEncryptionService;
 	private final WebhookUrlValidator urlValidator;
 	private final WebhookDeliveryService deliveryService;
+	private final RealmWebhookCache realmWebhookCache;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public WebhookService(
@@ -41,9 +47,39 @@ public class WebhookService {
 			WebhookDeliveryRepository deliveryRepository,
 			KeyEncryptionService keyEncryptionService,
 			WebhookUrlValidator urlValidator,
+			WebhookDeliveryService deliveryService,
+			RealmWebhookCache realmWebhookCache,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				webhookRepository,
+				deliveryRepository,
+				keyEncryptionService,
+				urlValidator,
+				deliveryService,
+				realmWebhookCache,
+				Clock.systemUTC(),
+				transactionManager
+		);
+	}
+
+	public WebhookService(
+			RealmWebhookRepository webhookRepository,
+			WebhookDeliveryRepository deliveryRepository,
+			KeyEncryptionService keyEncryptionService,
+			WebhookUrlValidator urlValidator,
 			WebhookDeliveryService deliveryService
 	) {
-		this(webhookRepository, deliveryRepository, keyEncryptionService, urlValidator, deliveryService, Clock.systemUTC());
+		this(
+				webhookRepository,
+				deliveryRepository,
+				keyEncryptionService,
+				urlValidator,
+				deliveryService,
+				null,
+				Clock.systemUTC(),
+				null
+		);
 	}
 
 	WebhookService(
@@ -54,17 +90,42 @@ public class WebhookService {
 			WebhookDeliveryService deliveryService,
 			Clock clock
 	) {
+		this(
+				webhookRepository,
+				deliveryRepository,
+				keyEncryptionService,
+				urlValidator,
+				deliveryService,
+				null,
+				clock,
+				null
+		);
+	}
+
+	WebhookService(
+			RealmWebhookRepository webhookRepository,
+			WebhookDeliveryRepository deliveryRepository,
+			KeyEncryptionService keyEncryptionService,
+			WebhookUrlValidator urlValidator,
+			WebhookDeliveryService deliveryService,
+			RealmWebhookCache realmWebhookCache,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.webhookRepository = webhookRepository;
 		this.deliveryRepository = deliveryRepository;
 		this.keyEncryptionService = keyEncryptionService;
 		this.urlValidator = urlValidator;
 		this.deliveryService = deliveryService;
+		this.realmWebhookCache = realmWebhookCache;
 		this.clock = clock;
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 	}
 
 	public List<RealmWebhook> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
-		return this.webhookRepository.findAllByRealmId(realmId);
+		return executeRead(() -> this.webhookRepository.findAllByRealmId(realmId));
 	}
 
 	public Optional<RealmWebhook> findByRealmAndId(UUID realmId, UUID webhookId) {
@@ -72,104 +133,117 @@ public class WebhookService {
 		if (webhookId == null) {
 			return Optional.empty();
 		}
-		return this.webhookRepository.findByRealmIdAndId(realmId, webhookId);
+		return executeRead(() -> this.webhookRepository.findByRealmIdAndId(realmId, webhookId));
 	}
 
 	public List<WebhookDelivery> findRecentDeliveries(UUID realmId) {
 		requireRealmId(realmId);
-		return this.deliveryRepository.findRecentByRealmId(realmId, DEFAULT_RECENT_DELIVERIES_LIMIT);
+		return executeRead(() -> this.deliveryRepository.findRecentByRealmId(realmId, DEFAULT_RECENT_DELIVERIES_LIMIT));
 	}
 
-	@Transactional
 	public WebhookWithSecret create(UUID realmId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {
 		requireRealmId(realmId);
 		String validatedName = validateName(name);
+		// Run blocking DNS resolution and SSRF validation before starting a DB transaction.
 		String validatedUrl = this.urlValidator.validateAndResolve(targetUrl).toString();
 		List<String> validatedEvents = validateEventTypes(eventTypes);
 
 		String rawSecret = WebhookSigner.generateSecret();
 		String encryptedSecret = this.keyEncryptionService.encrypt(rawSecret);
-		Instant timestamp = now();
 
-		RealmWebhook webhook = new RealmWebhook(
-				UUID.randomUUID(),
-				realmId,
-				validatedName,
-				validatedUrl,
-				encryptedSecret,
-				enabled,
-				validatedEvents,
-				timestamp,
-				timestamp
-		);
-		this.webhookRepository.insert(webhook);
-		return new WebhookWithSecret(webhook, rawSecret);
+		return executeWrite(() -> {
+			Instant timestamp = now();
+			RealmWebhook webhook = new RealmWebhook(
+					UUID.randomUUID(),
+					realmId,
+					validatedName,
+					validatedUrl,
+					encryptedSecret,
+					enabled,
+					validatedEvents,
+					timestamp,
+					timestamp
+			);
+			this.webhookRepository.insert(webhook);
+			evictEnabledWebhooks(realmId);
+			return new WebhookWithSecret(webhook, rawSecret);
+		});
 	}
 
-	@Transactional
 	public RealmWebhook update(UUID realmId, UUID webhookId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {
 		requireRealmId(realmId);
-		RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
-				.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));
+		// Short read-only check so missing/cross-realm IDs fail fast before DNS resolution.
+		executeRead(() -> this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
+				.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId)));
 
 		String validatedName = validateName(name);
+		// Run blocking DNS resolution and SSRF validation outside any DB transaction.
 		String validatedUrl = this.urlValidator.validateAndResolve(targetUrl).toString();
 		List<String> validatedEvents = validateEventTypes(eventTypes);
-		Instant timestamp = now();
 
-		RealmWebhook updated = new RealmWebhook(
-				existing.id(),
-				existing.realmId(),
-				validatedName,
-				validatedUrl,
-				existing.secretEncrypted(),
-				enabled,
-				validatedEvents,
-				existing.createdAt(),
-				timestamp
-		);
-		int rows = this.webhookRepository.update(updated);
-		if (rows == 0) {
-			throw new WebhookNotFoundException("Webhook not found: " + webhookId);
-		}
-		return updated;
+		return executeWrite(() -> {
+			RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
+					.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));
+			Instant timestamp = now();
+			RealmWebhook updated = new RealmWebhook(
+					existing.id(),
+					existing.realmId(),
+					validatedName,
+					validatedUrl,
+					existing.secretEncrypted(),
+					enabled,
+					validatedEvents,
+					existing.createdAt(),
+					timestamp
+			);
+			int rows = this.webhookRepository.update(updated);
+			if (rows == 0) {
+				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+			}
+			evictEnabledWebhooks(realmId);
+			return updated;
+		});
 	}
 
-	@Transactional
 	public WebhookWithSecret rotateSecret(UUID realmId, UUID webhookId) {
 		requireRealmId(realmId);
-		RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
-				.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));
-
 		String rawSecret = WebhookSigner.generateSecret();
 		String encryptedSecret = this.keyEncryptionService.encrypt(rawSecret);
-		Instant timestamp = now();
+		return executeWrite(() -> {
+			RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
+					.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));
 
-		int rows = this.webhookRepository.updateSecret(realmId, webhookId, encryptedSecret, timestamp);
-		if (rows == 0) {
-			throw new WebhookNotFoundException("Webhook not found: " + webhookId);
-		}
-		RealmWebhook updated = new RealmWebhook(
-				existing.id(),
-				existing.realmId(),
-				existing.name(),
-				existing.targetUrl(),
-				encryptedSecret,
-				existing.enabled(),
-				existing.eventTypes(),
-				existing.createdAt(),
-				timestamp
-		);
-		return new WebhookWithSecret(updated, rawSecret);
+			Instant timestamp = now();
+			int rows = this.webhookRepository.updateSecret(realmId, webhookId, encryptedSecret, timestamp);
+			if (rows == 0) {
+				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+			}
+			evictEnabledWebhooks(realmId);
+			RealmWebhook updated = new RealmWebhook(
+					existing.id(),
+					existing.realmId(),
+					existing.name(),
+					existing.targetUrl(),
+					encryptedSecret,
+					existing.enabled(),
+					existing.eventTypes(),
+					existing.createdAt(),
+					timestamp
+			);
+			return new WebhookWithSecret(updated, rawSecret);
+		});
 	}
 
-	@Transactional
 	public void delete(UUID realmId, UUID webhookId) {
 		requireRealmId(realmId);
-		int rows = this.webhookRepository.deleteByRealmIdAndId(realmId, webhookId);
-		if (rows == 0) {
-			throw new WebhookNotFoundException("Webhook not found: " + webhookId);
-		}
+		executeWrite(() -> {
+			int rows = this.webhookRepository.deleteByRealmIdAndId(realmId, webhookId);
+			if (rows == 0) {
+				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+			}
+			evictEnabledWebhooks(realmId);
+			return null;
+		});
 	}
 
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -178,18 +252,50 @@ public class WebhookService {
 		return this.deliveryService.enqueueAndDeliverPing(realmId, webhookId, actorUsername);
 	}
 
-	@Transactional
 	public void retryDelivery(UUID realmId, UUID deliveryId) {
 		requireRealmId(realmId);
-		WebhookDelivery delivery = this.deliveryRepository.findByRealmIdAndId(realmId, deliveryId)
-				.orElseThrow(() -> new WebhookNotFoundException("Webhook delivery not found: " + deliveryId));
-		if (!delivery.isRetryable()) {
-			throw new WebhookValidationException("Only FAILED or DEAD deliveries can be retried.");
+		executeWrite(() -> {
+			WebhookDelivery delivery = this.deliveryRepository.findByRealmIdAndId(realmId, deliveryId)
+					.orElseThrow(() -> new WebhookNotFoundException("Webhook delivery not found: " + deliveryId));
+			if (!delivery.isRetryable()) {
+				throw new WebhookValidationException("Only FAILED or DEAD deliveries can be retried.");
+			}
+			int rows = this.deliveryRepository.requeueForRetry(realmId, deliveryId, now());
+			if (rows == 0) {
+				throw new WebhookNotFoundException("Webhook delivery not found: " + deliveryId);
+			}
+			return null;
+		});
+	}
+
+	private void evictEnabledWebhooks(UUID realmId) {
+		if (this.realmWebhookCache != null) {
+			this.realmWebhookCache.evict(realmId);
 		}
-		int rows = this.deliveryRepository.requeueForRetry(realmId, deliveryId, now());
-		if (rows == 0) {
-			throw new WebhookNotFoundException("Webhook delivery not found: " + deliveryId);
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
 		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private static void requireRealmId(UUID realmId) {

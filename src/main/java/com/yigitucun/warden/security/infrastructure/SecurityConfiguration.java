@@ -201,6 +201,10 @@ public class SecurityConfiguration {
 							response.sendRedirect(redirectTarget);
 						})
 						.failureHandler((request, response, exception) -> {
+							var overloaded = PasswordHashingOverloadFilter.findOverloadedException(exception);
+							if (overloaded != null) {
+								throw overloaded;
+							}
 							String realmName = currentRealmNameOrMaster();
 							String errorQuery = exception instanceof EmailNotVerifiedException
 									? "error=email_unverified"

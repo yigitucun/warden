@@ -17,6 +17,7 @@
     localizer = localizer,
     layout = layout,
     pageTitle = localizer.text("admin.users.title"),
+    includeDropdownMenu = true,
     content = @`
         <div class="space-y-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -30,18 +31,26 @@
                 </a>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+            <div class="rounded-xl border bg-card overflow-hidden">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/users"
+                      hx-indicator="#users-search-spinner, #users-list-content"
                       class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input type="hidden" name="size" value="${userPage.pageSize()}">
                     <label for="users-search" class="sr-only">${localizer.localize("admin.users.filter.placeholder")}</label>
-                    <input id="users-search"
-                           type="search"
-                           name="q"
-                           value="${searchQuery}"
-                           placeholder="${localizer.text("admin.users.filter.placeholder")}"
-                           class="input w-full sm:max-w-sm">
+                    <div class="input-group input w-full sm:max-w-sm gap-1.5">
+                        <input id="users-search"
+                               type="search"
+                               name="q"
+                               value="${searchQuery}"
+                               placeholder="${localizer.text("admin.users.filter.placeholder")}">
+                        <span id="users-search-spinner"
+                              data-align="inline-end"
+                              class="warden-search-spinner text-muted-foreground"
+                              aria-hidden="true">
+                            @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                        </span>
+                    </div>
                     <div class="flex items-center gap-2">
                         <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.users.filter.apply")}</button>
                         @if(!searchQuery.isEmpty())
@@ -52,6 +61,7 @@
                     </div>
                 </form>
 
+                <div id="users-list-content" class="warden-search-target">
                 @if(userPage.items().isEmpty())
                     <div class="p-6">
                         @template.components.empty_state(
@@ -74,7 +84,7 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.user")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.email")}</th>
                                     <th scope="col" class="text-left">${localizer.localize("admin.users.table.status")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.users.table.createdAt")}</th>
+                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.users.table.createdAt")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.users.table.actions")}</th>
                                 </tr>
                             </thead>
@@ -122,6 +132,7 @@
                         </div>
                     </div>
                 @endif
+                </div>
             </div>
         </div>
     `

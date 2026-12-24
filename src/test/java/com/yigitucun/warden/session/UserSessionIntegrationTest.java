@@ -40,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -175,7 +176,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Session revoked.")))
+				.andExpect(header().string("HX-Trigger", containsString("Session revoked.")))
 				.andExpect(content().string(containsString("No active sessions")));
 
 		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id())).isEmpty();
@@ -222,7 +223,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("All sessions and OAuth2 tokens revoked.")))
+				.andExpect(header().string("HX-Trigger", containsString("All sessions and OAuth2 tokens revoked.")))
 				.andExpect(content().string(containsString("No active sessions for this user.")));
 
 		// Both HTTP sessions in acme are dropped

@@ -28,13 +28,6 @@
         </div>
     @endif
 
-    @if(smtpStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${smtpStatusMessage}</section>
-        </div>
-    @endif
 
     <label class="flex items-start gap-2.5 text-sm text-foreground">
         <input type="checkbox"

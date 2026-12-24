@@ -18,6 +18,9 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.ratelimit.application.RateLimitResult;
+import com.yigitucun.warden.ratelimit.application.RateLimiter;
+import com.yigitucun.warden.ratelimit.infrastructure.WardenRateLimitProperties;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
@@ -28,7 +31,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,6 +52,8 @@ public class BrokerLoginController {
 	private final ExternalOAuthClient externalOAuthClient;
 	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
+	private final RateLimiter rateLimiter;
+	private final WardenRateLimitProperties rateLimitProperties;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -56,7 +63,9 @@ public class BrokerLoginController {
 			FederatedIdentityService federatedIdentityService,
 			ExternalOAuthClient externalOAuthClient,
 			LoginCompletionService loginCompletionService,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			WardenRateLimitProperties rateLimitProperties
 	) {
 		this(
 				identityProviderService,
@@ -64,6 +73,8 @@ public class BrokerLoginController {
 				externalOAuthClient,
 				loginCompletionService,
 				auditLogService,
+				rateLimiter,
+				rateLimitProperties,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -78,11 +89,37 @@ public class BrokerLoginController {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				null,
+				null,
+				secureRandom,
+				clock
+		);
+	}
+
+	BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			WardenRateLimitProperties rateLimitProperties,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
 		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
+		this.rateLimiter = rateLimiter;
+		this.rateLimitProperties = rateLimitProperties;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -155,27 +192,23 @@ public class BrokerLoginController {
 				.filter(IdentityProvider::enabled)
 				.orElse(null);
 		if (provider == null) {
-			recordFailure(realm, null, sanitizeAlias(alias), "provider_unavailable", request);
-			redirectToLoginError(realm, request, response);
+			handleFailedCallback(realm, null, sanitizeAlias(alias), "provider_unavailable", request, response);
 			return;
 		}
 
 		if (error != null && !error.isBlank()) {
-			recordFailure(realm, provider, provider.alias(), "provider_error", request);
-			redirectToLoginError(realm, request, response);
+			handleFailedCallback(realm, provider, provider.alias(), "provider_error", request, response);
 			return;
 		}
 
 		Instant now = Instant.now(this.clock);
 		if (!isValidState(pendingRequest, realm, provider, state, now)) {
-			recordFailure(realm, provider, provider.alias(), "invalid_state", request);
-			redirectToLoginError(realm, request, response);
+			handleFailedCallback(realm, provider, provider.alias(), "invalid_state", request, response);
 			return;
 		}
 
 		if (code == null || code.isBlank()) {
-			recordFailure(realm, provider, provider.alias(), "missing_code", request);
-			redirectToLoginError(realm, request, response);
+			handleFailedCallback(realm, provider, provider.alias(), "missing_code", request, response);
 			return;
 		}
 
@@ -193,8 +226,7 @@ public class BrokerLoginController {
 			user = this.federatedIdentityService.resolveOrProvisionUser(realm, provider, profile);
 		}
 		catch (FederatedAuthenticationException ex) {
-			recordFailure(realm, provider, provider.alias(), ex.getAuditReason(), request);
-			redirectToLoginError(realm, request, response);
+			handleFailedCallback(realm, provider, provider.alias(), ex.getAuditReason(), request, response);
 			return;
 		}
 
@@ -291,6 +323,51 @@ public class BrokerLoginController {
 				pending.state().getBytes(StandardCharsets.UTF_8),
 				receivedState.getBytes(StandardCharsets.UTF_8)
 		);
+	}
+
+	/**
+	 * Rate-limits only failed/invalid callback attempts using the existing {@code auth} bucket
+	 * (zero extra rate-limiter memory budget) so valid callbacks from users behind corporate NATs
+	 * are never blocked while invalid-state floods are throttled with HTTP 429.
+	 */
+	private void handleFailedCallback(
+			Realm realm,
+			IdentityProvider provider,
+			String providerAlias,
+			String reason,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException {
+		if (this.rateLimiter != null
+				&& (this.rateLimitProperties == null || this.rateLimitProperties.isEnabled())) {
+			String clientIp = request.getRemoteAddr();
+			RateLimitResult decision = this.rateLimiter.tryAcquire(RateLimiter.BUCKET_AUTH, clientIp);
+			if (!decision.allowed()) {
+				if (decision.firstRejection()) {
+					this.auditLogService.record(
+							realm.id(),
+							null,
+							null,
+							AuditAction.RATE_LIMIT_EXCEEDED,
+							"RATE_LIMIT",
+							RateLimiter.BUCKET_AUTH,
+							clientIp,
+							request.getHeader(HttpHeaders.USER_AGENT),
+							"bucket=" + RateLimiter.BUCKET_AUTH + ", endpoint=/realms/" + realm.name()
+									+ "/broker/" + providerAlias + "/callback"
+					);
+				}
+				long retryAfter = Math.max(1L, decision.retryAfterSeconds());
+				response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+				response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfter));
+				response.setContentType(MediaType.TEXT_PLAIN_VALUE);
+				response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+				response.getWriter().write("Too many failed broker callback attempts. Please try again later.");
+				return;
+			}
+		}
+		recordFailure(realm, provider, providerAlias, reason, request);
+		redirectToLoginError(realm, request, response);
 	}
 
 	private void recordFailure(

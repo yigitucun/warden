@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.oauth2.application.OAuth2AuthorizationCleanupService;
@@ -15,13 +16,16 @@ import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class UserSessionService {
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
+	public static final int MAX_ACTIVE_SESSIONS_PER_USER = 200;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_IP_LENGTH = 64;
 	private static final int MAX_USER_AGENT_LENGTH = 512;
@@ -32,24 +36,25 @@ public class UserSessionService {
 	private final UserService userService;
 	private final OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public UserSessionService(
 			UserSessionRepository userSessionRepository,
 			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
-			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService
-	) {
-		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService, Clock.systemUTC());
-	}
-
-	UserSessionService(
-			UserSessionRepository userSessionRepository,
-			UserService userService,
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
-			Clock clock
+			PlatformTransactionManager transactionManager
 	) {
-		this(userSessionRepository, null, userService, oauth2AuthorizationCleanupService, clock);
+		this(
+				userSessionRepository,
+				userSessionQueryRepository,
+				userService,
+				oauth2AuthorizationCleanupService,
+				Clock.systemUTC(),
+				transactionManager
+		);
 	}
 
 	UserSessionService(
@@ -59,11 +64,24 @@ public class UserSessionService {
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
 			Clock clock
 	) {
+		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService, clock, null);
+	}
+
+	UserSessionService(
+			UserSessionRepository userSessionRepository,
+			UserSessionQueryRepository userSessionQueryRepository,
+			UserService userService,
+			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.userSessionRepository = userSessionRepository;
 		this.userSessionQueryRepository = userSessionQueryRepository;
 		this.userService = userService;
 		this.oauth2AuthorizationCleanupService = oauth2AuthorizationCleanupService;
 		this.clock = clock;
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 	}
 
 	@Transactional
@@ -83,18 +101,23 @@ public class UserSessionService {
 		String normalizedIp = trimToNull(ipAddress, MAX_IP_LENGTH);
 		String normalizedUa = trimToNull(userAgent, MAX_USER_AGENT_LENGTH);
 
-		return this.userSessionRepository.findBySessionId(sessionId)
-				.map(existing -> this.userSessionRepository.save(existing.withLastAccessedAt(now)))
-				.orElseGet(() -> this.userSessionRepository.save(
-						UserSession.create(realmId, userId, sessionId, normalizedIp, normalizedUa, now)
-				));
+		return this.userSessionQueryRepository.upsertSession(
+				realmId,
+				userId,
+				sessionId,
+				normalizedIp,
+				normalizedUa,
+				now
+		);
 	}
 
-	public List<UserSession> findActiveByRealm(UUID realmId) {
+	@Transactional(readOnly = true)
+	public long countActiveByRealm(UUID realmId) {
 		requireRealmId(realmId);
-		return this.userSessionRepository.findAllByRealmIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId);
+		return this.userSessionQueryRepository.countActiveByRealm(realmId, null);
 	}
 
+	@Transactional(readOnly = true)
 	public UserSessionPage findActivePageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
 		requireRealmId(realmId);
 		int safePage = Math.max(page, 0);
@@ -111,12 +134,14 @@ public class UserSessionService {
 		return new UserSessionPage(items, effectivePage, safeSize, totalItems, totalPages);
 	}
 
+	@Transactional(readOnly = true)
 	public List<UserSession> findActiveByUser(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireUserId(userId);
-		return this.userSessionRepository.findAllByRealmIdAndUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId, userId);
+		return this.userSessionQueryRepository.findActiveByUser(realmId, userId, MAX_ACTIVE_SESSIONS_PER_USER);
 	}
 
+	@Transactional(readOnly = true)
 	public boolean isRevoked(String sessionId) {
 		if (sessionId == null || sessionId.isBlank()) {
 			return false;
@@ -126,17 +151,40 @@ public class UserSessionService {
 				.orElse(false);
 	}
 
+	/**
+	 * Performs a single {@code user_sessions} lookup to verify revocation status and conditionally
+	 * updates {@code last_accessed_at} only when at least 60 seconds have elapsed.
+	 *
+	 * @return {@code true} if the session is revoked, {@code false} otherwise
+	 */
+	public boolean checkRevokedAndTouch(String sessionId) {
+		if (sessionId == null || sessionId.isBlank()) {
+			return false;
+		}
+		Optional<UserSession> found = this.readTx.execute(status -> this.userSessionRepository.findBySessionId(sessionId));
+		if (found == null || found.isEmpty()) {
+			return false;
+		}
+		UserSession session = found.get();
+		if (session.isRevoked()) {
+			return true;
+		}
+		Instant now = now();
+		if (Duration.between(session.lastAccessedAt(), now).compareTo(TOUCH_THRESHOLD) >= 0) {
+			Instant staleCutoff = now.minus(TOUCH_THRESHOLD);
+			this.writeTx.executeWithoutResult(status ->
+					this.userSessionQueryRepository.touchIfStale(sessionId, now, staleCutoff));
+		}
+		return false;
+	}
+
 	@Transactional
 	public void touchSession(String sessionId) {
 		if (sessionId == null || sessionId.isBlank()) {
 			return;
 		}
 		Instant now = now();
-		this.userSessionRepository.findBySessionId(sessionId).ifPresent(session -> {
-			if (!session.isRevoked() && Duration.between(session.lastAccessedAt(), now).compareTo(TOUCH_THRESHOLD) >= 0) {
-				this.userSessionRepository.save(session.withLastAccessedAt(now));
-			}
-		});
+		this.userSessionQueryRepository.touchIfStale(sessionId, now, now.minus(TOUCH_THRESHOLD));
 	}
 
 	@Transactional
@@ -187,15 +235,9 @@ public class UserSessionService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
-		Instant now = now();
-
-		List<UserSession> activeSessions = this.userSessionRepository
-				.findAllByRealmIdAndUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId, user.id());
-		for (UserSession session : activeSessions) {
-			this.userSessionRepository.save(session.withRevoked(now));
-		}
+		int revokedCount = this.userSessionQueryRepository.revokeAllActiveForUser(realmId, user.id(), now());
 		this.oauth2AuthorizationCleanupService.revokeAllForUser(realmId, user.username());
-		return activeSessions.size();
+		return revokedCount;
 	}
 
 	@Transactional
@@ -203,23 +245,27 @@ public class UserSessionService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
-		Instant now = now();
-
-		List<UserSession> activeSessions = this.userSessionRepository
-				.findAllByRealmIdAndUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(realmId, user.id());
-		int revokedCount = 0;
-		for (UserSession session : activeSessions) {
-			if (keepSessionId != null && keepSessionId.equals(session.sessionId())) {
-				continue;
-			}
-			this.userSessionRepository.save(session.withRevoked(now));
-			revokedCount++;
-		}
-		return revokedCount;
+		return this.userSessionQueryRepository.revokeOtherActiveForUser(realmId, user.id(), keepSessionId, now());
 	}
 
 	private Instant now() {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private static void requireRealmId(UUID realmId) {

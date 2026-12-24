@@ -150,6 +150,7 @@ public class WardenErrorController implements ErrorController {
 			case 403 -> "error.403";
 			case 404 -> "error.404";
 			case 429 -> "error.429";
+			case 503 -> "error.503";
 			default -> "error.500";
 		};
 	}

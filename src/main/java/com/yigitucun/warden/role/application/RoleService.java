@@ -3,14 +3,20 @@ package com.yigitucun.warden.role.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.role.infrastructure.RoleQueryRepository;
 import com.yigitucun.warden.role.infrastructure.RoleRepository;
 import com.yigitucun.warden.role.infrastructure.UserRoleRepository;
 import com.yigitucun.warden.user.application.UserService;
@@ -23,24 +29,33 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class RoleService {
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	public static final int DEFAULT_CANDIDATE_LIMIT = 20;
+	public static final int MAX_BULK_ASSIGN_SIZE = 50;
+	private static final int MAX_PAGE_SIZE = 100;
+	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int MAX_NAME_LENGTH = 64;
 	private static final int MAX_DESCRIPTION_LENGTH = 255;
 	private static final Pattern ROLE_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._:-]*$");
 
 	private final RoleRepository roleRepository;
+	private final RoleQueryRepository roleQueryRepository;
 	private final UserRoleRepository userRoleRepository;
 	private final RealmService realmService;
 	private final UserService userService;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Clock clock;
 
 	@Autowired
 	public RoleService(
 			RoleRepository roleRepository,
+			RoleQueryRepository roleQueryRepository,
 			UserRoleRepository userRoleRepository,
 			RealmService realmService,
-			UserService userService
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService
 	) {
-		this(roleRepository, userRoleRepository, realmService, userService, Clock.systemUTC());
+		this(roleRepository, roleQueryRepository, userRoleRepository, realmService, userService, cacheInvalidationService, Clock.systemUTC());
 	}
 
 	RoleService(
@@ -50,10 +65,37 @@ public class RoleService {
 			UserService userService,
 			Clock clock
 	) {
+		this(roleRepository, null, userRoleRepository, realmService, userService, CacheInvalidationService.noop(), clock);
+	}
+
+	RoleService(
+			RoleRepository roleRepository,
+			UserRoleRepository userRoleRepository,
+			RealmService realmService,
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
+		this(roleRepository, null, userRoleRepository, realmService, userService, cacheInvalidationService, clock);
+	}
+
+	RoleService(
+			RoleRepository roleRepository,
+			RoleQueryRepository roleQueryRepository,
+			UserRoleRepository userRoleRepository,
+			RealmService realmService,
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
 		this.roleRepository = roleRepository;
+		this.roleQueryRepository = roleQueryRepository;
 		this.userRoleRepository = userRoleRepository;
 		this.realmService = realmService;
 		this.userService = userService;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
 		this.clock = clock;
 	}
 
@@ -123,6 +165,26 @@ public class RoleService {
 		return this.roleRepository.findAllByRealmIdOrderByNameAsc(realmId);
 	}
 
+	public RolePage findPageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.roleQueryRepository.countByRealm(realmId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<Role> items = totalItems == 0
+				? List.of()
+				: this.roleQueryRepository.findPageByRealm(
+						realmId,
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new RolePage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
 	public boolean isProtectedSystemRole(Realm realm, Role role) {
 		return realm != null && realm.isMaster() && role != null && Role.ADMIN_ROLE_NAME.equals(role.name());
 	}
@@ -137,6 +199,10 @@ public class RoleService {
 			throw new SystemRoleProtectedException("System role ADMIN in master realm cannot be deleted");
 		}
 		this.roleRepository.deleteByRealmIdAndId(realmId, existing.id());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId.toString()
+		);
 	}
 
 	@Transactional
@@ -147,6 +213,36 @@ public class RoleService {
 		this.userService.getById(realmId, userId);
 		Role role = getById(realmId, roleId);
 		this.userRoleRepository.assign(realmId, userId, role.id(), now());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
+	}
+
+	@Transactional
+	public List<Role> assignRolesToUser(UUID realmId, UUID userId, Collection<UUID> roleIds) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		List<UUID> uniqueIds = normalizeBulkIds(roleIds, "Role IDs");
+		this.userService.getById(realmId, userId);
+		List<Role> validatedRoles = new ArrayList<>(uniqueIds.size());
+		for (UUID roleId : uniqueIds) {
+			validatedRoles.add(getById(realmId, roleId));
+		}
+		Instant assignedAt = now();
+		List<Role> addedRoles = new ArrayList<>();
+		for (Role role : validatedRoles) {
+			if (this.userRoleRepository.assign(realmId, userId, role.id(), assignedAt)) {
+				addedRoles.add(role);
+			}
+		}
+		if (!addedRoles.isEmpty()) {
+			this.cacheInvalidationService.publishAndInvalidateLocal(
+					CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+					realmId + "/" + userId
+			);
+		}
+		return List.copyOf(addedRoles);
 	}
 
 	@Transactional
@@ -157,12 +253,52 @@ public class RoleService {
 		this.userService.getById(realmId, userId);
 		Role role = getById(realmId, roleId);
 		this.userRoleRepository.unassign(realmId, userId, role.id());
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
 	}
 
 	public List<Role> findRolesByUser(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireId(userId, "User ID");
 		return this.userRoleRepository.findRolesByRealmIdAndUserId(realmId, userId);
+	}
+
+	public RolePage findRolesPageByUser(UUID realmId, UUID userId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+
+		long totalItems = this.userRoleRepository.countRolesByRealmIdAndUserId(realmId, userId, normalizedQuery);
+		int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+		int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+		List<Role> items = totalItems == 0
+				? List.of()
+				: this.userRoleRepository.findRolesPageByRealmIdAndUserId(
+						realmId,
+						userId,
+						normalizedQuery,
+						safeSize,
+						effectivePage * safeSize
+				);
+		return new RolePage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public List<Role> findRoleCandidatesForUser(UUID realmId, UUID userId, String searchQuery, int limit) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, MAX_CANDIDATE_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return this.userRoleRepository.findRoleCandidatesByRealmIdAndUserId(realmId, userId, normalizedQuery, safeLimit);
+	}
+
+	public Set<UUID> findAssignedRoleIds(UUID realmId, UUID userId, Collection<UUID> roleIds) {
+		requireRealmId(realmId);
+		requireId(userId, "User ID");
+		return this.userRoleRepository.findAssignedRoleIdsIn(realmId, userId, roleIds);
 	}
 
 	public List<String> findRoleNamesByUser(UUID realmId, UUID userId) {
@@ -191,6 +327,25 @@ public class RoleService {
 		if (id == null) {
 			throw new IllegalArgumentException(fieldName + " must not be null");
 		}
+	}
+
+	private static List<UUID> normalizeBulkIds(Collection<UUID> ids, String fieldName) {
+		if (ids == null || ids.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		LinkedHashSet<UUID> unique = new LinkedHashSet<>();
+		for (UUID id : ids) {
+			if (id != null) {
+				unique.add(id);
+			}
+		}
+		if (unique.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must not be empty");
+		}
+		if (unique.size() > MAX_BULK_ASSIGN_SIZE) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_BULK_ASSIGN_SIZE + " items");
+		}
+		return List.copyOf(unique);
 	}
 
 	private static String normalizeName(String name) {

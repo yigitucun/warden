@@ -17,7 +17,8 @@
             ${group.name()}
         </a>
     </td>
-    <td class="text-left align-middle text-sm text-muted-foreground">
+    <td class="text-left align-middle text-sm text-muted-foreground max-w-[18rem] truncate hidden md:table-cell"
+        title="${group.description() != null ? group.description() : ""}">
         ${group.description() != null ? group.description() : "—"}
     </td>
     <td class="text-right align-middle text-sm text-foreground tabular-nums whitespace-nowrap">
@@ -26,7 +27,7 @@
     <td class="text-right align-middle text-sm text-foreground tabular-nums whitespace-nowrap">
         ${group.roleCount()}
     </td>
-    <td class="text-right align-middle text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right align-middle text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(group.createdAt())}
     </td>
     <td class="text-right align-middle whitespace-nowrap">

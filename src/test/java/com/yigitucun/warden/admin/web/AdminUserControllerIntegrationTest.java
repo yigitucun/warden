@@ -321,7 +321,7 @@ class AdminUserControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("firstName", "Robert")
 						.param("lastName", "Smith"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("User profile updated.")))
+				.andExpect(header().string("HX-Trigger", containsString("User profile updated.")))
 				.andExpect(content().string(containsString("robert@acme.test")));
 
 		User updated = userService.getById(acmeRealm.id(), bob.id());
@@ -383,7 +383,7 @@ class AdminUserControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("view", "detail"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"user-status-section\"")))
-				.andExpect(content().string(containsString("User enabled.")))
+				.andExpect(header().string("HX-Trigger", containsString("User enabled.")))
 				.andExpect(content().string(containsString("Enabled")));
 
 		assertThat(userService.getById(acmeRealm.id(), bob.id()).enabled()).isTrue();
@@ -426,7 +426,7 @@ class AdminUserControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("confirmPassword", newPassword))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"user-password-section\"")))
-				.andExpect(content().string(containsString("Password updated.")))
+				.andExpect(header().string("HX-Trigger", containsString("Password updated.")))
 				.andExpect(content().string(containsString("Password set")))
 				.andExpect(content().string(not(containsString(newPassword))));
 

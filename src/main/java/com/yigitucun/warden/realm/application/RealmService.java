@@ -4,8 +4,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -13,16 +16,20 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class RealmService {
 
+	public static final int DEFAULT_SEARCH_LIMIT = 20;
+	private static final int MAX_SEARCH_LIMIT = 50;
 	private static final int MAX_SLUG_LENGTH = 64;
 	private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final long CACHE_MAX_SIZE = 500;
@@ -30,8 +37,12 @@ public class RealmService {
 	private static final String CACHE_NAME = "realm";
 
 	private final RealmRepository realmRepository;
+	private final RealmQueryRepository realmQueryRepository;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
+	private final AtomicLong cacheVersion = new AtomicLong();
 	private final Cache<UUID, Realm> realmByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -42,56 +53,88 @@ public class RealmService {
 			.build();
 
 	@Autowired
+	public RealmService(
+			RealmRepository realmRepository,
+			RealmQueryRepository realmQueryRepository,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(realmRepository, realmQueryRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+	}
+
 	public RealmService(RealmRepository realmRepository, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, Clock.systemUTC(), cacheInvalidationService);
+		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public RealmService(RealmRepository realmRepository) {
-		this(realmRepository, Clock.systemUTC(), CacheInvalidationService.noop());
+		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock) {
-		this(realmRepository, clock, CacheInvalidationService.noop());
+		this(realmRepository, null, clock, CacheInvalidationService.noop(), null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock, CacheInvalidationService cacheInvalidationService) {
+		this(realmRepository, null, clock, cacheInvalidationService, null);
+	}
+
+	RealmService(
+			RealmRepository realmRepository,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(realmRepository, null, clock, cacheInvalidationService, transactionManager);
+	}
+
+	RealmService(
+			RealmRepository realmRepository,
+			RealmQueryRepository realmQueryRepository,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.realmRepository = realmRepository;
+		this.realmQueryRepository = realmQueryRepository;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
-	@Transactional
 	public Realm create(String name, String displayName) {
 		validateSlug(name);
 		String normalizedDisplayName = normalizeDisplayName(displayName);
 
-		if (realmRepository.existsByName(name)) {
-			throw new RealmAlreadyExistsException(name);
-		}
+		return executeWrite(() -> {
+			if (realmRepository.existsByName(name)) {
+				throw new RealmAlreadyExistsException(name);
+			}
 
-		try {
-			Realm saved = realmRepository.save(Realm.create(name, normalizedDisplayName, Instant.now(clock)));
-			evict(saved);
-			return saved;
-		}
-		catch (DuplicateKeyException ex) {
-			throw new RealmAlreadyExistsException(name);
-		}
+			try {
+				Realm saved = realmRepository.save(Realm.create(name, normalizedDisplayName, Instant.now(clock)));
+				evict(saved);
+				return saved;
+			}
+			catch (DuplicateKeyException ex) {
+				throw new RealmAlreadyExistsException(name);
+			}
+		});
 	}
 
-	@Transactional
 	public Realm update(UUID id, String displayName) {
 		String normalizedDisplayName = normalizeDisplayName(displayName);
-		Realm existing = getById(id);
-		Realm saved = realmRepository.save(existing.withDisplayName(normalizedDisplayName, Instant.now(clock)));
-		evict(saved);
-		return saved;
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withDisplayName(normalizedDisplayName, Instant.now(clock)));
+			evict(saved);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public Realm updateSecurityPolicy(
 			UUID id,
 			int passwordMinLength,
@@ -103,22 +146,24 @@ public class RealmService {
 			int maxLoginFailures,
 			int lockoutDurationSeconds
 	) {
-		Realm existing = getById(id);
-		return updateSecurityPolicy(
-				id,
-				passwordMinLength,
-				passwordRequireUppercase,
-				passwordRequireLowercase,
-				passwordRequireDigit,
-				passwordRequireSpecial,
-				bruteForceEnabled,
-				maxLoginFailures,
-				lockoutDurationSeconds,
-				existing.mfaRequired()
-		);
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			return updateSecurityPolicy(
+					id,
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					existing.mfaRequired(),
+					existing.passkeysEnabled()
+			);
+		});
 	}
 
-	@Transactional
 	public Realm updateSecurityPolicy(
 			UUID id,
 			int passwordMinLength,
@@ -131,23 +176,24 @@ public class RealmService {
 			int lockoutDurationSeconds,
 			boolean mfaRequired
 	) {
-		Realm existing = getById(id);
-		return updateSecurityPolicy(
-				id,
-				passwordMinLength,
-				passwordRequireUppercase,
-				passwordRequireLowercase,
-				passwordRequireDigit,
-				passwordRequireSpecial,
-				bruteForceEnabled,
-				maxLoginFailures,
-				lockoutDurationSeconds,
-				mfaRequired,
-				existing.passkeysEnabled()
-		);
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			return updateSecurityPolicy(
+					id,
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					existing.passkeysEnabled()
+			);
+		});
 	}
 
-	@Transactional
 	public Realm updateSecurityPolicy(
 			UUID id,
 			int passwordMinLength,
@@ -177,76 +223,88 @@ public class RealmService {
 					"Lockout duration must be between " + Realm.MIN_LOCKOUT_DURATION_SECONDS
 							+ " and " + Realm.MAX_LOCKOUT_DURATION_SECONDS + " seconds");
 		}
-		Realm existing = getById(id);
-		Realm saved = realmRepository.save(existing.withSecurityPolicy(
-				passwordMinLength,
-				passwordRequireUppercase,
-				passwordRequireLowercase,
-				passwordRequireDigit,
-				passwordRequireSpecial,
-				bruteForceEnabled,
-				maxLoginFailures,
-				lockoutDurationSeconds,
-				mfaRequired,
-				passkeysEnabled,
-				Instant.now(clock)
-		));
-		evict(saved);
-		return saved;
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withSecurityPolicy(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public Realm updateSelfServiceSettings(
 			UUID id,
 			boolean registrationEnabled,
 			boolean emailVerificationRequired,
 			boolean passwordResetEnabled
 	) {
-		Realm existing = getById(id);
-		Realm saved = realmRepository.save(existing.withSelfServiceSettings(
-				registrationEnabled,
-				emailVerificationRequired,
-				passwordResetEnabled,
-				Instant.now(clock)
-		));
-		evict(saved);
-		return saved;
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withSelfServiceSettings(
+					registrationEnabled,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public Realm setEnabled(UUID id, boolean enabled) {
-		Realm existing = getById(id);
-		if (!enabled && existing.isMaster()) {
-			throw new IllegalStateException("Master realm cannot be disabled");
-		}
-		if (existing.enabled() == enabled) {
-			return existing;
-		}
-		Realm saved = realmRepository.save(existing.withEnabled(enabled, Instant.now(clock)));
-		evict(saved);
-		return saved;
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			if (!enabled && existing.isMaster()) {
+				throw new IllegalStateException("Master realm cannot be disabled");
+			}
+			if (existing.enabled() == enabled) {
+				return existing;
+			}
+			Realm saved = realmRepository.save(existing.withEnabled(enabled, Instant.now(clock)));
+			evict(saved);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public void delete(UUID id) {
-		Realm existing = getById(id);
-		if (existing.isMaster()) {
-			throw new IllegalStateException("Master realm cannot be deleted");
-		}
-		realmRepository.deleteById(id);
-		evict(existing);
+		executeWrite(() -> {
+			Realm existing = getById(id);
+			if (existing.isMaster()) {
+				throw new IllegalStateException("Master realm cannot be deleted");
+			}
+			realmRepository.deleteById(id);
+			evict(existing);
+			return null;
+		});
 	}
 
 	public Optional<Realm> findByName(String name) {
 		if (name == null || name.isBlank()) {
 			return Optional.empty();
 		}
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return realmRepository.findByName(name);
+		}
 		Realm cached = this.realmByNameCache.getIfPresent(name);
 		if (cached != null) {
 			return Optional.of(cached);
 		}
-		Optional<Realm> loaded = realmRepository.findByName(name);
-		loaded.ifPresent(this::cache);
+		long version = this.cacheVersion.get();
+		Optional<Realm> loaded = executeRead(() -> realmRepository.findByName(name));
+		if (loaded.isPresent() && this.cacheVersion.get() == version) {
+			cache(loaded.get());
+		}
 		return loaded;
 	}
 
@@ -259,12 +317,18 @@ public class RealmService {
 		if (id == null) {
 			return Optional.empty();
 		}
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return realmRepository.findById(id);
+		}
 		Realm cached = this.realmByIdCache.getIfPresent(id);
 		if (cached != null) {
 			return Optional.of(cached);
 		}
-		Optional<Realm> loaded = realmRepository.findById(id);
-		loaded.ifPresent(this::cache);
+		long version = this.cacheVersion.get();
+		Optional<Realm> loaded = executeRead(() -> realmRepository.findById(id));
+		if (loaded.isPresent() && this.cacheVersion.get() == version) {
+			cache(loaded.get());
+		}
 		return loaded;
 	}
 
@@ -274,10 +338,29 @@ public class RealmService {
 	}
 
 	public List<Realm> findAll() {
-		return realmRepository.findAllByOrderByNameAsc();
+		return executeRead(realmRepository::findAllByOrderByNameAsc);
+	}
+
+	public List<Realm> search(String searchQuery, int limit) {
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_SEARCH_LIMIT : limit, 1, MAX_SEARCH_LIMIT);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		if (this.realmQueryRepository != null) {
+			return executeRead(() -> this.realmQueryRepository.search(normalizedQuery, safeLimit));
+		}
+		List<Realm> all = findAll();
+		if (normalizedQuery == null) {
+			return all.stream().limit(safeLimit).toList();
+		}
+		String lower = normalizedQuery.toLowerCase(Locale.ROOT);
+		return all.stream()
+				.filter(realm -> realm.name().toLowerCase(Locale.ROOT).contains(lower)
+						|| (realm.displayName() != null && realm.displayName().toLowerCase(Locale.ROOT).contains(lower)))
+				.limit(safeLimit)
+				.toList();
 	}
 
 	public void clearCache() {
+		this.cacheVersion.incrementAndGet();
 		this.realmByIdCache.invalidateAll();
 		this.realmByNameCache.invalidateAll();
 	}
@@ -288,9 +371,14 @@ public class RealmService {
 	}
 
 	private void evict(Realm realm) {
-		this.realmByIdCache.invalidate(realm.id());
-		this.realmByNameCache.invalidate(realm.name());
-		this.cacheInvalidationService.publish(CACHE_NAME, realm.id() + "/" + realm.name());
+		UUID realmId = realm.id();
+		String realmName = realm.name();
+		this.cacheInvalidationService.publish(CACHE_NAME, realmId + "/" + realmName);
+		CacheInvalidationService.runAfterCommit(() -> {
+			this.cacheVersion.incrementAndGet();
+			this.realmByIdCache.invalidate(realmId);
+			this.realmByNameCache.invalidate(realmName);
+		});
 	}
 
 	private void handleRemoteInvalidation(String key) {
@@ -305,11 +393,36 @@ public class RealmService {
 		try {
 			UUID id = UUID.fromString(key.substring(0, sep));
 			String name = key.substring(sep + 1);
+			this.cacheVersion.incrementAndGet();
 			this.realmByIdCache.invalidate(id);
 			this.realmByNameCache.invalidate(name);
 		}
 		catch (IllegalArgumentException ignored) {
 		}
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private static void validateSlug(String name) {

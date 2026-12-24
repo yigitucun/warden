@@ -35,13 +35,6 @@
         </form>
     </div>
 
-    @if(sessionsStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${sessionsStatusMessage}</section>
-        </div>
-    @endif
 
     @if(activeSessions.isEmpty())
         <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.sessions.empty")}</p>

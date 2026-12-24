@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
@@ -142,15 +143,17 @@ public class RealmExportService {
 				.map(role -> new RealmConfigDocument.RoleConfig(role.name(), role.description()))
 				.toList();
 
-		List<RealmConfigDocument.GroupConfig> groups = this.groupService.findAllByRealm(realmId).stream()
+		List<Group> realmGroups = this.groupService.findAllByRealm(realmId);
+		Map<UUID, List<String>> roleNamesByGroup = realmGroups.isEmpty()
+				? Map.of()
+				: this.groupService.findRoleNamesByGroupForRealm(realmId);
+		List<RealmConfigDocument.GroupConfig> groups = realmGroups.stream()
 				.sorted(Comparator.comparing(Group::name))
-				.map(group -> {
-					List<String> roleNames = this.groupService.findRoles(realmId, group.id()).stream()
-							.map(Role::name)
-							.sorted()
-							.toList();
-					return new RealmConfigDocument.GroupConfig(group.name(), group.description(), roleNames);
-				})
+				.map(group -> new RealmConfigDocument.GroupConfig(
+						group.name(),
+						group.description(),
+						roleNamesByGroup.getOrDefault(group.id(), List.of())
+				))
 				.toList();
 
 		List<RealmConfigDocument.ClientConfig> clients = this.oauth2ClientService.findAllByRealm(realmId).stream()

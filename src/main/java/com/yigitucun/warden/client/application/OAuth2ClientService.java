@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -20,15 +22,18 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.infrastructure.OAuth2ClientQueryRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
+import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class OAuth2ClientService {
 
 	public static final String AUTH_METHOD_NONE = "none";
@@ -53,6 +58,8 @@ public class OAuth2ClientService {
 	);
 	private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CLIENT_ID_LENGTH = 128;
 	private static final int MAX_CLIENT_NAME_LENGTH = 255;
 	private static final int SECRET_BYTE_LENGTH = 32;
@@ -63,10 +70,14 @@ public class OAuth2ClientService {
 	private static final String CACHE_NAME = "oauth2-client";
 
 	private final OAuth2ClientRepository clientRepository;
+	private final OAuth2ClientQueryRepository clientQueryRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
+	private final AtomicLong cacheVersion = new AtomicLong();
 	private final Cache<RealmRecordIdKey, OAuth2Client> clientByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -79,14 +90,24 @@ public class OAuth2ClientService {
 	@Autowired
 	public OAuth2ClientService(
 			OAuth2ClientRepository clientRepository,
+			OAuth2ClientQueryRepository clientQueryRepository,
+			PasswordEncoder passwordEncoder,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(clientRepository, clientQueryRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, transactionManager);
+	}
+
+	public OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService);
+		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
 	}
 
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
-		this(clientRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop());
+		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -95,7 +116,7 @@ public class OAuth2ClientService {
 			Clock clock,
 			SecureRandom secureRandom
 	) {
-		this(clientRepository, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop());
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -105,22 +126,46 @@ public class OAuth2ClientService {
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService
 	) {
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, null);
+	}
+
+	OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			SecureRandom secureRandom,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, transactionManager);
+	}
+
+	OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			OAuth2ClientQueryRepository clientQueryRepository,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			SecureRandom secureRandom,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.clientRepository = clientRepository;
+		this.clientQueryRepository = clientQueryRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
 		this.secureRandom = secureRandom;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
-	@Transactional
 	public OAuth2ClientWithSecret create(UUID realmId, String clientId, OAuth2ClientSettings settings) {
 		return createWithSecret(realmId, clientId, settings, null);
 	}
 
-	@Transactional
 	public OAuth2ClientWithSecret createWithSecret(
 			UUID realmId,
 			String clientId,
@@ -131,25 +176,99 @@ public class OAuth2ClientService {
 		String normalizedClientId = normalizeClientId(clientId);
 		ValidatedSettings validated = validateSettings(settings);
 
-		if (clientRepository.existsByRealmIdAndClientId(realmId, normalizedClientId)) {
+		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
+		if (validated.isPublic() && hasExplicitSecret) {
+			throw new IllegalArgumentException("Public clients must not specify a client secret");
+		}
+
+		boolean alreadyExists = CacheInvalidationService.isInWriteTransaction()
+				? clientRepository.existsByRealmIdAndClientId(realmId, normalizedClientId)
+				: executeRead(() -> clientRepository.existsByRealmIdAndClientId(realmId, normalizedClientId));
+		if (alreadyExists) {
 			throw new OAuth2ClientAlreadyExistsException("OAuth2 client already exists with clientId: " + normalizedClientId);
 		}
+
+		String rawSecret;
+		String secretHash;
+		if (validated.isPublic()) {
+			rawSecret = null;
+			secretHash = null;
+		}
+		else if (hasExplicitSecret) {
+			// Caller/import-supplied secrets may have lower entropy; keep Argon2 hashing.
+			rawSecret = rawClientSecret;
+			secretHash = passwordEncoder.encode(rawSecret);
+		}
+		else {
+			// Server-generated 256-bit CSPRNG secrets use fast constant-time SHA-256 hashing.
+			rawSecret = generateClientSecret();
+			secretHash = Sha256SecretPasswordEncoder.encodePrefixed(rawSecret);
+		}
+
+		return executeWrite(() -> {
+			try {
+				OAuth2Client saved = clientRepository.save(OAuth2Client.create(
+						realmId,
+						normalizedClientId,
+						secretHash,
+						validated.clientName(),
+						validated.authenticationMethods(),
+						validated.grantTypes(),
+						validated.redirectUris(),
+						validated.postLogoutRedirectUris(),
+						validated.scopes(),
+						validated.requirePkce(),
+						validated.requireConsent(),
+						validated.includeGroupsClaim(),
+						validated.accessTokenTtlSeconds(),
+						validated.refreshTokenTtlSeconds(),
+						now()
+				));
+				evict(saved);
+				return new OAuth2ClientWithSecret(saved, rawSecret);
+			}
+			catch (DuplicateKeyException ex) {
+				throw new OAuth2ClientAlreadyExistsException(
+						"OAuth2 client already exists with clientId: " + normalizedClientId, ex);
+			}
+		});
+	}
+
+	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings) {
+		return update(realmId, id, settings, null);
+	}
+
+	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
+		requireRealmId(realmId);
+		requireId(id);
+		ValidatedSettings validated = validateSettings(settings);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
 		if (validated.isPublic() && hasExplicitSecret) {
 			throw new IllegalArgumentException("Public clients must not specify a client secret");
 		}
-		String rawSecret = validated.isPublic()
-				? null
-				: (hasExplicitSecret ? rawClientSecret : generateClientSecret());
-		String secretHash = rawSecret != null ? passwordEncoder.encode(rawSecret) : null;
+		String explicitSecretHash = hasExplicitSecret ? passwordEncoder.encode(rawClientSecret) : null;
 
-		try {
-			OAuth2Client saved = clientRepository.save(OAuth2Client.create(
-					realmId,
-					normalizedClientId,
-					secretHash,
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			String secretHash;
+			if (validated.isPublic()) {
+				secretHash = null;
+			}
+			else if (explicitSecretHash != null) {
+				secretHash = explicitSecretHash;
+			}
+			else if (existing.clientSecretHash() != null) {
+				secretHash = existing.clientSecretHash();
+			}
+			else {
+				throw new IllegalArgumentException(
+						"Cannot switch a public client to confidential authentication without a client secret");
+			}
+
+			OAuth2Client updated = clientRepository.save(existing.withSettings(
 					validated.clientName(),
+					secretHash,
 					validated.authenticationMethods(),
 					validated.grantTypes(),
 					validated.redirectUris(),
@@ -162,79 +281,31 @@ public class OAuth2ClientService {
 					validated.refreshTokenTtlSeconds(),
 					now()
 			));
-			evict(saved);
-			return new OAuth2ClientWithSecret(saved, rawSecret);
-		}
-		catch (DuplicateKeyException ex) {
-			throw new OAuth2ClientAlreadyExistsException(
-					"OAuth2 client already exists with clientId: " + normalizedClientId, ex);
-		}
+			evict(updated);
+			return updated;
+		});
 	}
 
-	@Transactional
-	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings) {
-		return update(realmId, id, settings, null);
-	}
-
-	@Transactional
-	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
-		requireRealmId(realmId);
-		requireId(id);
-		ValidatedSettings validated = validateSettings(settings);
-
-		OAuth2Client existing = getById(realmId, id);
-		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
-		if (validated.isPublic() && hasExplicitSecret) {
-			throw new IllegalArgumentException("Public clients must not specify a client secret");
-		}
-		String secretHash;
-		if (validated.isPublic()) {
-			secretHash = null;
-		}
-		else if (hasExplicitSecret) {
-			secretHash = passwordEncoder.encode(rawClientSecret);
-		}
-		else if (existing.clientSecretHash() != null) {
-			secretHash = existing.clientSecretHash();
-		}
-		else {
-			throw new IllegalArgumentException(
-					"Cannot switch a public client to confidential authentication without a client secret");
-		}
-
-		OAuth2Client updated = clientRepository.save(existing.withSettings(
-				validated.clientName(),
-				secretHash,
-				validated.authenticationMethods(),
-				validated.grantTypes(),
-				validated.redirectUris(),
-				validated.postLogoutRedirectUris(),
-				validated.scopes(),
-				validated.requirePkce(),
-				validated.requireConsent(),
-				validated.includeGroupsClaim(),
-				validated.accessTokenTtlSeconds(),
-				validated.refreshTokenTtlSeconds(),
-				now()
-		));
-		evict(updated);
-		return updated;
-	}
-
-	@Transactional
 	public OAuth2ClientWithSecret rotateSecret(UUID realmId, UUID id) {
 		requireRealmId(realmId);
 		requireId(id);
-		OAuth2Client existing = getById(realmId, id);
-		if (existing.isPublic()) {
+		OAuth2Client preCheck = getById(realmId, id);
+		if (preCheck.isPublic()) {
 			throw new IllegalArgumentException("Cannot rotate client secret for a public client");
 		}
 
 		String rawSecret = generateClientSecret();
-		String secretHash = passwordEncoder.encode(rawSecret);
-		OAuth2Client updated = clientRepository.save(existing.withClientSecretHash(secretHash, now()));
-		evict(updated);
-		return new OAuth2ClientWithSecret(updated, rawSecret);
+		String secretHash = Sha256SecretPasswordEncoder.encodePrefixed(rawSecret);
+
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			if (existing.isPublic()) {
+				throw new IllegalArgumentException("Cannot rotate client secret for a public client");
+			}
+			OAuth2Client updated = clientRepository.save(existing.withClientSecretHash(secretHash, now()));
+			evict(updated);
+			return new OAuth2ClientWithSecret(updated, rawSecret);
+		});
 	}
 
 	public boolean verifySecret(UUID realmId, UUID id, String rawSecret) {
@@ -242,32 +313,38 @@ public class OAuth2ClientService {
 		if (id == null || rawSecret == null || rawSecret.isEmpty()) {
 			return false;
 		}
-		return clientRepository.findByRealmIdAndId(realmId, id)
+		Optional<OAuth2Client> loaded = CacheInvalidationService.isInWriteTransaction()
+				? clientRepository.findByRealmIdAndId(realmId, id)
+				: executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
+		return loaded
 				.filter(client -> client.clientSecretHash() != null)
 				.map(client -> passwordEncoder.matches(rawSecret, client.clientSecretHash()))
 				.orElse(false);
 	}
 
-	@Transactional
 	public OAuth2Client setEnabled(UUID realmId, UUID id, boolean enabled) {
 		requireRealmId(realmId);
 		requireId(id);
-		OAuth2Client existing = getById(realmId, id);
-		if (existing.enabled() == enabled) {
-			return existing;
-		}
-		OAuth2Client updated = clientRepository.save(existing.withEnabled(enabled, now()));
-		evict(updated);
-		return updated;
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			if (existing.enabled() == enabled) {
+				return existing;
+			}
+			OAuth2Client updated = clientRepository.save(existing.withEnabled(enabled, now()));
+			evict(updated);
+			return updated;
+		});
 	}
 
-	@Transactional
 	public void delete(UUID realmId, UUID id) {
 		requireRealmId(realmId);
 		requireId(id);
-		OAuth2Client existing = getById(realmId, id);
-		clientRepository.deleteByRealmIdAndId(realmId, existing.id());
-		evict(existing);
+		executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			clientRepository.deleteByRealmIdAndId(realmId, existing.id());
+			evict(existing);
+			return null;
+		});
 	}
 
 	public Optional<OAuth2Client> findById(UUID realmId, UUID id) {
@@ -275,13 +352,19 @@ public class OAuth2ClientService {
 		if (id == null) {
 			return Optional.empty();
 		}
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return clientRepository.findByRealmIdAndId(realmId, id);
+		}
 		RealmRecordIdKey key = new RealmRecordIdKey(realmId, id);
 		OAuth2Client cached = this.clientByIdCache.getIfPresent(key);
 		if (cached != null) {
 			return Optional.of(cached);
 		}
-		Optional<OAuth2Client> loaded = clientRepository.findByRealmIdAndId(realmId, id);
-		loaded.ifPresent(this::cache);
+		long version = this.cacheVersion.get();
+		Optional<OAuth2Client> loaded = executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
+		if (loaded.isPresent() && this.cacheVersion.get() == version) {
+			cache(loaded.get());
+		}
 		return loaded;
 	}
 
@@ -298,22 +381,55 @@ public class OAuth2ClientService {
 			return Optional.empty();
 		}
 		String trimmed = clientId.trim();
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return clientRepository.findByRealmIdAndClientId(realmId, trimmed);
+		}
 		RealmClientIdKey key = new RealmClientIdKey(realmId, trimmed);
 		OAuth2Client cached = this.clientByClientIdCache.getIfPresent(key);
 		if (cached != null) {
 			return Optional.of(cached);
 		}
-		Optional<OAuth2Client> loaded = clientRepository.findByRealmIdAndClientId(realmId, trimmed);
-		loaded.ifPresent(this::cache);
+		long version = this.cacheVersion.get();
+		Optional<OAuth2Client> loaded = executeRead(() -> clientRepository.findByRealmIdAndClientId(realmId, trimmed));
+		if (loaded.isPresent() && this.cacheVersion.get() == version) {
+			cache(loaded.get());
+		}
 		return loaded;
 	}
 
 	public List<OAuth2Client> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
-		return clientRepository.findAllByRealmIdOrderByClientIdAsc(realmId);
+		return executeRead(() -> clientRepository.findAllByRealmIdOrderByClientIdAsc(realmId));
+	}
+
+	public OAuth2ClientPage findPageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
+		requireRealmId(realmId);
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
+		return executeRead(() -> {
+			long totalItems = this.clientQueryRepository.countByRealm(realmId, normalizedQuery);
+			int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+			int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+			List<OAuth2Client> items = totalItems == 0
+					? List.of()
+					: this.clientQueryRepository.findPageByRealm(
+							realmId,
+							normalizedQuery,
+							safeSize,
+							effectivePage * safeSize
+					);
+			return new OAuth2ClientPage(items, effectivePage, safeSize, totalItems, totalPages);
+		});
+	}
+
+	public long countByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return executeRead(() -> clientRepository.countByRealmId(realmId));
 	}
 
 	public void clearCache() {
+		this.cacheVersion.incrementAndGet();
 		this.clientByIdCache.invalidateAll();
 		this.clientByClientIdCache.invalidateAll();
 	}
@@ -324,9 +440,15 @@ public class OAuth2ClientService {
 	}
 
 	private void evict(OAuth2Client client) {
-		this.clientByIdCache.invalidate(new RealmRecordIdKey(client.realmId(), client.id()));
-		this.clientByClientIdCache.invalidate(new RealmClientIdKey(client.realmId(), client.clientId()));
-		this.cacheInvalidationService.publish(CACHE_NAME, client.realmId() + "/" + client.id() + "/" + client.clientId());
+		UUID realmId = client.realmId();
+		UUID id = client.id();
+		String clientId = client.clientId();
+		this.cacheInvalidationService.publish(CACHE_NAME, realmId + "/" + id + "/" + clientId);
+		CacheInvalidationService.runAfterCommit(() -> {
+			this.cacheVersion.incrementAndGet();
+			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
+			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
+		});
 	}
 
 	private void handleRemoteInvalidation(String key) {
@@ -346,11 +468,36 @@ public class OAuth2ClientService {
 			UUID realmId = UUID.fromString(key.substring(0, firstSep));
 			UUID id = UUID.fromString(key.substring(firstSep + 1, secondSep));
 			String clientId = key.substring(secondSep + 1);
+			this.cacheVersion.incrementAndGet();
 			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
 			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
 		}
 		catch (IllegalArgumentException ignored) {
 		}
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private record RealmRecordIdKey(UUID realmId, UUID id) {

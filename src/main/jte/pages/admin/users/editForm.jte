@@ -31,13 +31,6 @@
         </div>
     @endif
 
-    @if(editStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${editStatusMessage}</section>
-        </div>
-    @endif
 
     <div class="grid gap-4 grid-cols-1 md:grid-cols-2">
         <div class="space-y-2 md:col-span-2">

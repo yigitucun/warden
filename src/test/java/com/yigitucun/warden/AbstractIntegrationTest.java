@@ -2,11 +2,14 @@ package com.yigitucun.warden;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.webhook.application.RealmWebhookCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +48,15 @@ public abstract class AbstractIntegrationTest {
 	private IdentityProviderService cachedIdentityProviderService;
 
 	@Autowired(required = false)
+	private RealmSmtpService cachedRealmSmtpService;
+
+	@Autowired(required = false)
+	private ForwardAuthIdentityService cachedForwardAuthIdentityService;
+
+	@Autowired(required = false)
+	private RealmWebhookCache cachedRealmWebhookCache;
+
+	@Autowired(required = false)
 	private RateLimiter rateLimiter;
 
 	@BeforeEach
@@ -67,6 +79,15 @@ public abstract class AbstractIntegrationTest {
 		}
 		if (this.cachedIdentityProviderService != null) {
 			this.cachedIdentityProviderService.clearCache();
+		}
+		if (this.cachedRealmSmtpService != null) {
+			this.cachedRealmSmtpService.clearCache();
+		}
+		if (this.cachedForwardAuthIdentityService != null) {
+			this.cachedForwardAuthIdentityService.clearCache();
+		}
+		if (this.cachedRealmWebhookCache != null) {
+			this.cachedRealmWebhookCache.clearCache();
 		}
 		if (this.rateLimiter != null) {
 			this.rateLimiter.clear();

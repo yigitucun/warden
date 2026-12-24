@@ -50,13 +50,6 @@
                 </div>
             @endif
 
-            @if(passwordStatusMessage != null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${passwordStatusMessage}</section>
-                </div>
-            @endif
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div class="space-y-2">

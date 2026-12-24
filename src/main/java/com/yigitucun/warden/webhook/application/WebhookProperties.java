@@ -10,6 +10,7 @@ public class WebhookProperties {
 	private int maxAttempts = 5;
 	private long pollIntervalMs = 2_000L;
 	private int batchSize = 10;
+	private int maxConcurrency = 8;
 
 	public boolean isEnabled() {
 		return this.enabled;
@@ -49,6 +50,14 @@ public class WebhookProperties {
 
 	public void setBatchSize(int batchSize) {
 		this.batchSize = Math.clamp(batchSize, 1, 100);
+	}
+
+	public int getMaxConcurrency() {
+		return this.maxConcurrency;
+	}
+
+	public void setMaxConcurrency(int maxConcurrency) {
+		this.maxConcurrency = Math.clamp(maxConcurrency, 1, 32);
 	}
 
 }

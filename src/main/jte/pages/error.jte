@@ -16,6 +16,7 @@
 @template.layout.main(
     title = localizer.text("error.pageTitle", statusCode, errorTitle),
     faviconUrl = customFavicon,
+    localizer = localizer,
     head = @`
         @if(realmName != null && !realmName.isBlank())
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">

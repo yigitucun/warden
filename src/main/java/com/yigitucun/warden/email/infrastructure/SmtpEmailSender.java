@@ -37,9 +37,10 @@ public class SmtpEmailSender implements EmailSender {
 			throw new IllegalArgumentException("Recipient email address must be valid");
 		}
 
-		RealmSmtpSettings settings = this.realmSmtpService.findByRealmId(realmId)
-				.filter(RealmSmtpSettings::enabled)
-				.orElseThrow(() -> new EmailDeliveryException("SMTP is not enabled for this realm"));
+		RealmSmtpSettings settings = this.realmSmtpService.getOrDefaults(realmId);
+		if (!settings.enabled()) {
+			throw new EmailDeliveryException("SMTP is not enabled for this realm");
+		}
 
 		if (settings.host() == null || settings.host().isBlank()
 				|| settings.fromAddress() == null || settings.fromAddress().isBlank()) {

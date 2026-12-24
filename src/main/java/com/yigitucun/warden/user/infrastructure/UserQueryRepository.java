@@ -3,6 +3,7 @@ package com.yigitucun.warden.user.infrastructure;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -98,6 +99,44 @@ public class UserQueryRepository {
 				.param("userIds", userIds)
 				.query(this::mapRow)
 				.list();
+	}
+
+	public int resetFailedLoginAttempts(UUID realmId, UUID userId, Instant now) {
+		return this.jdbcClient.sql("""
+				UPDATE users
+				SET failed_login_attempts = 0,
+				    locked_until = NULL,
+				    updated_at = :now
+				WHERE realm_id = :realmId
+				  AND id = :userId
+				  AND (failed_login_attempts > 0 OR locked_until IS NOT NULL)
+				""")
+				.param("now", Timestamp.from(now))
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.update();
+	}
+
+	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {
+		String escaped = escapeLike(baseUsername + "-");
+		return this.jdbcClient.sql("""
+				SELECT username
+				FROM users
+				WHERE realm_id = :realmId
+				  AND (username = :base OR username LIKE :prefixPattern ESCAPE '\\')
+				""")
+				.param("realmId", realmId)
+				.param("base", baseUsername)
+				.param("prefixPattern", escaped + "%")
+				.query(String.class)
+				.list();
+	}
+
+	private static String escapeLike(String value) {
+		return value
+				.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
 	}
 
 	private static String toLikePattern(String searchQuery) {

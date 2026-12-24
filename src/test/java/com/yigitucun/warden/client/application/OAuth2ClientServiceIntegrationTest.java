@@ -11,6 +11,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,6 +27,9 @@ class OAuth2ClientServiceIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private RealmService realmService;
+
+	@Autowired
+	private JdbcClient jdbcClient;
 
 	private UUID realmAId;
 	private UUID realmBId;
@@ -44,7 +49,7 @@ class OAuth2ClientServiceIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void supportsFullConfidentialClientLifecycleWithArgon2SecretHashingAndRotation() {
+	void supportsFullConfidentialClientLifecycleWithFastSha256SecretHashingAndRotation() {
 		OAuth2ClientSettings initialSettings = new OAuth2ClientSettings(
 				"Acme Web App",
 				List.of("client_secret_basic"),
@@ -64,7 +69,7 @@ class OAuth2ClientServiceIntegrationTest extends AbstractIntegrationTest {
 
 		assertThat(client.id()).isNotNull();
 		assertThat(initialSecret).isNotBlank();
-		assertThat(client.clientSecretHash()).startsWith("$argon2id$");
+		assertThat(client.clientSecretHash()).startsWith("{sha256}").hasSize(72);
 		assertThat(client.clientSecretHash()).isNotEqualTo(initialSecret);
 		assertThat(client.toString()).doesNotContain(client.clientSecretHash()).contains("[REDACTED]");
 
@@ -94,7 +99,7 @@ class OAuth2ClientServiceIntegrationTest extends AbstractIntegrationTest {
 
 		OAuth2ClientWithSecret rotated = clientService.rotateSecret(realmAId, client.id());
 		assertThat(rotated.rawClientSecret()).isNotBlank().isNotEqualTo(initialSecret);
-		assertThat(rotated.client().clientSecretHash()).startsWith("$argon2id$");
+		assertThat(rotated.client().clientSecretHash()).startsWith("{sha256}").hasSize(72);
 		assertThat(clientService.verifySecret(realmAId, client.id(), initialSecret)).isFalse();
 		assertThat(clientService.verifySecret(realmAId, client.id(), rotated.rawClientSecret())).isTrue();
 
@@ -103,6 +108,41 @@ class OAuth2ClientServiceIntegrationTest extends AbstractIntegrationTest {
 
 		clientService.delete(realmAId, client.id());
 		assertThat(clientService.findById(realmAId, client.id())).isEmpty();
+	}
+
+	@Test
+	void usesArgon2ForCallerProvidedSecretsAndPreservesLegacyArgon2HashVerification() {
+		OAuth2ClientSettings settings = new OAuth2ClientSettings(
+				"Imported Client",
+				List.of("client_secret_basic"),
+				List.of("client_credentials"),
+				List.of(),
+				List.of(),
+				List.of("api:read"),
+				false,
+				false,
+				900,
+				3600
+		);
+
+		// Explicit caller/import-provided secret stays hashed with Argon2
+		OAuth2ClientWithSecret imported = clientService.createWithSecret(
+				realmAId, "imported-client", settings, "custom-low-entropy-secret");
+		assertThat(imported.client().clientSecretHash()).startsWith("{argon2}$argon2id$");
+		assertThat(clientService.verifySecret(realmAId, imported.client().id(), "custom-low-entropy-secret")).isTrue();
+		assertThat(clientService.verifySecret(realmAId, imported.client().id(), "wrong-secret")).isFalse();
+
+		// Legacy unprefixed $argon2id$ hash stored directly in DB remains verifiable
+		String legacyUnprefixedHash = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("legacy-secret-123");
+		assertThat(legacyUnprefixedHash).startsWith("$argon2id$");
+		jdbcClient.sql("UPDATE oauth2_clients SET client_secret_hash = :hash WHERE id = :id")
+				.param("hash", legacyUnprefixedHash)
+				.param("id", imported.client().id())
+				.update();
+		clientService.clearCache();
+
+		assertThat(clientService.verifySecret(realmAId, imported.client().id(), "legacy-secret-123")).isTrue();
+		assertThat(clientService.verifySecret(realmAId, imported.client().id(), "wrong-secret")).isFalse();
 	}
 
 	@Test

@@ -11,13 +11,6 @@
 @param String statusMessage = null
 
 <div id="keys-section" class="space-y-4">
-    @if(statusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${statusMessage}</section>
-        </div>
-    @endif
 
     @if(keys.isEmpty())
         @template.components.empty_state(
@@ -41,7 +34,7 @@
             `
         )
     @else
-        <div class="rounded-xl border bg-card overflow-hidden md:overflow-visible">
+        <div class="rounded-xl border bg-card overflow-hidden">
             <div class="table-container" tabindex="0">
                 <table class="table">
                     <thead>
@@ -49,8 +42,8 @@
                             <th scope="col" class="text-left">${localizer.localize("admin.keys.table.kid")}</th>
                             <th scope="col" class="text-left">${localizer.localize("admin.keys.table.algorithm")}</th>
                             <th scope="col" class="text-left">${localizer.localize("admin.keys.table.status")}</th>
-                            <th scope="col" class="text-right">${localizer.localize("admin.keys.table.createdAt")}</th>
-                            <th scope="col" class="text-right">${localizer.localize("admin.keys.table.expiresAt")}</th>
+                            <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.keys.table.createdAt")}</th>
+                            <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.keys.table.expiresAt")}</th>
                             <th scope="col" class="text-right">${localizer.localize("admin.keys.table.actions")}</th>
                         </tr>
                     </thead>

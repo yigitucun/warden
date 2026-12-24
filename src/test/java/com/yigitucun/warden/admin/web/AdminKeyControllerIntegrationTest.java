@@ -30,6 +30,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -150,7 +151,7 @@ class AdminKeyControllerIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("New active signing key generated")))
+				.andExpect(header().string("HX-Trigger", containsString("New active signing key generated")))
 				.andExpect(content().string(containsString("Active")))
 				.andExpect(content().string(containsString("Passive")))
 				.andReturn();
@@ -168,7 +169,7 @@ class AdminKeyControllerIntegrationTest extends AbstractIntegrationTest {
 								.with(csrf())
 								.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("has been revoked")))
+				.andExpect(header().string("HX-Trigger", containsString("has been revoked")))
 				.andExpect(content().string(containsString("Revoked")))
 				.andReturn();
 

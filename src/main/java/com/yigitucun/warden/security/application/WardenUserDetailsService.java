@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -23,15 +24,17 @@ public class WardenUserDetailsService implements UserDetailsService {
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final GroupService groupService;
+	private final TotpMfaService totpMfaService;
 	private final Clock clock;
 
 	@Autowired
 	public WardenUserDetailsService(
 			UserService userService,
 			CredentialService credentialService,
-			GroupService groupService
+			GroupService groupService,
+			TotpMfaService totpMfaService
 	) {
-		this(userService, credentialService, groupService, Clock.systemUTC());
+		this(userService, credentialService, groupService, totpMfaService, Clock.systemUTC());
 	}
 
 	WardenUserDetailsService(
@@ -40,9 +43,20 @@ public class WardenUserDetailsService implements UserDetailsService {
 			GroupService groupService,
 			Clock clock
 	) {
+		this(userService, credentialService, groupService, null, clock);
+	}
+
+	WardenUserDetailsService(
+			UserService userService,
+			CredentialService credentialService,
+			GroupService groupService,
+			TotpMfaService totpMfaService,
+			Clock clock
+	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.groupService = groupService;
+		this.totpMfaService = totpMfaService;
 		this.clock = clock;
 	}
 
@@ -60,6 +74,9 @@ public class WardenUserDetailsService implements UserDetailsService {
 		boolean enabled = user.enabled();
 		boolean accountNonLocked = !realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock));
 		boolean emailVerificationPending = realm.emailVerificationRequired() && !user.emailVerified();
+		Boolean mfaEnabled = this.totpMfaService != null
+				? this.totpMfaService.isMfaEnabled(realm.id(), user.id())
+				: null;
 
 		return new WardenUserDetails(
 				realm.id(),
@@ -69,6 +86,9 @@ public class WardenUserDetailsService implements UserDetailsService {
 				enabled,
 				accountNonLocked,
 				emailVerificationPending,
+				mfaEnabled,
+				user.failedLoginAttempts(),
+				user.lockedUntil(),
 				roles
 		);
 	}

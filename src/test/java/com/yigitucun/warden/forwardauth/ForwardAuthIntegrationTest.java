@@ -405,7 +405,7 @@ class ForwardAuthIntegrationTest extends AbstractIntegrationTest {
 						.param("enabled", "false")
 						.param("allowedHosts", "grafana.acme.test"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Forward Auth settings saved.")));
+				.andExpect(header().string("HX-Trigger", containsString("Forward Auth settings saved.")));
 
 		List<AuditLog> logs = this.auditLogService.findPageByRealm(
 				this.acmeRealm.id(), AuditAction.REALM_FORWARD_AUTH_UPDATED.name(), 0, 10).items();

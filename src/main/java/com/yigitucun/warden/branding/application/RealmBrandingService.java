@@ -8,6 +8,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -19,10 +21,11 @@ import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class RealmBrandingService {
 
 	private static final long CACHE_MAX_SIZE = 500;
@@ -34,6 +37,9 @@ public class RealmBrandingService {
 	private final RealmService realmService;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
+	private final AtomicLong cacheVersion = new AtomicLong();
 	private final Cache<UUID, RealmBranding> brandingByRealmIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -43,17 +49,26 @@ public class RealmBrandingService {
 	public RealmBrandingService(
 			RealmBrandingRepository repository,
 			RealmService realmService,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+	}
+
+	public RealmBrandingService(
+			RealmBrandingRepository repository,
+			RealmService realmService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService);
+		this(repository, realmService, Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService) {
-		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop());
+		this(repository, realmService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	public RealmBrandingService(RealmBrandingRepository repository, RealmService realmService, Clock clock) {
-		this(repository, realmService, clock, CacheInvalidationService.noop());
+		this(repository, realmService, clock, CacheInvalidationService.noop(), null);
 	}
 
 	public RealmBrandingService(
@@ -62,24 +77,43 @@ public class RealmBrandingService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
+		this(repository, realmService, clock, cacheInvalidationService, null);
+	}
+
+	public RealmBrandingService(
+			RealmBrandingRepository repository,
+			RealmService realmService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
 	public RealmBranding getOrDefaults(UUID realmId) {
 		requireRealmId(realmId);
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return this.repository.findByRealmId(realmId)
+					.orElseGet(() -> RealmBranding.defaults(realmId));
+		}
 		RealmBranding cached = this.brandingByRealmIdCache.getIfPresent(realmId);
 		if (cached != null) {
 			return cached;
 		}
-		RealmBranding resolved = this.repository.findByRealmId(realmId)
-				.orElseGet(() -> RealmBranding.defaults(realmId));
-		this.brandingByRealmIdCache.put(realmId, resolved);
+		long version = this.cacheVersion.get();
+		RealmBranding resolved = executeRead(() -> this.repository.findByRealmId(realmId)
+				.orElseGet(() -> RealmBranding.defaults(realmId)));
+		if (this.cacheVersion.get() == version) {
+			this.brandingByRealmIdCache.put(realmId, resolved);
+		}
 		return resolved;
 	}
 
@@ -88,13 +122,11 @@ public class RealmBrandingService {
 		return branding.updatedAt() != null ? Optional.of(branding) : Optional.empty();
 	}
 
-	@Transactional
 	public RealmBranding save(UUID realmId, RealmBrandingUpdate update) {
 		requireRealmId(realmId);
 		if (update == null) {
 			throw new IllegalArgumentException("Branding update must not be null");
 		}
-		this.realmService.getById(realmId);
 
 		String displayName = validatePlainText(update.displayName(), RealmBranding.MAX_DISPLAY_NAME_LENGTH, "Display name");
 		String logoUrl = validateAssetUrl(update.logoUrl(), "Logo URL");
@@ -112,36 +144,41 @@ public class RealmBrandingService {
 		String termsUrl = validateHttpsUrl(update.termsUrl(), "Terms URL");
 		String footerText = validatePlainText(update.footerText(), RealmBranding.MAX_FOOTER_TEXT_LENGTH, "Footer text");
 
-		RealmBranding toSave = new RealmBranding(
-				realmId,
-				displayName,
-				logoUrl,
-				logoDarkUrl,
-				faviconUrl,
-				primaryColorLight,
-				primaryColorDark,
-				pageBgLight,
-				pageBgDark,
-				cardBgLight,
-				cardBgDark,
-				borderRadius,
-				supportUrl,
-				privacyUrl,
-				termsUrl,
-				footerText,
-				now()
-		);
-		RealmBranding saved = this.repository.save(toSave);
-		evict(realmId);
-		return saved;
+		return executeWrite(() -> {
+			this.realmService.getById(realmId);
+			RealmBranding toSave = new RealmBranding(
+					realmId,
+					displayName,
+					logoUrl,
+					logoDarkUrl,
+					faviconUrl,
+					primaryColorLight,
+					primaryColorDark,
+					pageBgLight,
+					pageBgDark,
+					cardBgLight,
+					cardBgDark,
+					borderRadius,
+					supportUrl,
+					privacyUrl,
+					termsUrl,
+					footerText,
+					now()
+			);
+			RealmBranding saved = this.repository.save(toSave);
+			evict(realmId);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public void reset(UUID realmId) {
 		requireRealmId(realmId);
-		this.realmService.getById(realmId);
-		this.repository.deleteByRealmId(realmId);
-		evict(realmId);
+		executeWrite(() -> {
+			this.realmService.getById(realmId);
+			this.repository.deleteByRealmId(realmId);
+			evict(realmId);
+			return null;
+		});
 	}
 
 	public String renderCss(RealmBranding branding) {
@@ -213,12 +250,16 @@ public class RealmBrandingService {
 	}
 
 	public void clearCache() {
+		this.cacheVersion.incrementAndGet();
 		this.brandingByRealmIdCache.invalidateAll();
 	}
 
 	private void evict(UUID realmId) {
-		this.brandingByRealmIdCache.invalidate(realmId);
 		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+		CacheInvalidationService.runAfterCommit(() -> {
+			this.cacheVersion.incrementAndGet();
+			this.brandingByRealmIdCache.invalidate(realmId);
+		});
 	}
 
 	private void handleRemoteInvalidation(String key) {
@@ -227,10 +268,36 @@ public class RealmBrandingService {
 			return;
 		}
 		try {
-			this.brandingByRealmIdCache.invalidate(UUID.fromString(key));
+			UUID realmId = UUID.fromString(key);
+			this.cacheVersion.incrementAndGet();
+			this.brandingByRealmIdCache.invalidate(realmId);
 		}
 		catch (IllegalArgumentException ignored) {
 		}
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private Instant now() {

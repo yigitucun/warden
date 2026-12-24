@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +74,8 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -88,6 +91,8 @@ public class AuthorizationServerConfiguration {
 	public static final String ROLES_CLAIM = "roles";
 	public static final String CLIENT_ID_CLAIM = "client_id";
 	public static final String GRANT_TYPE_CLAIM = "grant_type";
+	private static final String REQUEST_TOKEN_CLAIMS_ATTRIBUTE =
+			AuthorizationServerConfiguration.class.getName() + ".TOKEN_CLAIMS";
 
 	private static final Set<String> PROFILE_CLAIMS = Set.of(
 			StandardClaimNames.NAME,
@@ -269,26 +274,64 @@ public class AuthorizationServerConfiguration {
 			}
 			if (context.getPrincipal() != null
 					&& context.getPrincipal().getPrincipal() instanceof WardenUserDetails userDetails) {
-				List<String> roles = groupService.findEffectiveRoleNamesByUser(
-						userDetails.getRealmId(),
-						userDetails.getUserId()
-				);
-				context.getClaims().claim(ROLES_CLAIM, new ArrayList<>(roles));
-
 				boolean hasGroupsScope = context.getAuthorizedScopes() != null
 						&& context.getAuthorizedScopes().contains(GROUPS_SCOPE);
 				boolean clientIncludesGroups = context.getRegisteredClient() != null
 						&& Boolean.TRUE.equals(context.getRegisteredClient().getClientSettings()
 								.getSetting(WardenRegisteredClientRepository.SETTING_INCLUDE_GROUPS_CLAIM));
-				if (hasGroupsScope || clientIncludesGroups) {
-					List<String> groups = groupService.findGroupNamesByUser(
-							userDetails.getRealmId(),
-							userDetails.getUserId()
-					);
-					context.getClaims().claim(GROUPS_CLAIM, new ArrayList<>(groups));
+				boolean includeGroups = hasGroupsScope || clientIncludesGroups;
+
+				TokenClaimsSnapshot claimsSnapshot = resolveRequestScopedTokenClaims(
+						groupService,
+						userDetails.getRealmId(),
+						userDetails.getUserId(),
+						includeGroups
+				);
+				context.getClaims().claim(ROLES_CLAIM, new ArrayList<>(claimsSnapshot.roles()));
+				if (includeGroups && claimsSnapshot.groups() != null) {
+					context.getClaims().claim(GROUPS_CLAIM, new ArrayList<>(claimsSnapshot.groups()));
 				}
 			}
 		};
+	}
+
+	private static TokenClaimsSnapshot resolveRequestScopedTokenClaims(
+			GroupService groupService,
+			UUID realmId,
+			UUID userId,
+			boolean includeGroups
+	) {
+		RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+		if (requestAttributes == null) {
+			List<String> roles = groupService.findEffectiveRoleNamesByUser(realmId, userId);
+			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
+			return new TokenClaimsSnapshot(roles, groups);
+		}
+		@SuppressWarnings("unchecked")
+		Map<ResolvedUserPrincipal, TokenClaimsSnapshot> cache = (Map<ResolvedUserPrincipal, TokenClaimsSnapshot>)
+				requestAttributes.getAttribute(REQUEST_TOKEN_CLAIMS_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST);
+		if (cache == null) {
+			cache = new HashMap<>(4);
+			requestAttributes.setAttribute(REQUEST_TOKEN_CLAIMS_ATTRIBUTE, cache, RequestAttributes.SCOPE_REQUEST);
+		}
+		ResolvedUserPrincipal key = new ResolvedUserPrincipal(realmId, userId);
+		TokenClaimsSnapshot cached = cache.get(key);
+		if (cached == null) {
+			List<String> roles = groupService.findEffectiveRoleNamesByUser(realmId, userId);
+			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
+			cached = new TokenClaimsSnapshot(roles, groups);
+			cache.put(key, cached);
+			return cached;
+		}
+		if (includeGroups && cached.groups() == null) {
+			List<String> groups = groupService.findGroupNamesByUser(realmId, userId);
+			cached = new TokenClaimsSnapshot(cached.roles(), groups);
+			cache.put(key, cached);
+		}
+		return cached;
+	}
+
+	private record TokenClaimsSnapshot(List<String> roles, @Nullable List<String> groups) {
 	}
 
 	private static Function<OidcUserInfoAuthenticationContext, OidcUserInfo> oidcUserInfoMapper(
@@ -326,12 +369,11 @@ public class AuthorizationServerConfiguration {
 
 				boolean hasGroupsScope = grantedScopes.contains(GROUPS_SCOPE)
 						|| authorization.getAuthorizedScopes().contains(GROUPS_SCOPE);
-				boolean clientIncludesGroups = resolveClientIncludesGroups(
+				if (hasGroupsScope || resolveClientIncludesGroups(
 						resolvedUser.realmId(),
 						authorization.getRegisteredClientId(),
 						clientService
-				);
-				if (hasGroupsScope || clientIncludesGroups) {
+				)) {
 					List<String> groups = groupService.findGroupNamesByUser(
 							resolvedUser.realmId(),
 							resolvedUser.userId()

@@ -13,6 +13,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -27,10 +29,11 @@ import com.yigitucun.warden.jwk.domain.JwkKey;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class JwkKeyService {
 
 	private static final String RSA_ALGORITHM = "RSA";
@@ -43,6 +46,9 @@ public class JwkKeyService {
 	private final KeyEncryptionService keyEncryptionService;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
+	private final AtomicLong cacheVersion = new AtomicLong();
 	private final Cache<UUID, JWKSet> publicJwkSetCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
@@ -56,17 +62,26 @@ public class JwkKeyService {
 	public JwkKeyService(
 			JwkKeyRepository jwkKeyRepository,
 			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+	}
+
+	public JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService);
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop());
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService, Clock clock) {
-		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop());
+		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop(), null);
 	}
 
 	JwkKeyService(
@@ -75,84 +90,98 @@ public class JwkKeyService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
+		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, null);
+	}
+
+	JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.jwkKeyRepository = jwkKeyRepository;
 		this.keyEncryptionService = keyEncryptionService;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
 	}
 
-	@Transactional
 	public JwkKey generateKey(UUID realmId) {
 		requireRealmId(realmId);
-		RSAKey rsaKey = generateRsaJwk();
-		String publicJwkJson = rsaKey.toPublicJWK().toJSONString();
-		String encryptedPrivateJwk = keyEncryptionService.encrypt(rsaKey.toJSONString());
-
-		JwkKey saved = jwkKeyRepository.save(JwkKey.create(
-				realmId,
-				rsaKey.getKeyID(),
-				JwkKey.ALGORITHM_RS256,
-				publicJwkJson,
-				encryptedPrivateJwk,
-				now()
-		));
-		evictRealm(realmId);
-		return saved;
+		JwkKey prepared = prepareNewKey(realmId, now());
+		return executeWrite(() -> {
+			JwkKey saved = jwkKeyRepository.save(prepared);
+			evictRealm(realmId);
+			return saved;
+		});
 	}
 
-	@Transactional
 	public JwkKey getOrCreateActiveKey(UUID realmId) {
 		requireRealmId(realmId);
-		return jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId)
+		return executeRead(() -> jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId))
 				.orElseGet(() -> generateKey(realmId));
 	}
 
-	@Transactional
 	public RSAKey getActiveSigningJwk(UUID realmId) {
 		requireRealmId(realmId);
-		RSAKey cached = this.activeSigningJwkCache.getIfPresent(realmId);
-		if (cached != null) {
-			return cached;
+		if (!CacheInvalidationService.isInWriteTransaction()) {
+			RSAKey cached = this.activeSigningJwkCache.getIfPresent(realmId);
+			if (cached != null) {
+				return cached;
+			}
 		}
-		JwkKey activeKey = getOrCreateActiveKey(realmId);
-		String decryptedJwkJson = keyEncryptionService.decrypt(activeKey.encryptedPrivateJwk());
-		try {
-			RSAKey parsed = RSAKey.parse(decryptedJwkJson);
+		long version = this.cacheVersion.get();
+		Optional<JwkKey> existing = CacheInvalidationService.isInWriteTransaction()
+				? jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId)
+				: executeRead(() -> jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId));
+		JwkKey activeKey;
+		if (existing.isPresent()) {
+			activeKey = existing.get();
+		}
+		else {
+			activeKey = generateKey(realmId);
+			version = this.cacheVersion.get();
+		}
+		RSAKey parsed = decryptAndParseSigningJwk(activeKey);
+		if (!CacheInvalidationService.isInWriteTransaction() && this.cacheVersion.get() == version) {
 			this.activeSigningJwkCache.put(realmId, parsed);
-			return parsed;
 		}
-		catch (ParseException ex) {
-			throw new IllegalStateException("Failed to parse stored signing JWK for kid: " + activeKey.kid(), ex);
-		}
+		return parsed;
 	}
 
-	@Transactional
 	public JwkKey rotateKey(UUID realmId) {
 		requireRealmId(realmId);
 		Instant rotatedAt = now();
-		List<JwkKey> activeKeys = jwkKeyRepository.findAllByRealmIdAndActiveTrue(realmId);
-		for (JwkKey activeKey : activeKeys) {
-			jwkKeyRepository.save(activeKey.deactivate(rotatedAt));
-		}
-		JwkKey rotated = generateKey(realmId);
-		return rotated;
+		JwkKey prepared = prepareNewKey(realmId, rotatedAt);
+		return executeWrite(() -> {
+			List<JwkKey> activeKeys = jwkKeyRepository.findAllByRealmIdAndActiveTrue(realmId);
+			for (JwkKey activeKey : activeKeys) {
+				jwkKeyRepository.save(activeKey.deactivate(rotatedAt));
+			}
+			JwkKey rotated = jwkKeyRepository.save(prepared);
+			evictRealm(realmId);
+			return rotated;
+		});
 	}
 
-	@Transactional
 	public JwkKey revokeKey(UUID realmId, UUID keyId) {
 		requireRealmId(realmId);
 		requireId(keyId);
-		JwkKey existing = jwkKeyRepository.findByRealmIdAndId(realmId, keyId)
-				.orElseThrow(() -> new JwkKeyNotFoundException("JWK key not found: " + keyId));
-		if (existing.isRevoked()) {
-			return existing;
-		}
-		JwkKey revoked = jwkKeyRepository.save(existing.revoke(now()));
-		evictRealm(realmId);
-		return revoked;
+		return executeWrite(() -> {
+			JwkKey existing = jwkKeyRepository.findByRealmIdAndId(realmId, keyId)
+					.orElseThrow(() -> new JwkKeyNotFoundException("JWK key not found: " + keyId));
+			if (existing.isRevoked()) {
+				return existing;
+			}
+			JwkKey revoked = jwkKeyRepository.save(existing.revoke(now()));
+			evictRealm(realmId);
+			return revoked;
+		});
 	}
 
 	public Optional<JwkKey> findById(UUID realmId, UUID keyId) {
@@ -160,21 +189,30 @@ public class JwkKeyService {
 		if (keyId == null) {
 			return Optional.empty();
 		}
-		return jwkKeyRepository.findByRealmIdAndId(realmId, keyId);
+		return executeRead(() -> jwkKeyRepository.findByRealmIdAndId(realmId, keyId));
 	}
 
 	public JWKSet getPublicJwkSet(UUID realmId) {
 		requireRealmId(realmId);
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			List<JWK> publicJwks = jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId).stream()
+					.filter(key -> !key.isRevoked())
+					.map(this::parsePublicJwk)
+					.toList();
+			return new JWKSet(publicJwks);
+		}
 		JWKSet cached = this.publicJwkSetCache.getIfPresent(realmId);
 		if (cached != null) {
 			return cached;
 		}
-		List<JWK> publicJwks = jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId).stream()
+		long version = this.cacheVersion.get();
+		List<JwkKey> keys = executeRead(() -> jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId));
+		List<JWK> publicJwks = keys.stream()
 				.filter(key -> !key.isRevoked())
 				.map(this::parsePublicJwk)
 				.toList();
 		JWKSet jwkSet = new JWKSet(publicJwks);
-		if (!publicJwks.isEmpty()) {
+		if (!publicJwks.isEmpty() && this.cacheVersion.get() == version) {
 			this.publicJwkSetCache.put(realmId, jwkSet);
 		}
 		return jwkSet;
@@ -182,18 +220,22 @@ public class JwkKeyService {
 
 	public List<JwkKey> findAllByRealm(UUID realmId) {
 		requireRealmId(realmId);
-		return jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId);
+		return executeRead(() -> jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId));
 	}
 
 	public void clearCache() {
+		this.cacheVersion.incrementAndGet();
 		this.publicJwkSetCache.invalidateAll();
 		this.activeSigningJwkCache.invalidateAll();
 	}
 
 	private void evictRealm(UUID realmId) {
-		this.publicJwkSetCache.invalidate(realmId);
-		this.activeSigningJwkCache.invalidate(realmId);
 		this.cacheInvalidationService.publish(CACHE_NAME, realmId.toString());
+		CacheInvalidationService.runAfterCommit(() -> {
+			this.cacheVersion.incrementAndGet();
+			this.publicJwkSetCache.invalidate(realmId);
+			this.activeSigningJwkCache.invalidate(realmId);
+		});
 	}
 
 	private void handleRemoteInvalidation(String key) {
@@ -203,11 +245,60 @@ public class JwkKeyService {
 		}
 		try {
 			UUID realmId = UUID.fromString(key);
+			this.cacheVersion.incrementAndGet();
 			this.publicJwkSetCache.invalidate(realmId);
 			this.activeSigningJwkCache.invalidate(realmId);
 		}
 		catch (IllegalArgumentException ignored) {
 		}
+	}
+
+	private JwkKey prepareNewKey(UUID realmId, Instant createdAt) {
+		RSAKey rsaKey = generateRsaJwk();
+		String publicJwkJson = rsaKey.toPublicJWK().toJSONString();
+		String encryptedPrivateJwk = keyEncryptionService.encrypt(rsaKey.toJSONString());
+		return JwkKey.create(
+				realmId,
+				rsaKey.getKeyID(),
+				JwkKey.ALGORITHM_RS256,
+				publicJwkJson,
+				encryptedPrivateJwk,
+				createdAt
+		);
+	}
+
+	private RSAKey decryptAndParseSigningJwk(JwkKey activeKey) {
+		String decryptedJwkJson = keyEncryptionService.decrypt(activeKey.encryptedPrivateJwk());
+		try {
+			return RSAKey.parse(decryptedJwkJson);
+		}
+		catch (ParseException ex) {
+			throw new IllegalStateException("Failed to parse stored signing JWK for kid: " + activeKey.kid(), ex);
+		}
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private JWK parsePublicJwk(JwkKey jwkKey) {

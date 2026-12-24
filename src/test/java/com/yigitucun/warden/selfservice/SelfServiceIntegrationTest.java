@@ -56,6 +56,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -191,7 +192,7 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("emailVerificationRequired", "false")
 						.param("passwordResetEnabled", "false"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Self-service settings updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Self-service settings updated.")));
 
 		List<AuditLog> realmUpdates = auditLogService
 				.findPageByRealm(acmeRealm.id(), AuditAction.REALM_UPDATED.name(), 0, 10)

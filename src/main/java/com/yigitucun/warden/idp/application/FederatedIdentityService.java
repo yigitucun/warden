@@ -4,10 +4,12 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -202,12 +204,15 @@ public class FederatedIdentityService {
 			}
 		}
 
-		if (this.userService.findByUsername(realmId, base).isEmpty()) {
+		Set<String> existingUsernames = new HashSet<>(
+				this.userService.findUsernamesByBaseOrDashPrefix(realmId, base)
+		);
+		if (!existingUsernames.contains(base)) {
 			return base;
 		}
 		for (int suffix = 1; suffix <= 25; suffix++) {
 			String candidate = base + "-" + suffix;
-			if (this.userService.findByUsername(realmId, candidate).isEmpty()) {
+			if (!existingUsernames.contains(candidate)) {
 				return candidate;
 			}
 		}

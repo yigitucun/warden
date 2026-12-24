@@ -1,6 +1,5 @@
 package com.yigitucun.warden.session.infrastructure;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,9 +11,5 @@ public interface UserSessionRepository extends CrudRepository<UserSession, UUID>
 	Optional<UserSession> findBySessionId(String sessionId);
 
 	Optional<UserSession> findByRealmIdAndId(UUID realmId, UUID id);
-
-	List<UserSession> findAllByRealmIdAndRevokedAtIsNullOrderByCreatedAtDesc(UUID realmId);
-
-	List<UserSession> findAllByRealmIdAndUserIdAndRevokedAtIsNullOrderByCreatedAtDesc(UUID realmId, UUID userId);
 
 }

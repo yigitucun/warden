@@ -1,45 +1,4 @@
-function wardenCopy(btn) {
-    const value = btn?.dataset?.copyValue;
-    if (!value || !navigator.clipboard) return;
-    navigator.clipboard.writeText(value).then(() => {
-        const live = document.getElementById('warden-live-region');
-        const copiedLabel = btn.dataset.copiedLabel || 'Copied';
-        const origTitle = btn.dataset.origTitle ?? btn.getAttribute('title') ?? '';
-        btn.dataset.origTitle = origTitle;
-        btn.setAttribute('title', copiedLabel);
-        btn.dataset.copied = 'true';
-        if (live) live.textContent = copiedLabel;
-        clearTimeout(btn._copyTimer);
-        btn._copyTimer = setTimeout(() => {
-            btn.setAttribute('title', btn.dataset.origTitle || '');
-            delete btn.dataset.copied;
-        }, 1500);
-    });
-}
-
 document.addEventListener('click', function (e) {
-    const passwordToggleBtn = e.target?.closest?.('[data-password-toggle]');
-    if (passwordToggleBtn) {
-        const targetId = passwordToggleBtn.dataset.passwordToggle;
-        const input = targetId ? document.getElementById(targetId) : null;
-        if (input && (input.type === 'password' || input.type === 'text')) {
-            const revealing = input.type === 'password';
-            input.type = revealing ? 'text' : 'password';
-            passwordToggleBtn.setAttribute('aria-pressed', revealing ? 'true' : 'false');
-            const label = revealing
-                ? (passwordToggleBtn.dataset.hideLabel || 'Hide password')
-                : (passwordToggleBtn.dataset.showLabel || 'Show password');
-            passwordToggleBtn.setAttribute('aria-label', label);
-            passwordToggleBtn.setAttribute('title', label);
-            passwordToggleBtn.dataset.visible = revealing ? 'true' : 'false';
-        }
-        return;
-    }
-    const copyBtn = e.target?.closest?.('[data-copy-value]');
-    if (copyBtn) {
-        wardenCopy(copyBtn);
-        return;
-    }
     const proxyTab = e.target?.closest?.('[data-proxy-tab]');
     if (proxyTab) {
         const container = proxyTab.closest('[data-proxy-tabs]');
@@ -70,11 +29,15 @@ document.addEventListener('click', function (e) {
         const form = confirmSubmitBtn.closest('form');
         const dropdown = confirmSubmitBtn.closest('.dropdown-menu');
         if (dropdown) {
-            dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
-            dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
+            if (typeof dropdown.close === 'function') {
+                dropdown.close(false);
+            } else {
+                dropdown.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'false');
+                dropdown.querySelector('[data-popover]')?.setAttribute('aria-hidden', 'true');
+            }
         }
-        if (form) {
-            openConfirmDialog({
+        if (form && typeof window.wardenOpenConfirmDialog === 'function') {
+            window.wardenOpenConfirmDialog({
                 title: confirmSubmitBtn.dataset.confirmTitle,
                 message: confirmSubmitBtn.dataset.confirmMessage,
                 confirmLabel: confirmSubmitBtn.dataset.confirmAction,
@@ -86,7 +49,49 @@ document.addEventListener('click', function (e) {
     const toggleBtn = e.target?.closest?.('[data-sidebar-toggle]');
     if (toggleBtn) {
         document.getElementById('sidebar')?.toggle?.();
+        return;
     }
+    const openDialogBtn = e.target?.closest?.('[data-dialog-open]');
+    if (openDialogBtn) {
+        const dialogId = openDialogBtn.dataset.dialogOpen;
+        const dialog = dialogId ? document.getElementById(dialogId) : null;
+        if (dialog && typeof dialog.showModal === 'function') {
+            openWardenDialog(dialog);
+        }
+        return;
+    }
+    const closeDialogBtn = e.target?.closest?.('[data-dialog-close]');
+    if (closeDialogBtn) {
+        const dialog = closeDialogBtn.closest('dialog');
+        if (dialog && dialog.open) {
+            dialog.close();
+        }
+        return;
+    }
+    const clearBtn = e.target?.closest?.('[data-multiselect-clear]');
+    if (clearBtn) {
+        const modal = clearBtn.closest('[data-multiselect-modal]');
+        if (modal) {
+            resetMultiselectSelection(modal);
+        }
+        return;
+    }
+    if (e.target && e.target.tagName === 'DIALOG' && e.target.classList.contains('dialog') && e.target.open) {
+        e.target.close();
+        return;
+    }
+    document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
+        if (!details.contains(e.target)) {
+            details.removeAttribute('open');
+        }
+    });
+});
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
+        details.removeAttribute('open');
+    });
 });
 
 function syncClientTypeFields(select) {
@@ -100,42 +105,179 @@ function syncClientTypeFields(select) {
     }
 }
 
-document.addEventListener('DOMContentLoaded', function () {
-    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
-});
-
-document.addEventListener('htmx:afterSwap', function () {
-    if (window.basecoat && typeof window.basecoat.initAll === 'function') {
-        window.basecoat.initAll();
+function initLazyAdminModules() {
+    if (typeof window.wardenEnsureScript !== 'function') return;
+    const initBasecoat = () => {
+        if (window.basecoat && typeof window.basecoat.initAll === 'function') {
+            window.basecoat.initAll();
+        }
+    };
+    if (document.querySelector('div.select:not([data-select-initialized])')) {
+        window.wardenEnsureScript('/js/select.min.js', initBasecoat);
     }
-    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+    if (document.querySelector('.dropdown-menu:not([data-dropdown-menu-initialized])')) {
+        window.wardenEnsureScript('/js/dropdown-menu.min.js', initBasecoat);
+    }
     if (document.getElementById('activity-chart-data')
-            && (!window.basecoat || typeof window.basecoat.chart !== 'function')
-            && !document.querySelector('script[src="/js/activity-metrics.min.js"]')) {
-        const script = document.createElement('script');
-        script.src = '/js/activity-metrics.min.js';
-        script.defer = true;
-        document.head.appendChild(script);
+            && (!window.basecoat || typeof window.basecoat.chart !== 'function')) {
+        window.wardenEnsureScript('/js/activity-metrics.min.js');
     }
     if (document.getElementById('branding-preview-root')) {
         if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
             window.wardenBrandingPreview.init();
-        } else if (!document.querySelector('script[src="/js/branding-preview.js"]')) {
-            const script = document.createElement('script');
-            script.src = '/js/branding-preview.js';
-            script.defer = true;
-            document.head.appendChild(script);
+        } else {
+            window.wardenEnsureScript('/js/branding-preview.js', () => {
+                if (window.wardenBrandingPreview && typeof window.wardenBrandingPreview.init === 'function') {
+                    window.wardenBrandingPreview.init();
+                }
+            });
+        }
+    }
+}
+
+function getMultiselectSet(modal) {
+    if (!modal._wardenSelectedIds) {
+        modal._wardenSelectedIds = new Set();
+    }
+    return modal._wardenSelectedIds;
+}
+
+function syncMultiselectUi(modal) {
+    const selectedIds = getMultiselectSet(modal);
+    const paramName = modal.dataset.multiselectParam || 'ids';
+    const inputsHost = modal.querySelector('[data-multiselect-inputs]');
+    if (inputsHost) {
+        inputsHost.replaceChildren();
+        selectedIds.forEach(id => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = paramName;
+            input.value = id;
+            inputsHost.appendChild(input);
+        });
+    }
+    const count = selectedIds.size;
+    const countEl = modal.querySelector('[data-multiselect-count]');
+    if (countEl) {
+        if (count === 0) {
+            countEl.textContent = countEl.dataset.emptyLabel || '';
+        } else {
+            const tpl = countEl.dataset.labelTemplate || '{0} selected';
+            countEl.textContent = tpl.replace('{0}', String(count));
+        }
+    }
+    const clearBtn = modal.querySelector('[data-multiselect-clear]');
+    if (clearBtn) {
+        clearBtn.classList.toggle('hidden', count === 0);
+    }
+    const submitBtn = modal.querySelector('[data-multiselect-submit]');
+    if (submitBtn) {
+        submitBtn.disabled = count === 0;
+        const label = count === 0
+            ? (submitBtn.dataset.labelEmpty || 'Add')
+            : (submitBtn.dataset.labelCount || 'Add ({0})').replace('{0}', String(count));
+        submitBtn.textContent = label;
+    }
+}
+
+function syncMultiselectCheckboxes(container, modal) {
+    const selectedIds = getMultiselectSet(modal);
+    container.querySelectorAll('input[type="checkbox"][data-multiselect-checkbox]').forEach(cb => {
+        cb.checked = selectedIds.has(cb.value);
+    });
+}
+
+function resetMultiselectSelection(modal) {
+    const selectedIds = getMultiselectSet(modal);
+    selectedIds.clear();
+    modal.querySelectorAll('input[type="checkbox"][data-multiselect-checkbox]').forEach(cb => {
+        cb.checked = false;
+    });
+    syncMultiselectUi(modal);
+}
+
+function resetMultiselectModal(modal) {
+    resetMultiselectSelection(modal);
+    const searchInput = modal.querySelector('[data-multiselect-search]');
+    if (searchInput) {
+        searchInput.value = '';
+    }
+}
+
+function openWardenDialog(dialog) {
+    if (!dialog.dataset.dialogCloseBound) {
+        dialog.dataset.dialogCloseBound = 'true';
+        dialog.addEventListener('close', function () {
+            const modal = dialog.matches('[data-multiselect-modal]')
+                ? dialog
+                : dialog.querySelector('[data-multiselect-modal]');
+            if (modal) {
+                resetMultiselectModal(modal);
+            }
+        });
+    }
+    const modal = dialog.matches('[data-multiselect-modal]')
+        ? dialog
+        : dialog.querySelector('[data-multiselect-modal]');
+    if (modal) {
+        resetMultiselectModal(modal);
+    }
+    dialog.showModal();
+    const searchInput = dialog.querySelector('[data-multiselect-search]');
+    if (searchInput) {
+        searchInput.focus();
+        if (window.htmx && typeof window.htmx.trigger === 'function') {
+            window.htmx.trigger(searchInput, 'warden:load');
+        }
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+});
+
+document.addEventListener('htmx:beforeSwap', function (e) {
+    const target = e.detail && e.detail.target;
+    if (!target || typeof target.querySelectorAll !== 'function') return;
+    target.querySelectorAll('dialog.dialog[open]').forEach(dialog => {
+        dialog.close();
+    });
+});
+
+document.addEventListener('htmx:afterSwap', function (e) {
+    syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+    initLazyAdminModules();
+    const target = e.detail && e.detail.target;
+    if (target && typeof target.closest === 'function') {
+        const modal = target.closest('[data-multiselect-modal]');
+        if (modal) {
+            syncMultiselectCheckboxes(target, modal);
+            syncMultiselectUi(modal);
         }
     }
 });
 
 document.addEventListener('change', function (e) {
+    const multiselectCheckbox = e.target?.closest?.('input[type="checkbox"][data-multiselect-checkbox]');
+    if (multiselectCheckbox) {
+        const modal = multiselectCheckbox.closest('[data-multiselect-modal]');
+        if (modal) {
+            const selectedIds = getMultiselectSet(modal);
+            if (multiselectCheckbox.checked) {
+                selectedIds.add(multiselectCheckbox.value);
+            } else {
+                selectedIds.delete(multiselectCheckbox.value);
+            }
+            syncMultiselectUi(modal);
+        }
+        return;
+    }
     const clientTypeSelect = e.target?.closest?.('[data-client-type-toggle]');
     if (clientTypeSelect) {
         syncClientTypeFields(clientTypeSelect);
         return;
     }
-    const select = e.target?.closest?.('[data-realm-selector], [data-auto-submit="true"]');
+    const select = e.target?.closest?.('[data-realm-selector]');
     if (!select) return;
     const form = select.closest('form');
     if (!form) return;
@@ -144,61 +286,4 @@ document.addEventListener('change', function (e) {
     } else {
         form.submit();
     }
-});
-
-function openConfirmDialog({ title, message, confirmLabel, onConfirm }) {
-    const dialog = document.getElementById('warden-confirm-dialog');
-    if (!dialog || typeof dialog.showModal !== 'function') {
-        onConfirm();
-        return;
-    }
-    const titleEl = document.getElementById('warden-confirm-dialog-title');
-    const descEl = document.getElementById('warden-confirm-dialog-description');
-    const confirmBtn = dialog.querySelector('[data-confirm-ok]');
-    const cancelBtn = dialog.querySelector('[data-confirm-cancel]');
-
-    const origTitle = titleEl ? titleEl.textContent : '';
-    const origConfirmLabel = confirmBtn ? confirmBtn.textContent : '';
-
-    if (titleEl && title) titleEl.textContent = title;
-    if (descEl) descEl.textContent = message || '';
-    if (confirmBtn && confirmLabel) confirmBtn.textContent = confirmLabel;
-
-    const cleanup = () => {
-        confirmBtn?.removeEventListener('click', handleConfirm);
-        cancelBtn?.removeEventListener('click', handleCancel);
-        dialog.removeEventListener('cancel', handleCancel);
-        dialog.removeEventListener('click', handleBackdropClick);
-        if (titleEl) titleEl.textContent = origTitle;
-        if (confirmBtn) confirmBtn.textContent = origConfirmLabel;
-    };
-    const handleConfirm = () => {
-        cleanup();
-        dialog.close();
-        onConfirm();
-    };
-    const handleCancel = () => {
-        cleanup();
-        if (dialog.open) dialog.close();
-    };
-    const handleBackdropClick = (event) => {
-        if (event.target === dialog) {
-            handleCancel();
-        }
-    };
-
-    confirmBtn?.addEventListener('click', handleConfirm);
-    cancelBtn?.addEventListener('click', handleCancel);
-    dialog.addEventListener('cancel', handleCancel);
-    dialog.addEventListener('click', handleBackdropClick);
-    dialog.showModal();
-}
-
-document.addEventListener('htmx:confirm', function (e) {
-    if (!e.detail || !e.detail.question) return;
-    e.preventDefault();
-    openConfirmDialog({
-        message: e.detail.question,
-        onConfirm: () => e.detail.issueRequest(true)
-    });
 });

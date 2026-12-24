@@ -203,7 +203,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("User account unlocked.")))
+				.andExpect(header().string("HX-Trigger", containsString("User account unlocked.")))
 				.andExpect(content().string(not(containsString("Unlock user"))));
 
 		User unlocked = userService.getById(acmeRealm.id(), alice.id());
@@ -247,7 +247,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 						.param("maxLoginFailures", "4")
 						.param("lockoutDurationSeconds", "600"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Security and password policy updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Security and password policy updated.")));
 
 		Realm updated = realmService.getByName("acme");
 		assertThat(updated.passwordMinLength()).isEqualTo(12);
@@ -311,7 +311,7 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 						.param("password", "Str0ng!Pass12")
 						.param("confirmPassword", "Str0ng!Pass12"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Password updated.")));
+				.andExpect(header().string("HX-Trigger", containsString("Password updated.")));
 	}
 
 	@Test

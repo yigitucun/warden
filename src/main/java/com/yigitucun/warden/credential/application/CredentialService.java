@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.yigitucun.warden.credential.domain.Credential;
 import com.yigitucun.warden.credential.domain.CredentialType;
@@ -17,10 +18,11 @@ import com.yigitucun.warden.user.application.UserService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class CredentialService {
 
 	public static final int MIN_PASSWORD_LENGTH = 8;
@@ -31,15 +33,27 @@ public class CredentialService {
 	private final RealmService realmService;
 	private final PasswordEncoder passwordEncoder;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public CredentialService(
 			CredentialRepository credentialRepository,
 			UserService userService,
 			RealmService realmService,
+			PasswordEncoder passwordEncoder,
+			PlatformTransactionManager transactionManager
+	) {
+		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC(), transactionManager);
+	}
+
+	public CredentialService(
+			CredentialRepository credentialRepository,
+			UserService userService,
+			RealmService realmService,
 			PasswordEncoder passwordEncoder
 	) {
-		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC());
+		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC(), null);
 	}
 
 	CredentialService(
@@ -49,28 +63,66 @@ public class CredentialService {
 			PasswordEncoder passwordEncoder,
 			Clock clock
 	) {
+		this(credentialRepository, userService, realmService, passwordEncoder, clock, null);
+	}
+
+	CredentialService(
+			CredentialRepository credentialRepository,
+			UserService userService,
+			RealmService realmService,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.credentialRepository = credentialRepository;
 		this.userService = userService;
 		this.realmService = realmService;
 		this.passwordEncoder = passwordEncoder;
 		this.clock = clock;
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 	}
 
-	@Transactional
 	public Credential setPassword(UUID realmId, UUID userId, String rawPassword) {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		validatePassword(realmId, rawPassword);
 
-		userService.getById(realmId, userId);
+		executeRead(() -> userService.getById(realmId, userId));
 
 		String secretHash = passwordEncoder.encode(rawPassword);
-		Instant now = now();
+		return savePasswordHash(realmId, userId, secretHash);
+	}
 
-		return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
-				.map(existing -> credentialRepository.save(existing.withSecretHash(secretHash, now)))
-				.orElseGet(() -> credentialRepository.save(
-						Credential.create(realmId, userId, CredentialType.PASSWORD, secretHash, now)));
+	public String encodeValidatedPassword(UUID realmId, String rawPassword) {
+		validatePassword(realmId, rawPassword);
+		return passwordEncoder.encode(rawPassword);
+	}
+
+	public Credential setEncodedPassword(UUID realmId, UUID userId, String encodedPasswordHash) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		if (encodedPasswordHash == null || encodedPasswordHash.isBlank()) {
+			throw new IllegalArgumentException("Encoded password hash must not be blank");
+		}
+		return executeWrite(() -> {
+			userService.getById(realmId, userId);
+			Instant now = now();
+			return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+					.map(existing -> credentialRepository.save(existing.withSecretHash(encodedPasswordHash, now)))
+					.orElseGet(() -> credentialRepository.save(
+							Credential.create(realmId, userId, CredentialType.PASSWORD, encodedPasswordHash, now)));
+		});
+	}
+
+	private Credential savePasswordHash(UUID realmId, UUID userId, String secretHash) {
+		return executeWrite(() -> {
+			Instant now = now();
+			return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+					.map(existing -> credentialRepository.save(existing.withSecretHash(secretHash, now)))
+					.orElseGet(() -> credentialRepository.save(
+							Credential.create(realmId, userId, CredentialType.PASSWORD, secretHash, now)));
+		});
 	}
 
 	public void validatePassword(UUID realmId, String rawPassword) {
@@ -91,7 +143,9 @@ public class CredentialService {
 		if (userId == null || rawPassword == null || rawPassword.isEmpty()) {
 			return false;
 		}
-		return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+		Optional<Credential> loaded = executeRead(
+				() -> credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD));
+		return loaded
 				.map(credential -> passwordEncoder.matches(rawPassword, credential.secretHash()))
 				.orElse(false);
 	}
@@ -101,7 +155,8 @@ public class CredentialService {
 		if (userId == null) {
 			return false;
 		}
-		return credentialRepository.existsByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD);
+		return executeRead(
+				() -> credentialRepository.existsByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD));
 	}
 
 	public Optional<String> findPasswordHash(UUID realmId, UUID userId) {
@@ -109,28 +164,56 @@ public class CredentialService {
 		if (userId == null) {
 			return Optional.empty();
 		}
-		return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
-				.map(Credential::secretHash);
+		return executeRead(
+				() -> credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+						.map(Credential::secretHash));
 	}
 
-	@Transactional
 	public void deletePassword(UUID realmId, UUID userId) {
 		deleteByType(realmId, userId, CredentialType.PASSWORD);
 	}
 
-	@Transactional
 	public void deleteByType(UUID realmId, UUID userId, CredentialType type) {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		requireType(type);
-		credentialRepository.deleteByRealmIdAndUserIdAndType(realmId, userId, type);
+		executeWrite(() -> {
+			credentialRepository.deleteByRealmIdAndUserIdAndType(realmId, userId, type);
+			return null;
+		});
 	}
 
-	@Transactional
 	public void deleteAllForUser(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireUserId(userId);
-		credentialRepository.deleteAllByRealmIdAndUserId(realmId, userId);
+		executeWrite(() -> {
+			credentialRepository.deleteAllByRealmIdAndUserId(realmId, userId);
+			return null;
+		});
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private Instant now() {

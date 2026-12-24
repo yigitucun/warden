@@ -43,6 +43,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @AutoConfigureMockMvc
@@ -148,7 +149,7 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 						.param("starttlsEnabled", "true")
 						.param("sslEnabled", "false"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("SMTP settings saved.")))
+				.andExpect(header().string("HX-Trigger", containsString("SMTP settings saved.")))
 				.andExpect(content().string(containsString("A password is currently stored.")))
 				.andExpect(content().string(not(containsString(SMTP_SECRET))));
 
@@ -193,7 +194,7 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 						.param("starttlsEnabled", "false")
 						.param("sslEnabled", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("SMTP settings saved.")))
+				.andExpect(header().string("HX-Trigger", containsString("SMTP settings saved.")))
 				.andExpect(content().string(not(containsString(SMTP_SECRET))));
 
 		RealmSmtpSettings updated = realmSmtpService.getOrDefaults(acmeRealm.id());
@@ -240,7 +241,7 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true")
 						.param("recipient", "ops@acme.test"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Test email sent to ops@acme.test.")));
+				.andExpect(header().string("HX-Trigger", containsString("Test email sent to ops@acme.test.")));
 
 		verify(emailSender).send(eq(acmeRealm.id()), eq("ops@acme.test"), contains("acme"), anyString(), anyString());
 

@@ -39,7 +39,8 @@
             </div>
         </div>
     </td>
-    <td class="text-left text-sm text-muted-foreground">
+    <td class="text-left text-sm text-muted-foreground max-w-[16rem] truncate"
+        title="${user.email() != null ? user.email() : ""}">
         ${user.email() != null ? user.email() : "—"}
     </td>
     <td class="text-left whitespace-nowrap">
@@ -49,7 +50,7 @@
             <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
         @endif
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(user.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">

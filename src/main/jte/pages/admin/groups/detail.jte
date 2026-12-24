@@ -1,9 +1,8 @@
-@import java.util.List
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.group.domain.Group
 @import com.yigitucun.warden.realm.domain.Realm
-@import com.yigitucun.warden.role.domain.Role
-@import com.yigitucun.warden.user.domain.User
+@import com.yigitucun.warden.role.application.RolePage
+@import com.yigitucun.warden.user.application.UserPage
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -12,10 +11,10 @@
 @param Group group
 @param String name = ""
 @param String description = ""
-@param List<User> members = List.of()
-@param List<User> availableUsers = List.of()
-@param List<Role> assignedRoles = List.of()
-@param List<Role> availableRoles = List.of()
+@param UserPage memberPage
+@param String memberSearchQuery = ""
+@param RolePage rolePage
+@param String roleSearchQuery = ""
 @param String editErrorMessage = null
 @param String editStatusMessage = null
 @param String membersErrorMessage = null
@@ -113,8 +112,8 @@
                 layout = layout,
                 realm = realm,
                 group = group,
-                members = members,
-                availableUsers = availableUsers,
+                memberPage = memberPage,
+                memberSearchQuery = memberSearchQuery,
                 membersErrorMessage = membersErrorMessage,
                 membersStatusMessage = membersStatusMessage
             )
@@ -124,8 +123,8 @@
                 layout = layout,
                 realm = realm,
                 group = group,
-                assignedRoles = assignedRoles,
-                availableRoles = availableRoles,
+                rolePage = rolePage,
+                roleSearchQuery = roleSearchQuery,
                 rolesErrorMessage = rolesErrorMessage,
                 rolesStatusMessage = rolesStatusMessage
             )

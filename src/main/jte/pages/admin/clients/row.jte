@@ -27,7 +27,7 @@
             <span class="badge" data-variant="outline">${localizer.localize("admin.clients.type.confidential")}</span>
         @endif
     </td>
-    <td class="text-left whitespace-normal">
+    <td class="text-left whitespace-normal hidden lg:table-cell">
         <div class="flex flex-wrap gap-1.5">
             @for(String grant : client.grantTypes())
                 <span class="badge font-mono" data-variant="secondary">${grant}</span>
@@ -41,7 +41,7 @@
             <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
         @endif
     </td>
-    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+    <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
         ${AdminLayoutModel.formatTimestamp(client.createdAt())}
     </td>
     <td class="text-right whitespace-nowrap">

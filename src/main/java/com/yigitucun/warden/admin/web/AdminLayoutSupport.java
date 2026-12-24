@@ -1,5 +1,6 @@
 package com.yigitucun.warden.admin.web;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import com.yigitucun.warden.realm.application.RealmService;
@@ -18,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 class AdminLayoutSupport {
 
 	static final String ACTIVE_REALM_SESSION_ATTRIBUTE = "WARDEN_ADMIN_ACTIVE_REALM";
+	static final int REALM_SWITCHER_LIMIT = RealmService.DEFAULT_SEARCH_LIMIT;
 
 	private final RealmService realmService;
 
@@ -31,14 +33,17 @@ class AdminLayoutSupport {
 			Authentication authentication,
 			CsrfToken csrfToken
 	) {
-		List<Realm> realms = this.realmService.findAll();
-		Realm userRealm = resolveUserRealm(authentication, realms);
-		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm, realms);
+		Realm userRealm = resolveUserRealm(authentication);
+		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm);
+		List<Realm> fetched = this.realmService.search(null, REALM_SWITCHER_LIMIT + 1);
+		boolean hasMoreRealms = fetched.size() > REALM_SWITCHER_LIMIT;
+		List<Realm> switcherRealms = buildSwitcherRealms(fetched, activeRealm);
 
 		return new AdminLayoutModel(
 				activeNav,
 				activeRealm,
-				realms,
+				switcherRealms,
+				hasMoreRealms,
 				authentication.getName(),
 				userRealm.name(),
 				csrfToken.getHeaderName(),
@@ -47,22 +52,39 @@ class AdminLayoutSupport {
 		);
 	}
 
-	private Realm resolveUserRealm(Authentication authentication, List<Realm> realms) {
-		if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
-			return realms.stream()
-					.filter(realm -> realm.id().equals(userDetails.getRealmId()))
-					.findFirst()
-					.orElseGet(() -> defaultRealm(realms));
+	private List<Realm> buildSwitcherRealms(List<Realm> fetched, Realm activeRealm) {
+		List<Realm> limited = new ArrayList<>(Math.min(fetched.size(), REALM_SWITCHER_LIMIT));
+		boolean containsActive = false;
+		for (Realm realm : fetched) {
+			if (limited.size() >= REALM_SWITCHER_LIMIT) {
+				break;
+			}
+			limited.add(realm);
+			if (realm.id().equals(activeRealm.id())) {
+				containsActive = true;
+			}
 		}
-		return defaultRealm(realms);
+		if (!containsActive) {
+			if (limited.size() >= REALM_SWITCHER_LIMIT && !limited.isEmpty()) {
+				limited.remove(limited.size() - 1);
+			}
+			limited.add(0, activeRealm);
+		}
+		return List.copyOf(limited);
 	}
 
-	private Realm resolveActiveRealm(String requestedRealmName, Realm fallbackRealm, List<Realm> realms) {
+	private Realm resolveUserRealm(Authentication authentication) {
+		if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+			return this.realmService.findById(userDetails.getRealmId())
+					.orElseGet(this::defaultRealm);
+		}
+		return defaultRealm();
+	}
+
+	private Realm resolveActiveRealm(String requestedRealmName, Realm fallbackRealm) {
 		if (requestedRealmName != null && !requestedRealmName.isBlank()) {
 			String trimmed = requestedRealmName.trim();
-			Realm activeRealm = realms.stream()
-					.filter(realm -> realm.name().equals(trimmed))
-					.findFirst()
+			Realm activeRealm = this.realmService.findByName(trimmed)
 					.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + trimmed));
 			storeActiveRealmInSession(activeRealm.name());
 			return activeRealm;
@@ -70,10 +92,7 @@ class AdminLayoutSupport {
 		HttpSession session = currentSession(false);
 		if (session != null && session.getAttribute(ACTIVE_REALM_SESSION_ATTRIBUTE) instanceof String storedRealm
 				&& !storedRealm.isBlank()) {
-			Realm matched = realms.stream()
-					.filter(realm -> realm.name().equals(storedRealm))
-					.findFirst()
-					.orElse(null);
+			Realm matched = this.realmService.findByName(storedRealm).orElse(null);
 			if (matched != null) {
 				return matched;
 			}
@@ -96,11 +115,9 @@ class AdminLayoutSupport {
 		return null;
 	}
 
-	private Realm defaultRealm(List<Realm> realms) {
-		return realms.stream()
-				.filter(Realm::isMaster)
-				.findFirst()
-				.orElseGet(() -> realms.stream()
+	private Realm defaultRealm() {
+		return this.realmService.findByName(Realm.MASTER_NAME)
+				.orElseGet(() -> this.realmService.search(null, 1).stream()
 						.findFirst()
 						.orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "No realms configured")));
 	}

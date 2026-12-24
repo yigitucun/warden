@@ -23,9 +23,13 @@ public class UserPasskeyRepository {
 		this.jdbcClient = jdbcClient;
 	}
 
+	/**
+	 * Lists a user's passkeys for display or exclude/allow descriptor construction, intentionally
+	 * omitting the {@code public_key_cose} BLOB column.
+	 */
 	public List<UserPasskey> findAllByRealmIdAndUserId(UUID realmId, UUID userId) {
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, user_id, credential_id, public_key_cose, sign_count,
+				SELECT id, realm_id, user_id, credential_id, sign_count,
 				       aaguid, transports, backup_eligible, backup_state, uv_initialized,
 				       label, created_at, last_used_at
 				FROM user_passkeys
@@ -34,7 +38,7 @@ public class UserPasskeyRepository {
 				""")
 				.param("realmId", realmId)
 				.param("userId", userId)
-				.query(UserPasskeyRepository::mapRow)
+				.query(UserPasskeyRepository::mapSummaryRow)
 				.list();
 	}
 
@@ -48,7 +52,7 @@ public class UserPasskeyRepository {
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
-				.query(UserPasskeyRepository::mapRow)
+				.query(UserPasskeyRepository::mapFullRow)
 				.optional();
 	}
 
@@ -62,7 +66,7 @@ public class UserPasskeyRepository {
 				""")
 				.param("realmId", realmId)
 				.param("credentialId", credentialId)
-				.query(UserPasskeyRepository::mapRow)
+				.query(UserPasskeyRepository::mapFullRow)
 				.optional();
 	}
 
@@ -80,9 +84,13 @@ public class UserPasskeyRepository {
 	}
 
 	public UserPasskey insert(UserPasskey passkey) {
+		byte[] publicKeyCose = passkey.publicKeyCose();
+		if (publicKeyCose == null || publicKeyCose.length == 0) {
+			throw new IllegalArgumentException("publicKeyCose must not be empty");
+		}
 		UUID id = passkey.id() != null ? passkey.id() : UUID.randomUUID();
 		String[] transportsArray = passkey.transports().toArray(String[]::new);
-		this.jdbcClient.sql("""
+		return this.jdbcClient.sql("""
 				INSERT INTO user_passkeys (
 				    id, realm_id, user_id, credential_id, public_key_cose, sign_count,
 				    aaguid, transports, backup_eligible, backup_state, uv_initialized,
@@ -93,12 +101,15 @@ public class UserPasskeyRepository {
 				    :aaguid, :transports, :backupEligible, :backupState, :uvInitialized,
 				    :label, :createdAt, :lastUsedAt
 				)
+				RETURNING id, realm_id, user_id, credential_id, public_key_cose, sign_count,
+				          aaguid, transports, backup_eligible, backup_state, uv_initialized,
+				          label, created_at, last_used_at
 				""")
 				.param("id", id)
 				.param("realmId", passkey.realmId())
 				.param("userId", passkey.userId())
 				.param("credentialId", passkey.credentialId())
-				.param("publicKeyCose", passkey.publicKeyCose())
+				.param("publicKeyCose", publicKeyCose)
 				.param("signCount", passkey.signCount())
 				.param("aaguid", passkey.aaguid())
 				.param("transports", transportsArray)
@@ -108,9 +119,8 @@ public class UserPasskeyRepository {
 				.param("label", passkey.label())
 				.param("createdAt", Timestamp.from(passkey.createdAt()))
 				.param("lastUsedAt", passkey.lastUsedAt() != null ? Timestamp.from(passkey.lastUsedAt()) : null)
-				.update();
-		return findByRealmIdAndId(passkey.realmId(), id)
-				.orElseThrow(() -> new IllegalStateException("Failed to reload inserted passkey: " + id));
+				.query(UserPasskeyRepository::mapFullRow)
+				.single();
 	}
 
 	/**
@@ -164,21 +174,36 @@ public class UserPasskeyRepository {
 		return deleted == 1;
 	}
 
-	public boolean updateLabel(UUID realmId, UUID id, UUID userId, String label) {
-		int updated = this.jdbcClient.sql("""
+	public Optional<UserPasskey> updateLabelReturning(UUID realmId, UUID id, UUID userId, String label) {
+		return this.jdbcClient.sql("""
 				UPDATE user_passkeys
 				SET label = :label
 				WHERE realm_id = :realmId AND id = :id AND user_id = :userId
+				RETURNING id, realm_id, user_id, credential_id, sign_count,
+				          aaguid, transports, backup_eligible, backup_state, uv_initialized,
+				          label, created_at, last_used_at
 				""")
 				.param("label", label)
 				.param("realmId", realmId)
 				.param("id", id)
 				.param("userId", userId)
-				.update();
-		return updated == 1;
+				.query(UserPasskeyRepository::mapSummaryRow)
+				.optional();
 	}
 
-	private static UserPasskey mapRow(ResultSet rs, int rowNum) throws SQLException {
+	public boolean updateLabel(UUID realmId, UUID id, UUID userId, String label) {
+		return updateLabelReturning(realmId, id, userId, label).isPresent();
+	}
+
+	private static UserPasskey mapFullRow(ResultSet rs, int rowNum) throws SQLException {
+		return mapRow(rs, rs.getBytes("public_key_cose"));
+	}
+
+	private static UserPasskey mapSummaryRow(ResultSet rs, int rowNum) throws SQLException {
+		return mapRow(rs, null);
+	}
+
+	private static UserPasskey mapRow(ResultSet rs, byte[] publicKeyCose) throws SQLException {
 		Array transportsArray = rs.getArray("transports");
 		List<String> transports = List.of();
 		if (transportsArray != null) {
@@ -193,7 +218,7 @@ public class UserPasskeyRepository {
 				rs.getObject("realm_id", UUID.class),
 				rs.getObject("user_id", UUID.class),
 				rs.getBytes("credential_id"),
-				rs.getBytes("public_key_cose"),
+				publicKeyCose,
 				rs.getLong("sign_count"),
 				rs.getObject("aaguid", UUID.class),
 				transports,

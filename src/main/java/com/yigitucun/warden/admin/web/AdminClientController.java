@@ -9,6 +9,7 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
+import com.yigitucun.warden.client.application.OAuth2ClientPage;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
@@ -66,16 +67,21 @@ public class AdminClientController {
 	@GetMapping
 	public String list(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "q", defaultValue = "") String query,
+			@RequestParam(name = "page", defaultValue = "0") int page,
+			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
-		List<OAuth2Client> clients = this.clientService.findAllByRealm(realm.id());
+		String trimmedQuery = query.trim();
+		OAuth2ClientPage clientPage = this.clientService.findPageByRealm(realm.id(), trimmedQuery, page, size);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
-		model.addAttribute("clients", clients);
+		model.addAttribute("clientPage", clientPage);
+		model.addAttribute("searchQuery", trimmedQuery);
 		return "pages/admin/clients/list";
 	}
 

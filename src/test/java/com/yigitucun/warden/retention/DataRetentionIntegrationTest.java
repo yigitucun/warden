@@ -1,10 +1,19 @@
 package com.yigitucun.warden.retention;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.sql.DataSource;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -23,10 +32,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DataRetentionIntegrationTest extends AbstractIntegrationTest {
+
+	@Autowired
+	private DataSource dataSource;
 
 	@Autowired
 	private JdbcClient jdbcClient;
@@ -48,6 +61,7 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 
 	@AfterEach
 	void tearDown() {
+		this.jdbcClient.sql("DELETE FROM SPRING_SESSION").update();
 		this.jdbcClient.sql("DELETE FROM audit_logs").update();
 		this.jdbcClient.sql("DELETE FROM webhook_deliveries").update();
 		this.jdbcClient.sql("DELETE FROM realm_webhooks").update();
@@ -66,7 +80,7 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void purgesExpiredRecordsWhilePreservingActiveAndPendingRows() {
+	void purgesExpiredRecordsWhilePreservingActiveAndRecentPendingRows() {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		Realm realm = this.realmService.create("ret-" + suffix, "Retention " + suffix);
 		User user = this.userService.create(realm.id(), "user-" + suffix, "user-" + suffix + "@example.com", "User", "Test");
@@ -100,16 +114,21 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 		insertAuditLog(oldAuditId, realm.id(), old120d);
 		insertAuditLog(recentAuditId, realm.id(), recent1d);
 
-		// 2. webhook_deliveries: 1 old SUCCEEDED, 1 old DEAD, 1 old PENDING (must keep!), 1 recent SUCCEEDED
+		// 2. webhook_deliveries: old SUCCEEDED, old DEAD, stale PENDING (45d), stale FAILED (45d),
+		//    recent PENDING (14d - must keep!), recent SUCCEEDED (1d - must keep!)
 		UUID webhookId = UUID.randomUUID();
 		insertWebhook(webhookId, realm.id(), old45d);
 		UUID oldSucceededDelivery = UUID.randomUUID();
 		UUID oldDeadDelivery = UUID.randomUUID();
-		UUID oldPendingDelivery = UUID.randomUUID();
+		UUID stalePendingDelivery = UUID.randomUUID();
+		UUID staleFailedDelivery = UUID.randomUUID();
+		UUID recentPendingDelivery = UUID.randomUUID();
 		UUID recentSucceededDelivery = UUID.randomUUID();
 		insertWebhookDelivery(oldSucceededDelivery, webhookId, realm.id(), "SUCCEEDED", old45d);
 		insertWebhookDelivery(oldDeadDelivery, webhookId, realm.id(), "DEAD", old45d);
-		insertWebhookDelivery(oldPendingDelivery, webhookId, realm.id(), "PENDING", old45d);
+		insertWebhookDelivery(stalePendingDelivery, webhookId, realm.id(), "PENDING", old45d);
+		insertWebhookDelivery(staleFailedDelivery, webhookId, realm.id(), "FAILED", old45d);
+		insertWebhookDelivery(recentPendingDelivery, webhookId, realm.id(), "PENDING", old14d);
 		insertWebhookDelivery(recentSucceededDelivery, webhookId, realm.id(), "SUCCEEDED", recent1d);
 
 		// 3. oauth2_authorizations: 1 fully expired (14d ago), 1 with expired access token but valid refresh token (must keep!)
@@ -132,14 +151,23 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 		insertUserSession(oldInactiveSession, realm.id(), user.id(), "sid-inact-" + suffix, old45d, old45d, null);
 		insertUserSession(activeSession, realm.id(), user.id(), "sid-act-" + suffix, recent1d, recent1d, null);
 
+		// 6. SPRING_SESSION (+ SPRING_SESSION_ATTRIBUTES cascade): 1 expired, 1 active
+		String expiredSpringSessionId = UUID.randomUUID().toString();
+		String activeSpringSessionId = UUID.randomUUID().toString();
+		insertSpringSession(expiredSpringSessionId, old14d, recent1d);
+		insertSpringSessionAttribute(expiredSpringSessionId, "SPRING_SECURITY_CONTEXT");
+		insertSpringSession(activeSpringSessionId, recent1d, future1d);
+		insertSpringSessionAttribute(activeSpringSessionId, "SPRING_SECURITY_CONTEXT");
+
 		DataRetentionResult result = this.dataRetentionService.runCleanup();
 
 		assertThat(result.lockAcquired()).isTrue();
 		assertThat(result.auditLogsDeleted()).isGreaterThanOrEqualTo(1);
-		assertThat(result.webhookDeliveriesDeleted()).isGreaterThanOrEqualTo(2);
+		assertThat(result.webhookDeliveriesDeleted()).isGreaterThanOrEqualTo(4);
 		assertThat(result.oauth2AuthorizationsDeleted()).isGreaterThanOrEqualTo(1);
 		assertThat(result.actionTokensDeleted()).isGreaterThanOrEqualTo(1);
 		assertThat(result.userSessionsDeleted()).isGreaterThanOrEqualTo(2);
+		assertThat(result.springSessionsDeleted()).isGreaterThanOrEqualTo(1);
 
 		// Verify exact rows removed vs preserved
 		assertThat(rowExists("audit_logs", "id", oldAuditId)).isFalse();
@@ -147,7 +175,9 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 
 		assertThat(rowExists("webhook_deliveries", "id", oldSucceededDelivery)).isFalse();
 		assertThat(rowExists("webhook_deliveries", "id", oldDeadDelivery)).isFalse();
-		assertThat(rowExists("webhook_deliveries", "id", oldPendingDelivery)).isTrue();
+		assertThat(rowExists("webhook_deliveries", "id", stalePendingDelivery)).isFalse();
+		assertThat(rowExists("webhook_deliveries", "id", staleFailedDelivery)).isFalse();
+		assertThat(rowExists("webhook_deliveries", "id", recentPendingDelivery)).isTrue();
 		assertThat(rowExists("webhook_deliveries", "id", recentSucceededDelivery)).isTrue();
 
 		assertThat(rowExists("oauth2_authorizations", "id", expiredAuthId)).isFalse();
@@ -159,23 +189,33 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 		assertThat(rowExists("user_sessions", "id", oldRevokedSession)).isFalse();
 		assertThat(rowExists("user_sessions", "id", oldInactiveSession)).isFalse();
 		assertThat(rowExists("user_sessions", "id", activeSession)).isTrue();
+
+		assertThat(rowExists("SPRING_SESSION", "PRIMARY_ID", expiredSpringSessionId)).isFalse();
+		assertThat(rowExists("SPRING_SESSION_ATTRIBUTES", "SESSION_PRIMARY_ID", expiredSpringSessionId)).isFalse();
+		assertThat(rowExists("SPRING_SESSION", "PRIMARY_ID", activeSpringSessionId)).isTrue();
+		assertThat(rowExists("SPRING_SESSION_ATTRIBUTES", "SESSION_PRIMARY_ID", activeSpringSessionId)).isTrue();
 	}
 
 	@Test
-	void skipsTablesWhenRetentionDurationIsZero() {
+	void skipsTablesWhenRetentionDurationIsZeroOrDisabled() {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		Realm realm = this.realmService.create("retz-" + suffix, "Retention Zero " + suffix);
 		UUID oldAuditId = UUID.randomUUID();
 		insertAuditLog(oldAuditId, realm.id(), Instant.now().minus(Duration.ofDays(365)));
+		String expiredSpringSessionId = UUID.randomUUID().toString();
+		insertSpringSession(expiredSpringSessionId, Instant.now().minus(Duration.ofDays(2)), Instant.now().minus(Duration.ofHours(1)));
 
 		DataRetentionProperties props = new DataRetentionProperties();
 		props.setAuditLogMaxAge(Duration.ZERO);
 		props.setWebhookDeliveryMaxAge(Duration.ZERO);
+		props.setWebhookDeliveryStalePendingMaxAge(Duration.ZERO);
 		props.setOauth2AuthorizationGracePeriod(Duration.ZERO);
 		props.setActionTokenGracePeriod(Duration.ZERO);
 		props.setUserSessionMaxAge(Duration.ZERO);
+		props.setSpringSessionEnabled(false);
 
 		DataRetentionService disabledService = new DataRetentionService(
+				this.dataSource,
 				this.jdbcClient,
 				this.transactionManager,
 				props,
@@ -187,6 +227,147 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 		assertThat(result.lockAcquired()).isTrue();
 		assertThat(result.totalDeleted()).isZero();
 		assertThat(rowExists("audit_logs", "id", oldAuditId)).isTrue();
+		assertThat(rowExists("SPRING_SESSION", "PRIMARY_ID", expiredSpringSessionId)).isTrue();
+	}
+
+	@Test
+	void skipsCleanupWhenSessionAdvisoryLockIsHeldByAnotherConnection() throws Exception {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		Realm realm = this.realmService.create("retl-" + suffix, "Retention Lock " + suffix);
+		UUID oldAuditId = UUID.randomUUID();
+		insertAuditLog(oldAuditId, realm.id(), Instant.now().minus(Duration.ofDays(120)));
+
+		try (Connection otherConnection = this.dataSource.getConnection()) {
+			try (PreparedStatement lockStmt = otherConnection.prepareStatement("SELECT pg_try_advisory_lock(?)")) {
+				lockStmt.setLong(1, DataRetentionService.ADVISORY_LOCK_KEY);
+				try (ResultSet rs = lockStmt.executeQuery()) {
+					assertThat(rs.next() && rs.getBoolean(1)).isTrue();
+				}
+			}
+
+			try {
+				DataRetentionResult skipped = this.dataRetentionService.runCleanup();
+				assertThat(skipped.lockAcquired()).isFalse();
+				assertThat(skipped.totalDeleted()).isZero();
+				assertThat(rowExists("audit_logs", "id", oldAuditId)).isTrue();
+			}
+			finally {
+				try (PreparedStatement unlockStmt = otherConnection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+					unlockStmt.setLong(1, DataRetentionService.ADVISORY_LOCK_KEY);
+					unlockStmt.execute();
+				}
+			}
+		}
+
+		// Once released, cleanup acquires the lock and purges the expired row
+		DataRetentionResult afterRelease = this.dataRetentionService.runCleanup();
+		assertThat(afterRelease.lockAcquired()).isTrue();
+		assertThat(afterRelease.auditLogsDeleted()).isGreaterThanOrEqualTo(1);
+		assertThat(rowExists("audit_logs", "id", oldAuditId)).isFalse();
+	}
+
+	@Test
+	void respectsTimeBudgetAndCommitsCompletedBatchesIndependently() {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		Realm realm = this.realmService.create("retb-" + suffix, "Retention Budget " + suffix);
+		Instant baseNow = Instant.now();
+		Instant old120d = baseNow.minus(Duration.ofDays(120));
+		for (int i = 0; i < 5; i++) {
+			insertAuditLog(UUID.randomUUID(), realm.id(), old120d);
+		}
+
+		DataRetentionProperties props = new DataRetentionProperties();
+		props.setBatchSize(2);
+		props.setMaxRunDuration(Duration.ofSeconds(10));
+		props.setWebhookDeliveryMaxAge(Duration.ZERO);
+		props.setWebhookDeliveryStalePendingMaxAge(Duration.ZERO);
+		props.setOauth2AuthorizationGracePeriod(Duration.ZERO);
+		props.setActionTokenGracePeriod(Duration.ZERO);
+		props.setUserSessionMaxAge(Duration.ZERO);
+		props.setSpringSessionEnabled(false);
+
+		// First call (now) -> baseNow; second call (batch 1 check) -> baseNow + 1s;
+		// third call (batch 2 check) -> baseNow + 15s (budget exhausted).
+		AtomicInteger tick = new AtomicInteger(0);
+		Clock advancingClock = new Clock() {
+			@Override
+			public ZoneOffset getZone() {
+				return ZoneOffset.UTC;
+			}
+
+			@Override
+			public Clock withZone(java.time.ZoneId zone) {
+				return this;
+			}
+
+			@Override
+			public Instant instant() {
+				int step = tick.getAndIncrement();
+				if (step == 0) {
+					return baseNow;
+				}
+				if (step == 1) {
+					return baseNow.plusSeconds(1);
+				}
+				return baseNow.plusSeconds(15);
+			}
+		};
+
+		DataRetentionService budgetedService = new DataRetentionService(
+				this.dataSource,
+				this.jdbcClient,
+				this.transactionManager,
+				props,
+				new SimpleMeterRegistry(),
+				advancingClock
+		);
+
+		DataRetentionResult firstRun = budgetedService.runCleanup();
+		assertThat(firstRun.lockAcquired()).isTrue();
+		assertThat(firstRun.auditLogsDeleted()).isEqualTo(2);
+
+		Long remaining = this.jdbcClient.sql("SELECT COUNT(*) FROM audit_logs WHERE realm_id = :realmId")
+				.param("realmId", realm.id())
+				.query(Long.class)
+				.single();
+		assertThat(remaining).isEqualTo(3L);
+	}
+
+	@Test
+	void oauth2AuthorizationsMaxExpiryIndexMatchesRetentionExpression() {
+		// Force planner to avoid sequential scan on empty/small table so it selects the
+		// expression index if and only if the query expression matches V27 exactly.
+		TransactionTemplate tx = new TransactionTemplate(this.transactionManager);
+		List<String> planLines = tx.execute(status -> {
+			this.jdbcClient.sql("SET LOCAL enable_seqscan = off").update();
+			return this.jdbcClient.sql("""
+					EXPLAIN (FORMAT TEXT)
+					SELECT id FROM oauth2_authorizations
+					WHERE (
+						authorization_code_expires_at IS NOT NULL
+						OR access_token_expires_at IS NOT NULL
+						OR oidc_id_token_expires_at IS NOT NULL
+						OR refresh_token_expires_at IS NOT NULL
+						OR user_code_expires_at IS NOT NULL
+						OR device_code_expires_at IS NOT NULL
+					)
+					AND GREATEST(
+						COALESCE(authorization_code_expires_at, '-infinity'::timestamptz),
+						COALESCE(access_token_expires_at, '-infinity'::timestamptz),
+						COALESCE(oidc_id_token_expires_at, '-infinity'::timestamptz),
+						COALESCE(refresh_token_expires_at, '-infinity'::timestamptz),
+						COALESCE(user_code_expires_at, '-infinity'::timestamptz),
+						COALESCE(device_code_expires_at, '-infinity'::timestamptz)
+					) < :cutoff
+					LIMIT 100
+					""")
+					.param("cutoff", Timestamp.from(Instant.now()))
+					.query(String.class)
+					.list();
+		});
+
+		assertThat(planLines).isNotNull();
+		assertThat(String.join("\n", planLines)).contains("idx_oauth2_authorizations_max_expiry");
 	}
 
 	private void insertAuditLog(UUID id, UUID realmId, Instant createdAt) {
@@ -298,6 +479,31 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 				.param("createdAt", Timestamp.from(createdAt))
 				.param("lastAccessedAt", Timestamp.from(lastAccessedAt))
 				.param("revokedAt", revokedAt != null ? Timestamp.from(revokedAt) : null)
+				.update();
+	}
+
+	private void insertSpringSession(String primaryId, Instant createdAt, Instant expiryTime) {
+		this.jdbcClient.sql("""
+				INSERT INTO SPRING_SESSION (
+					PRIMARY_ID, SESSION_ID, CREATION_TIME, LAST_ACCESS_TIME, MAX_INACTIVE_INTERVAL, EXPIRY_TIME, PRINCIPAL_NAME
+				)
+				VALUES (:primaryId, :sessionId, :createdAt, :createdAt, 1800, :expiryTime, 'test-user')
+				""")
+				.param("primaryId", primaryId)
+				.param("sessionId", UUID.randomUUID().toString())
+				.param("createdAt", createdAt.toEpochMilli())
+				.param("expiryTime", expiryTime.toEpochMilli())
+				.update();
+	}
+
+	private void insertSpringSessionAttribute(String sessionPrimaryId, String attributeName) {
+		this.jdbcClient.sql("""
+				INSERT INTO SPRING_SESSION_ATTRIBUTES (SESSION_PRIMARY_ID, ATTRIBUTE_NAME, ATTRIBUTE_BYTES)
+				VALUES (:sessionPrimaryId, :attributeName, :attributeBytes)
+				""")
+				.param("sessionPrimaryId", sessionPrimaryId)
+				.param("attributeName", attributeName)
+				.param("attributeBytes", "payload".getBytes(StandardCharsets.UTF_8))
 				.update();
 	}
 

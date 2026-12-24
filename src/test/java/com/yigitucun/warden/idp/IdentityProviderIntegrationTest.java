@@ -239,7 +239,7 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 						.param("scopes", "openid email profile")
 						.param("autoCreateUsers", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Identity provider settings updated.")))
+				.andExpect(header().string("HX-Trigger", containsString("Identity provider settings updated.")))
 				.andReturn()
 				.getResponse()
 				.getContentAsString();

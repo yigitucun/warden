@@ -13,6 +13,10 @@ public class WardenRateLimitProperties {
 	public static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);
 
 	private boolean enabled = true;
+	/**
+	 * Maximum tracked IP entries per bucket ({@code auth} and {@code token} each have their own
+	 * bounded cache, so the total worst-case memory budget is {@code 2 * maxEntries}).
+	 */
 	private long maxEntries = DEFAULT_MAX_ENTRIES;
 	private final Bucket auth = new Bucket(DEFAULT_AUTH_CAPACITY, DEFAULT_WINDOW);
 	private final Bucket token = new Bucket(DEFAULT_TOKEN_CAPACITY, DEFAULT_WINDOW);

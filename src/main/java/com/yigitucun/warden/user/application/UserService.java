@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.user.infrastructure.UserQueryRepository;
 import com.yigitucun.warden.user.infrastructure.UserRepository;
@@ -32,20 +33,37 @@ public class UserService {
 
 	private final UserRepository userRepository;
 	private final UserQueryRepository userQueryRepository;
+	private final CacheInvalidationService cacheInvalidationService;
 	private final Clock clock;
 
 	@Autowired
-	public UserService(UserRepository userRepository, UserQueryRepository userQueryRepository) {
-		this(userRepository, userQueryRepository, Clock.systemUTC());
+	public UserService(
+			UserRepository userRepository,
+			UserQueryRepository userQueryRepository,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this(userRepository, userQueryRepository, cacheInvalidationService, Clock.systemUTC());
 	}
 
 	UserService(UserRepository userRepository, Clock clock) {
-		this(userRepository, null, clock);
+		this(userRepository, null, CacheInvalidationService.noop(), clock);
 	}
 
 	UserService(UserRepository userRepository, UserQueryRepository userQueryRepository, Clock clock) {
+		this(userRepository, userQueryRepository, CacheInvalidationService.noop(), clock);
+	}
+
+	UserService(
+			UserRepository userRepository,
+			UserQueryRepository userQueryRepository,
+			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
 		this.userRepository = userRepository;
 		this.userQueryRepository = userQueryRepository;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
 		this.clock = clock;
 	}
 
@@ -95,13 +113,15 @@ public class UserService {
 
 		boolean emailVerified = !emailChanged && existing.emailVerified();
 		try {
-			return userRepository.save(existing.withProfile(
+			User saved = userRepository.save(existing.withProfile(
 					normalizedEmail,
 					normalizedFirstName,
 					normalizedLastName,
 					emailVerified,
 					now()
 			));
+			evictForwardAuthUser(realmId, saved.id());
+			return saved;
 		}
 		catch (DuplicateKeyException ex) {
 			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail, ex);
@@ -116,7 +136,9 @@ public class UserService {
 		if (existing.enabled() == enabled) {
 			return existing;
 		}
-		return userRepository.save(existing.withEnabled(enabled, now()));
+		User saved = userRepository.save(existing.withEnabled(enabled, now()));
+		evictForwardAuthUser(realmId, saved.id());
+		return saved;
 	}
 
 	@Transactional
@@ -153,14 +175,18 @@ public class UserService {
 	}
 
 	@Transactional
-	public User resetFailedLoginAttempts(UUID realmId, UUID userId) {
+	public void resetFailedLoginAttempts(UUID realmId, UUID userId) {
 		requireRealmId(realmId);
 		requireUserId(userId);
+		if (this.userQueryRepository != null) {
+			this.userQueryRepository.resetFailedLoginAttempts(realmId, userId, now());
+			return;
+		}
 		User existing = getById(realmId, userId);
 		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null) {
-			return existing;
+			return;
 		}
-		return userRepository.save(existing.withLoginReset(now()));
+		userRepository.save(existing.withLoginReset(now()));
 	}
 
 	@Transactional
@@ -180,6 +206,7 @@ public class UserService {
 		requireUserId(userId);
 		User existing = getById(realmId, userId);
 		userRepository.deleteByRealmIdAndId(realmId, existing.id());
+		evictForwardAuthUser(realmId, existing.id());
 	}
 
 	public Optional<User> findById(UUID realmId, UUID userId) {
@@ -234,12 +261,37 @@ public class UserService {
 		return new UserPage(items, effectivePage, safeSize, totalItems, totalPages);
 	}
 
+	public long countByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return this.userQueryRepository.countByRealm(realmId, null);
+	}
+
 	public List<User> findByIds(UUID realmId, Collection<UUID> userIds) {
 		requireRealmId(realmId);
 		if (userIds == null || userIds.isEmpty()) {
 			return List.of();
 		}
 		return this.userQueryRepository.findByRealmIdAndIdIn(realmId, userIds);
+	}
+
+	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {
+		requireRealmId(realmId);
+		if (baseUsername == null || baseUsername.isBlank()) {
+			return List.of();
+		}
+		if (this.userQueryRepository != null) {
+			return this.userQueryRepository.findUsernamesByBaseOrDashPrefix(realmId, baseUsername.trim());
+		}
+		return this.userRepository.findByRealmIdAndUsername(realmId, baseUsername.trim())
+				.map(user -> List.of(user.username()))
+				.orElse(List.of());
+	}
+
+	private void evictForwardAuthUser(UUID realmId, UUID userId) {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
+				realmId + "/" + userId
+		);
 	}
 
 	private Instant now() {

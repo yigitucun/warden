@@ -2,21 +2,18 @@ package com.yigitucun.warden.forwardauth.web;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService;
+import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService.ForwardAuthUserSnapshot;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
-import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
-import com.yigitucun.warden.user.application.UserService;
-import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
@@ -45,17 +42,14 @@ public class ForwardAuthController {
 	public static final String REDIRECT_PARAM = "rd";
 
 	private final RealmForwardAuthService forwardAuthService;
-	private final UserService userService;
-	private final GroupService groupService;
+	private final ForwardAuthIdentityService forwardAuthIdentityService;
 
 	public ForwardAuthController(
 			RealmForwardAuthService forwardAuthService,
-			UserService userService,
-			GroupService groupService
+			ForwardAuthIdentityService forwardAuthIdentityService
 	) {
 		this.forwardAuthService = forwardAuthService;
-		this.userService = userService;
-		this.groupService = groupService;
+		this.forwardAuthIdentityService = forwardAuthIdentityService;
 	}
 
 	@RequestMapping(value = "/realms/{realm}/outpost/auth", method = { RequestMethod.GET, RequestMethod.HEAD })
@@ -92,20 +86,15 @@ public class ForwardAuthController {
 			return unauthenticatedResponse(request, realm, mode, validatedReturnUrl.get());
 		}
 
-		User user = this.userService.findById(realm.id(), userDetails.getUserId())
-				.filter(User::enabled)
+		ForwardAuthUserSnapshot user = this.forwardAuthIdentityService
+				.resolveActiveUser(realm.id(), userDetails.getUserId())
 				.orElse(null);
 		if (user == null) {
 			return unauthenticatedResponse(request, realm, mode, validatedReturnUrl.get());
 		}
 
-		List<String> effectiveRoles = new ArrayList<>(
-				this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id()));
-		Collections.sort(effectiveRoles);
-
-		List<String> groups = new ArrayList<>(
-				this.groupService.findGroupNamesByUser(realm.id(), user.id()));
-		Collections.sort(groups);
+		List<String> effectiveRoles = user.effectiveRoles();
+		List<String> groups = user.groups();
 
 		Set<String> requiredRoles = parseFilterValues(requiredRolesParam);
 		if (!requiredRoles.isEmpty() && !effectiveRoles.containsAll(requiredRoles)) {
@@ -120,7 +109,7 @@ public class ForwardAuthController {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setCacheControl(CacheControl.noStore());
 		headers.set(HEADER_USER, RealmForwardAuthService.sanitizeHeaderValue(user.username()));
-		headers.set(HEADER_SUBJECT, RealmForwardAuthService.sanitizeHeaderValue(user.id().toString()));
+		headers.set(HEADER_SUBJECT, RealmForwardAuthService.sanitizeHeaderValue(user.userId().toString()));
 		if (user.email() != null && !user.email().isBlank()) {
 			headers.set(HEADER_EMAIL, RealmForwardAuthService.sanitizeHeaderValue(user.email()));
 		}

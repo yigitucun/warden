@@ -26,13 +26,6 @@
         </div>
     @endif
 
-    @if(policyStatusMessage != null)
-        <div role="status" class="alert">
-            @template.tag.icon(name = "check-circle")
-            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-            <section>${policyStatusMessage}</section>
-        </div>
-    @endif
 
     <fieldset class="space-y-4">
         <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.passwordPolicy")}</legend>

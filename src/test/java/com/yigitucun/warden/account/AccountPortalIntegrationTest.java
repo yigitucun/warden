@@ -42,6 +42,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -172,7 +173,7 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 						.param("firstName", "Alicia")
 						.param("lastName", "Updated"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Please verify your new email address.")))
+				.andExpect(header().string("HX-Trigger", containsString("Please verify your new email address.")))
 				.andExpect(content().string(containsString("Unverified")));
 
 		User updated = userService.getById(acmeRealm.id(), aliceAcme.id());
@@ -233,7 +234,7 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 						.param("newPassword", NEW_PASSWORD)
 						.param("confirmPassword", NEW_PASSWORD))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("Your password has been changed")));
+				.andExpect(header().string("HX-Trigger", containsString("Your password has been changed")));
 
 		// Current session still works and security page renders full-width password card with CSP toggles + footer notice
 		mockMvc.perform(get("/realms/acme/account/security").cookie(currentSession))
@@ -283,7 +284,7 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.header("HX-Request", "true"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("All other sessions have been signed out.")));
+				.andExpect(header().string("HX-Trigger", containsString("All other sessions have been signed out.")));
 
 		// Session 1 still works, session 2 is dropped, Bob's session is untouched
 		mockMvc.perform(get("/realms/acme/account/sessions").cookie(aliceSession1))
