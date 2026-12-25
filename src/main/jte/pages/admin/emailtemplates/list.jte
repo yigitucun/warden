@@ -17,10 +17,11 @@
     pageTitle = localizer.text("admin.emailTemplates.title"),
     content = @`
         <div class="max-w-5xl mx-auto space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.emailTemplates.title")}</h1>
-                <p class="text-sm text-muted-foreground">${localizer.localize("admin.emailTemplates.description", realm.name())}</p>
-            </div>
+            @template.pages.admin.email.header(
+                localizer = localizer,
+                realm = realm,
+                activeTab = "templates"
+            )
 
             @if(!smtpEnabled)
                 <div role="alert" class="alert">

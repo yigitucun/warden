@@ -224,11 +224,23 @@
     }
 
     .sidebar > nav > section.sidebar-compact > [role="group"] {
-        @apply px-2 py-1;
+        @apply px-2 py-0.5;
     }
 
     .sidebar > nav > section.sidebar-compact h3 {
         @apply h-6 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-toggle {
+        @apply flex w-full items-center justify-between h-6 px-2 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hover:text-foreground hover:bg-sidebar-accent/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-chevron {
+        transition: transform 150ms ease;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-toggle[aria-expanded="false"] .sidebar-group-chevron {
+        transform: rotate(-90deg);
     }
 
     .sidebar > nav > section.sidebar-compact > [role="group"] > ul {

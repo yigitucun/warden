@@ -881,8 +881,53 @@
     window.wardenToast = wardenToast;
     window.wardenResetDialogOnClose = resetDialogOnClose;
 
+    const SIDEBAR_GROUPS_STORAGE_KEY = 'warden.admin.sidebar.collapsedGroups';
+
+    function readCollapsedSidebarGroups() {
+        try {
+            const raw = window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+            if (!raw) return new Set();
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? new Set(parsed.filter((v) => typeof v === 'string')) : new Set();
+        } catch (_) {
+            return new Set();
+        }
+    }
+
+    function writeCollapsedSidebarGroups(collapsedSet) {
+        try {
+            window.localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(Array.from(collapsedSet)));
+        } catch (_) {
+            // Ignore storage quota or privacy-mode errors
+        }
+    }
+
+    function setSidebarGroupExpanded(group, expanded) {
+        if (!group) return;
+        const toggle = group.querySelector('[data-sidebar-group-toggle]');
+        const list = group.querySelector(':scope > ul');
+        if (toggle) toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        if (list) list.classList.toggle('hidden', !expanded);
+    }
+
+    function initSidebarGroups() {
+        const collapsed = readCollapsedSidebarGroups();
+        document.querySelectorAll('[data-sidebar-group]').forEach((group) => {
+            const key = group.dataset.sidebarGroup;
+            const isActive = group.dataset.groupActive === 'true';
+            if (isActive) {
+                setSidebarGroupExpanded(group, true);
+            } else if (key && collapsed.has(key)) {
+                setSidebarGroupExpanded(group, false);
+            } else {
+                setSidebarGroupExpanded(group, true);
+            }
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         drainFlashToasts();
+        initSidebarGroups();
         syncTurnstileWidgets(false);
         syncAttackProtectionControls();
         initLineNumberedEditors();
@@ -932,6 +977,7 @@
         closeActiveTableDropdown(false);
         closeActiveScPopover(false);
         resetAllLoadingButtons();
+        initSidebarGroups();
         syncAttackProtectionControls();
         initLineNumberedEditors();
         initDurationHints();
@@ -1063,6 +1109,24 @@
     });
 
     document.addEventListener('click', function (e) {
+        const sidebarGroupToggle = e.target?.closest?.('[data-sidebar-group-toggle]');
+        if (sidebarGroupToggle) {
+            const group = sidebarGroupToggle.closest('[data-sidebar-group]');
+            const key = sidebarGroupToggle.dataset.sidebarGroupToggle;
+            const expanded = sidebarGroupToggle.getAttribute('aria-expanded') === 'true';
+            const nextExpanded = !expanded;
+            setSidebarGroupExpanded(group, nextExpanded);
+            if (key) {
+                const collapsed = readCollapsedSidebarGroups();
+                if (nextExpanded) {
+                    collapsed.delete(key);
+                } else {
+                    collapsed.add(key);
+                }
+                writeCollapsedSidebarGroups(collapsed);
+            }
+            return;
+        }
         const smtpPresetBtn = e.target?.closest?.('[data-smtp-preset]');
         if (smtpPresetBtn) {
             const hostInput = document.getElementById('smtp-host');
@@ -1284,6 +1348,7 @@
             window.basecoat.initAll();
         }
         drainFlashToasts();
+        initSidebarGroups();
         syncTurnstileWidgets(true);
         syncAttackProtectionControls();
         initLineNumberedEditors();
