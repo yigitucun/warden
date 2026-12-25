@@ -13,11 +13,14 @@
 @param boolean hasError = false
 @param boolean emailUnverifiedError = false
 @param boolean botCheckError = false
+@param boolean connectionDisabledError = false
 @param String breachedPasswordWarning = null
 @param boolean loggedOut = false
 @param boolean registered = false
 @param boolean registeredVerifyRequired = false
 @param boolean passwordReset = false
+@param boolean passwordEnabled = true
+@param boolean noConnectionsAvailable = false
 @param boolean registrationEnabled = false
 @param boolean passwordResetEnabled = false
 @param boolean passkeysEnabled = false
@@ -52,6 +55,8 @@
                             ${localizer.localize("attackProtection.botCheck.failed")}
                         @elseif(emailUnverifiedError)
                             ${localizer.localize("login.error.emailNotVerified")}
+                        @elseif(connectionDisabledError)
+                            ${localizer.localize("login.error.connectionDisabled")}
                         @else
                             ${localizer.localize("login.error.invalidCredentials")}
                         @endif
@@ -93,103 +98,115 @@
                 </div>
             @endif
 
-            <form method="post" action="/realms/${realmName}/login" class="space-y-4">
-                <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                @if(forwardAuthRedirect != null && !forwardAuthRedirect.isBlank())
-                    <input type="hidden" name="rd" value="${forwardAuthRedirect}">
-                @endif
-                <div class="space-y-2">
-                    <label for="username" class="label">${localizer.localize("login.field.username")}</label>
-                    <input id="username"
-                           name="username"
-                           type="text"
-                           class="input w-full"
-                           placeholder="${localizer.text("login.field.usernamePlaceholder")}"
-                           required
-                           autocomplete="username"
-                           autofocus>
+            @if(noConnectionsAvailable)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("login.error.noConnectionsTitle")}</h2>
+                    <section>${localizer.localize("login.error.noConnectionsAvailable")}</section>
                 </div>
-                <div class="space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                        <label for="password" class="label">${localizer.localize("login.field.password")}</label>
-                        @if(passwordResetEnabled)
-                            <a href="/realms/${realmName}/forgot-password"
-                               class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
-                                ${localizer.localize("login.action.forgotPassword")}
-                            </a>
+            @else
+                @if(passwordEnabled)
+                    <form method="post" action="/realms/${realmName}/login" class="space-y-4">
+                        <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                        @if(forwardAuthRedirect != null && !forwardAuthRedirect.isBlank())
+                            <input type="hidden" name="rd" value="${forwardAuthRedirect}">
                         @endif
-                    </div>
-                    <input id="password"
-                           name="password"
-                           type="password"
-                           class="input w-full"
-                           placeholder="${localizer.text("login.field.passwordPlaceholder")}"
-                           required
-                           autocomplete="current-password">
-                </div>
-                @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
-                    <div class="flex justify-center pt-1">
-                        <div class="cf-turnstile"
-                             data-sitekey="${turnstileSiteKey}"
-                             data-action="${turnstileAction}"
-                             data-theme="auto"
-                             data-warden-turnstile="true"></div>
-                    </div>
-                @endif
-                <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                    ${localizer.localize("login.action.signIn")}
-                </button>
-            </form>
-
-            @if(passkeysEnabled || !identityProviders.isEmpty())
-                <div class="space-y-4">
-                    <div class="marker text-xs" data-variant="separator">
-                        <span>${localizer.localize("login.divider.orContinueWith")}</span>
-                    </div>
-
-                    <div class="space-y-2">
-                        @if(passkeysEnabled)
-                            <div data-passkey-login
-                                 data-options-url="/realms/${realmName}/login/passkey/options"
-                                 data-verify-url="/realms/${realmName}/login/passkey/verify"
-                                 data-forward-auth-rd="${forwardAuthRedirect != null ? forwardAuthRedirect : ""}"
-                                 data-msg-unsupported="${localizer.text("passkey.error.unsupported")}"
-                                 data-msg-cancelled="${localizer.text("passkey.error.cancelled")}"
-                                 data-msg-failed="${localizer.text("passkey.error.loginFailed")}"
-                                 data-msg-rate-limit="${localizer.text("passkey.error.rateLimited")}"
-                                 class="space-y-2">
-                                <button type="button"
-                                        data-passkey-login-btn
-                                        class="btn w-full"
-                                        data-variant="outline"
-                                        data-size="default">
-                                    @template.tag.icon(name = "keys", dataIcon = "inline-start")
-                                    <span>${localizer.localize("login.action.signInWithPasskey")}</span>
-                                </button>
-                                <div data-passkey-feedback class="hidden"></div>
+                        <div class="space-y-2">
+                            <label for="username" class="label">${localizer.localize("login.field.username")}</label>
+                            <input id="username"
+                                   name="username"
+                                   type="text"
+                                   class="input w-full"
+                                   placeholder="${localizer.text("login.field.usernamePlaceholder")}"
+                                   required
+                                   autocomplete="username"
+                                   autofocus>
+                        </div>
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <label for="password" class="label">${localizer.localize("login.field.password")}</label>
+                                @if(passwordResetEnabled)
+                                    <a href="/realms/${realmName}/forgot-password"
+                                       class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                                        ${localizer.localize("login.action.forgotPassword")}
+                                    </a>
+                                @endif
+                            </div>
+                            <input id="password"
+                                   name="password"
+                                   type="password"
+                                   class="input w-full"
+                                   placeholder="${localizer.text("login.field.passwordPlaceholder")}"
+                                   required
+                                   autocomplete="current-password">
+                        </div>
+                        @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
+                            <div class="flex justify-center pt-1">
+                                <div class="cf-turnstile"
+                                     data-sitekey="${turnstileSiteKey}"
+                                     data-action="${turnstileAction}"
+                                     data-theme="auto"
+                                     data-warden-turnstile="true"></div>
                             </div>
                         @endif
-                        @for(IdentityProvider provider : identityProviders)
-                            <a href="/realms/${realmName}/broker/${provider.alias()}/login"
-                               class="btn w-full"
-                               data-variant="outline"
-                               data-size="default">
-                                @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
-                                <span>${localizer.localize("login.action.continueWith", provider.displayName())}</span>
-                            </a>
-                        @endfor
-                    </div>
-                </div>
-            @endif
+                        <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
+                            ${localizer.localize("login.action.signIn")}
+                        </button>
+                    </form>
+                @endif
 
-            @if(registrationEnabled)
-                <div class="border-t pt-4 text-center text-sm text-muted-foreground">
-                    <span>${localizer.localize("login.prompt.noAccount")}</span>
-                    <a href="/realms/${realmName}/register"
-                       class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
-                        ${localizer.localize("login.action.createAccount")}
-                    </a>
-                </div>
+                @if(passkeysEnabled || !identityProviders.isEmpty())
+                    <div class="space-y-4">
+                        @if(passwordEnabled)
+                            <div class="marker text-xs" data-variant="separator">
+                                <span>${localizer.localize("login.divider.orContinueWith")}</span>
+                            </div>
+                        @endif
+
+                        <div class="space-y-2">
+                            @if(passkeysEnabled)
+                                <div data-passkey-login
+                                     data-options-url="/realms/${realmName}/login/passkey/options"
+                                     data-verify-url="/realms/${realmName}/login/passkey/verify"
+                                     data-forward-auth-rd="${forwardAuthRedirect != null ? forwardAuthRedirect : ""}"
+                                     data-msg-unsupported="${localizer.text("passkey.error.unsupported")}"
+                                     data-msg-cancelled="${localizer.text("passkey.error.cancelled")}"
+                                     data-msg-failed="${localizer.text("passkey.error.loginFailed")}"
+                                     data-msg-rate-limit="${localizer.text("passkey.error.rateLimited")}"
+                                     class="space-y-2">
+                                    <button type="button"
+                                            data-passkey-login-btn
+                                            class="btn w-full"
+                                            data-variant="outline"
+                                            data-size="default">
+                                        @template.tag.icon(name = "keys", dataIcon = "inline-start")
+                                        <span>${localizer.localize("login.action.signInWithPasskey")}</span>
+                                    </button>
+                                    <div data-passkey-feedback class="hidden"></div>
+                                </div>
+                            @endif
+                            @for(IdentityProvider provider : identityProviders)
+                                <a href="/realms/${realmName}/broker/${provider.alias()}/login"
+                                   class="btn w-full"
+                                   data-variant="outline"
+                                   data-size="default">
+                                    @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
+                                    <span>${localizer.localize("login.action.continueWith", provider.displayName())}</span>
+                                </a>
+                            @endfor
+                        </div>
+                    </div>
+                @endif
+
+                @if(registrationEnabled)
+                    <div class="border-t pt-4 text-center text-sm text-muted-foreground">
+                        <span>${localizer.localize("login.prompt.noAccount")}</span>
+                        <a href="/realms/${realmName}/register"
+                           class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                            ${localizer.localize("login.action.createAccount")}
+                        </a>
+                    </div>
+                @endif
             @endif
         </div>
     `

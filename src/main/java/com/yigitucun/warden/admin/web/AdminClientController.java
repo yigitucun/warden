@@ -1,12 +1,21 @@
 package com.yigitucun.warden.admin.web;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
+import com.yigitucun.warden.client.application.ClientConnectionsView;
+import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService.CreatedClientSecret;
@@ -56,11 +65,13 @@ public class AdminClientController {
 	private static final String TAB_URLS = "urls";
 	private static final String TAB_CREDENTIALS = "credentials";
 	private static final String TAB_API_ACCESS = "api-access";
+	private static final String TAB_CONNECTIONS = "connections";
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
 	private final OAuth2ClientCredentialService credentialService;
 	private final ResourceServerService resourceServerService;
+	private final ClientConnectionService clientConnectionService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -70,6 +81,7 @@ public class AdminClientController {
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
 			ResourceServerService resourceServerService,
+			ClientConnectionService clientConnectionService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -78,6 +90,7 @@ public class AdminClientController {
 		this.clientService = clientService;
 		this.credentialService = credentialService;
 		this.resourceServerService = resourceServerService;
+		this.clientConnectionService = clientConnectionService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -931,6 +944,143 @@ public class AdminClientController {
 		return this.localizer.text("admin.clients.apiAccess.error.validationFailed");
 	}
 
+	@PostMapping("/{id}/connections")
+	public String updateConnections(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "passwordEnabled", defaultValue = "false") boolean passwordEnabled,
+			@RequestParam(name = "passkeyEnabled", defaultValue = "false") boolean passkeyEnabled,
+			@RequestParam(name = "passkeyEditable", defaultValue = "false") boolean passkeyEditable,
+			@RequestParam(name = "enabledIdpIds", required = false) List<UUID> enabledIdpIds,
+			@RequestParam(name = "submittedIdpIds", required = false) List<UUID> submittedIdpIds,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client client = getClientOrNotFound(realm, id);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+
+		ClientConnectionsView currentView =
+				this.clientConnectionService.getClientConnectionsView(realm.id(), client.id());
+		boolean effectivePasskeySetting = passkeyEditable ? passkeyEnabled : currentView.passkeyClientEnabled();
+
+		Set<UUID> enabledSet = enabledIdpIds != null ? new HashSet<>(enabledIdpIds) : Set.of();
+		Map<UUID, Boolean> idpOverrides = new LinkedHashMap<>();
+		if (submittedIdpIds != null) {
+			for (UUID submittedId : submittedIdpIds) {
+				idpOverrides.put(submittedId, enabledSet.contains(submittedId));
+			}
+		}
+		else {
+			for (ClientIdentityProviderConnectionView idpView : currentView.identityProviders()) {
+				if (idpView.realmEnabled()) {
+					idpOverrides.put(idpView.provider().id(), enabledSet.contains(idpView.provider().id()));
+				}
+			}
+		}
+		for (UUID enabledId : enabledSet) {
+			idpOverrides.putIfAbsent(enabledId, Boolean.TRUE);
+		}
+
+		try {
+			ClientConnectionsView updatedView = this.clientConnectionService.updateConnections(
+					realm.id(),
+					client.id(),
+					passwordEnabled,
+					effectivePasskeySetting,
+					idpOverrides,
+					false
+			);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_CONNECTIONS_UPDATED,
+					"CLIENT",
+					client.id().toString(),
+					request,
+					client.clientId()
+			);
+			String statusMessage = this.localizer.text("admin.clients.connections.status.updated");
+			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("connectionsView", updatedView);
+				model.addAttribute("connectionsErrorMessage", null);
+				model.addAttribute("connectionsStatusMessage", statusMessage);
+				return "pages/admin/clients/connectionsTab";
+			}
+			redirectAttributes.addFlashAttribute("connectionsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + client.id() + "?tab=" + TAB_CONNECTIONS;
+		}
+		catch (ClientConnectionValidationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveConnectionsValidationError(ex);
+			ClientConnectionsView submittedView = rebuildSubmittedConnectionsView(
+					currentView, realm, passwordEnabled, effectivePasskeySetting, idpOverrides);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("connectionsView", submittedView);
+				model.addAttribute("connectionsErrorMessage", errorMessage);
+				model.addAttribute("connectionsStatusMessage", null);
+				return "pages/admin/clients/connectionsTab";
+			}
+			populateDetailDefaults(model, layout, realm, client, AdminClientForm.fromClient(client), TAB_CONNECTIONS);
+			model.addAttribute("connectionsView", submittedView);
+			model.addAttribute("connectionsErrorMessage", errorMessage);
+			model.addAttribute("connectionsStatusMessage", null);
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	private ClientConnectionsView rebuildSubmittedConnectionsView(
+			ClientConnectionsView current,
+			Realm realm,
+			boolean passwordEnabled,
+			boolean passkeyEnabled,
+			Map<UUID, Boolean> idpOverrides
+	) {
+		List<ClientIdentityProviderConnectionView> idpViews = new ArrayList<>(current.identityProviders().size());
+		for (ClientIdentityProviderConnectionView idpView : current.identityProviders()) {
+			UUID idpId = idpView.provider().id();
+			boolean clientEnabled = idpOverrides.containsKey(idpId)
+					? Boolean.TRUE.equals(idpOverrides.get(idpId))
+					: idpView.clientEnabled();
+			idpViews.add(new ClientIdentityProviderConnectionView(
+					idpView.provider(),
+					idpView.realmEnabled(),
+					clientEnabled,
+					idpView.realmEnabled() && clientEnabled
+			));
+		}
+		return new ClientConnectionsView(
+				current.client(),
+				true,
+				passwordEnabled,
+				passwordEnabled,
+				realm.passkeysEnabled(),
+				passkeyEnabled,
+				realm.passkeysEnabled() && passkeyEnabled,
+				idpViews
+		);
+	}
+
+	private String resolveConnectionsValidationError(ClientConnectionValidationException ex) {
+		return switch (ex.getErrorCode()) {
+			case ZERO_EFFECTIVE_CONNECTIONS -> this.localizer.text("admin.clients.connections.error.atLeastOneRequired");
+			case UNKNOWN_IDENTITY_PROVIDER -> this.localizer.text("admin.clients.connections.error.invalidIdp");
+			case INVALID_INPUT -> this.localizer.text("admin.clients.connections.error.validationFailed");
+		};
+	}
+
 	private Realm getRealmOrNotFound(String realmName) {
 		return this.realmService.findByName(realmName)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));
@@ -995,6 +1145,18 @@ public class AdminClientController {
 		if (!model.containsAttribute("openApiAccessModalId")) {
 			model.addAttribute("openApiAccessModalId", null);
 		}
+		if (!model.containsAttribute("connectionsView")) {
+			model.addAttribute("connectionsView",
+					TAB_CONNECTIONS.equals(activeTab)
+							? this.clientConnectionService.getClientConnectionsView(realm.id(), client.id())
+							: null);
+		}
+		if (!model.containsAttribute("connectionsErrorMessage")) {
+			model.addAttribute("connectionsErrorMessage", null);
+		}
+		if (!model.containsAttribute("connectionsStatusMessage")) {
+			model.addAttribute("connectionsStatusMessage", null);
+		}
 		if (!model.containsAttribute("generatedClientSecret")) {
 			model.addAttribute("generatedClientSecret", null);
 		}
@@ -1054,6 +1216,7 @@ public class AdminClientController {
 			case TAB_URLS -> TAB_URLS;
 			case TAB_CREDENTIALS -> TAB_CREDENTIALS;
 			case TAB_API_ACCESS -> TAB_API_ACCESS;
+			case TAB_CONNECTIONS -> TAB_CONNECTIONS;
 			default -> TAB_SETTINGS;
 		};
 	}

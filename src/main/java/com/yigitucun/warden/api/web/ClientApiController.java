@@ -1,20 +1,33 @@
 package com.yigitucun.warden.api.web;
 
 import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
+import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientConnectionsResponse;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientCreatedResponse;
+import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientIdentityProviderConnectionInput;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientResponse;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientSecretRotationResponse;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.CreateClientRequest;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.PatchClientRequest;
+import com.yigitucun.warden.api.web.dto.ClientApiDtos.UpdateClientConnectionsRequest;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
+import com.yigitucun.warden.client.application.ClientConnectionValidationException.ErrorCode;
+import com.yigitucun.warden.client.application.ClientConnectionsView;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +40,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,15 +54,21 @@ public class ClientApiController {
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
+	private final ClientConnectionService clientConnectionService;
+	private final IdentityProviderService identityProviderService;
 	private final AdminApiAuditHelper auditHelper;
 
 	public ClientApiController(
 			RealmService realmService,
 			OAuth2ClientService clientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
 			AdminApiAuditHelper auditHelper
 	) {
 		this.realmService = realmService;
 		this.clientService = clientService;
+		this.clientConnectionService = clientConnectionService;
+		this.identityProviderService = identityProviderService;
 		this.auditHelper = auditHelper;
 	}
 
@@ -289,6 +309,154 @@ public class ClientApiController {
 				rotated.rawClientSecret(),
 				rotated.client().updatedAt()
 		);
+	}
+
+	@GetMapping("/{clientId}/connections")
+	public ClientConnectionsResponse getConnections(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("clientId") String clientId
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		OAuth2Client client = getClientByClientIdOrNotFound(realm, clientId);
+		return ClientConnectionsResponse.from(
+				this.clientConnectionService.getClientConnectionsView(realm.id(), client.id()));
+	}
+
+	@PutMapping(path = "/{clientId}/connections", consumes = MediaType.APPLICATION_JSON_VALUE)
+	@Transactional
+	public ClientConnectionsResponse putConnections(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("clientId") String clientId,
+			@RequestBody UpdateClientConnectionsRequest body,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		if (body == null) {
+			throw new ClientConnectionValidationException(ErrorCode.INVALID_INPUT, "Request body must not be null");
+		}
+		Realm realm = this.realmService.getByName(realmSlug);
+		OAuth2Client client = getClientByClientIdOrNotFound(realm, clientId);
+
+		boolean passwordEnabled = body.passwordEnabled() == null || body.passwordEnabled();
+		boolean passkeyEnabled = body.passkeyEnabled() == null || body.passkeyEnabled();
+		Map<UUID, Boolean> idpOverrides = resolveIdpOverrides(realm, body.identityProviders());
+
+		ClientConnectionsView updated = this.clientConnectionService.updateConnections(
+				realm.id(), client.id(), passwordEnabled, passkeyEnabled, idpOverrides, true);
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.CLIENT_CONNECTIONS_UPDATED,
+				"CLIENT",
+				client.id().toString(),
+				request,
+				client.clientId()
+		);
+		return ClientConnectionsResponse.from(updated);
+	}
+
+	@PatchMapping(path = "/{clientId}/connections", consumes = MediaType.APPLICATION_JSON_VALUE)
+	@Transactional
+	public ClientConnectionsResponse patchConnections(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("clientId") String clientId,
+			@RequestBody UpdateClientConnectionsRequest body,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		if (body == null) {
+			throw new ClientConnectionValidationException(ErrorCode.INVALID_INPUT, "Request body must not be null");
+		}
+		Realm realm = this.realmService.getByName(realmSlug);
+		OAuth2Client client = getClientByClientIdOrNotFound(realm, clientId);
+		ClientConnectionsView current =
+				this.clientConnectionService.getClientConnectionsView(realm.id(), client.id());
+
+		boolean passwordEnabled = body.passwordEnabled() != null
+				? body.passwordEnabled()
+				: current.passwordClientEnabled();
+		boolean passkeyEnabled = body.passkeyEnabled() != null
+				? body.passkeyEnabled()
+				: current.passkeyClientEnabled();
+		Map<UUID, Boolean> idpOverrides = resolveIdpOverrides(realm, body.identityProviders());
+
+		ClientConnectionsView updated = this.clientConnectionService.updateConnections(
+				realm.id(), client.id(), passwordEnabled, passkeyEnabled, idpOverrides, false);
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.CLIENT_CONNECTIONS_UPDATED,
+				"CLIENT",
+				client.id().toString(),
+				request,
+				client.clientId()
+		);
+		return ClientConnectionsResponse.from(updated);
+	}
+
+	private Map<UUID, Boolean> resolveIdpOverrides(
+			Realm realm,
+			List<ClientIdentityProviderConnectionInput> inputs
+	) {
+		if (inputs == null || inputs.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, IdentityProvider> byId = new LinkedHashMap<>();
+		Map<String, IdentityProvider> byAlias = new LinkedHashMap<>();
+		for (IdentityProvider idp : this.identityProviderService.findAllByRealm(realm.id())) {
+			byId.put(idp.id(), idp);
+			byAlias.put(idp.alias().toLowerCase(Locale.ROOT), idp);
+		}
+		Map<UUID, Boolean> overrides = new LinkedHashMap<>();
+		for (ClientIdentityProviderConnectionInput input : inputs) {
+			if (input == null) {
+				throw new ClientConnectionValidationException(
+						ErrorCode.INVALID_INPUT, "Identity provider connection entry must not be null");
+			}
+			if (input.enabled() == null) {
+				throw new ClientConnectionValidationException(
+						ErrorCode.INVALID_INPUT, "Identity provider 'enabled' flag is required");
+			}
+			IdentityProvider resolved;
+			if (input.idpId() != null) {
+				resolved = byId.get(input.idpId());
+				if (resolved == null) {
+					throw new ClientConnectionValidationException(
+							ErrorCode.UNKNOWN_IDENTITY_PROVIDER,
+							"Identity provider does not belong to this realm: " + input.idpId()
+					);
+				}
+				if (input.alias() != null && !input.alias().isBlank()
+						&& !resolved.alias().equalsIgnoreCase(input.alias().trim())) {
+					throw new ClientConnectionValidationException(
+							ErrorCode.INVALID_INPUT,
+							"Identity provider alias does not match idpId: " + input.alias()
+					);
+				}
+			}
+			else if (input.alias() != null && !input.alias().isBlank()) {
+				resolved = byAlias.get(input.alias().trim().toLowerCase(Locale.ROOT));
+				if (resolved == null) {
+					throw new ClientConnectionValidationException(
+							ErrorCode.UNKNOWN_IDENTITY_PROVIDER,
+							"Identity provider does not belong to this realm: " + input.alias()
+					);
+				}
+			}
+			else {
+				throw new ClientConnectionValidationException(
+						ErrorCode.INVALID_INPUT,
+						"Each identity provider entry must specify idpId or alias"
+				);
+			}
+			if (overrides.put(resolved.id(), input.enabled()) != null) {
+				throw new ClientConnectionValidationException(
+						ErrorCode.INVALID_INPUT,
+						"Duplicate identity provider entry: " + resolved.alias()
+				);
+			}
+		}
+		return overrides;
 	}
 
 	private OAuth2Client getClientByClientIdOrNotFound(Realm realm, String clientId) {

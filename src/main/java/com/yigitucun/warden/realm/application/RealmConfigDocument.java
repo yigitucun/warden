@@ -227,7 +227,8 @@ public record RealmConfigDocument(
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
 			String x509CertificateSubjectDn,
-			List<ClientApiAccessConfig> apiAccess
+			List<ClientApiAccessConfig> apiAccess,
+			ClientConnectionsConfig connections
 	) {
 
 		public ClientConfig {
@@ -238,6 +239,61 @@ public record RealmConfigDocument(
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
 			allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
 			apiAccess = apiAccess == null ? List.of() : List.copyOf(apiAccess);
+		}
+
+		public ClientConfig(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				boolean requirePkce,
+				boolean requireConsent,
+				boolean includeGroupsClaim,
+				int accessTokenTtlSeconds,
+				int refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				List<ClientApiAccessConfig> apiAccess
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					apiAccess,
+					null
+			);
 		}
 
 		public ClientConfig(
@@ -411,6 +467,21 @@ public record RealmConfigDocument(
 
 		public ClientApiAccessConfig {
 			allowedScopes = allowedScopes == null ? List.of() : List.copyOf(allowedScopes);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientConnectionsConfig(
+			Boolean passwordEnabled,
+			Boolean passkeyEnabled,
+			List<String> disabledIdentityProviders
+	) {
+
+		public ClientConnectionsConfig {
+			disabledIdentityProviders = disabledIdentityProviders == null
+					? List.of()
+					: List.copyOf(disabledIdentityProviders);
 		}
 
 	}

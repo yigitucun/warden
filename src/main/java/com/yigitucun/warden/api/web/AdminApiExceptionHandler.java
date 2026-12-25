@@ -2,6 +2,7 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
@@ -79,6 +80,15 @@ public class AdminApiExceptionHandler {
 	})
 	public ResponseEntity<ProblemDetail> handleRequestBinding(Exception ex, HttpServletRequest request) {
 		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameter.", request);
+	}
+
+	@ExceptionHandler(ClientConnectionValidationException.class)
+	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
+			ClientConnectionValidationException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Invalid client connection configuration.");
+		return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Unprocessable Content", detail, request);
 	}
 
 	@ExceptionHandler({

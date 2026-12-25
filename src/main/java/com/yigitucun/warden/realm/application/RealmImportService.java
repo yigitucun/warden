@@ -1,5 +1,6 @@
 package com.yigitucun.warden.realm.application;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +17,8 @@ import java.util.regex.Pattern;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
+import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
@@ -50,6 +53,7 @@ public class RealmImportService {
 	private final RoleService roleService;
 	private final GroupService groupService;
 	private final OAuth2ClientService oauth2ClientService;
+	private final ClientConnectionService clientConnectionService;
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
@@ -64,6 +68,7 @@ public class RealmImportService {
 			RoleService roleService,
 			GroupService groupService,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
@@ -76,6 +81,7 @@ public class RealmImportService {
 				roleService,
 				groupService,
 				oauth2ClientService,
+				clientConnectionService,
 				identityProviderService,
 				realmSmtpService,
 				resourceServerService,
@@ -91,6 +97,7 @@ public class RealmImportService {
 			RoleService roleService,
 			GroupService groupService,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
@@ -103,6 +110,7 @@ public class RealmImportService {
 		this.roleService = roleService;
 		this.groupService = groupService;
 		this.oauth2ClientService = oauth2ClientService;
+		this.clientConnectionService = clientConnectionService;
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
@@ -181,6 +189,7 @@ public class RealmImportService {
 
 		validateGroupRoleReferences(realmId, cfg);
 		validateClientApiAccessReferences(realmId, cfg);
+		validateClientConnectionReferences(realmId, cfg);
 
 		if (cfg.branding() != null) {
 			boolean brandingExists = this.realmBrandingService.findByRealmId(realmId).isPresent();
@@ -326,6 +335,7 @@ public class RealmImportService {
 			resourceServersByIdentifier.putIfAbsent(existing.identifier(), existing);
 		}
 
+		List<PendingClientConnections> pendingClientConnections = new ArrayList<>();
 		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
 			String clientId = clientCfg.clientId().trim();
 			String resolvedSecret = resolveSecret(clientCfg.clientSecret(), activeEnvResolver);
@@ -360,6 +370,10 @@ public class RealmImportService {
 					this.oauth2ClientService.setEnabled(realmId, createdClient.id(), false);
 				}
 				applyClientApiAccess(realmId, createdClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
+				if (clientCfg.connections() != null) {
+					pendingClientConnections.add(
+							new PendingClientConnections(createdClient.id(), clientId, clientCfg.connections()));
+				}
 				created++;
 			}
 			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
@@ -372,6 +386,10 @@ public class RealmImportService {
 					this.oauth2ClientService.setEnabled(realmId, updatedClient.id(), clientCfg.enabled());
 				}
 				applyClientApiAccess(realmId, updatedClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
+				if (clientCfg.connections() != null) {
+					pendingClientConnections.add(
+							new PendingClientConnections(updatedClient.id(), clientId, clientCfg.connections()));
+				}
 				updated++;
 			}
 		}
@@ -432,6 +450,17 @@ public class RealmImportService {
 					this.identityProviderService.setEnabled(realmId, updatedIdp.id(), idpCfg.enabled());
 				}
 				updated++;
+			}
+		}
+
+		// Apply client connection overrides AFTER identity providers are imported so newly imported aliases resolve.
+		if (!pendingClientConnections.isEmpty()) {
+			Map<String, IdentityProvider> idpsByAlias = new HashMap<>();
+			for (IdentityProvider idp : this.identityProviderService.findAllByRealm(realmId)) {
+				idpsByAlias.put(idp.alias().toLowerCase(Locale.ROOT), idp);
+			}
+			for (PendingClientConnections pending : pendingClientConnections) {
+				applyClientConnections(realmId, pending, idpsByAlias);
 			}
 		}
 
@@ -584,6 +613,78 @@ public class RealmImportService {
 					grant.allowedScopes()
 			);
 		}
+	}
+
+	private void applyClientConnections(
+			UUID realmId,
+			PendingClientConnections pending,
+			Map<String, IdentityProvider> idpsByAlias
+	) {
+		RealmConfigDocument.ClientConnectionsConfig connCfg = pending.config();
+		boolean passwordEnabled = connCfg.passwordEnabled() == null || connCfg.passwordEnabled();
+		boolean passkeyEnabled = connCfg.passkeyEnabled() == null || connCfg.passkeyEnabled();
+		Map<UUID, Boolean> idpOverrides = new LinkedHashMap<>();
+		for (String rawAlias : connCfg.disabledIdentityProviders()) {
+			String normalizedAlias = rawAlias.trim().toLowerCase(Locale.ROOT);
+			IdentityProvider idp = idpsByAlias.get(normalizedAlias);
+			if (idp == null) {
+				throw new RealmConfigException(
+						"Client '" + pending.clientId() + "' connections reference unknown identity provider: " + rawAlias);
+			}
+			idpOverrides.put(idp.id(), false);
+		}
+		try {
+			this.clientConnectionService.updateConnections(
+					realmId,
+					pending.registeredClientId(),
+					passwordEnabled,
+					passkeyEnabled,
+					idpOverrides,
+					true
+			);
+		}
+		catch (ClientConnectionValidationException ex) {
+			throw new RealmConfigException(
+					"Invalid connections for client '" + pending.clientId() + "': " + ex.getMessage(), ex);
+		}
+	}
+
+	private void validateClientConnectionReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
+		Set<String> knownIdpAliases = new HashSet<>();
+		for (IdentityProvider existing : this.identityProviderService.findAllByRealm(realmId)) {
+			knownIdpAliases.add(existing.alias().toLowerCase(Locale.ROOT));
+		}
+		for (RealmConfigDocument.IdentityProviderConfig idpCfg : cfg.identityProviders()) {
+			IdentityProviderPreset preset = IdentityProviderPreset.parse(idpCfg.preset());
+			String alias = (idpCfg.alias() == null || idpCfg.alias().isBlank())
+					? preset.key()
+					: idpCfg.alias().trim().toLowerCase(Locale.ROOT);
+			knownIdpAliases.add(alias);
+		}
+		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
+			RealmConfigDocument.ClientConnectionsConfig connCfg = clientCfg.connections();
+			if (connCfg == null) {
+				continue;
+			}
+			for (String rawAlias : connCfg.disabledIdentityProviders()) {
+				if (rawAlias == null || rawAlias.isBlank()) {
+					throw new RealmConfigException(
+							"Client '" + clientCfg.clientId() + "' contains a blank disabled identity provider alias");
+				}
+				String normalized = rawAlias.trim().toLowerCase(Locale.ROOT);
+				if (!knownIdpAliases.contains(normalized)) {
+					throw new RealmConfigException(
+							"Client '" + clientCfg.clientId() + "' references unknown identity provider: " + rawAlias);
+				}
+			}
+		}
+	}
+
+	private record PendingClientConnections(
+			UUID registeredClientId,
+			String clientId,
+			RealmConfigDocument.ClientConnectionsConfig config
+	) {
 	}
 
 	private void validateClientApiAccessReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {

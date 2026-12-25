@@ -4,8 +4,11 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -157,6 +160,9 @@ public class SecurityConfiguration {
 			IpBlockEnforcementFilter ipBlockEnforcementFilter,
 			TurnstileLoginFilter turnstileLoginFilter,
 			AttackProtectionPolicyService attackProtectionPolicyService,
+			ClientConnectionService clientConnectionService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
 			RequestCache wardenRequestCache
 	) throws Exception {
 		http
@@ -243,6 +249,10 @@ public class SecurityConfiguration {
 				.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class)
 				.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class)
 				.addFilterBefore(turnstileLoginFilter, UsernamePasswordAuthenticationFilter.class)
+				.addFilterBefore(
+						new ClientConnectionLoginFilter(clientConnectionService, auditLogService, securityEventRecorder),
+						TurnstileLoginFilter.class
+				)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
 				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions

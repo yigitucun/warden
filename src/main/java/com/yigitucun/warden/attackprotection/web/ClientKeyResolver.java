@@ -1,5 +1,6 @@
 package com.yigitucun.warden.attackprotection.web;
 
+import java.net.URI;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -69,6 +70,50 @@ public final class ClientKeyResolver {
 		return resolveFromRequest(request, candidate -> clientService.isKnownClientId(realmId, candidate));
 	}
 
+	/**
+	 * Extracts a pending OAuth2 {@code client_id} strictly from an existing {@code SavedRequest}
+	 * whose target path matches {@code /realms/{realmName}/oauth2/authorize}.
+	 *
+	 * <p>Never creates an HTTP session and never reads raw query parameters from the current request.
+	 */
+	public static String resolvePendingOAuth2ClientId(HttpServletRequest request, String realmName) {
+		if (request == null || realmName == null || realmName.isBlank()) {
+			return null;
+		}
+		HttpSession session = request.getSession(false);
+		if (session == null) {
+			return null;
+		}
+		Object attr = session.getAttribute(SAVED_REQUEST_ATTRIBUTE);
+		if (!(attr instanceof SavedRequest savedRequest)) {
+			return null;
+		}
+		String redirectUrl = savedRequest.getRedirectUrl();
+		if (redirectUrl == null || redirectUrl.isBlank()) {
+			return null;
+		}
+		String path;
+		try {
+			path = URI.create(redirectUrl).getRawPath();
+		}
+		catch (IllegalArgumentException ex) {
+			return null;
+		}
+		if (path == null || path.isBlank()) {
+			return null;
+		}
+		String contextPath = request.getContextPath();
+		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
+			path = path.substring(contextPath.length());
+		}
+		String expectedAuthorizePath = "/realms/" + realmName.trim() + "/oauth2/authorize";
+		if (!expectedAuthorizePath.equals(path)) {
+			return null;
+		}
+		String clientId = extractClientId(savedRequest);
+		return clientId.isEmpty() ? null : clientId;
+	}
+
 	private static String resolveFromSavedRequest(HttpServletRequest request) {
 		HttpSession session = request.getSession(false);
 		if (session == null) {
@@ -76,10 +121,15 @@ public final class ClientKeyResolver {
 		}
 		Object attr = session.getAttribute(SAVED_REQUEST_ATTRIBUTE);
 		if (attr instanceof SavedRequest savedRequest) {
-			String[] values = savedRequest.getParameterValues(CLIENT_ID_PARAM);
-			if (values != null && values.length > 0) {
-				return sanitize(values[0]);
-			}
+			return extractClientId(savedRequest);
+		}
+		return "";
+	}
+
+	private static String extractClientId(SavedRequest savedRequest) {
+		String[] values = savedRequest.getParameterValues(CLIENT_ID_PARAM);
+		if (values != null && values.length > 0) {
+			return sanitize(values[0]);
 		}
 		return "";
 	}

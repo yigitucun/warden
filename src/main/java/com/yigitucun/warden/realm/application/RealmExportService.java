@@ -12,8 +12,10 @@ import java.util.UUID;
 
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.domain.RealmBranding;
+import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.OAuth2ClientConnection;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
@@ -43,6 +45,7 @@ public class RealmExportService {
 	private final RoleService roleService;
 	private final GroupService groupService;
 	private final OAuth2ClientService oauth2ClientService;
+	private final ClientConnectionService clientConnectionService;
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
@@ -57,6 +60,7 @@ public class RealmExportService {
 			RoleService roleService,
 			GroupService groupService,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
@@ -69,6 +73,7 @@ public class RealmExportService {
 				roleService,
 				groupService,
 				oauth2ClientService,
+				clientConnectionService,
 				identityProviderService,
 				realmSmtpService,
 				resourceServerService,
@@ -84,6 +89,7 @@ public class RealmExportService {
 			RoleService roleService,
 			GroupService groupService,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
@@ -96,6 +102,7 @@ public class RealmExportService {
 		this.roleService = roleService;
 		this.groupService = groupService;
 		this.oauth2ClientService = oauth2ClientService;
+		this.clientConnectionService = clientConnectionService;
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
@@ -212,16 +219,30 @@ public class RealmExportService {
 			}
 		}
 
+		List<IdentityProvider> realmIdps = this.identityProviderService.findAllByRealm(realmId);
+		Map<UUID, String> idpAliasById = new HashMap<>();
+		for (IdentityProvider idp : realmIdps) {
+			idpAliasById.put(idp.id(), idp.alias());
+		}
+
+		Map<UUID, List<OAuth2ClientConnection>> connectionsByClient = new HashMap<>();
+		for (OAuth2ClientConnection conn : this.clientConnectionService.findAllByRealm(realmId)) {
+			connectionsByClient.computeIfAbsent(conn.registeredClientId(), ignored -> new ArrayList<>()).add(conn);
+		}
+
 		List<RealmConfigDocument.ClientConfig> clients = this.oauth2ClientService.findAllByRealm(realmId).stream()
 				.sorted(Comparator.comparing(OAuth2Client::clientId))
-				.map(client -> toClientConfig(client, apiAccessByClient.getOrDefault(client.id(), List.of())))
+				.map(client -> toClientConfig(
+						client,
+						apiAccessByClient.getOrDefault(client.id(), List.of()),
+						toClientConnectionsConfig(connectionsByClient.getOrDefault(client.id(), List.of()), idpAliasById)
+				))
 				.toList();
 
-		List<RealmConfigDocument.IdentityProviderConfig> identityProviders =
-				this.identityProviderService.findAllByRealm(realmId).stream()
-						.sorted(Comparator.comparing(IdentityProvider::alias))
-						.map(RealmExportService::toIdentityProviderConfig)
-						.toList();
+		List<RealmConfigDocument.IdentityProviderConfig> identityProviders = realmIdps.stream()
+				.sorted(Comparator.comparing(IdentityProvider::alias))
+				.map(RealmExportService::toIdentityProviderConfig)
+				.toList();
 
 		RealmConfigDocument.SmtpConfig smtp = this.realmSmtpService.findByRealmId(realmId)
 				.map(RealmExportService::toSmtpConfig)
@@ -279,7 +300,8 @@ public class RealmExportService {
 
 	private static RealmConfigDocument.ClientConfig toClientConfig(
 			OAuth2Client client,
-			List<RealmConfigDocument.ClientApiAccessConfig> apiAccess
+			List<RealmConfigDocument.ClientApiAccessConfig> apiAccess,
+			RealmConfigDocument.ClientConnectionsConfig connections
 	) {
 		List<RealmConfigDocument.ClientApiAccessConfig> sortedApiAccess = apiAccess.isEmpty()
 				? null
@@ -311,8 +333,40 @@ public class RealmExportService {
 				client.jwkSetUrl(),
 				client.tokenEndpointAuthSigningAlg(),
 				client.x509CertificateSubjectDn(),
-				sortedApiAccess
+				sortedApiAccess,
+				connections
 		);
+	}
+
+	private static RealmConfigDocument.ClientConnectionsConfig toClientConnectionsConfig(
+			List<OAuth2ClientConnection> rows,
+			Map<UUID, String> idpAliasById
+	) {
+		if (rows == null || rows.isEmpty()) {
+			return null;
+		}
+		boolean passwordEnabled = true;
+		boolean passkeyEnabled = true;
+		List<String> disabledIdps = new ArrayList<>();
+		for (OAuth2ClientConnection row : rows) {
+			switch (row.connectionType()) {
+				case PASSWORD -> passwordEnabled = row.enabled();
+				case PASSKEY -> passkeyEnabled = row.enabled();
+				case IDP -> {
+					if (!row.enabled() && row.idpId() != null) {
+						String alias = idpAliasById.get(row.idpId());
+						if (alias != null) {
+							disabledIdps.add(alias);
+						}
+					}
+				}
+			}
+		}
+		if (passwordEnabled && passkeyEnabled && disabledIdps.isEmpty()) {
+			return null;
+		}
+		List<String> sortedDisabledIdps = disabledIdps.isEmpty() ? null : sortedCopy(disabledIdps);
+		return new RealmConfigDocument.ClientConnectionsConfig(passwordEnabled, passkeyEnabled, sortedDisabledIdps);
 	}
 
 	private static RealmConfigDocument.IdentityProviderConfig toIdentityProviderConfig(IdentityProvider idp) {

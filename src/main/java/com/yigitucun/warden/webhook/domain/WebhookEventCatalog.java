@@ -71,6 +71,7 @@ public final class WebhookEventCatalog {
 			AuditAction.RESOURCE_SERVER_SCOPE_ADDED.name(),
 			AuditAction.RESOURCE_SERVER_SCOPE_REMOVED.name(),
 			AuditAction.CLIENT_API_ACCESS_UPDATED.name(),
+			AuditAction.CLIENT_CONNECTIONS_UPDATED.name(),
 			AuditAction.OAUTH2_CONSENT_REVOKED.name(),
 			AuditAction.OAUTH2_DEVICE_AUTHORIZED.name(),
 			AuditAction.OAUTH2_DEVICE_DENIED.name(),

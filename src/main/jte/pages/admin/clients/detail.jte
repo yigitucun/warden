@@ -1,6 +1,7 @@
 @import java.util.List
 @import com.yigitucun.warden.admin.web.AdminClientForm
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.client.application.ClientConnectionsView
 @import com.yigitucun.warden.client.domain.OAuth2Client
 @import com.yigitucun.warden.client.domain.OAuth2ClientCredential
 @import com.yigitucun.warden.realm.domain.Realm
@@ -36,6 +37,9 @@
 @param List<ClientApiAccessView> apiAccessViews = List.of()
 @param String apiAccessErrorMessage = null
 @param String openApiAccessModalId = null
+@param ClientConnectionsView connectionsView = null
+@param String connectionsErrorMessage = null
+@param String connectionsStatusMessage = null
 
 !{String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();}
 
@@ -92,6 +96,11 @@
                            aria-current="${"api-access".equals(activeTab) ? "page" : null}"
                            class="px-1 py-2">
                             <span>${localizer.localize("admin.clients.tab.apiAccess")}</span>
+                        </a>
+                        <a href="${baseUrl}?tab=connections"
+                           aria-current="${"connections".equals(activeTab) ? "page" : null}"
+                           class="px-1 py-2">
+                            <span>${localizer.localize("admin.clients.tab.connections")}</span>
                         </a>
                     </nav>
                 </div>
@@ -158,6 +167,16 @@
                     apiAccessViews = apiAccessViews,
                     apiAccessErrorMessage = apiAccessErrorMessage,
                     openApiAccessModalId = openApiAccessModalId
+                )
+            @elseif("connections".equals(activeTab))
+                @template.pages.admin.clients.connectionsTab(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    client = client,
+                    connectionsView = connectionsView,
+                    connectionsErrorMessage = connectionsErrorMessage,
+                    connectionsStatusMessage = connectionsStatusMessage
                 )
             @else
                 @template.pages.admin.clients.settingsTab(

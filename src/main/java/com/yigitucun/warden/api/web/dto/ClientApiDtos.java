@@ -2,8 +2,10 @@ package com.yigitucun.warden.api.web.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.client.application.ClientConnectionsView;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 
@@ -309,6 +311,81 @@ public final class ClientApiDtos {
 					+ "]";
 		}
 
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientConnectionChannelResponse(
+			boolean realmEnabled,
+			boolean clientEnabled,
+			boolean effectiveEnabled
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientIdentityProviderConnectionResponse(
+			UUID id,
+			String alias,
+			String displayName,
+			String providerType,
+			boolean realmEnabled,
+			boolean clientEnabled,
+			boolean effectiveEnabled
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientConnectionsResponse(
+			String clientId,
+			ClientConnectionChannelResponse password,
+			ClientConnectionChannelResponse passkey,
+			List<ClientIdentityProviderConnectionResponse> identityProviders
+	) {
+
+		public ClientConnectionsResponse {
+			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
+		}
+
+		public static ClientConnectionsResponse from(ClientConnectionsView view) {
+			return new ClientConnectionsResponse(
+					view.client().clientId(),
+					new ClientConnectionChannelResponse(
+							view.passwordRealmEnabled(),
+							view.passwordClientEnabled(),
+							view.passwordEffectiveEnabled()
+					),
+					new ClientConnectionChannelResponse(
+							view.passkeyRealmEnabled(),
+							view.passkeyClientEnabled(),
+							view.passkeyEffectiveEnabled()
+					),
+					view.identityProviders().stream()
+							.map(idp -> new ClientIdentityProviderConnectionResponse(
+									idp.provider().id(),
+									idp.provider().alias(),
+									idp.provider().displayName(),
+									idp.provider().providerType().name(),
+									idp.realmEnabled(),
+									idp.clientEnabled(),
+									idp.effectiveEnabled()
+							))
+							.toList()
+			);
+		}
+
+	}
+
+	public record ClientIdentityProviderConnectionInput(
+			UUID idpId,
+			String alias,
+			Boolean enabled
+	) {
+	}
+
+	public record UpdateClientConnectionsRequest(
+			Boolean passwordEnabled,
+			Boolean passkeyEnabled,
+			List<ClientIdentityProviderConnectionInput> identityProviders
+	) {
 	}
 
 }
