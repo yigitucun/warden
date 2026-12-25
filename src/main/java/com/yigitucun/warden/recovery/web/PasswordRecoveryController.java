@@ -12,6 +12,7 @@ import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
@@ -85,7 +86,8 @@ public class PasswordRecoveryController {
 	) {
 		Realm realm = requirePasswordResetEnabled();
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), email);
+				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), email,
+				ClientKeyResolver.resolveFromRequest(request));
 		if (!botCheck.allowed()) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateForgotModel(model, realm, csrfToken, request, false,
@@ -148,8 +150,9 @@ public class PasswordRecoveryController {
 			return "pages/reset_password";
 		}
 
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), null);
+				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), null, clientKey);
 		if (!botCheck.allowed()) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
@@ -165,7 +168,7 @@ public class PasswordRecoveryController {
 		}
 
 		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
-				realm.id(), password, HibpFlow.PASSWORD_RESET);
+				realm.id(), password, HibpFlow.PASSWORD_RESET, clientKey);
 		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,

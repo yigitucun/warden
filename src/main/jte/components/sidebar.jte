@@ -129,6 +129,25 @@
                     </li>
                 </ul>
             </div>
+            <div role="group" aria-labelledby="admin-nav-security">
+                <h3 id="admin-nav-security">${localizer.localize("admin.nav.section.security")}</h3>
+                <ul>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/security-center"
+                           aria-current="${"security-center".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield-check")
+                            <span>${localizer.localize("admin.nav.securityCenter")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/attack-protection"
+                           aria-current="${"attack-protection".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield-alert")
+                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
             <div role="group" aria-labelledby="admin-nav-configuration">
                 <h3 id="admin-nav-configuration">${localizer.localize("admin.nav.section.configuration")}</h3>
                 <ul>
@@ -137,13 +156,6 @@
                            aria-current="${"keys".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "keys")
                             <span>${localizer.localize("admin.nav.keys")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/attack-protection"
-                           aria-current="${"attack-protection".equals(layout.activeNav()) ? "page" : null}">
-                            @template.tag.icon(name = "shield-alert")
-                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
                         </a>
                     </li>
                     <li>

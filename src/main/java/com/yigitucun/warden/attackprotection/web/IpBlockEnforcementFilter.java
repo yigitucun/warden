@@ -133,7 +133,9 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.IP_THROTTLE_BLOCK, "", "local");
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String connectionKey = resolveConnectionKey(path);
+		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.IP_THROTTLE_BLOCK, clientKey, connectionKey);
 
 		long retryAfter = computeRetryAfterSeconds(activeBlock.get(), Instant.now(this.clock));
 		response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
@@ -298,6 +300,25 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		return "/admin".equals(normalizedPath) || normalizedPath.startsWith("/admin/")
 				|| "/actuator".equals(normalizedPath) || normalizedPath.startsWith("/actuator/")
 				|| "/error".equals(normalizedPath) || normalizedPath.startsWith("/error/");
+	}
+
+	static String resolveConnectionKey(String normalizedPath) {
+		if (normalizedPath == null) {
+			return "password";
+		}
+		if (normalizedPath.endsWith("/login/passkey/options") || normalizedPath.endsWith("/login/passkey/verify")) {
+			return "passkey";
+		}
+		if (normalizedPath.endsWith("/login/mfa")) {
+			return "mfa";
+		}
+		if (normalizedPath.endsWith("/register")) {
+			return "signup";
+		}
+		if (normalizedPath.endsWith("/forgot-password") || normalizedPath.endsWith("/reset-password")) {
+			return "password_reset";
+		}
+		return "password";
 	}
 
 	static String resolveRealmSlug(String normalizedPath) {

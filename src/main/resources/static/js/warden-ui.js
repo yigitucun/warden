@@ -10,6 +10,189 @@
     let progressDelayTimer = null;
     let progressResetTimer = null;
     let activeTableDropdown = null;
+    let activeScPopover = null;
+
+    function closeActiveScPopover(focusTrigger = false) {
+        const root = activeScPopover;
+        if (!root) return;
+        activeScPopover = null;
+        if (!root.isConnected) return;
+        const trigger = root.querySelector('[data-sc-popover-trigger]');
+        const panel = root.querySelector('[data-sc-popover-panel]');
+        if (panel) panel.hidden = true;
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (focusTrigger) trigger.focus();
+        }
+    }
+
+    function positionScPopover(root) {
+        const trigger = root.querySelector('[data-sc-popover-trigger]');
+        const panel = root.querySelector('[data-sc-popover-panel]');
+        if (!trigger || !panel || panel.hidden) return;
+        const gap = 6;
+        const margin = 8;
+        const triggerRect = trigger.getBoundingClientRect();
+        const panelWidth = panel.offsetWidth;
+        const panelHeight = panel.offsetHeight;
+        const align = panel.dataset.align || 'start';
+
+        let left = align === 'end'
+            ? triggerRect.right - panelWidth
+            : triggerRect.left;
+        left = Math.max(margin, Math.min(left, window.innerWidth - panelWidth - margin));
+
+        const spaceBelow = window.innerHeight - triggerRect.bottom - gap - margin;
+        const spaceAbove = triggerRect.top - gap - margin;
+        const preferTop = spaceBelow < panelHeight && spaceAbove > spaceBelow;
+        let top = preferTop
+            ? triggerRect.top - panelHeight - gap
+            : triggerRect.bottom + gap;
+        top = Math.max(margin, Math.min(top, window.innerHeight - panelHeight - margin));
+
+        panel.style.setProperty('--warden-popover-top', `${Math.round(top)}px`);
+        panel.style.setProperty('--warden-popover-left', `${Math.round(left)}px`);
+        activeScPopover = root;
+    }
+
+    function updateScMultiselectSummary(root) {
+        if (!root) return;
+        const checkboxes = Array.from(root.querySelectorAll('input[type="checkbox"][data-sc-option-checkbox]'));
+        const total = checkboxes.length;
+        const selected = checkboxes.filter((cb) => cb.checked).length;
+        const summary = root.querySelector('[data-sc-multiselect-summary]');
+        if (summary) {
+            const tpl = summary.dataset.summaryTemplate || '{0} of {1} selected';
+            summary.textContent = tpl.replace('{0}', String(selected)).replace('{1}', String(total));
+        }
+        const badge = root.querySelector('[data-sc-multiselect-badge]');
+        if (badge) {
+            badge.textContent = String(selected);
+            badge.classList.toggle('hidden', selected === 0);
+        }
+    }
+
+    function filterScMultiselectOptions(input) {
+        const root = input.closest('[data-sc-popover-root]');
+        if (!root) return;
+        const needle = (input.value || '').trim().toLowerCase();
+        const items = root.querySelectorAll('[data-sc-option-item]');
+        let visibleCount = 0;
+        items.forEach((item) => {
+            const hay = (item.dataset.scSearch || '').toLowerCase();
+            const match = !needle || hay.includes(needle);
+            item.classList.toggle('hidden', !match);
+            if (match) visibleCount += 1;
+        });
+        const emptyEl = root.querySelector('[data-sc-option-empty]');
+        if (emptyEl) {
+            emptyEl.classList.toggle('hidden', visibleCount > 0);
+        }
+    }
+
+    function hideChartTooltip(chartRoot) {
+        if (!chartRoot) return;
+        const tooltip = chartRoot.querySelector('[data-chart-tooltip]');
+        if (tooltip) tooltip.hidden = true;
+        const crosshair = chartRoot.querySelector('[data-chart-crosshair]');
+        if (crosshair) crosshair.setAttribute('visibility', 'hidden');
+        const dots = chartRoot.querySelector('[data-chart-dots]');
+        if (dots) dots.replaceChildren();
+    }
+
+    function showChartTooltip(band) {
+        const chartRoot = band.closest('[data-warden-chart]');
+        if (!chartRoot) return;
+        const svg = chartRoot.querySelector('svg');
+        const tooltip = chartRoot.querySelector('[data-chart-tooltip]');
+        const crosshair = chartRoot.querySelector('[data-chart-crosshair]');
+        const dots = chartRoot.querySelector('[data-chart-dots]');
+        if (!svg || !tooltip) return;
+
+        const cx = band.dataset.chartCx || '0';
+        if (crosshair) {
+            crosshair.setAttribute('x1', cx);
+            crosshair.setAttribute('x2', cx);
+            crosshair.setAttribute('visibility', 'visible');
+        }
+
+        let items = [];
+        try {
+            items = JSON.parse(band.dataset.tooltipItems || '[]');
+        } catch (_) {
+            items = [];
+        }
+
+        if (dots) {
+            dots.replaceChildren();
+            items.forEach((item) => {
+                const circle = document.createElementNS(SVG_NS, 'circle');
+                circle.setAttribute('cx', cx);
+                circle.setAttribute('cy', String(item.y));
+                circle.setAttribute('r', '3.5');
+                circle.setAttribute('fill', item.color || 'currentColor');
+                circle.setAttribute('stroke', 'var(--card)');
+                circle.setAttribute('stroke-width', '1.5');
+                dots.appendChild(circle);
+            });
+        }
+
+        tooltip.replaceChildren();
+        const heading = document.createElement('div');
+        heading.className = 'font-medium text-foreground mb-1 tabular-nums';
+        heading.textContent = band.dataset.tooltipLabel || '';
+        tooltip.appendChild(heading);
+
+        const list = document.createElement('div');
+        list.className = 'space-y-0.5';
+        items.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-4';
+
+            const left = document.createElement('span');
+            left.className = 'flex items-center gap-1.5 text-muted-foreground min-w-0';
+            const dot = document.createElement('span');
+            dot.className = 'warden-sc-dot';
+            dot.style.setProperty('--dot-color', item.color || 'var(--primary)');
+            const label = document.createElement('span');
+            label.className = 'truncate';
+            label.textContent = String(item.label || '');
+            left.appendChild(dot);
+            left.appendChild(label);
+
+            const val = document.createElement('span');
+            val.className = 'font-medium text-foreground tabular-nums';
+            val.textContent = String(item.value ?? 0);
+
+            row.appendChild(left);
+            row.appendChild(val);
+            list.appendChild(row);
+        });
+        tooltip.appendChild(list);
+        tooltip.hidden = false;
+
+        const rootRect = chartRoot.getBoundingClientRect();
+        const bandRect = band.getBoundingClientRect();
+        const tipWidth = tooltip.offsetWidth;
+        const tipHeight = tooltip.offsetHeight;
+        let leftPos = (bandRect.left - rootRect.left) + (bandRect.width / 2) + 12;
+        if (leftPos + tipWidth > rootRect.width - 4) {
+            leftPos = (bandRect.left - rootRect.left) + (bandRect.width / 2) - tipWidth - 12;
+        }
+        leftPos = Math.max(4, Math.min(leftPos, rootRect.width - tipWidth - 4));
+        const topPos = Math.max(4, Math.min(18, rootRect.height - tipHeight - 4));
+        tooltip.style.left = `${Math.round(leftPos)}px`;
+        tooltip.style.top = `${Math.round(topPos)}px`;
+    }
+
+    function openAutoDialogs() {
+        document.querySelectorAll('dialog[data-auto-open-dialog="true"]').forEach((dialog) => {
+            dialog.removeAttribute('data-auto-open-dialog');
+            if (!dialog.open && typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            }
+        });
+    }
 
     function closeActiveTableDropdown(focusOnTrigger = false) {
         const root = activeTableDropdown;
@@ -474,6 +657,7 @@
         drainFlashToasts();
         syncTurnstileWidgets(false);
         syncAttackProtectionControls();
+        openAutoDialogs();
     });
 
     document.addEventListener('basecoat:theme', () => {
@@ -496,20 +680,26 @@
 
     window.addEventListener('resize', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
     }, { passive: true });
 
     window.addEventListener('scroll', (e) => {
-        if (!activeTableDropdown) return;
-        if (e.target instanceof Node && activeTableDropdown.contains(e.target)) return;
-        closeActiveTableDropdown(false);
+        if (activeTableDropdown && !(e.target instanceof Node && activeTableDropdown.contains(e.target))) {
+            closeActiveTableDropdown(false);
+        }
+        if (activeScPopover && !(e.target instanceof Node && activeScPopover.contains(e.target))) {
+            closeActiveScPopover(false);
+        }
     }, { capture: true, passive: true });
 
     document.addEventListener('htmx:beforeSwap', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
     });
 
     document.addEventListener('htmx:historyRestore', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
         resetAllLoadingButtons();
     });
 
@@ -638,6 +828,38 @@
     });
 
     document.addEventListener('click', function (e) {
+        const scClearBtn = e.target?.closest?.('[data-sc-multiselect-clear]');
+        if (scClearBtn) {
+            const root = scClearBtn.closest('[data-sc-popover-root]');
+            if (root) {
+                root.querySelectorAll('input[type="checkbox"][data-sc-option-checkbox]').forEach((cb) => {
+                    cb.checked = false;
+                });
+                updateScMultiselectSummary(root);
+            }
+            return;
+        }
+        const scTrigger = e.target?.closest?.('[data-sc-popover-trigger]');
+        if (scTrigger) {
+            const root = scTrigger.closest('[data-sc-popover-root]');
+            const panel = root ? root.querySelector('[data-sc-popover-panel]') : null;
+            if (root && panel) {
+                const opening = panel.hidden;
+                closeActiveScPopover(false);
+                if (opening) {
+                    panel.hidden = false;
+                    scTrigger.setAttribute('aria-expanded', 'true');
+                    updateScMultiselectSummary(root);
+                    positionScPopover(root);
+                    const search = panel.querySelector('[data-sc-multiselect-search]');
+                    if (search) search.focus();
+                }
+            }
+            return;
+        }
+        if (activeScPopover && !(e.target instanceof Node && activeScPopover.contains(e.target))) {
+            closeActiveScPopover(false);
+        }
         const passwordToggleBtn = e.target?.closest?.('[data-password-toggle]');
         if (passwordToggleBtn) {
             const targetId = passwordToggleBtn.dataset.passwordToggle;
@@ -661,7 +883,57 @@
         }
     });
 
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && activeScPopover) {
+            closeActiveScPopover(true);
+        }
+    });
+
+    document.addEventListener('input', function (e) {
+        const search = e.target?.closest?.('[data-sc-multiselect-search]');
+        if (search) {
+            filterScMultiselectOptions(search);
+        }
+    });
+
+    document.addEventListener('pointerover', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            showChartTooltip(band);
+        }
+    });
+
+    document.addEventListener('pointerout', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (!band) return;
+        const chartRoot = band.closest('[data-warden-chart]');
+        const related = e.relatedTarget;
+        if (chartRoot && related instanceof Node && related.closest?.('.warden-chart-hit')?.closest?.('[data-warden-chart]') === chartRoot) {
+            return;
+        }
+        hideChartTooltip(chartRoot);
+    });
+
+    document.addEventListener('focusin', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            showChartTooltip(band);
+        }
+    });
+
+    document.addEventListener('focusout', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            hideChartTooltip(band.closest('[data-warden-chart]'));
+        }
+    });
+
     document.addEventListener('change', function (e) {
+        const scCheckbox = e.target?.closest?.('input[type="checkbox"][data-sc-option-checkbox]');
+        if (scCheckbox) {
+            updateScMultiselectSummary(scCheckbox.closest('[data-sc-popover-root]'));
+            return;
+        }
         const masterToggle = e.target?.closest?.('[data-master-toggle]');
         if (masterToggle) {
             syncMasterTogglePill(masterToggle);
@@ -688,6 +960,7 @@
         drainFlashToasts();
         syncTurnstileWidgets(true);
         syncAttackProtectionControls();
+        openAutoDialogs();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');
         }

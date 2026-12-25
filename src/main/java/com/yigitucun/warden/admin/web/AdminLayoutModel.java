@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 import com.yigitucun.warden.realm.domain.Realm;
 
@@ -53,6 +54,8 @@ public record AdminLayoutModel(
 
 	private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 			.withZone(ZoneOffset.UTC);
+	private static final DateTimeFormatter VERBOSE_UTC_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.ENGLISH)
+			.withZone(ZoneOffset.UTC);
 
 	public String activeNavLabelKey() {
 		if (this.activeNav == null) {
@@ -66,6 +69,7 @@ public record AdminLayoutModel(
 			case "clients" -> "admin.nav.clients";
 			case "identity-providers" -> "admin.nav.identityProviders";
 			case "keys" -> "admin.nav.keys";
+			case "security-center" -> "admin.nav.securityCenter";
 			case "attack-protection" -> "admin.nav.attackProtection";
 			case "email" -> "admin.nav.email";
 			case "branding" -> "admin.nav.branding";
@@ -82,6 +86,13 @@ public record AdminLayoutModel(
 			return "-";
 		}
 		return TIMESTAMP_FORMATTER.format(instant) + " UTC";
+	}
+
+	public static String formatUtcTimestampVerbose(Instant instant) {
+		if (instant == null) {
+			return "-";
+		}
+		return VERBOSE_UTC_FORMATTER.format(instant) + " UTC";
 	}
 
 }

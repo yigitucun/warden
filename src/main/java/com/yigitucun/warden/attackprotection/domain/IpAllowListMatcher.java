@@ -46,6 +46,142 @@ public final class IpAllowListMatcher {
 		return false;
 	}
 
+	/**
+	 * Strictly parses a single numeric IPv4 or IPv6 literal without DNS lookups.
+	 * Rejects CIDR ranges, brackets, zone IDs, whitespace, leading zeros in IPv4 octets,
+	 * and hostnames. Returns canonical IPv4 dotted-quad or RFC 5952 compressed lowercase IPv6,
+	 * or {@code null} if invalid.
+	 */
+	public static String parseSingleIpLiteral(String raw) {
+		if (raw == null) {
+			return null;
+		}
+		String trimmed = raw.trim();
+		if (trimmed.isEmpty() || trimmed.length() > 64) {
+			return null;
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c == '/' || c == '[' || c == ']' || c == '%' || Character.isWhitespace(c)) {
+				return null;
+			}
+		}
+		if (trimmed.indexOf(':') < 0) {
+			byte[] ipv4 = parseStrictIpv4BytesNoLeadingZeros(trimmed);
+			if (ipv4 == null) {
+				return null;
+			}
+			return (ipv4[0] & 0xFF) + "." + (ipv4[1] & 0xFF) + "." + (ipv4[2] & 0xFF) + "." + (ipv4[3] & 0xFF);
+		}
+		InetAddress addr;
+		try {
+			addr = InetAddress.ofLiteral(trimmed);
+		}
+		catch (IllegalArgumentException ex) {
+			return null;
+		}
+		if (addr instanceof Inet4Address ipv4Addr) {
+			return ipv4Addr.getHostAddress();
+		}
+		if (addr instanceof Inet6Address ipv6Addr) {
+			return formatRfc5952Ipv6(ipv6Addr.getAddress());
+		}
+		return null;
+	}
+
+	private static byte[] parseStrictIpv4BytesNoLeadingZeros(String ipPart) {
+		if (ipPart.isEmpty()) {
+			return null;
+		}
+		byte[] bytes = new byte[4];
+		int octetIndex = 0;
+		int value = 0;
+		int digits = 0;
+		boolean startsWithZero = false;
+		for (int i = 0; i < ipPart.length(); i++) {
+			char c = ipPart.charAt(i);
+			if (c == '.') {
+				if (digits == 0 || octetIndex >= 3) {
+					return null;
+				}
+				bytes[octetIndex++] = (byte) value;
+				value = 0;
+				digits = 0;
+				startsWithZero = false;
+			}
+			else if (c >= '0' && c <= '9') {
+				if (digits == 0 && c == '0') {
+					startsWithZero = true;
+				}
+				else if (startsWithZero) {
+					return null;
+				}
+				if (digits >= 3) {
+					return null;
+				}
+				value = value * 10 + (c - '0');
+				if (value > 255) {
+					return null;
+				}
+				digits++;
+			}
+			else {
+				return null;
+			}
+		}
+		if (digits == 0 || octetIndex != 3) {
+			return null;
+		}
+		bytes[3] = (byte) value;
+		return bytes;
+	}
+
+	private static String formatRfc5952Ipv6(byte[] bytes) {
+		int[] hextets = new int[8];
+		for (int i = 0; i < 8; i++) {
+			hextets[i] = ((bytes[i * 2] & 0xFF) << 8) | (bytes[i * 2 + 1] & 0xFF);
+		}
+		int bestStart = -1;
+		int bestLen = 0;
+		int curStart = -1;
+		int curLen = 0;
+		for (int i = 0; i < 8; i++) {
+			if (hextets[i] == 0) {
+				if (curStart < 0) {
+					curStart = i;
+					curLen = 1;
+				}
+				else {
+					curLen++;
+				}
+				if (curLen > bestLen) {
+					bestStart = curStart;
+					bestLen = curLen;
+				}
+			}
+			else {
+				curStart = -1;
+				curLen = 0;
+			}
+		}
+		if (bestLen < 2) {
+			bestStart = -1;
+		}
+		StringBuilder sb = new StringBuilder(39);
+		for (int i = 0; i < 8; i++) {
+			if (bestStart >= 0 && i == bestStart) {
+				sb.append("::");
+				i += bestLen - 1;
+				continue;
+			}
+			if (i > 0 && sb.charAt(sb.length() - 1) != ':') {
+				sb.append(':');
+			}
+			sb.append(Integer.toHexString(hextets[i]));
+		}
+		return sb.toString();
+	}
+
 	public static ValidationResult validate(String raw) {
 		if (raw == null || raw.isBlank()) {
 			return new ValidationResult(true, false, List.of(), "");

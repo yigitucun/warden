@@ -71,6 +71,158 @@ public class SecurityIpBlockRepository {
 				.single();
 	}
 
+	public SecurityIpBlock upsertManual(SecurityIpBlock block) {
+		UUID id = block.id() != null ? block.id() : UUID.randomUUID();
+		return this.jdbcClient.sql("""
+				INSERT INTO security_ip_blocks (
+				    id, realm_id, ip_address, reason, alert_type, source, expires_at, created_by, created_at
+				)
+				VALUES (
+				    :id, :realmId, :ipAddress, :reason, :alertType, 'MANUAL', :expiresAt, :createdBy, :createdAt
+				)
+				ON CONFLICT (realm_id, ip_address) DO UPDATE SET
+				    reason = EXCLUDED.reason,
+				    alert_type = EXCLUDED.alert_type,
+				    source = 'MANUAL',
+				    expires_at = EXCLUDED.expires_at,
+				    created_by = EXCLUDED.created_by,
+				    created_at = EXCLUDED.created_at
+				RETURNING id, realm_id, ip_address, reason, alert_type, source, expires_at, created_by, created_at
+				""")
+				.param("id", id)
+				.param("realmId", block.realmId())
+				.param("ipAddress", block.ipAddress())
+				.param("reason", block.reason())
+				.param("alertType", block.alertType())
+				.param("expiresAt", block.expiresAt() != null ? Timestamp.from(block.expiresAt()) : null)
+				.param("createdBy", block.createdBy())
+				.param("createdAt", Timestamp.from(block.createdAt()))
+				.query(SecurityIpBlockRepository::mapRow)
+				.single();
+	}
+
+	public Optional<SecurityIpBlock> findByRealmIdAndId(UUID realmId, UUID id) {
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, ip_address, reason, alert_type, source, expires_at, created_by, created_at
+				FROM security_ip_blocks
+				WHERE realm_id = :realmId AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.query(SecurityIpBlockRepository::mapRow)
+				.optional();
+	}
+
+	public int deleteByRealmIdAndId(UUID realmId, UUID id) {
+		return this.jdbcClient.sql("""
+				DELETE FROM security_ip_blocks
+				WHERE realm_id = :realmId AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.update();
+	}
+
+	public long countActiveByRealm(UUID realmId, Instant now) {
+		Long count = this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM security_ip_blocks
+				WHERE realm_id = :realmId
+				  AND (expires_at IS NULL OR expires_at > :now)
+				""")
+				.param("realmId", realmId)
+				.param("now", Timestamp.from(now))
+				.query(Long.class)
+				.single();
+		return count != null ? count : 0L;
+	}
+
+	public long countByRealm(UUID realmId, String searchQuery, IpBlockSource source, boolean activeOnly, Instant now) {
+		StringBuilder sql = new StringBuilder("""
+				SELECT COUNT(*)
+				FROM security_ip_blocks
+				WHERE realm_id = :realmId
+				""");
+		appendFilters(sql, searchQuery, source, activeOnly);
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId);
+		spec = bindFilterParams(spec, searchQuery, source, activeOnly, now);
+		Long count = spec.query(Long.class).single();
+		return count != null ? count : 0L;
+	}
+
+	public List<SecurityIpBlock> findPageByRealm(
+			UUID realmId,
+			String searchQuery,
+			IpBlockSource source,
+			boolean activeOnly,
+			Instant now,
+			int limit,
+			int offset
+	) {
+		StringBuilder sql = new StringBuilder("""
+				SELECT id, realm_id, ip_address, reason, alert_type, source, expires_at, created_by, created_at
+				FROM security_ip_blocks
+				WHERE realm_id = :realmId
+				""");
+		appendFilters(sql, searchQuery, source, activeOnly);
+		sql.append("""
+				 ORDER BY CASE WHEN expires_at IS NULL OR expires_at > :orderNow THEN 0 ELSE 1 END ASC,
+				          created_at DESC, id DESC
+				 LIMIT :limit OFFSET :offset
+				""");
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId)
+				.param("orderNow", Timestamp.from(now))
+				.param("limit", limit)
+				.param("offset", offset);
+		spec = bindFilterParams(spec, searchQuery, source, activeOnly, now);
+		return spec.query(SecurityIpBlockRepository::mapRow).list();
+	}
+
+	private static void appendFilters(
+			StringBuilder sql,
+			String searchQuery,
+			IpBlockSource source,
+			boolean activeOnly
+	) {
+		if (source != null) {
+			sql.append(" AND source = :source");
+		}
+		if (activeOnly) {
+			sql.append(" AND (expires_at IS NULL OR expires_at > :now)");
+		}
+		if (searchQuery != null && !searchQuery.isBlank()) {
+			sql.append(" AND (ip_address ILIKE :pattern ESCAPE '\\' OR COALESCE(reason, '') ILIKE :pattern ESCAPE '\\')");
+		}
+	}
+
+	private static JdbcClient.StatementSpec bindFilterParams(
+			JdbcClient.StatementSpec spec,
+			String searchQuery,
+			IpBlockSource source,
+			boolean activeOnly,
+			Instant now
+	) {
+		JdbcClient.StatementSpec bound = spec;
+		if (source != null) {
+			bound = bound.param("source", source.name());
+		}
+		if (activeOnly) {
+			bound = bound.param("now", Timestamp.from(now));
+		}
+		if (searchQuery != null && !searchQuery.isBlank()) {
+			bound = bound.param("pattern", "%" + escapeLike(searchQuery.trim()) + "%");
+		}
+		return bound;
+	}
+
+	private static String escapeLike(String raw) {
+		return raw.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
+	}
+
 	public int deleteByRealmIdAndIp(UUID realmId, String ipAddress) {
 		return this.jdbcClient.sql("""
 				DELETE FROM security_ip_blocks

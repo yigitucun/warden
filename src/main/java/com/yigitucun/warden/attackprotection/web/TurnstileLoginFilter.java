@@ -60,7 +60,8 @@ public class TurnstileLoginFilter extends OncePerRequestFilter {
 				TurnstileFlow.LOGIN,
 				token,
 				ClientIpResolver.resolve(request),
-				username
+				username,
+				ClientKeyResolver.resolveFromRequest(request)
 		);
 		if (!result.allowed()) {
 			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error=bot_check");

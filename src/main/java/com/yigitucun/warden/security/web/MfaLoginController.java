@@ -8,6 +8,7 @@ import java.util.Optional;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.mfa.application.MfaChallengeOutcome;
@@ -156,6 +157,7 @@ public class MfaLoginController {
 			return;
 		}
 
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
 		MfaChallengeOutcome outcome = this.totpMfaService.verifyChallenge(realm.id(), user.id(), code);
 		if (outcome == MfaChallengeOutcome.FAILURE) {
 			if (this.attackProtectionPolicyService != null) {
@@ -163,7 +165,8 @@ public class MfaLoginController {
 						realm.id(),
 						user,
 						request.getRemoteAddr(),
-						request.getHeader("User-Agent")
+						request.getHeader("User-Agent"),
+						clientKey
 				);
 				if (lockedNow) {
 					session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
@@ -218,7 +221,7 @@ public class MfaLoginController {
 				null
 		);
 		if (this.securityEventRecorder != null) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", "mfa");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, "mfa");
 		}
 
 		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(

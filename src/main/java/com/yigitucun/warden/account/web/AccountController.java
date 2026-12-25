@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
@@ -487,7 +488,7 @@ public class AccountController {
 		try {
 			this.credentialService.validatePassword(realm.id(), newPassword);
 			BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
-					realm.id(), newPassword, HibpFlow.PASSWORD_CHANGE);
+					realm.id(), newPassword, HibpFlow.PASSWORD_CHANGE, ClientKeyResolver.resolveFromRequest(request));
 			if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 				return renderPasswordError(realm, user,

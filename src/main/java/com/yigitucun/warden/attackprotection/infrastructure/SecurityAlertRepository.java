@@ -132,6 +132,193 @@ public class SecurityAlertRepository {
 		);
 	}
 
+	public Optional<SecurityAlert> findByRealmIdAndId(UUID realmId, UUID alertId) {
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, alert_type, severity, status, title, summary,
+				       subject_username, source_ip, client_key, metadata_json,
+				       occurrence_count, first_seen_at, last_seen_at,
+				       acknowledged_by, acknowledged_at, resolved_by, resolved_at
+				FROM security_alerts
+				WHERE realm_id = :realmId AND id = :alertId
+				""")
+				.param("realmId", realmId)
+				.param("alertId", alertId)
+				.query(SecurityAlertRepository::mapRow)
+				.optional();
+	}
+
+	public long countOpenByRealm(UUID realmId) {
+		Long count = this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM security_alerts
+				WHERE realm_id = :realmId AND status = 'OPEN'
+				""")
+				.param("realmId", realmId)
+				.query(Long.class)
+				.single();
+		return count != null ? count : 0L;
+	}
+
+	public List<String> findDistinctAlertTypes(UUID realmId) {
+		return this.jdbcClient.sql("""
+				SELECT DISTINCT alert_type
+				FROM security_alerts
+				WHERE realm_id = :realmId
+				ORDER BY alert_type ASC
+				""")
+				.param("realmId", realmId)
+				.query(String.class)
+				.list();
+	}
+
+	public long countByRealm(
+			UUID realmId,
+			SecurityAlertStatus status,
+			SecurityAlertSeverity severity,
+			String alertType,
+			String searchQuery
+	) {
+		StringBuilder sql = new StringBuilder("""
+				SELECT COUNT(*)
+				FROM security_alerts
+				WHERE realm_id = :realmId
+				""");
+		appendFilters(sql, status, severity, alertType, searchQuery);
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId);
+		spec = bindFilterParams(spec, status, severity, alertType, searchQuery);
+		Long count = spec.query(Long.class).single();
+		return count != null ? count : 0L;
+	}
+
+	public List<SecurityAlert> findPageByRealm(
+			UUID realmId,
+			SecurityAlertStatus status,
+			SecurityAlertSeverity severity,
+			String alertType,
+			String searchQuery,
+			int limit,
+			int offset
+	) {
+		StringBuilder sql = new StringBuilder("""
+				SELECT id, realm_id, alert_type, severity, status, title, summary,
+				       subject_username, source_ip, client_key, metadata_json,
+				       occurrence_count, first_seen_at, last_seen_at,
+				       acknowledged_by, acknowledged_at, resolved_by, resolved_at
+				FROM security_alerts
+				WHERE realm_id = :realmId
+				""");
+		appendFilters(sql, status, severity, alertType, searchQuery);
+		sql.append(" ORDER BY last_seen_at DESC, id DESC LIMIT :limit OFFSET :offset");
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId)
+				.param("limit", limit)
+				.param("offset", offset);
+		spec = bindFilterParams(spec, status, severity, alertType, searchQuery);
+		return spec.query(SecurityAlertRepository::mapRow).list();
+	}
+
+	public Optional<SecurityAlert> acknowledge(UUID realmId, UUID alertId, String actor, Instant now) {
+		return this.jdbcClient.sql("""
+				UPDATE security_alerts
+				SET status = 'ACKNOWLEDGED',
+				    acknowledged_by = :actor,
+				    acknowledged_at = :now
+				WHERE realm_id = :realmId
+				  AND id = :alertId
+				  AND status = 'OPEN'
+				RETURNING id, realm_id, alert_type, severity, status, title, summary,
+				          subject_username, source_ip, client_key, metadata_json,
+				          occurrence_count, first_seen_at, last_seen_at,
+				          acknowledged_by, acknowledged_at, resolved_by, resolved_at
+				""")
+				.param("realmId", realmId)
+				.param("alertId", alertId)
+				.param("actor", actor)
+				.param("now", Timestamp.from(now))
+				.query(SecurityAlertRepository::mapRow)
+				.optional();
+	}
+
+	public Optional<SecurityAlert> resolve(UUID realmId, UUID alertId, String actor, Instant now) {
+		return this.jdbcClient.sql("""
+				UPDATE security_alerts
+				SET status = 'RESOLVED',
+				    resolved_by = :actor,
+				    resolved_at = :now
+				WHERE realm_id = :realmId
+				  AND id = :alertId
+				  AND status IN ('OPEN', 'ACKNOWLEDGED')
+				RETURNING id, realm_id, alert_type, severity, status, title, summary,
+				          subject_username, source_ip, client_key, metadata_json,
+				          occurrence_count, first_seen_at, last_seen_at,
+				          acknowledged_by, acknowledged_at, resolved_by, resolved_at
+				""")
+				.param("realmId", realmId)
+				.param("alertId", alertId)
+				.param("actor", actor)
+				.param("now", Timestamp.from(now))
+				.query(SecurityAlertRepository::mapRow)
+				.optional();
+	}
+
+	private static void appendFilters(
+			StringBuilder sql,
+			SecurityAlertStatus status,
+			SecurityAlertSeverity severity,
+			String alertType,
+			String searchQuery
+	) {
+		if (status != null) {
+			sql.append(" AND status = :status");
+		}
+		if (severity != null) {
+			sql.append(" AND severity = :severity");
+		}
+		if (alertType != null && !alertType.isBlank()) {
+			sql.append(" AND alert_type = :alertType");
+		}
+		if (searchQuery != null && !searchQuery.isBlank()) {
+			sql.append("""
+					 AND (
+					     COALESCE(source_ip, '') ILIKE :pattern ESCAPE '\\'
+					     OR COALESCE(subject_username, '') ILIKE :pattern ESCAPE '\\'
+					     OR title ILIKE :pattern ESCAPE '\\'
+					     OR COALESCE(summary, '') ILIKE :pattern ESCAPE '\\'
+					 )
+					""");
+		}
+	}
+
+	private static JdbcClient.StatementSpec bindFilterParams(
+			JdbcClient.StatementSpec spec,
+			SecurityAlertStatus status,
+			SecurityAlertSeverity severity,
+			String alertType,
+			String searchQuery
+	) {
+		JdbcClient.StatementSpec bound = spec;
+		if (status != null) {
+			bound = bound.param("status", status.name());
+		}
+		if (severity != null) {
+			bound = bound.param("severity", severity.name());
+		}
+		if (alertType != null && !alertType.isBlank()) {
+			bound = bound.param("alertType", alertType.trim());
+		}
+		if (searchQuery != null && !searchQuery.isBlank()) {
+			bound = bound.param("pattern", "%" + escapeLike(searchQuery.trim()) + "%");
+		}
+		return bound;
+	}
+
+	private static String escapeLike(String raw) {
+		return raw.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
+	}
+
 	public List<SecurityAlert> findByRealm(UUID realmId) {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, alert_type, severity, status, title, summary,

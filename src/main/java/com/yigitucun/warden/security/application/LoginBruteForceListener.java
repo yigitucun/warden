@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -57,7 +58,8 @@ public class LoginBruteForceListener {
 				authentication.getName(),
 				clientIp,
 				userAgent,
-				true
+				true,
+				ClientKeyResolver.resolveFromRequest(request)
 		);
 	}
 

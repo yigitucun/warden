@@ -2,6 +2,7 @@ package com.yigitucun.warden.passkey.web;
 
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
@@ -141,6 +142,7 @@ public class PasskeyLoginController {
 		}
 
 		boolean uvVerified = authResult.uvVerified();
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
 		HttpServletRequest effectiveRequest = withRedirectParamIfMissing(request, payload.redirectParam());
 
 		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
@@ -163,7 +165,7 @@ public class PasskeyLoginController {
 				request.getHeader("User-Agent"),
 				"uv=" + uvVerified + ", status=" + completion.status().name()
 		);
-		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", "passkey");
+		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, "passkey");
 
 		return ResponseEntity.ok(new PasskeyWebDtos.PasskeyLoginVerifyResponse(
 				completion.status().name(),
@@ -224,7 +226,12 @@ public class PasskeyLoginController {
 				request.getHeader("User-Agent"),
 				safeDetails
 		);
-		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_FAILURE, "", "passkey");
+		this.securityEventRecorder.recordEvent(
+				realm.id(),
+				SecurityEventType.LOGIN_FAILURE,
+				ClientKeyResolver.resolveFromRequest(request),
+				"passkey"
+		);
 	}
 
 	private static HttpServletRequest withRedirectParamIfMissing(HttpServletRequest request, String bodyRd) {

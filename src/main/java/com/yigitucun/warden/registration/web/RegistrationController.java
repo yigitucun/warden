@@ -15,6 +15,7 @@ import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
@@ -101,10 +102,12 @@ public class RegistrationController {
 		String trimmedFirstName = firstName.trim();
 		String trimmedLastName = lastName.trim();
 
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.SIGNUP, turnstileToken, ClientIpResolver.resolve(request), trimmedUsername);
+				realm.id(), TurnstileFlow.SIGNUP, turnstileToken, ClientIpResolver.resolve(request), trimmedUsername, clientKey);
 		if (!botCheck.allowed()) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
@@ -114,7 +117,7 @@ public class RegistrationController {
 
 		String preValidationError = validatePasswordInput(realm, password, confirmPassword);
 		if (preValidationError != null) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, preValidationError);
@@ -122,9 +125,9 @@ public class RegistrationController {
 		}
 
 		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
-				realm.id(), password, HibpFlow.SIGNUP);
+				realm.id(), password, HibpFlow.SIGNUP, clientKey);
 		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
@@ -132,7 +135,7 @@ public class RegistrationController {
 			return "pages/register";
 		}
 		if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
 			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
@@ -153,7 +156,7 @@ public class RegistrationController {
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent")
 			);
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, clientKey, "signup");
 			if (hibpResult == BreachedPasswordEvaluation.WARN) {
 				redirectAttributes.addFlashAttribute(
 						"breachedPasswordWarning",
@@ -164,7 +167,7 @@ public class RegistrationController {
 			return "redirect:/realms/" + realm.name() + "/login" + query;
 		}
 		catch (UserAlreadyExistsException ex) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("register.error.alreadyExists");
 			populateRegisterModel(model, realm, csrfToken, request,
@@ -172,7 +175,7 @@ public class RegistrationController {
 			return "pages/register";
 		}
 		catch (PasswordPolicyViolationException ex) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolvePasswordPolicyError(ex);
 			populateRegisterModel(model, realm, csrfToken, request,
@@ -180,7 +183,7 @@ public class RegistrationController {
 			return "pages/register";
 		}
 		catch (IllegalArgumentException ex) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolveValidationError(trimmedUsername, trimmedEmail, ex);
 			populateRegisterModel(model, realm, csrfToken, request,

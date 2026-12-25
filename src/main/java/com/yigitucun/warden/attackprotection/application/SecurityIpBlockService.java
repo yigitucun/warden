@@ -10,9 +10,12 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.attackprotection.domain.IpAllowListMatcher;
 import com.yigitucun.warden.attackprotection.domain.IpBlockSource;
 import com.yigitucun.warden.attackprotection.domain.SecurityIpBlock;
 import com.yigitucun.warden.attackprotection.infrastructure.SecurityIpBlockRepository;
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,11 +27,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class SecurityIpBlockService {
 
+	public static final int DEFAULT_PAGE_SIZE = 25;
+	private static final int MAX_PAGE_SIZE = 100;
+	private static final int MAX_REASON_LENGTH = 500;
 	private static final long CACHE_MAX_SIZE = 10_000;
 	private static final Duration CACHE_TTL = Duration.ofSeconds(30);
 
 	private final SecurityIpBlockRepository repository;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final AuditLogService auditLogService;
 	private final Clock clock;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
@@ -42,9 +49,10 @@ public class SecurityIpBlockService {
 	public SecurityIpBlockService(
 			SecurityIpBlockRepository repository,
 			CacheInvalidationService cacheInvalidationService,
+			AuditLogService auditLogService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(repository, cacheInvalidationService, Clock.systemUTC(), transactionManager);
+		this(repository, cacheInvalidationService, auditLogService, Clock.systemUTC(), transactionManager);
 	}
 
 	public SecurityIpBlockService(
@@ -53,10 +61,21 @@ public class SecurityIpBlockService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
+		this(repository, cacheInvalidationService, null, clock, transactionManager);
+	}
+
+	public SecurityIpBlockService(
+			SecurityIpBlockRepository repository,
+			CacheInvalidationService cacheInvalidationService,
+			AuditLogService auditLogService,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.auditLogService = auditLogService;
 		this.clock = clock;
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
@@ -129,6 +148,144 @@ public class SecurityIpBlockService {
 		return saved;
 	}
 
+	public SecurityIpBlockPage findPageByRealm(
+			UUID realmId,
+			String searchQuery,
+			IpBlockSource source,
+			boolean activeOnly,
+			int page,
+			int pageSize
+	) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		int safePage = Math.max(page, 0);
+		int safeSize = Math.clamp(pageSize <= 0 ? DEFAULT_PAGE_SIZE : pageSize, 1, MAX_PAGE_SIZE);
+		Instant now = Instant.now(this.clock);
+		String normalizedQuery = searchQuery != null && !searchQuery.isBlank() ? searchQuery.trim() : null;
+		return this.readTx.execute(status -> {
+			long totalItems = this.repository.countByRealm(realmId, normalizedQuery, source, activeOnly, now);
+			int totalPages = totalItems == 0 ? 0 : (int) Math.ceil((double) totalItems / safeSize);
+			int effectivePage = totalPages == 0 ? 0 : Math.min(safePage, totalPages - 1);
+			var items = totalItems == 0
+					? java.util.List.<SecurityIpBlock>of()
+					: this.repository.findPageByRealm(
+							realmId, normalizedQuery, source, activeOnly, now, safeSize, effectivePage * safeSize);
+			return new SecurityIpBlockPage(items, effectivePage, safeSize, totalItems, totalPages);
+		});
+	}
+
+	public long countActiveByRealm(UUID realmId) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		Instant now = Instant.now(this.clock);
+		return this.readTx.execute(status -> this.repository.countActiveByRealm(realmId, now));
+	}
+
+	public SecurityIpBlock createManualBlock(
+			UUID realmId,
+			String ipAddress,
+			String reason,
+			Instant expiresAt,
+			String actorUsername
+	) {
+		return createManualBlock(realmId, ipAddress, reason, expiresAt, SecurityActor.ofUsername(actorUsername));
+	}
+
+	public SecurityIpBlock createManualBlock(
+			UUID realmId,
+			String ipAddress,
+			String reason,
+			Instant expiresAt,
+			SecurityActor actor
+	) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		String canonicalIp = IpAllowListMatcher.parseSingleIpLiteral(ipAddress);
+		if (canonicalIp == null) {
+			throw new IllegalArgumentException("Enter a valid single IPv4 or IPv6 address (CIDR ranges and hostnames are not allowed)");
+		}
+		Instant now = Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
+		Instant normalizedExpiry = expiresAt != null ? expiresAt.truncatedTo(ChronoUnit.MICROS) : null;
+		if (normalizedExpiry != null && !normalizedExpiry.isAfter(now)) {
+			throw new IllegalArgumentException("Expiration timestamp must be in the future");
+		}
+		String normalizedReason = normalizeReason(reason);
+		SecurityActor effectiveActor = actor != null ? actor : SecurityActor.ofUsername("system");
+		String createdBy = effectiveActor.displayName();
+
+		SecurityIpBlock toSave = new SecurityIpBlock(
+				null,
+				realmId,
+				canonicalIp,
+				normalizedReason,
+				"MANUAL",
+				IpBlockSource.MANUAL,
+				normalizedExpiry,
+				createdBy,
+				now
+		);
+
+		return this.writeTx.execute(status -> {
+			SecurityIpBlock saved = this.repository.upsertManual(toSave);
+			evict(realmId, canonicalIp);
+			if (this.auditLogService != null) {
+				String details = "source=MANUAL, expiresAt=" + (normalizedExpiry != null ? normalizedExpiry : "PERMANENT")
+						+ (normalizedReason != null ? ", reason=" + normalizedReason : "");
+				this.auditLogService.record(
+						realmId,
+						effectiveActor.userId(),
+						effectiveActor.username(),
+						AuditAction.IP_BLOCK_CREATED,
+						"IP_BLOCK",
+						canonicalIp,
+						effectiveActor.ipAddress(),
+						effectiveActor.userAgent(),
+						details
+				);
+			}
+			return saved;
+		});
+	}
+
+	public Optional<SecurityIpBlock> removeBlock(UUID realmId, UUID blockId, String actorUsername) {
+		return removeBlock(realmId, blockId, SecurityActor.ofUsername(actorUsername));
+	}
+
+	public Optional<SecurityIpBlock> removeBlock(UUID realmId, UUID blockId, SecurityActor actor) {
+		if (realmId == null || blockId == null) {
+			return Optional.empty();
+		}
+		SecurityActor effectiveActor = actor != null ? actor : SecurityActor.ofUsername("system");
+		return this.writeTx.execute(status -> {
+			Optional<SecurityIpBlock> existingOpt = this.repository.findByRealmIdAndId(realmId, blockId);
+			if (existingOpt.isEmpty()) {
+				return Optional.empty();
+			}
+			SecurityIpBlock existing = existingOpt.get();
+			this.repository.deleteByRealmIdAndId(realmId, blockId);
+			evict(realmId, existing.ipAddress());
+			if (this.auditLogService != null) {
+				String details = "source=" + existing.source().name()
+						+ (existing.reason() != null ? ", reason=" + existing.reason() : "");
+				this.auditLogService.record(
+						realmId,
+						effectiveActor.userId(),
+						effectiveActor.username(),
+						AuditAction.IP_BLOCK_REMOVED,
+						"IP_BLOCK",
+						existing.ipAddress(),
+						effectiveActor.ipAddress(),
+						effectiveActor.userAgent(),
+						details
+				);
+			}
+			return Optional.of(existing);
+		});
+	}
+
 	public void clearCache() {
 		this.cacheVersion.incrementAndGet();
 		this.cache.invalidateAll();
@@ -160,11 +317,26 @@ public class SecurityIpBlockService {
 		if (ipAddress == null) {
 			return null;
 		}
+		String canonical = IpAllowListMatcher.parseSingleIpLiteral(ipAddress);
+		if (canonical != null) {
+			return canonical;
+		}
 		String trimmed = ipAddress.trim();
 		if (trimmed.isEmpty()) {
 			return null;
 		}
 		return trimmed.length() <= 64 ? trimmed : trimmed.substring(0, 64);
+	}
+
+	private static String normalizeReason(String reason) {
+		if (reason == null) {
+			return null;
+		}
+		String trimmed = reason.trim();
+		if (trimmed.isEmpty()) {
+			return null;
+		}
+		return trimmed.length() <= MAX_REASON_LENGTH ? trimmed : trimmed.substring(0, MAX_REASON_LENGTH);
 	}
 
 	private static TransactionOperations createReadTx(PlatformTransactionManager transactionManager) {

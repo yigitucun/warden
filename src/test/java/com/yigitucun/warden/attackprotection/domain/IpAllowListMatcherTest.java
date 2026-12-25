@@ -98,4 +98,27 @@ class IpAllowListMatcherTest {
 		assertThat(result.tooLong()).isTrue();
 	}
 
+	@Test
+	void parsesAndCanonicalizesSingleIpLiteralsStrictly() {
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("203.0.113.42")).isEqualTo("203.0.113.42");
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral(" 10.0.0.1 ")).isEqualTo("10.0.0.1");
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("0.0.0.0")).isEqualTo("0.0.0.0");
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("2001:0db8:0000:0000:0000:0000:0000:0001"))
+				.isEqualTo("2001:db8::1");
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("0:0:0:0:0:0:0:1")).isEqualTo("::1");
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("2001:DB8::1")).isEqualTo("2001:db8::1");
+
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral(null)).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("   ")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("10.0.0.0/8")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("2001:db8::/32")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("example.com")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("localhost")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("[::1]")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("fe80::1%eth0")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("192.168.01.1")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("999.0.0.1")).isNull();
+		assertThat(IpAllowListMatcher.parseSingleIpLiteral("10.0.0.1 10.0.0.2")).isNull();
+	}
+
 }

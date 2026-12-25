@@ -12,6 +12,7 @@ import java.util.Base64;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
@@ -290,6 +291,7 @@ public class BrokerLoginController {
 			return;
 		}
 
+		String clientKey = ClientKeyResolver.resolveFromRequest(request);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, false, true, request, response);
 
@@ -308,7 +310,7 @@ public class BrokerLoginController {
 				details
 		);
 		if (this.securityEventRecorder != null) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", provider.alias());
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, provider.alias());
 		}
 
 		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
@@ -436,7 +438,12 @@ public class BrokerLoginController {
 				"provider=" + providerAlias + ", reason=" + reason
 		);
 		if (this.securityEventRecorder != null) {
-			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_FAILURE, "", providerAlias);
+			this.securityEventRecorder.recordEvent(
+					realm.id(),
+					SecurityEventType.LOGIN_FAILURE,
+					ClientKeyResolver.resolveFromRequest(request),
+					providerAlias
+			);
 		}
 	}
 

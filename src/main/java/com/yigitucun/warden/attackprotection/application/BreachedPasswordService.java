@@ -82,9 +82,14 @@ public class BreachedPasswordService {
 	}
 
 	public BreachedPasswordEvaluation evaluate(UUID realmId, String rawPassword, HibpFlow flow) {
+		return evaluate(realmId, rawPassword, flow, "");
+	}
+
+	public BreachedPasswordEvaluation evaluate(UUID realmId, String rawPassword, HibpFlow flow, String clientKey) {
 		if (realmId == null || rawPassword == null || rawPassword.isEmpty() || flow == null) {
 			return BreachedPasswordEvaluation.ALLOWED;
 		}
+		String safeClientKey = clientKey != null ? clientKey.trim() : "";
 		RealmAttackProtection settings = this.settingsService.getOrDefaults(realmId);
 		if (!settings.hibpEnabled() || !settings.isHibpProtected(flow)) {
 			return BreachedPasswordEvaluation.ALLOWED;
@@ -114,11 +119,11 @@ public class BreachedPasswordService {
 
 		if (action == HibpAction.WARN) {
 			this.securityEventRecorder.recordEvent(
-					realmId, SecurityEventType.BREACHED_PASSWORD_WARN, "", flow.connectionKey());
+					realmId, SecurityEventType.BREACHED_PASSWORD_WARN, safeClientKey, flow.connectionKey());
 			return BreachedPasswordEvaluation.WARN;
 		}
 		this.securityEventRecorder.recordEvent(
-				realmId, SecurityEventType.BREACHED_PASSWORD_BLOCK, "", flow.connectionKey());
+				realmId, SecurityEventType.BREACHED_PASSWORD_BLOCK, safeClientKey, flow.connectionKey());
 		return BreachedPasswordEvaluation.BLOCKED;
 	}
 

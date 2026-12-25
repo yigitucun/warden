@@ -72,11 +72,23 @@ public class TurnstileService {
 			String remoteIp,
 			String optionalUsername
 	) {
+		return verifyIfRequired(realmId, flow, token, remoteIp, optionalUsername, "");
+	}
+
+	public TurnstileVerificationResult verifyIfRequired(
+			UUID realmId,
+			TurnstileFlow flow,
+			String token,
+			String remoteIp,
+			String optionalUsername,
+			String clientKey
+	) {
 		if (!this.policyService.isTurnstileRequired(realmId, flow, remoteIp, optionalUsername)) {
 			return TurnstileVerificationResult.ALLOWED;
 		}
+		String safeClientKey = clientKey != null ? clientKey.trim() : "";
 		if (token == null || token.isBlank()) {
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, "", flow.actionName());
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, safeClientKey, flow.actionName());
 			return TurnstileVerificationResult.rejected("missing_token");
 		}
 
@@ -88,7 +100,7 @@ public class TurnstileService {
 			if (settings.turnstileFailOpen()) {
 				return TurnstileVerificationResult.ALLOWED;
 			}
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, "", flow.actionName());
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, safeClientKey, flow.actionName());
 			return TurnstileVerificationResult.rejected("configuration_error");
 		}
 
@@ -115,17 +127,17 @@ public class TurnstileService {
 			if (settings.turnstileFailOpen()) {
 				return TurnstileVerificationResult.ALLOWED;
 			}
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, "", flow.actionName());
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, safeClientKey, flow.actionName());
 			return TurnstileVerificationResult.rejected("upstream_error");
 		}
 
 		if (response == null || !response.success()) {
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, "", flow.actionName());
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, safeClientKey, flow.actionName());
 			return TurnstileVerificationResult.rejected("verification_failed");
 		}
 		if (response.action() != null && !response.action().isBlank()
 				&& !flow.actionName().equals(response.action())) {
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, "", flow.actionName());
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BOT_CHECK_FAILURE, safeClientKey, flow.actionName());
 			return TurnstileVerificationResult.rejected("action_mismatch");
 		}
 

@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -68,8 +69,8 @@ public class AuthenticationAuditListener {
 		this.securityEventRecorder.recordEvent(
 				userDetails.getRealmId(),
 				SecurityEventType.LOGIN_SUCCESS,
-				"",
-				"local"
+				ClientKeyResolver.resolveFromRequest(request),
+				"password"
 		);
 	}
 
@@ -95,7 +96,12 @@ public class AuthenticationAuditListener {
 				reason
 		);
 		if (realmId != null) {
-			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.LOGIN_FAILURE, "", "local");
+			this.securityEventRecorder.recordEvent(
+					realmId,
+					SecurityEventType.LOGIN_FAILURE,
+					ClientKeyResolver.resolveFromRequest(request),
+					"password"
+			);
 		}
 	}
 

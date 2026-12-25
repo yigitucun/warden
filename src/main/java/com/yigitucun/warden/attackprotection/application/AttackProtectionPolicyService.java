@@ -100,9 +100,22 @@ public class AttackProtectionPolicyService {
 			String userAgent,
 			boolean evaluateAccountBruteForce
 	) {
+		return recordLoginFailure(realmId, username, clientIp, userAgent, evaluateAccountBruteForce, "");
+	}
+
+	public boolean recordLoginFailure(
+			UUID realmId,
+			String username,
+			String clientIp,
+			String userAgent,
+			boolean evaluateAccountBruteForce,
+			String clientKey
+	) {
 		if (realmId == null) {
 			return false;
 		}
+		String safeClientKey = clientKey != null ? clientKey.trim() : "";
+		String alertClientKey = safeClientKey.isEmpty() ? null : safeClientKey;
 		RealmAttackProtection settings = this.settingsService.getOrDefaults(realmId);
 		CompiledAllowLists allowLists = this.settingsService.getAllowLists(realmId);
 		Instant now = Instant.now(this.clock);
@@ -153,7 +166,7 @@ public class AttackProtectionPolicyService {
 							userAgent,
 							"Account locked after " + updated.failedLoginAttempts() + " failed login attempts"
 					);
-					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BRUTE_FORCE_LOCKOUT, "", "local");
+					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.BRUTE_FORCE_LOCKOUT, safeClientKey, "password");
 					this.securityEventRecorder.recordOrBumpAlert(
 							realmId,
 							SecurityEventType.BRUTE_FORCE_LOCKOUT.name(),
@@ -162,7 +175,7 @@ public class AttackProtectionPolicyService {
 							"User account locked after " + updated.failedLoginAttempts() + " failed attempts",
 							updated.username(),
 							normalizedIp,
-							null,
+							alertClientKey,
 							"{\"failedAttempts\":" + updated.failedLoginAttempts()
 									+ ",\"lockoutDurationSeconds\":" + bfLockoutSeconds + "}"
 					);
@@ -179,7 +192,7 @@ public class AttackProtectionPolicyService {
 						? "Credential stuffing detected (" + snapshot.distinctUsernames() + " distinct usernames)"
 						: "Excessive failed login attempts from IP (" + snapshot.totalFailedAttempts() + " failures)";
 				if (monitoring) {
-					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.IP_THROTTLE_BLOCK, "", "monitoring");
+					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.IP_THROTTLE_BLOCK, safeClientKey, "monitoring");
 					this.securityEventRecorder.recordOrBumpAlert(
 							realmId,
 							SecurityEventType.IP_THROTTLE_BLOCK.name(),
@@ -188,7 +201,7 @@ public class AttackProtectionPolicyService {
 							reason,
 							null,
 							normalizedIp,
-							null,
+							alertClientKey,
 							"{\"enforcementMode\":\"MONITORING\""
 									+ ",\"distinctUsernames\":" + snapshot.distinctUsernames()
 									+ ",\"totalFailedAttempts\":" + snapshot.totalFailedAttempts()
@@ -214,7 +227,7 @@ public class AttackProtectionPolicyService {
 							userAgent,
 							reason
 					);
-					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.IP_THROTTLE_BLOCK, "", "local");
+					this.securityEventRecorder.recordEvent(realmId, SecurityEventType.IP_THROTTLE_BLOCK, safeClientKey, "password");
 					this.securityEventRecorder.recordOrBumpAlert(
 							realmId,
 							SecurityEventType.IP_THROTTLE_BLOCK.name(),
@@ -223,7 +236,7 @@ public class AttackProtectionPolicyService {
 							reason,
 							null,
 							normalizedIp,
-							null,
+							alertClientKey,
 							"{\"enforcementMode\":\"ACTIVE\""
 									+ ",\"distinctUsernames\":" + snapshot.distinctUsernames()
 									+ ",\"totalFailedAttempts\":" + snapshot.totalFailedAttempts()
@@ -236,10 +249,15 @@ public class AttackProtectionPolicyService {
 	}
 
 	public boolean recordMfaFailure(UUID realmId, User user, String clientIp, String userAgent) {
+		return recordMfaFailure(realmId, user, clientIp, userAgent, "");
+	}
+
+	public boolean recordMfaFailure(UUID realmId, User user, String clientIp, String userAgent, String clientKey) {
 		if (realmId == null || user == null) {
 			return false;
 		}
-		this.securityEventRecorder.recordEvent(realmId, SecurityEventType.MFA_FAILURE, "", "mfa");
+		String safeClientKey = clientKey != null ? clientKey.trim() : "";
+		this.securityEventRecorder.recordEvent(realmId, SecurityEventType.MFA_FAILURE, safeClientKey, "mfa");
 		this.auditLogService.record(
 				realmId,
 				user.id(),
@@ -251,7 +269,7 @@ public class AttackProtectionPolicyService {
 				userAgent,
 				null
 		);
-		return recordLoginFailure(realmId, user.username(), clientIp, userAgent, true);
+		return recordLoginFailure(realmId, user.username(), clientIp, userAgent, true, safeClientKey);
 	}
 
 	public boolean isTurnstileRequired(UUID realmId, TurnstileFlow flow, String clientIp, String optionalUsername) {
