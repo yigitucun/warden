@@ -395,6 +395,7 @@ public class AdminRealmController {
 			@RequestParam(name = "lockoutDurationSeconds", required = false) String lockoutDurationSecondsRaw,
 			@RequestParam(name = "mfaRequired", defaultValue = "false") boolean mfaRequired,
 			@RequestParam(name = "passkeysEnabled", defaultValue = "false") boolean passkeysEnabled,
+			@RequestParam(name = "requireNonVerifiableCallbackConfirmation", required = false) Boolean requireNonVerifiableCallbackConfirmationParam,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -415,6 +416,9 @@ public class AdminRealmController {
 			int lockoutDurationSeconds = (lockoutDurationSecondsRaw != null && !lockoutDurationSecondsRaw.isBlank())
 					? Integer.parseInt(lockoutDurationSecondsRaw.trim())
 					: realm.lockoutDurationSeconds();
+			boolean requireNonVerifiableCallbackConfirmation = requireNonVerifiableCallbackConfirmationParam != null
+					? requireNonVerifiableCallbackConfirmationParam
+					: realm.requireNonVerifiableCallbackConfirmation();
 			Realm updated = this.realmService.updateSecurityPolicy(
 					realm.id(),
 					passwordMinLength,
@@ -426,7 +430,8 @@ public class AdminRealmController {
 					maxLoginFailures,
 					lockoutDurationSeconds,
 					mfaRequired,
-					passkeysEnabled
+					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation
 			);
 			this.auditLogService.recordForActor(
 					updated.id(),

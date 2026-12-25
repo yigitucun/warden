@@ -57,9 +57,12 @@ import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
+import com.yigitucun.warden.oauth2.web.ApprovedCallbackConfirmation;
+import com.yigitucun.warden.oauth2.web.PendingCallbackConfirmation;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
@@ -106,6 +109,9 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				WardenUserDetails.class,
 				PendingMfaAuthentication.class,
 				PendingPasskeyChallenge.class,
+				PendingCallbackConfirmation.class,
+				ApprovedCallbackConfirmation.class,
+				OAuth2ApplicationType.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,

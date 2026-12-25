@@ -26,6 +26,7 @@ public record Realm(
 		boolean passwordResetEnabled,
 		boolean mfaRequired,
 		boolean passkeysEnabled,
+		boolean requireNonVerifiableCallbackConfirmation,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -50,9 +51,55 @@ public record Realm(
 	public static final boolean DEFAULT_PASSWORD_RESET_ENABLED = true;
 	public static final boolean DEFAULT_MFA_REQUIRED = false;
 	public static final boolean DEFAULT_PASSKEYS_ENABLED = true;
+	public static final boolean DEFAULT_REQUIRE_NON_VERIFIABLE_CALLBACK_CONFIRMATION = false;
 
 	@PersistenceCreator
 	public Realm {
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				DEFAULT_REQUIRE_NON_VERIFIABLE_CALLBACK_CONFIRMATION,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -195,6 +242,7 @@ public record Realm(
 				this.passwordResetEnabled,
 				this.mfaRequired,
 				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
 				this.createdAt,
 				now
 		);
@@ -219,6 +267,7 @@ public record Realm(
 				this.passwordResetEnabled,
 				this.mfaRequired,
 				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
 				this.createdAt,
 				now
 		);
@@ -264,6 +313,36 @@ public record Realm(
 			boolean passkeysEnabled,
 			Instant now
 	) {
+		return withSecurityPolicy(
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				mfaRequired,
+				passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				now
+		);
+	}
+
+	public Realm withSecurityPolicy(
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			Instant now
+	) {
 		return new Realm(
 				this.id,
 				this.name,
@@ -282,6 +361,7 @@ public record Realm(
 				this.passwordResetEnabled,
 				mfaRequired,
 				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
 				this.createdAt,
 				now
 		);
@@ -306,6 +386,7 @@ public record Realm(
 				this.passwordResetEnabled,
 				this.mfaRequired,
 				passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
 				this.createdAt,
 				now
 		);
@@ -335,6 +416,7 @@ public record Realm(
 				passwordResetEnabled,
 				this.mfaRequired,
 				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
 				this.createdAt,
 				now
 		);

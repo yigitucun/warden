@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 
 public final class ClientApiDtos {
@@ -26,6 +27,15 @@ public final class ClientApiDtos {
 			boolean includeGroupsClaim,
 			int accessTokenTtlSeconds,
 			int refreshTokenTtlSeconds,
+			String applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -36,6 +46,7 @@ public final class ClientApiDtos {
 			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
 			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+			allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
 		}
 
 		public static ClientResponse from(OAuth2Client client) {
@@ -53,6 +64,15 @@ public final class ClientApiDtos {
 					client.includeGroupsClaim(),
 					client.accessTokenTtlSeconds(),
 					client.refreshTokenTtlSeconds(),
+					client.applicationType().name(),
+					client.firstParty(),
+					client.description(),
+					client.allowedWebOrigins(),
+					client.applicationLoginUri(),
+					client.nonVerifiableCallbackOverride(),
+					client.jwkSetUrl(),
+					client.tokenEndpointAuthSigningAlg(),
+					client.x509CertificateSubjectDn(),
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -150,8 +170,60 @@ public final class ClientApiDtos {
 			Boolean requireConsent,
 			Boolean includeGroupsClaim,
 			Integer accessTokenTtlSeconds,
-			Integer refreshTokenTtlSeconds
+			Integer refreshTokenTtlSeconds,
+			String applicationType,
+			Boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn
 	) {
+
+		public CreateClientRequest(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		@Override
 		public String toString() {
@@ -176,8 +248,58 @@ public final class ClientApiDtos {
 			Boolean requireConsent,
 			Boolean includeGroupsClaim,
 			Integer accessTokenTtlSeconds,
-			Integer refreshTokenTtlSeconds
+			Integer refreshTokenTtlSeconds,
+			String applicationType,
+			Boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn
 	) {
+
+		public PatchClientRequest(
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds
+		) {
+			this(
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		@Override
 		public String toString() {

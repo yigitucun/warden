@@ -13,6 +13,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -91,7 +92,16 @@ public class ClientApiController {
 						: OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
 				body.refreshTokenTtlSeconds() != null
 						? body.refreshTokenTtlSeconds()
-						: OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS
+						: OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+				OAuth2ApplicationType.parse(body.applicationType()),
+				body.firstParty() == null || body.firstParty(),
+				body.description(),
+				body.allowedWebOrigins() != null ? body.allowedWebOrigins() : List.of(),
+				body.applicationLoginUri(),
+				body.nonVerifiableCallbackOverride(),
+				body.jwkSetUrl(),
+				body.tokenEndpointAuthSigningAlg(),
+				body.x509CertificateSubjectDn()
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
@@ -152,7 +162,16 @@ public class ClientApiController {
 				|| body.requireConsent() != null
 				|| body.includeGroupsClaim() != null
 				|| body.accessTokenTtlSeconds() != null
-				|| body.refreshTokenTtlSeconds() != null;
+				|| body.refreshTokenTtlSeconds() != null
+				|| body.applicationType() != null
+				|| body.firstParty() != null
+				|| body.description() != null
+				|| body.allowedWebOrigins() != null
+				|| body.applicationLoginUri() != null
+				|| body.nonVerifiableCallbackOverride() != null
+				|| body.jwkSetUrl() != null
+				|| body.tokenEndpointAuthSigningAlg() != null
+				|| body.x509CertificateSubjectDn() != null;
 
 		OAuth2Client updated = existing;
 		if (settingsModified) {
@@ -173,7 +192,24 @@ public class ClientApiController {
 							: existing.accessTokenTtlSeconds(),
 					body.refreshTokenTtlSeconds() != null
 							? body.refreshTokenTtlSeconds()
-							: existing.refreshTokenTtlSeconds()
+							: existing.refreshTokenTtlSeconds(),
+					body.applicationType() != null
+							? OAuth2ApplicationType.parse(body.applicationType())
+							: existing.applicationType(),
+					body.firstParty() != null ? body.firstParty() : existing.firstParty(),
+					body.description() != null ? body.description() : existing.description(),
+					body.allowedWebOrigins() != null ? body.allowedWebOrigins() : existing.allowedWebOrigins(),
+					body.applicationLoginUri() != null ? body.applicationLoginUri() : existing.applicationLoginUri(),
+					body.nonVerifiableCallbackOverride() != null
+							? body.nonVerifiableCallbackOverride()
+							: existing.nonVerifiableCallbackOverride(),
+					body.jwkSetUrl() != null ? body.jwkSetUrl() : existing.jwkSetUrl(),
+					body.tokenEndpointAuthSigningAlg() != null
+							? body.tokenEndpointAuthSigningAlg()
+							: existing.tokenEndpointAuthSigningAlg(),
+					body.x509CertificateSubjectDn() != null
+							? body.x509CertificateSubjectDn()
+							: existing.x509CertificateSubjectDn()
 			);
 			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
 		}

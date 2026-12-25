@@ -3,6 +3,7 @@ package com.yigitucun.warden.oauth2.infrastructure;
 import java.io.IOException;
 import java.net.URI;
 import java.security.Principal;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -14,9 +15,11 @@ import java.util.function.Function;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -43,6 +46,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -58,9 +62,13 @@ import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
+import org.springframework.security.oauth2.server.authorization.authentication.ClientSecretAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.JwtClientAssertionAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceAuthorizationRequestAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceVerificationAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.X509ClientCertificateAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
@@ -76,6 +84,8 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -127,8 +137,12 @@ public class AuthorizationServerConfiguration {
 			RateLimitingFilter rateLimitingFilter,
 			GroupService groupService,
 			OAuth2ClientService clientService,
+			OAuth2ClientCredentialService credentialService,
 			UserService userService,
 			RegisteredClientRepository registeredClientRepository,
+			OAuth2AuthorizationService authorizationService,
+			PasswordEncoder passwordEncoder,
+			WardenJwtAssertionReplayCache jwtAssertionReplayCache,
 			AuditLogService auditLogService
 	) throws Exception {
 		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
@@ -140,10 +154,36 @@ public class AuthorizationServerConfiguration {
 				paths.matcher("/realms/{realm}/connect/**")
 		);
 
+		WardenJwtClientAssertionDecoderFactory jwtAssertionDecoderFactory =
+				new WardenJwtClientAssertionDecoderFactory(credentialService, jwtAssertionReplayCache);
+		ClientSecretMultiHashPasswordEncoder multiHashPasswordEncoder =
+				new ClientSecretMultiHashPasswordEncoder(passwordEncoder);
+		WardenX509ClientCertificateAuthenticationProvider x509Provider =
+				new WardenX509ClientCertificateAuthenticationProvider(
+						registeredClientRepository,
+						authorizationService,
+						credentialService,
+						Clock.systemUTC()
+				);
+
 		http.oauth2AuthorizationServer(authorizationServer -> {
 			authorizationServer.clientAuthentication(clientAuthentication -> clientAuthentication
 					.authenticationConverter(new DeviceClientAuthenticationConverter())
 					.authenticationProvider(new DeviceClientAuthenticationProvider(registeredClientRepository))
+					.authenticationProviders(providers -> {
+						for (int i = 0; i < providers.size(); i++) {
+							var provider = providers.get(i);
+							if (provider instanceof ClientSecretAuthenticationProvider secretProvider) {
+								secretProvider.setPasswordEncoder(multiHashPasswordEncoder);
+							}
+							else if (provider instanceof JwtClientAssertionAuthenticationProvider jwtProvider) {
+								jwtProvider.setJwtDecoderFactory(jwtAssertionDecoderFactory);
+							}
+							else if (provider instanceof X509ClientCertificateAuthenticationProvider) {
+								providers.set(i, x509Provider);
+							}
+						}
+					})
 			);
 			authorizationServer.authorizationEndpoint(authorizationEndpoint -> authorizationEndpoint
 					.consentPage("/oauth2/consent")
@@ -224,8 +264,10 @@ public class AuthorizationServerConfiguration {
 			http.securityMatcher(realmEndpointsMatcher);
 		});
 
+		http.cors(cors -> cors.configurationSource(wardenOAuth2CorsConfigurationSource(clientService)));
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
 		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
+		http.addFilterAfter(new NonVerifiableCallbackConfirmationFilter(clientService), SecurityContextHolderFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
 				.requestMatchers("/realms/{realm}/oauth2/device_verification")
 				.access((authenticationSupplier, context) ->
@@ -254,6 +296,32 @@ public class AuthorizationServerConfiguration {
 		return AuthorizationServerSettings.builder()
 				.multipleIssuersAllowed(true)
 				.build();
+	}
+
+	private static CorsConfigurationSource wardenOAuth2CorsConfigurationSource(OAuth2ClientService clientService) {
+		return request -> {
+			String origin = request.getHeader(HttpHeaders.ORIGIN);
+			if (origin == null || origin.isBlank()) {
+				return null;
+			}
+			Realm realm = RealmContext.currentOptional().orElse(null);
+			if (realm == null) {
+				return null;
+			}
+			String normalizedOrigin = origin.endsWith("/")
+					? origin.substring(0, origin.length() - 1)
+					: origin;
+			if (!clientService.findAllowedWebOriginsByRealm(realm.id()).contains(normalizedOrigin)) {
+				return null;
+			}
+			CorsConfiguration config = new CorsConfiguration();
+			config.setAllowedOrigins(List.of(origin));
+			config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+			config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+			config.setAllowCredentials(false);
+			config.setMaxAge(3600L);
+			return config;
+		};
 	}
 
 	@Bean

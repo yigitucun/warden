@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -29,7 +30,10 @@ public class OAuth2ClientQueryRepository {
 					       c.authentication_methods, c.grant_types, c.redirect_uris,
 					       c.post_logout_redirect_uris, c.scopes, c.require_pkce, c.require_consent,
 					       c.include_groups_claim, c.access_token_ttl_seconds, c.refresh_token_ttl_seconds,
-					       c.enabled, c.created_at, c.updated_at
+					       c.enabled, c.application_type, c.first_party, c.description,
+					       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
+					       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
+					       c.created_at, c.updated_at
 					FROM oauth2_clients c
 					WHERE c.realm_id = :realmId
 					  AND (LOWER(c.client_id) LIKE :pattern ESCAPE '\\'
@@ -49,7 +53,10 @@ public class OAuth2ClientQueryRepository {
 				       c.authentication_methods, c.grant_types, c.redirect_uris,
 				       c.post_logout_redirect_uris, c.scopes, c.require_pkce, c.require_consent,
 				       c.include_groups_claim, c.access_token_ttl_seconds, c.refresh_token_ttl_seconds,
-				       c.enabled, c.created_at, c.updated_at
+				       c.enabled, c.application_type, c.first_party, c.description,
+				       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
+				       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
+				       c.created_at, c.updated_at
 				FROM oauth2_clients c
 				WHERE c.realm_id = :realmId
 				ORDER BY c.client_id ASC, c.id ASC
@@ -101,6 +108,19 @@ public class OAuth2ClientQueryRepository {
 				.list();
 	}
 
+	public List<String> findAllowedWebOriginsByRealm(UUID realmId) {
+		return this.jdbcClient.sql("""
+				SELECT DISTINCT unnest(allowed_web_origins) AS origin
+				FROM oauth2_clients
+				WHERE realm_id = :realmId
+				  AND enabled = TRUE
+				  AND cardinality(allowed_web_origins) > 0
+				""")
+				.param("realmId", realmId)
+				.query(String.class)
+				.list();
+	}
+
 	private OAuth2Client mapClientRow(ResultSet rs, int rowNum) throws SQLException {
 		return new OAuth2Client(
 				rs.getObject("id", UUID.class),
@@ -119,6 +139,15 @@ public class OAuth2ClientQueryRepository {
 				rs.getInt("access_token_ttl_seconds"),
 				rs.getInt("refresh_token_ttl_seconds"),
 				rs.getBoolean("enabled"),
+				OAuth2ApplicationType.parse(rs.getString("application_type")),
+				rs.getBoolean("first_party"),
+				rs.getString("description"),
+				toStringList(rs.getArray("allowed_web_origins")),
+				rs.getString("application_login_uri"),
+				rs.getObject("non_verifiable_callback_override", Boolean.class),
+				rs.getString("jwk_set_url"),
+				rs.getString("token_endpoint_auth_signing_alg"),
+				rs.getString("x509_certificate_subject_dn"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

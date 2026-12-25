@@ -120,7 +120,8 @@ public class RealmExportService {
 				realm.maxLoginFailures(),
 				realm.lockoutDurationSeconds(),
 				realm.mfaRequired(),
-				realm.passkeysEnabled()
+				realm.passkeysEnabled(),
+				realm.requireNonVerifiableCallbackConfirmation()
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(
@@ -235,7 +236,16 @@ public class RealmExportService {
 				client.requireConsent(),
 				client.includeGroupsClaim(),
 				client.accessTokenTtlSeconds(),
-				client.refreshTokenTtlSeconds()
+				client.refreshTokenTtlSeconds(),
+				client.applicationType().name(),
+				client.firstParty(),
+				client.description(),
+				client.allowedWebOrigins().isEmpty() ? null : sortedCopy(client.allowedWebOrigins()),
+				client.applicationLoginUri(),
+				client.nonVerifiableCallbackOverride(),
+				client.jwkSetUrl(),
+				client.tokenEndpointAuthSigningAlg(),
+				client.x509CertificateSubjectDn()
 		);
 	}
 

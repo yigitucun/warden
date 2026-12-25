@@ -17,6 +17,7 @@ import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
@@ -286,7 +287,16 @@ public class RealmImportService {
 					clientCfg.requireConsent(),
 					clientCfg.includeGroupsClaim(),
 					clientCfg.accessTokenTtlSeconds(),
-					clientCfg.refreshTokenTtlSeconds()
+					clientCfg.refreshTokenTtlSeconds(),
+					OAuth2ApplicationType.parse(clientCfg.applicationType()),
+					clientCfg.firstParty() == null || clientCfg.firstParty(),
+					clientCfg.description(),
+					clientCfg.allowedWebOrigins(),
+					clientCfg.applicationLoginUri(),
+					clientCfg.nonVerifiableCallbackOverride(),
+					clientCfg.jwkSetUrl(),
+					clientCfg.tokenEndpointAuthSigningAlg(),
+					clientCfg.x509CertificateSubjectDn()
 			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
 			if (existingClient.isEmpty()) {
@@ -414,6 +424,9 @@ public class RealmImportService {
 			boolean passkeysEnabled = sp.passkeysEnabled() != null
 					? sp.passkeysEnabled()
 					: current.passkeysEnabled();
+			boolean requireCallbackConfirm = sp.requireNonVerifiableCallbackConfirmation() != null
+					? sp.requireNonVerifiableCallbackConfirmation()
+					: current.requireNonVerifiableCallbackConfirmation();
 			current = this.realmService.updateSecurityPolicy(
 					current.id(),
 					sp.passwordMinLength(),
@@ -425,7 +438,8 @@ public class RealmImportService {
 					sp.maxLoginFailures(),
 					sp.lockoutDurationSeconds(),
 					sp.mfaRequired(),
-					passkeysEnabled
+					passkeysEnabled,
+					requireCallbackConfirm
 			);
 		}
 		if (cfg.selfService() != null) {

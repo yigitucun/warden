@@ -50,7 +50,8 @@ public record RealmConfigDocument(
 			int maxLoginFailures,
 			int lockoutDurationSeconds,
 			boolean mfaRequired,
-			Boolean passkeysEnabled
+			Boolean passkeysEnabled,
+			Boolean requireNonVerifiableCallbackConfirmation
 	) {
 
 		public SecurityPolicyConfig(
@@ -74,6 +75,34 @@ public record RealmConfigDocument(
 					maxLoginFailures,
 					lockoutDurationSeconds,
 					mfaRequired,
+					null,
+					null
+			);
+		}
+
+		public SecurityPolicyConfig(
+				int passwordMinLength,
+				boolean passwordRequireUppercase,
+				boolean passwordRequireLowercase,
+				boolean passwordRequireDigit,
+				boolean passwordRequireSpecial,
+				boolean bruteForceEnabled,
+				int maxLoginFailures,
+				int lockoutDurationSeconds,
+				boolean mfaRequired,
+				Boolean passkeysEnabled
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
 					null
 			);
 		}
@@ -155,7 +184,16 @@ public record RealmConfigDocument(
 			boolean requireConsent,
 			boolean includeGroupsClaim,
 			int accessTokenTtlSeconds,
-			int refreshTokenTtlSeconds
+			int refreshTokenTtlSeconds,
+			String applicationType,
+			Boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn
 	) {
 
 		public ClientConfig {
@@ -164,6 +202,50 @@ public record RealmConfigDocument(
 			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
 			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+			allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
+		}
+
+		public ClientConfig(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				boolean requirePkce,
+				boolean requireConsent,
+				boolean includeGroupsClaim,
+				int accessTokenTtlSeconds,
+				int refreshTokenTtlSeconds
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					null,
+					null,
+					null,
+					List.of(),
+					null,
+					null,
+					null,
+					null,
+					null
+			);
 		}
 
 		@Override

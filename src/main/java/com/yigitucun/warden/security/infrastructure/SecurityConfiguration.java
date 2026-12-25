@@ -187,6 +187,7 @@ public class SecurityConfiguration {
 								"/realms/{realm}/account",
 								"/realms/{realm}/account/**",
 								"/realms/{realm}/oauth2/consent",
+								"/realms/{realm}/oauth2/callback-confirmation",
 								"/realms/{realm}/oauth2/device_verification"
 						)
 						.access((authenticationSupplier, context) ->
