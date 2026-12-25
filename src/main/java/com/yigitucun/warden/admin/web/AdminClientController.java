@@ -102,31 +102,21 @@ public class AdminClientController {
 			@RequestParam(name = "q", defaultValue = "") String query,
 			@RequestParam(name = "page", defaultValue = "0") int page,
 			@RequestParam(name = "size", defaultValue = "25") int size,
+			@RequestParam(name = "create", defaultValue = "false") boolean openCreateModal,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
-		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
-		String trimmedQuery = query.trim();
-		OAuth2ClientPage clientPage = this.clientService.findPageByRealm(realm.id(), trimmedQuery, page, size);
-		model.addAttribute("layout", layout);
-		model.addAttribute("realm", realm);
-		model.addAttribute("clientPage", clientPage);
-		model.addAttribute("searchQuery", trimmedQuery);
+		populateListModel(model, realm, query, page, size, authentication, csrfToken,
+				AdminClientForm.modalDefaults(), null, openCreateModal);
 		return "pages/admin/clients/list";
 	}
 
 	@GetMapping("/new")
-	public String createForm(
-			@PathVariable("realm") String realmName,
-			Authentication authentication,
-			CsrfToken csrfToken,
-			Model model
-	) {
+	public String createForm(@PathVariable("realm") String realmName) {
 		Realm realm = getRealmOrNotFound(realmName);
-		populateCreateModel(model, realm, authentication, csrfToken, AdminClientForm.defaults(), null);
-		return "pages/admin/clients/create";
+		return "redirect:/admin/realms/" + realm.name() + "/clients?create=1";
 	}
 
 	@PostMapping
@@ -134,9 +124,11 @@ public class AdminClientController {
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "clientId", defaultValue = "") String clientId,
 			@RequestParam(name = "clientName", defaultValue = "") String clientName,
-			@RequestParam(name = "applicationType", defaultValue = "GENERIC") String applicationType,
+			@RequestParam(name = "applicationType", defaultValue = "REGULAR_WEB") String applicationType,
 			@RequestParam(name = "description", defaultValue = "") String description,
 			@RequestParam(name = "firstParty", defaultValue = "true") boolean firstParty,
+			@RequestParam(name = "thirdParty", defaultValue = "false") boolean thirdParty,
+			@RequestParam(name = "quickCreate", defaultValue = "false") boolean quickCreate,
 			@RequestParam(name = "clientType", defaultValue = "") String clientType,
 			@RequestParam(name = "authenticationMethod", required = false) String authenticationMethod,
 			@RequestParam(name = "authenticationMethods", required = false) List<String> authenticationMethods,
@@ -166,38 +158,88 @@ public class AdminClientController {
 		Realm realm = getRealmOrNotFound(realmName);
 		String trimmedClientId = clientId.trim();
 		String trimmedClientName = clientName.trim();
-		List<String> resolvedAuthMethods = resolveCreateAuthMethods(clientType, authenticationMethod, authenticationMethods);
-		boolean isPublic = resolvedAuthMethods.contains(OAuth2ClientService.AUTH_METHOD_NONE);
-		List<String> safeGrantTypes = grantTypes != null ? grantTypes : List.of();
-		boolean effectiveRequireConsent = !firstParty || requireConsent;
-
-		AdminClientForm submittedForm = new AdminClientForm(
-				trimmedClientId,
-				trimmedClientName,
-				isPublic,
-				resolvedAuthMethods,
-				safeGrantTypes,
-				redirectUrisText,
-				postLogoutRedirectUrisText,
-				scopesText,
-				requirePkce,
-				effectiveRequireConsent,
-				includeGroupsClaim,
-				accessTokenTtlSeconds,
-				refreshTokenTtlSeconds,
-				applicationType,
-				firstParty,
-				description,
-				allowedWebOriginsText,
-				applicationLoginUri,
-				nonVerifiableCallbackOverride,
-				jwkSetUrl,
-				tokenEndpointAuthSigningAlg,
-				x509CertificateSubjectDn
+		boolean effectiveFirstParty = !thirdParty && firstParty;
+		boolean useQuickPreset = quickCreate || (
+				clientType.isBlank()
+						&& (authenticationMethod == null || authenticationMethod.isBlank())
+						&& (authenticationMethods == null || authenticationMethods.isEmpty())
+						&& (grantTypes == null || grantTypes.isEmpty())
 		);
 
+		AdminClientForm submittedForm;
+		if (useQuickPreset) {
+			OAuth2ApplicationType parsedType = null;
+			try {
+				parsedType = OAuth2ApplicationType.parse(applicationType);
+			}
+			catch (IllegalArgumentException ignored) {
+				// handled below inside try block
+			}
+			String presetTypeName = parsedType != null ? parsedType.name() : applicationType;
+			OAuth2ClientSettings preset = parsedType != null
+					? OAuth2ClientSettings.presetFor(trimmedClientName, parsedType, effectiveFirstParty)
+					: null;
+			submittedForm = new AdminClientForm(
+					trimmedClientId,
+					trimmedClientName,
+					preset != null && preset.authenticationMethods().contains(OAuth2ClientService.AUTH_METHOD_NONE),
+					preset != null ? preset.authenticationMethods() : List.of(),
+					preset != null ? preset.grantTypes() : List.of(),
+					"",
+					"",
+					preset != null ? String.join(" ", preset.scopes()) : "",
+					preset != null && preset.requirePkce(),
+					!effectiveFirstParty,
+					false,
+					String.valueOf(OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS),
+					String.valueOf(OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS),
+					presetTypeName,
+					effectiveFirstParty,
+					"",
+					"",
+					"",
+					"inherit",
+					"",
+					"RS256",
+					""
+			);
+		}
+		else {
+			List<String> resolvedAuthMethods = resolveCreateAuthMethods(clientType, authenticationMethod, authenticationMethods);
+			boolean isPublic = resolvedAuthMethods.contains(OAuth2ClientService.AUTH_METHOD_NONE);
+			List<String> safeGrantTypes = grantTypes != null ? grantTypes : List.of();
+			boolean effectiveRequireConsent = !effectiveFirstParty || requireConsent;
+			submittedForm = new AdminClientForm(
+					trimmedClientId,
+					trimmedClientName,
+					isPublic,
+					resolvedAuthMethods,
+					safeGrantTypes,
+					redirectUrisText,
+					postLogoutRedirectUrisText,
+					scopesText,
+					requirePkce,
+					effectiveRequireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					effectiveFirstParty,
+					description,
+					allowedWebOriginsText,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn
+			);
+		}
+
 		try {
-			OAuth2ClientSettings settings = buildSettings(submittedForm);
+			OAuth2ClientSettings settings = useQuickPreset
+					? OAuth2ClientSettings.presetFor(
+							trimmedClientName, OAuth2ApplicationType.parse(applicationType), effectiveFirstParty)
+					: buildSettings(submittedForm);
 			OAuth2ClientWithSecret created = this.clientService.create(realm.id(), trimmedClientId, settings);
 			this.auditLogService.recordForActor(
 					realm.id(), authentication, AuditAction.CLIENT_CREATED, "CLIENT", created.client().id().toString(), request, created.client().clientId());
@@ -208,6 +250,10 @@ public class AdminClientController {
 					saveOneTimeSecretFlash(request, response, redirectTarget, created.rawClientSecret());
 				}
 				response.setHeader(HX_REDIRECT_HEADER, redirectTarget);
+				if (useQuickPreset) {
+					populateCreateModalModel(model, realm, authentication, csrfToken, AdminClientForm.modalDefaults(), null);
+					return "pages/admin/clients/createModalForm";
+				}
 				populateCreateModel(model, realm, authentication, csrfToken, AdminClientForm.defaults(), null);
 				return "pages/admin/clients/createForm";
 			}
@@ -220,12 +266,30 @@ public class AdminClientController {
 		catch (OAuth2ClientAlreadyExistsException ex) {
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("admin.clients.error.alreadyExists", trimmedClientId);
+			if (useQuickPreset) {
+				if (isHtmxRequest(hxRequest)) {
+					populateCreateModalModel(model, realm, authentication, csrfToken, submittedForm, errorMessage);
+					return "pages/admin/clients/createModalForm";
+				}
+				populateListModel(model, realm, "", 0, OAuth2ClientService.DEFAULT_PAGE_SIZE,
+						authentication, csrfToken, submittedForm, errorMessage, true);
+				return "pages/admin/clients/list";
+			}
 			populateCreateModel(model, realm, authentication, csrfToken, submittedForm, errorMessage);
 			return isHtmxRequest(hxRequest) ? "pages/admin/clients/createForm" : "pages/admin/clients/create";
 		}
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolveValidationError(ex);
+			if (useQuickPreset) {
+				if (isHtmxRequest(hxRequest)) {
+					populateCreateModalModel(model, realm, authentication, csrfToken, submittedForm, errorMessage);
+					return "pages/admin/clients/createModalForm";
+				}
+				populateListModel(model, realm, "", 0, OAuth2ClientService.DEFAULT_PAGE_SIZE,
+						authentication, csrfToken, submittedForm, errorMessage, true);
+				return "pages/admin/clients/list";
+			}
 			populateCreateModel(model, realm, authentication, csrfToken, submittedForm, errorMessage);
 			return isHtmxRequest(hxRequest) ? "pages/admin/clients/createForm" : "pages/admin/clients/create";
 		}
@@ -1129,6 +1193,45 @@ public class AdminClientController {
 	private OAuth2Client getClientOrNotFound(Realm realm, UUID id) {
 		return this.clientService.findById(realm.id(), id)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found: " + id));
+	}
+
+	private void populateListModel(
+			Model model,
+			Realm realm,
+			String query,
+			int page,
+			int size,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			AdminClientForm createForm,
+			String createErrorMessage,
+			boolean openCreateModal
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+		String trimmedQuery = query != null ? query.trim() : "";
+		OAuth2ClientPage clientPage = this.clientService.findPageByRealm(realm.id(), trimmedQuery, page, size);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("clientPage", clientPage);
+		model.addAttribute("searchQuery", trimmedQuery);
+		model.addAttribute("createForm", createForm);
+		model.addAttribute("createErrorMessage", createErrorMessage);
+		model.addAttribute("openCreateModal", openCreateModal);
+	}
+
+	private void populateCreateModalModel(
+			Model model,
+			Realm realm,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			AdminClientForm form,
+			String errorMessage
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("form", form);
+		model.addAttribute("createErrorMessage", errorMessage);
 	}
 
 	private void populateCreateModel(

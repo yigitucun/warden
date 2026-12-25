@@ -423,6 +423,114 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		assertThat(stillIntact.enabled()).isTrue();
 	}
 
+	@Test
+	void createClientNewEndpointRedirectsToListModalAndListRendersAutoOpenDialog() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		mockMvc.perform(get("/admin/realms/acme/clients/new").cookie(sessionCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/clients?create=1"));
+
+		MvcResult page = mockMvc.perform(get("/admin/realms/acme/clients")
+						.param("create", "1")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"create-client-dialog\"")))
+				.andExpect(content().string(containsString("data-auto-open-dialog=\"true\"")))
+				.andExpect(content().string(containsString("data-client-name-slug-source=\"modal-client-id\"")))
+				.andExpect(content().string(containsString("name=\"thirdParty\"")))
+				.andExpect(content().string(not(containsString("name=\"thirdParty\" value=\"false\""))))
+				.andReturn();
+
+		String html = page.getResponse().getContentAsString();
+		assertThat(html).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(html).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+	}
+
+	@Test
+	void quickCreateModalAppliesApplicationTypePresetsForcesThirdPartyConsentAndRevealsSecretOnce() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// 1. REGULAR_WEB (confidential, one-time secret revealed once on detail page)
+		MvcResult webCreate = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Acme Portal")
+						.param("clientId", "acme-portal")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isOk())
+				.andReturn();
+		String webRedirect = webCreate.getResponse().getHeader("HX-Redirect");
+		OAuth2Client webClient = clientService.findByClientId(acmeRealm.id(), "acme-portal").orElseThrow();
+		assertThat(webRedirect).isEqualTo("/admin/realms/acme/clients/" + webClient.id());
+		assertThat(webClient.isPublic()).isFalse();
+		assertThat(webClient.firstParty()).isTrue();
+		assertThat(webClient.requireConsent()).isFalse();
+		assertThat(webClient.requirePkce()).isTrue();
+		assertThat(webClient.redirectUris()).isEmpty();
+
+		MvcResult firstDetail = mockMvc.perform(get(webRedirect).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"one-time-client-secret\"")))
+				.andReturn();
+		String secret = extractOneTimeSecret(firstDetail.getResponse().getContentAsString());
+		assertThat(clientService.verifySecret(acmeRealm.id(), webClient.id(), secret)).isTrue();
+		mockMvc.perform(get(webRedirect).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("id=\"one-time-client-secret\""))));
+
+		// 2. SPA with thirdParty=true (public, no secret, requireConsent=true)
+		MvcResult spaCreate = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Partner SPA")
+						.param("clientId", "partner-spa")
+						.param("applicationType", "SPA")
+						.param("thirdParty", "true"))
+				.andExpect(status().isOk())
+				.andReturn();
+		OAuth2Client spaClient = clientService.findByClientId(acmeRealm.id(), "partner-spa").orElseThrow();
+		assertThat(spaClient.isPublic()).isTrue();
+		assertThat(spaClient.firstParty()).isFalse();
+		assertThat(spaClient.requireConsent()).isTrue();
+		assertThat(spaClient.requirePkce()).isTrue();
+		mockMvc.perform(get(spaCreate.getResponse().getHeader("HX-Redirect")).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("id=\"one-time-client-secret\""))));
+
+		// 3. M2M (client_credentials only, confidential)
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Billing Worker")
+						.param("clientId", "billing-worker")
+						.param("applicationType", "M2M"))
+				.andExpect(status().isOk());
+		OAuth2Client m2mClient = clientService.findByClientId(acmeRealm.id(), "billing-worker").orElseThrow();
+		assertThat(m2mClient.grantTypes()).containsExactly("client_credentials");
+		assertThat(m2mClient.isPublic()).isFalse();
+		assertThat(m2mClient.requirePkce()).isFalse();
+
+		// 4. Duplicate client ID returns 409 modal form fragment
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Duplicate Portal")
+						.param("clientId", "acme-portal")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isConflict())
+				.andExpect(content().string(containsString("id=\"create-client-modal-form\"")))
+				.andExpect(content().string(containsString("data-dialog-error=\"true\"")));
+	}
+
 	private Cookie loginAsAlice() throws Exception {
 		MvcResult loginResult = mockMvc.perform(post("/realms/master/login")
 						.with(csrf())
