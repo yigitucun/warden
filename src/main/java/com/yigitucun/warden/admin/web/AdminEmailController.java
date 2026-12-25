@@ -172,11 +172,45 @@ public class AdminEmailController {
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			RealmSmtpSettings current = this.realmSmtpService.getOrDefaults(realm.id());
+			EmailProviderType submittedProvider;
+			try {
+				submittedProvider = EmailProviderType.parse(providerTypeRaw);
+			}
+			catch (IllegalArgumentException ignored) {
+				submittedProvider = current.providerType();
+			}
+			int submittedPort = current.port();
+			if (portRaw != null && !portRaw.isBlank()) {
+				try {
+					submittedPort = Integer.parseInt(portRaw.trim());
+				}
+				catch (NumberFormatException ignored) {
+					submittedPort = current.port();
+				}
+			}
+			boolean sameProvider = submittedProvider == current.providerType();
+			RealmSmtpSettings submittedSettings = new RealmSmtpSettings(
+					realm.id(),
+					enabled,
+					submittedProvider,
+					providerRegion,
+					providerDomain,
+					sameProvider ? current.apiKeyEncrypted() : null,
+					host,
+					submittedPort,
+					username,
+					sameProvider ? current.encryptedPassword() : null,
+					fromAddress,
+					fromName,
+					starttlsEnabled,
+					sslEnabled,
+					current.updatedAt()
+			);
 			String errorMessage = this.localizer.text("admin.email.error.invalid");
 			AdminLayoutModel layout = this.layoutSupport.createLayout("email", realm.name(), authentication, csrfToken);
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", realm);
-			model.addAttribute("settings", current);
+			model.addAttribute("settings", submittedSettings);
 			model.addAttribute("smtpErrorMessage", errorMessage);
 			model.addAttribute("smtpStatusMessage", null);
 			if (isHtmxRequest(hxRequest)) {

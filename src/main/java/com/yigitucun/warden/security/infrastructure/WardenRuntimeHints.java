@@ -57,6 +57,7 @@ import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
+import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
@@ -273,7 +274,9 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ClientApiDtos.ClientIdentityProviderConnectionResponse.class,
 				ClientApiDtos.ClientConnectionsResponse.class,
 				ClientApiDtos.ClientIdentityProviderConnectionInput.class,
-				ClientApiDtos.UpdateClientConnectionsRequest.class
+				ClientApiDtos.UpdateClientConnectionsRequest.class,
+				RealmIntegrationApiDtos.SmtpSettingsResponse.class,
+				RealmIntegrationApiDtos.PutSmtpSettingsRequest.class
 		);
 
 		hints.resources().registerPattern("messages*.properties");

@@ -149,6 +149,7 @@ public class AltchaService implements BotDetectionProviderVerifier {
 				|| isBlank(salt)
 				|| isBlank(signature)
 				|| numberNode == null
+				|| !numberNode.isIntegralNumber()
 				|| !numberNode.canConvertToLong()) {
 			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
 		}
@@ -194,9 +195,8 @@ public class AltchaService implements BotDetectionProviderVerifier {
 			return TurnstileService.TurnstileVerificationResult.rejected("invalid_solution");
 		}
 
-		String normalizedSignature = signature.toLowerCase(java.util.Locale.ROOT);
 		AtomicBoolean fresh = new AtomicBoolean(false);
-		this.replayCache.get(normalizedSignature, ignored -> {
+		this.replayCache.get(expectedSignature, ignored -> {
 			fresh.set(true);
 			return Boolean.TRUE;
 		});

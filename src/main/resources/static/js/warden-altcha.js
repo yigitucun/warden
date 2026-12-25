@@ -138,7 +138,7 @@
         btn.appendChild(tag);
         root.appendChild(btn);
 
-        let solving = false;
+        let solvePromise = null;
         let solved = false;
         let activeChallenge = null;
 
@@ -189,36 +189,41 @@
         }
 
         async function runVerification() {
-            if (solving || solved) {
-                return solved;
-            }
-            solving = true;
-            setVisualState('verifying');
-            try {
-                let challenge = activeChallenge;
-                if (!challenge) {
-                    challenge = await fetchChallenge();
-                }
-                activeChallenge = null;
-                if (!challenge) {
-                    setVisualState('error');
-                    return false;
-                }
-                const solution = await solveChallenge(challenge);
-                if (!solution) {
-                    setVisualState('error');
-                    return false;
-                }
-                hiddenInput.value = encodeBase64Json(solution);
-                solved = true;
-                setVisualState('verified');
+            if (solved) {
                 return true;
-            } catch (_) {
-                setVisualState('error');
-                return false;
-            } finally {
-                solving = false;
             }
+            if (solvePromise) {
+                return solvePromise;
+            }
+            solvePromise = (async () => {
+                setVisualState('verifying');
+                try {
+                    let challenge = activeChallenge;
+                    if (!challenge) {
+                        challenge = await fetchChallenge();
+                    }
+                    activeChallenge = null;
+                    if (!challenge) {
+                        setVisualState('error');
+                        return false;
+                    }
+                    const solution = await solveChallenge(challenge);
+                    if (!solution) {
+                        setVisualState('error');
+                        return false;
+                    }
+                    hiddenInput.value = encodeBase64Json(solution);
+                    solved = true;
+                    setVisualState('verified');
+                    return true;
+                } catch (_) {
+                    setVisualState('error');
+                    return false;
+                }
+            })().finally(() => {
+                solvePromise = null;
+            });
+            return solvePromise;
         }
 
         btn.addEventListener('click', () => {

@@ -157,6 +157,10 @@ class EmailHttpTransportsTest {
 
 		assertThatThrownBy(() -> RealmSmtpService.validateAwsRegion("eu-central-1.evil.com"))
 				.isInstanceOf(IllegalArgumentException.class);
+		RealmSmtpSettings tamperedSes = settings(EmailProviderType.AMAZON_SES, "eu-central-1.evil.com", null, 587);
+		assertThatThrownBy(() -> sender.send(tamperedSes, "no-reply@example.test", "Warden", "alice@example.test", "Hi", "Text", null))
+				.isInstanceOf(EmailDeliveryException.class)
+				.hasMessageContaining("region");
 		assertThatThrownBy(() -> RealmSmtpService.validateMailgunDomain("mg.example.com@evil.com"))
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThat(RealmSmtpService.isValidFromAddress("Warden <no-reply@example.test>")).isTrue();

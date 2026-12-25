@@ -48,6 +48,15 @@ public class SmtpEmailSender implements EmailTransport {
 			String plainTextBody,
 			String htmlBody
 	) {
+		if (settings.providerType() == EmailProviderType.AMAZON_SES) {
+			try {
+				RealmSmtpService.validateAwsRegion(settings.providerRegion());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new EmailDeliveryException("Amazon SES AWS region is invalid", ex);
+			}
+		}
+
 		String effectiveHost = settings.effectiveSmtpHost();
 		if (effectiveHost == null || effectiveHost.isBlank() || fromEmail == null || fromEmail.isBlank()) {
 			throw new EmailDeliveryException("SMTP configuration is incomplete for this realm");

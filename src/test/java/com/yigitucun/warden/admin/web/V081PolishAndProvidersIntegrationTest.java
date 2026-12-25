@@ -292,6 +292,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 		verify(this.emailSender).send(eq(this.testRealm.id()), eq("qa@v081.test"), any(), any(), any());
 
 		// Switching provider to SENDGRID without supplying a new key must be rejected (422)
+		// and preserve submitted provider selection without falsely displaying old provider's configured badge
 		this.mockMvc.perform(post("/admin/realms/v081-qa/email")
 						.with(csrf())
 						.cookie(this.adminSession)
@@ -300,7 +301,45 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 						.param("providerType", "SENDGRID")
 						.param("providerRegion", "eu")
 						.param("fromAddress", "no-reply@v081.test"))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("value=\"SENDGRID\" checked")))
+				.andExpect(content().string(not(containsString("clearApiKey"))));
+
+		// Invalid Mailgun domain must return 422 and preserve MAILGUN selection + submitted domain without old key badge
+		this.mockMvc.perform(post("/admin/realms/v081-qa/email")
+						.with(csrf())
+						.cookie(this.adminSession)
+						.header("HX-Request", "true")
+						.param("enabled", "true")
+						.param("providerType", "MAILGUN")
+						.param("providerRegion", "eu")
+						.param("providerDomain", "../evil")
+						.param("fromAddress", "no-reply@v081.test"))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("value=\"MAILGUN\" checked")))
+				.andExpect(content().string(containsString("value=\"../evil\"")))
+				.andExpect(content().string(not(containsString("clearApiKey"))));
+	}
+
+	@Test
+	void createClientEnforcesPkceServerSideForPublicClients() throws Exception {
+		this.mockMvc.perform(post("/admin/realms/v081-qa/clients")
+						.with(csrf())
+						.cookie(this.adminSession)
+						.header("HX-Request", "true")
+						.param("clientId", "spa-no-pkce")
+						.param("clientName", "SPA No PKCE")
+						.param("applicationType", "SPA")
+						.param("authenticationMethod", "none")
+						.param("grantTypes", "authorization_code")
+						.param("redirectUris", "https://spa.example.test/callback")
+						.param("scopes", "openid profile email")
+						.param("requirePkce", "false")
+						.param("accessTokenTtlSeconds", "600")
+						.param("refreshTokenTtlSeconds", "3600"))
 				.andExpect(status().isUnprocessableContent());
+
+		assertThat(this.clientService.findByClientId(this.testRealm.id(), "spa-no-pkce")).isEmpty();
 	}
 
 	private void assertStrictHtmlInvariants(String html) {

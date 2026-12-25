@@ -88,6 +88,63 @@ class AltchaServiceTest {
 	}
 
 	@Test
+	void rejectsReencodedOrUppercasedReplayWhitespaceSignatureAndNonIntegralNumber() {
+		AltchaService service = new AltchaService(TEST_KEY, Clock.fixed(FIXED_NOW, ZoneOffset.UTC), new SecureRandom());
+		RealmAttackProtection settings = altchaSettings(REALM_ID, 1_000, 300);
+
+		AltchaService.AltchaChallenge challenge = service.generateChallenge(REALM_ID, TurnstileFlow.LOGIN, settings);
+		int solution = solve(service, challenge);
+		String validPayload = service.encodeSolutionForTest(challenge, solution);
+
+		// First valid verification succeeds
+		assertThat(service.verify(settings, TurnstileFlow.LOGIN, validPayload, "127.0.0.1").allowed()).isTrue();
+
+		// Uppercased signature + re-encoded JSON with extra whitespace/reordered keys must still hit replay cache
+		String reencodedUpperSig = "{\n  \"signature\": \"" + challenge.signature().toUpperCase(java.util.Locale.ROOT)
+				+ "\",\n  \"number\": " + solution
+				+ ",\n  \"salt\": \"" + challenge.salt()
+				+ "\",\n  \"challenge\": \"" + challenge.challenge()
+				+ "\",\n  \"algorithm\": \"" + challenge.algorithm()
+				+ "\"\n}";
+		String reencodedUpperPayload = Base64.getEncoder().encodeToString(reencodedUpperSig.getBytes(StandardCharsets.UTF_8));
+		TurnstileService.TurnstileVerificationResult replay =
+				service.verify(settings, TurnstileFlow.LOGIN, reencodedUpperPayload, "127.0.0.1");
+		assertThat(replay.allowed()).isFalse();
+		assertThat(replay.failureReason()).isEqualTo("replay_detected");
+
+		// Fresh challenge checks for whitespace-padded signature and non-integral numbers
+		AltchaService.AltchaChallenge fresh = service.generateChallenge(REALM_ID, TurnstileFlow.LOGIN, settings);
+		int freshSolution = solve(service, fresh);
+
+		String paddedSigJson = "{\"algorithm\":\"" + fresh.algorithm()
+				+ "\",\"challenge\":\"" + fresh.challenge()
+				+ "\",\"number\":" + freshSolution
+				+ ",\"salt\":\"" + fresh.salt()
+				+ "\",\"signature\":\" " + fresh.signature() + " \"}";
+		String paddedSigPayload = Base64.getEncoder().encodeToString(paddedSigJson.getBytes(StandardCharsets.UTF_8));
+		assertThat(service.verify(settings, TurnstileFlow.LOGIN, paddedSigPayload, "127.0.0.1").failureReason())
+				.isEqualTo("invalid_signature");
+
+		String floatNumberJson = "{\"algorithm\":\"" + fresh.algorithm()
+				+ "\",\"challenge\":\"" + fresh.challenge()
+				+ "\",\"number\":" + freshSolution + ".0"
+				+ ",\"salt\":\"" + fresh.salt()
+				+ "\",\"signature\":\"" + fresh.signature() + "\"}";
+		String floatNumberPayload = Base64.getEncoder().encodeToString(floatNumberJson.getBytes(StandardCharsets.UTF_8));
+		assertThat(service.verify(settings, TurnstileFlow.LOGIN, floatNumberPayload, "127.0.0.1").failureReason())
+				.isEqualTo("invalid_payload");
+
+		String fracNumberJson = "{\"algorithm\":\"" + fresh.algorithm()
+				+ "\",\"challenge\":\"" + fresh.challenge()
+				+ "\",\"number\":" + freshSolution + ".5"
+				+ ",\"salt\":\"" + fresh.salt()
+				+ "\",\"signature\":\"" + fresh.signature() + "\"}";
+		String fracNumberPayload = Base64.getEncoder().encodeToString(fracNumberJson.getBytes(StandardCharsets.UTF_8));
+		assertThat(service.verify(settings, TurnstileFlow.LOGIN, fracNumberPayload, "127.0.0.1").failureReason())
+				.isEqualTo("invalid_payload");
+	}
+
+	@Test
 	void selfTestSucceedsLocallyWithoutExternalCalls() {
 		AltchaService service = new AltchaService(TEST_KEY, Clock.fixed(FIXED_NOW, ZoneOffset.UTC), new SecureRandom());
 		RealmAttackProtection settings = altchaSettings(REALM_ID, 1_000, 300);
