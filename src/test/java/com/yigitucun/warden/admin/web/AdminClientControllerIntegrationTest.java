@@ -531,6 +531,77 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("data-dialog-error=\"true\"")));
 	}
 
+	@Test
+	void detailHeaderQuickstartDangerZoneAndUrlsApplicationIdsWork() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// Detail page shows monogram, copyable client ID pill, Quickstart dialog without secret leakage, and Danger Zone
+		MvcResult detailResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"client-quickstart-dialog\"")))
+				.andExpect(content().string(containsString("data-quickstart-tabs")))
+				.andExpect(content().string(containsString("&lt;YOUR_CLIENT_SECRET&gt;")))
+				.andExpect(content().string(containsString("id=\"client-status-section\"")))
+				.andExpect(content().string(containsString("id=\"client-danger-section\"")))
+				.andExpect(content().string(containsString("border-destructive/35")))
+				.andExpect(content().string(not(containsString(acmeConfidentialInitialSecret))))
+				.andExpect(content().string(not(containsString("<div class=\"border-t pt-4 space-y-2 max-w-md\">"))))
+				.andReturn();
+		String detailHtml = detailResult.getResponse().getContentAsString();
+		assertThat(detailHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(detailHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+
+		// URLs tab: invalid Android fingerprint returns 422 and preserves entered values without losing state
+		mockMvc.perform(post("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "/urls")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("redirectUris", "https://acme.example.com/callback")
+						.param("iosTeamId", "AB12CD34EF")
+						.param("iosBundleId", "com.acme.ios")
+						.param("androidPackageName", "com.acme.android")
+						.param("androidSha256Fingerprints", "not-a-fingerprint"))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("AB12CD34EF")))
+				.andExpect(content().string(containsString("com.acme.android")))
+				.andExpect(content().string(containsString("not-a-fingerprint")))
+				.andExpect(content().string(containsString("Android SHA-256 fingerprint")));
+
+		// URLs tab: valid iOS & Android application IDs persist cleanly (normalized uppercase & deduplicated)
+		String fpLower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99";
+		String fpUpper = fpLower.toUpperCase(java.util.Locale.ROOT);
+		mockMvc.perform(post("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "/urls")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("redirectUris", "https://acme.example.com/callback")
+						.param("iosTeamId", "AB12CD34EF")
+						.param("iosBundleId", "com.acme.ios")
+						.param("androidPackageName", "com.acme.android")
+						.param("androidSha256Fingerprints", fpLower + "\n" + fpUpper))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "?tab=urls"));
+
+		OAuth2Client updated = clientService.getById(acmeRealm.id(), acmeConfidentialClient.id());
+		assertThat(updated.iosTeamId()).isEqualTo("AB12CD34EF");
+		assertThat(updated.iosBundleId()).isEqualTo("com.acme.ios");
+		assertThat(updated.androidPackageName()).isEqualTo("com.acme.android");
+		assertThat(updated.androidSha256Fingerprints()).isEqualTo(fpUpper);
+
+		// URLs tab renders both iOS and Android fields cleanly with strict CSP
+		MvcResult urlsResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
+						.param("tab", "urls")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-app-ids-root")))
+				.andExpect(content().string(containsString("AB12CD34EF")))
+				.andExpect(content().string(containsString("com.acme.android")))
+				.andExpect(content().string(containsString(fpUpper)))
+				.andReturn();
+		String urlsHtml = urlsResult.getResponse().getContentAsString();
+		assertThat(urlsHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(urlsHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+	}
+
 	private Cookie loginAsAlice() throws Exception {
 		MvcResult loginResult = mockMvc.perform(post("/realms/master/login")
 						.with(csrf())
