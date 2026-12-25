@@ -83,7 +83,7 @@
                 <div class="border-b border-border px-5 py-4 sm:px-6">
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
                 </div>
-                <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                     <div class="space-y-1">
                         <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.field.action")}</h3>
                         <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.field.actionHelp")}</p>
@@ -161,7 +161,7 @@
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.hibp.section.connection")}</h2>
                 </div>
                 <div class="divide-y divide-border">
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <label for="hibp-timeout-ms" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.attackProtection.hibp.field.timeoutMs")}
@@ -185,7 +185,7 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <label for="hibp-fail-open" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.attackProtection.field.failOpen")}
@@ -205,7 +205,7 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.action.testConnection")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.test.help")}</p>

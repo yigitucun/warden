@@ -89,11 +89,37 @@ document.addEventListener('click', function (e) {
     });
 });
 
+let isMobileViewport = window.innerWidth < 768;
+
+window.addEventListener('resize', function () {
+    const nowMobile = window.innerWidth < 768;
+    if (!isMobileViewport && nowMobile) {
+        const sidebar = document.getElementById('sidebar');
+        if (sidebar && sidebar.getAttribute('aria-hidden') !== 'true') {
+            if (typeof sidebar.close === 'function') {
+                sidebar.close();
+            } else {
+                sidebar.setAttribute('aria-hidden', 'true');
+                sidebar.setAttribute('inert', '');
+                document.querySelectorAll('button[aria-controls~="sidebar"]').forEach(btn => {
+                    btn.setAttribute('aria-expanded', 'false');
+                });
+            }
+        }
+    }
+    isMobileViewport = nowMobile;
+}, { passive: true });
+
 document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
         details.removeAttribute('open');
     });
+    const openDialog = document.querySelector('dialog.dialog[open]');
+    if (openDialog) {
+        e.preventDefault();
+        openDialog.close();
+    }
 });
 
 function syncClientTypeFields(select) {
@@ -216,6 +242,9 @@ function openWardenDialog(dialog) {
             if (modal) {
                 resetMultiselectModal(modal);
             }
+            if (typeof window.wardenResetDialogOnClose === 'function') {
+                window.wardenResetDialogOnClose(dialog);
+            }
         });
     }
     const modal = dialog.matches('[data-multiselect-modal]')
@@ -233,6 +262,11 @@ function openWardenDialog(dialog) {
         if (window.htmx && typeof window.htmx.trigger === 'function') {
             window.htmx.trigger(searchInput, 'warden:load');
         }
+        return;
+    }
+    const varSearchInput = dialog.querySelector('[data-var-search-input]');
+    if (varSearchInput) {
+        varSearchInput.focus();
     }
 }
 

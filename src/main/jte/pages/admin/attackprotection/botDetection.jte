@@ -85,7 +85,7 @@
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
                 </div>
                 <div class="divide-y divide-border">
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <label for="turnstile-ip-allowlist" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.attackProtection.field.ipAllowlist")}
@@ -111,7 +111,7 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.title")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.description")}</p>
@@ -172,7 +172,7 @@
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.response")}</h2>
                 </div>
                 <div class="divide-y divide-border">
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <label for="turnstile-fail-open" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.attackProtection.field.failOpen")}
@@ -196,7 +196,7 @@
                          data-reveal-any-radio="turnstileLoginPolicy,turnstileSignupPolicy,turnstilePasswordResetPolicy"
                          data-reveal-value="AFTER_FAILURES"
                          data-disable-when-hidden="true">
-                        <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                        <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                             <div class="space-y-1">
                                 <label for="turnstile-failure-threshold" class="text-sm font-medium text-foreground">
                                     ${localizer.localize("admin.attackProtection.turnstile.field.threshold")}
@@ -222,14 +222,14 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.loginTitle")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.loginHelp")}</p>
                         </div>
                         <fieldset class="space-y-2 min-w-0">
                             <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.loginTitle")}</legend>
-                            <div class="grid gap-2.5 sm:grid-cols-3" data-radio-card-group="turnstileLoginPolicy">
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstileLoginPolicy">
                                 <label class="warden-radio-card" data-radio-card data-checked="${turnstileLoginPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
                                     <input type="radio" class="sr-only" name="turnstileLoginPolicy" value="NEVER" checked="${turnstileLoginPolicy == TurnstilePolicy.NEVER}">
                                     <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>
@@ -252,14 +252,14 @@
                         </fieldset>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.signupTitle")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.signupHelp")}</p>
                         </div>
                         <fieldset class="space-y-2 min-w-0">
                             <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.signupTitle")}</legend>
-                            <div class="grid gap-2.5 sm:grid-cols-3" data-radio-card-group="turnstileSignupPolicy">
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstileSignupPolicy">
                                 <label class="warden-radio-card" data-radio-card data-checked="${turnstileSignupPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
                                     <input type="radio" class="sr-only" name="turnstileSignupPolicy" value="NEVER" checked="${turnstileSignupPolicy == TurnstilePolicy.NEVER}">
                                     <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>
@@ -282,14 +282,14 @@
                         </fieldset>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetTitle")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetHelp")}</p>
                         </div>
                         <fieldset class="space-y-2 min-w-0">
                             <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetTitle")}</legend>
-                            <div class="grid gap-2.5 sm:grid-cols-3" data-radio-card-group="turnstilePasswordResetPolicy">
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstilePasswordResetPolicy">
                                 <label class="warden-radio-card" data-radio-card data-checked="${turnstilePasswordResetPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
                                     <input type="radio" class="sr-only" name="turnstilePasswordResetPolicy" value="NEVER" checked="${turnstilePasswordResetPolicy == TurnstilePolicy.NEVER}">
                                     <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>

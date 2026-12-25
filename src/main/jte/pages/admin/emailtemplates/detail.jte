@@ -145,7 +145,7 @@
                                            class="input w-full font-mono text-xs"
                                            placeholder="${localizer.text("admin.emailTemplates.field.fromPlaceholder")}"
                                            autocomplete="off">
-                                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.emailTemplates.field.fromHelp")}</p>
+                                    <p class="text-xs text-muted-foreground">${localizer.text("admin.emailTemplates.field.fromHelp")}</p>
                                 </div>
 
                                 <div class="field space-y-2">
@@ -405,7 +405,8 @@
         <dialog id="email-test-dialog"
                 class="dialog"
                 aria-labelledby="email-test-dialog-title"
-                data-auto-open-dialog="${openTestDialog ? "true" : null}">
+                data-auto-open-dialog="${openTestDialog ? "true" : null}"
+                data-reset-on-close="true">
             <div class="max-w-md rounded-xl border border-border bg-card text-card-foreground shadow-sm p-6 gap-4">
                 <header class="space-y-1 pe-8">
                     <h2 id="email-test-dialog-title">${localizer.localize("admin.emailTemplates.testDialog.title")}</h2>
@@ -423,7 +424,7 @@
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
                     @if(testErrorMessage != null)
-                        <div role="alert" class="alert" data-variant="destructive">
+                        <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
                             @template.tag.icon(name = "alert-circle")
                             <h2>${localizer.localize("common.alert.errorTitle")}</h2>
                             <section>${testErrorMessage}</section>

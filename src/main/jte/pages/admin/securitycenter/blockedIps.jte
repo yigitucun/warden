@@ -221,7 +221,8 @@
                     class="dialog"
                     aria-labelledby="block-ip-dialog-title"
                     aria-describedby="block-ip-dialog-description"
-                    data-auto-open-dialog="${openBlockModal ? "true" : null}">
+                    data-auto-open-dialog="${openBlockModal ? "true" : null}"
+                    data-reset-on-close="true">
                 <div class="sm:max-w-md">
                     <header>
                         <h2 id="block-ip-dialog-title">${localizer.localize("admin.securityCenter.blockedIps.modal.title")}</h2>
@@ -241,7 +242,7 @@
                         <input type="hidden" name="size" value="${blockPage.pageSize()}">
 
                         @if(formError != null && !formError.isBlank())
-                            <div role="alert" class="alert" data-variant="destructive">
+                            <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
                                 @template.tag.icon(name = "alert-circle")
                                 <h2>${localizer.localize("common.alert.errorTitle")}</h2>
                                 <section>${formError}</section>
@@ -266,7 +267,7 @@
                             <label for="block-ip-duration" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.securityCenter.blockedIps.field.duration")}
                             </label>
-                            <select id="block-ip-duration" name="duration" class="select w-full">
+                            <select id="block-ip-duration" name="duration" class="select w-full" data-default-value="24h">
                                 <option value="1h" selected="${"1h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.1h")}</option>
                                 <option value="24h" selected="${"24h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.24h")}</option>
                                 <option value="7d" selected="${"7d".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.7d")}</option>

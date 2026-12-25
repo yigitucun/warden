@@ -408,7 +408,7 @@ public class AdminSecurityCenterController {
 		this.alertService.acknowledgeAlert(realm.id(), alertId, actor)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Security alert not found: " + alertId));
 		redirectAttributes.addFlashAttribute("statusMessage",
-				this.localizer.text("admin.securityCenter.alerts.status.acknowledged"));
+				this.localizer.text("admin.securityCenter.alerts.flash.acknowledged"));
 		return "redirect:" + buildAlertHistoryRedirect(realm.name(),
 				normalizeStatusFilter(statusRaw), normalizeSeverityFilter(severityRaw), alertType.trim(), searchQuery.trim(), page, size);
 	}
@@ -432,7 +432,7 @@ public class AdminSecurityCenterController {
 		this.alertService.resolveAlert(realm.id(), alertId, actor)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Security alert not found: " + alertId));
 		redirectAttributes.addFlashAttribute("statusMessage",
-				this.localizer.text("admin.securityCenter.alerts.status.resolved"));
+				this.localizer.text("admin.securityCenter.alerts.flash.resolved"));
 		return "redirect:" + buildAlertHistoryRedirect(realm.name(),
 				normalizeStatusFilter(statusRaw), normalizeSeverityFilter(severityRaw), alertType.trim(), searchQuery.trim(), page, size);
 	}

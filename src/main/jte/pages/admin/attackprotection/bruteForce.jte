@@ -74,7 +74,7 @@
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
                 </div>
                 <div class="divide-y divide-border">
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bruteForce.field.threshold")}</h3>
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bruteForce.field.thresholdHelp")}</p>
@@ -101,7 +101,7 @@
                                 </div>
                             </fieldset>
 
-                            <div class="grid gap-4 sm:grid-cols-3 ${bruteForceUseCustom ? "" : "hidden"}"
+                            <div class="grid gap-4 lg:grid-cols-3 ${bruteForceUseCustom ? "" : "hidden"}"
                                  data-reveal-for-radio="bruteForceUseCustom"
                                  data-reveal-value="true"
                                  data-disable-when-hidden="true">
@@ -156,7 +156,7 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 md:grid-cols-[minmax(0,220px)_1fr] md:gap-8">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
                         <div class="space-y-1">
                             <label for="bf-allowlist" class="text-sm font-medium text-foreground">
                                 ${localizer.localize("admin.attackProtection.field.ipAllowlist")}

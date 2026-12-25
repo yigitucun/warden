@@ -226,6 +226,7 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 			assertMainContentInheritsHtmxBoost(detailHtml);
 			if (key == EmailTemplateKey.VERIFICATION_EMAIL) {
 				assertThat(detailHtml).contains("Verify your email address");
+				assertThat(detailHtml).contains("Display Name &lt;email&gt;.");
 			}
 		}
 

@@ -185,9 +185,38 @@
         tooltip.style.top = `${Math.round(topPos)}px`;
     }
 
+    function resetDialogOnClose(dialog) {
+        if (!dialog) return;
+        if (dialog.dataset.resetOnClose === 'true') {
+            dialog.querySelectorAll('[data-dialog-error]').forEach((el) => el.remove());
+            const form = dialog.querySelector('form');
+            if (form) {
+                form.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea').forEach((field) => {
+                    field.value = '';
+                });
+                form.querySelectorAll('select[data-default-value]').forEach((select) => {
+                    select.value = select.dataset.defaultValue || '';
+                });
+            }
+        }
+        if (dialog.id === 'email-variables-dialog') {
+            const searchInput = dialog.querySelector('[data-var-search-input]');
+            if (searchInput) {
+                searchInput.value = '';
+                filterEmailVariables(searchInput);
+            }
+        }
+    }
+
     function openAutoDialogs() {
         document.querySelectorAll('dialog[data-auto-open-dialog="true"]').forEach((dialog) => {
             dialog.removeAttribute('data-auto-open-dialog');
+            if (!dialog.dataset.dialogCloseBound) {
+                dialog.dataset.dialogCloseBound = 'true';
+                dialog.addEventListener('close', () => {
+                    resetDialogOnClose(dialog);
+                });
+            }
             if (!dialog.open && typeof dialog.showModal === 'function') {
                 dialog.showModal();
             }
@@ -478,23 +507,67 @@
         }
     }
 
+    function copyTextToClipboard(value) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(value).catch(() => fallbackExecCopy(value));
+        }
+        return fallbackExecCopy(value);
+    }
+
+    function fallbackExecCopy(value) {
+        return new Promise((resolve, reject) => {
+            const textarea = document.createElement('textarea');
+            textarea.value = value;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.top = '-9999px';
+            textarea.style.left = '-9999px';
+            document.body.appendChild(textarea);
+            try {
+                textarea.select();
+                const ok = document.execCommand('copy');
+                if (ok) {
+                    resolve();
+                } else {
+                    reject(new Error('execCommand copy failed'));
+                }
+            } catch (err) {
+                reject(err);
+            } finally {
+                textarea.remove();
+            }
+        });
+    }
+
     function wardenCopy(btn) {
         const value = btn?.dataset?.copyValue;
-        if (!value || !navigator.clipboard) return;
-        navigator.clipboard.writeText(value).then(() => {
+        if (!value) return;
+        copyTextToClipboard(value).then(() => {
             const live = document.getElementById('warden-live-region');
             const copiedLabel = btn.dataset.copiedLabel || getUiText('copied', 'Copied');
             const origTitle = btn.dataset.origTitle ?? btn.getAttribute('title') ?? '';
             btn.dataset.origTitle = origTitle;
             btn.setAttribute('title', copiedLabel);
             btn.dataset.copied = 'true';
+            const labelSpan = btn.querySelector('span');
+            if (labelSpan) {
+                if (btn.dataset.origLabel === undefined) {
+                    btn.dataset.origLabel = labelSpan.textContent || '';
+                }
+                labelSpan.textContent = copiedLabel;
+            }
             if (live) live.textContent = copiedLabel;
             wardenToast({ category: 'success', title: copiedLabel, duration: 2500 });
             clearTimeout(btn._copyTimer);
             btn._copyTimer = setTimeout(() => {
                 btn.setAttribute('title', btn.dataset.origTitle || '');
+                if (labelSpan && btn.dataset.origLabel !== undefined) {
+                    labelSpan.textContent = btn.dataset.origLabel;
+                }
                 delete btn.dataset.copied;
             }, 1500);
+        }).catch(() => {
+            // Silently ignore if clipboard access is denied by the browser
         });
     }
 
@@ -771,6 +844,7 @@
     window.wardenOpenConfirmDialog = wardenOpenConfirmDialog;
     window.wardenEnsureScript = wardenEnsureScript;
     window.wardenToast = wardenToast;
+    window.wardenResetDialogOnClose = resetDialogOnClose;
 
     document.addEventListener('DOMContentLoaded', () => {
         drainFlashToasts();

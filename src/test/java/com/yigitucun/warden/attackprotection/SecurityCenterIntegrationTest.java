@@ -414,6 +414,10 @@ class SecurityCenterIntegrationTest extends AbstractIntegrationTest {
 		assertThat(alertsHtml).doesNotContain("<script>alert(1)</script>");
 		assertThat(alertsHtml).doesNotContain("<script>alert('xss')</script>");
 		assertThat(alertsHtml).contains("&lt;script&gt;alert");
+		assertThat(alertsHtml).contains(">Acknowledged</option>");
+		assertThat(alertsHtml).contains(">Resolved</option>");
+		assertThat(alertsHtml).doesNotContain("Alert marked as acknowledged.");
+		assertThat(alertsHtml).doesNotContain("Alert marked as resolved.");
 
 		// Web POST invalid IP returns 422 and reopens dialog via data-auto-open-dialog
 		mockMvc.perform(post(base + "/blocked-ips")
