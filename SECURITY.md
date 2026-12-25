@@ -6,7 +6,7 @@
 | ------- | --------- |
 | 0.8.x   | Yes       |
 
-Includes **`0.8.1`** security enhancements for multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
+Includes **`0.8.2`** security enhancements for draft `authorization_code` fail-closed handling, `Quickstart` secret non-exposure, server-side `Third-party` consent enforcement, one-time flash secret handling, and `ClientApplicationIdsValidator` validation — building on **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
 ## Reporting a Vulnerability
 
@@ -80,4 +80,8 @@ When submitting a report, please include:
 - **`private_key_jwt` (RFC 7523):** Accepts inline public JWKs (max 4 active keys/certificates, rejecting private key material) or SSRF/DNS-rebinding-hardened `jwk_set_url` fetches (`PinnedAddressSslSocketFactory`, `Proxy.NO_PROXY`, redirects disabled), paired with a bounded single-node Caffeine `jti` replay cache (`WardenJwtAssertionReplayCache`; multi-replica caveat). Note that `Spring Security 7.1`'s `private_key_jwt` converter requires `client_id`.
 - **mTLS (`tls_client_auth` & `self_signed_tls_client_auth`):** Reads exclusively from `jakarta.servlet.request.X509Certificate` (ignoring spoofable proxy headers), performs full-chain `checkValidity()` and constant-time pinned key verification, and issues `cnf.x5t#S256` certificate-bound access tokens.
 - **RFC 8707 Resource Indicators & Scope Matrix:** Realm-scoped APIs enforce atomic scope pruning on delete, independent `USER_DELEGATED` / `CLIENT_M2M` grants, strict `resource` validation (`invalid_target` / `invalid_scope`), exact `aud` assignment with the minimum non-null TTL override, and refresh-token preservation/non-escalation (including refresh requests without `resource`).
+- **Draft `authorization_code` fail-closed handling (`v0.8.2`):** `WardenRegisteredClientRepository` skips `authorization_code` when `redirectUris` is empty, returning `null` (HTTP `400` `[invalid_request]` on `/oauth2/authorize`) when no runnable grants remain while preserving any other configured non-redirect grants.
+- **Quickstart secret non-exposure & escaping (`v0.8.2`):** The `Quickstart` modal renders literal `<YOUR_CLIENT_SECRET>` placeholders across all snippets with zero stored secret exposure and proper HTML/JS escaping.
+- **Server-side `Third-party` consent & one-time flash secret (`v0.8.2`):** Creating a client marked `Third-party` enforces `firstParty=false` and `requireConsent=true` server-side regardless of submitted form flags; newly generated client secrets are revealed strictly via one-time flash state and never placed in URLs or logs.
+- **Native Application ID validation (`V37`):** `ClientApplicationIdsValidator` enforces format, length, and deduplication rules on `ios_team_id`, `ios_bundle_id`, `android_package_name`, and `android_sha256_fingerprints` across the Admin Console, Client REST API, and realm import paths.
 - **Per-Client Connections:** Enforces per-client Password, Passkey (primary passwordless login only — `TOTP` / recovery-code MFA 2nd factor via `MfaLoginController` unaffected), and External IdP toggles server-side across `GET`/`POST /realms/{realm}/login`, passkey login, and IdP initiation/callback via `ClientKeyResolver.resolvePendingOAuth2ClientId(...)`. Direct Admin Console / Account Portal logins continue using realm settings.
