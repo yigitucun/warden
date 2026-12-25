@@ -5,8 +5,11 @@ import java.util.List;
 import java.util.Map;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.application.BotDetectionProviderVerifier.BotProviderTestResult;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.HibpConnectivityResult;
+import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.IpAllowListMatcher;
 import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
@@ -40,6 +43,7 @@ public class AdminAttackProtectionController {
 
 	private final RealmService realmService;
 	private final AttackProtectionSettingsService settingsService;
+	private final TurnstileService turnstileService;
 	private final BreachedPasswordService breachedPasswordService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
@@ -48,6 +52,7 @@ public class AdminAttackProtectionController {
 	public AdminAttackProtectionController(
 			RealmService realmService,
 			AttackProtectionSettingsService settingsService,
+			TurnstileService turnstileService,
 			BreachedPasswordService breachedPasswordService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
@@ -55,6 +60,7 @@ public class AdminAttackProtectionController {
 	) {
 		this.realmService = realmService;
 		this.settingsService = settingsService;
+		this.turnstileService = turnstileService;
 		this.breachedPasswordService = breachedPasswordService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
@@ -108,6 +114,7 @@ public class AdminAttackProtectionController {
 		populateBotDetectionModel(
 				model, realm, settings, authentication, csrfToken,
 				settings.turnstileEnabled(),
+				settings.botProvider(),
 				emptyIfNull(settings.turnstileSiteKey()),
 				emptyIfNull(settings.turnstileIpAllowlist()),
 				settings.turnstileLoginPolicy(),
@@ -115,6 +122,8 @@ public class AdminAttackProtectionController {
 				settings.turnstilePasswordResetPolicy(),
 				Integer.toString(settings.turnstileFailureThreshold()),
 				settings.turnstileFailOpen(),
+				Integer.toString(settings.altchaDifficulty()),
+				Integer.toString(settings.altchaChallengeTtlSeconds()),
 				false,
 				null,
 				Map.of()
@@ -126,6 +135,7 @@ public class AdminAttackProtectionController {
 	public String updateBotDetection(
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "turnstileEnabled", defaultValue = "false") boolean turnstileEnabled,
+			@RequestParam(name = "botProvider", defaultValue = "TURNSTILE") String botProviderRaw,
 			@RequestParam(name = "turnstileSiteKey", defaultValue = "") String turnstileSiteKey,
 			@RequestParam(name = "turnstileSecretKey", defaultValue = "") String turnstileSecretKey,
 			@RequestParam(name = "clearTurnstileSecret", defaultValue = "false") boolean clearTurnstileSecret,
@@ -135,6 +145,8 @@ public class AdminAttackProtectionController {
 			@RequestParam(name = "turnstilePasswordResetPolicy", defaultValue = "NEVER") String resetPolicyRaw,
 			@RequestParam(name = "turnstileFailureThreshold", required = false) String thresholdRaw,
 			@RequestParam(name = "turnstileFailOpen", defaultValue = "false") boolean failOpen,
+			@RequestParam(name = "altchaDifficulty", required = false) String altchaDifficultyRaw,
+			@RequestParam(name = "altchaChallengeTtlSeconds", required = false) String altchaTtlRaw,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
@@ -145,6 +157,9 @@ public class AdminAttackProtectionController {
 		Realm realm = getRealmOrNotFound(realmName);
 		RealmAttackProtection current = this.settingsService.getOrDefaults(realm.id());
 		Map<String, String> fieldErrors = new LinkedHashMap<>();
+
+		BotDetectionProvider botProvider = parseBotProvider(botProviderRaw, fieldErrors);
+		BotDetectionProvider effectiveProvider = botProvider != null ? botProvider : current.botProvider();
 
 		TurnstilePolicy loginPolicy = parseTurnstilePolicy(loginPolicyRaw, "turnstileLoginPolicy", fieldErrors);
 		TurnstilePolicy signupPolicy = parseTurnstilePolicy(signupPolicyRaw, "turnstileSignupPolicy", fieldErrors);
@@ -169,22 +184,55 @@ public class AdminAttackProtectionController {
 			}
 		}
 
+		int effectiveDifficulty = current.altchaDifficulty();
+		String difficultyDisplay = altchaDifficultyRaw != null ? altchaDifficultyRaw : Integer.toString(current.altchaDifficulty());
+		if (effectiveProvider == BotDetectionProvider.ALTCHA && altchaDifficultyRaw != null && !altchaDifficultyRaw.isBlank()) {
+			Integer parsed = parseIntInRange(
+					altchaDifficultyRaw,
+					RealmAttackProtection.MIN_ALTCHA_DIFFICULTY,
+					RealmAttackProtection.MAX_ALTCHA_DIFFICULTY,
+					"altchaDifficulty",
+					fieldErrors
+			);
+			if (parsed != null) {
+				effectiveDifficulty = parsed;
+			}
+		}
+
+		int effectiveAltchaTtl = current.altchaChallengeTtlSeconds();
+		String altchaTtlDisplay = altchaTtlRaw != null ? altchaTtlRaw : Integer.toString(current.altchaChallengeTtlSeconds());
+		if (effectiveProvider == BotDetectionProvider.ALTCHA && altchaTtlRaw != null && !altchaTtlRaw.isBlank()) {
+			Integer parsed = parseIntInRange(
+					altchaTtlRaw,
+					RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS,
+					RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS,
+					"altchaChallengeTtlSeconds",
+					fieldErrors
+			);
+			if (parsed != null) {
+				effectiveAltchaTtl = parsed;
+			}
+		}
+
 		String validatedAllowlist = validateAllowlistField(turnstileIpAllowlist, "turnstileIpAllowlist", fieldErrors);
 
 		String trimmedSiteKey = turnstileSiteKey.trim();
-		if (trimmedSiteKey.length() > RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH) {
-			fieldErrors.put("turnstileSiteKey", this.localizer.text(
-					"admin.attackProtection.error.siteKeyTooLong",
-					RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH
-			));
-		}
-		if (turnstileEnabled && trimmedSiteKey.isEmpty()) {
-			fieldErrors.put("turnstileSiteKey", this.localizer.text("admin.attackProtection.error.siteKeyRequired"));
-		}
-		boolean hasNewSecret = !turnstileSecretKey.trim().isEmpty();
-		boolean willHaveSecret = hasNewSecret || (!clearTurnstileSecret && current.hasTurnstileSecret());
-		if (turnstileEnabled && !willHaveSecret) {
-			fieldErrors.put("turnstileSecretKey", this.localizer.text("admin.attackProtection.error.secretKeyRequired"));
+		if (effectiveProvider.requiresRemoteKeys()) {
+			if (trimmedSiteKey.length() > RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH) {
+				fieldErrors.put("turnstileSiteKey", this.localizer.text(
+						"admin.attackProtection.error.siteKeyTooLong",
+						RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH
+				));
+			}
+			if (turnstileEnabled && trimmedSiteKey.isEmpty()) {
+				fieldErrors.put("turnstileSiteKey", this.localizer.text("admin.attackProtection.error.siteKeyRequired"));
+			}
+			boolean hasNewSecret = !turnstileSecretKey.trim().isEmpty();
+			boolean providerChanged = current.botProvider() != effectiveProvider;
+			boolean willHaveSecret = hasNewSecret || (!clearTurnstileSecret && !providerChanged && current.hasTurnstileSecret());
+			if (turnstileEnabled && !willHaveSecret) {
+				fieldErrors.put("turnstileSecretKey", this.localizer.text("admin.attackProtection.error.secretKeyRequired"));
+			}
 		}
 
 		if (!fieldErrors.isEmpty()) {
@@ -192,6 +240,7 @@ public class AdminAttackProtectionController {
 			populateBotDetectionModel(
 					model, realm, current, authentication, csrfToken,
 					turnstileEnabled,
+					effectiveProvider,
 					trimmedSiteKey,
 					turnstileIpAllowlist,
 					loginPolicy != null ? loginPolicy : current.turnstileLoginPolicy(),
@@ -199,6 +248,8 @@ public class AdminAttackProtectionController {
 					resetPolicy != null ? resetPolicy : current.turnstilePasswordResetPolicy(),
 					thresholdDisplay,
 					failOpen,
+					difficultyDisplay,
+					altchaTtlDisplay,
 					clearTurnstileSecret,
 					this.localizer.text("admin.attackProtection.error.validation"),
 					fieldErrors
@@ -206,9 +257,10 @@ public class AdminAttackProtectionController {
 			return "pages/admin/attackprotection/botDetection";
 		}
 
-		RealmAttackProtection saved = this.settingsService.updateTurnstile(
+		RealmAttackProtection saved = this.settingsService.updateBotDetection(
 				realm.id(),
 				turnstileEnabled,
+				effectiveProvider,
 				trimmedSiteKey,
 				turnstileSecretKey,
 				clearTurnstileSecret,
@@ -217,11 +269,14 @@ public class AdminAttackProtectionController {
 				signupPolicy,
 				resetPolicy,
 				effectiveThreshold,
-				failOpen
+				failOpen,
+				effectiveDifficulty,
+				effectiveAltchaTtl
 		);
 
-		// Never log the Turnstile secret key value!
+		// Never log the bot provider secret key value!
 		String auditDetails = "section=bot_detection"
+				+ ", provider=" + saved.botProvider().name()
 				+ ", enabled=" + saved.turnstileEnabled()
 				+ ", loginPolicy=" + saved.turnstileLoginPolicy().name()
 				+ ", signupPolicy=" + saved.turnstileSignupPolicy().name()
@@ -234,6 +289,17 @@ public class AdminAttackProtectionController {
 
 		redirectAttributes.addFlashAttribute("statusMessage", this.localizer.text("admin.attackProtection.status.turnstileSaved"));
 		return "redirect:/admin/realms/" + realm.name() + "/attack-protection/bot-detection";
+	}
+
+	@PostMapping("/admin/realms/{realm}/attack-protection/bot-detection/test")
+	public String testBotDetectionProvider(
+			@PathVariable("realm") String realmName,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		BotProviderTestResult result = this.turnstileService.testProvider(realm.id());
+		model.addAttribute("result", result);
+		return "pages/admin/attackprotection/botTestResult";
 	}
 
 	@GetMapping("/admin/realms/{realm}/attack-protection/ip-throttling")
@@ -631,6 +697,7 @@ public class AdminAttackProtectionController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			boolean enabled,
+			BotDetectionProvider botProvider,
 			String siteKey,
 			String ipAllowlist,
 			TurnstilePolicy loginPolicy,
@@ -638,6 +705,8 @@ public class AdminAttackProtectionController {
 			TurnstilePolicy passwordResetPolicy,
 			String failureThreshold,
 			boolean failOpen,
+			String altchaDifficulty,
+			String altchaChallengeTtlSeconds,
 			boolean clearSecret,
 			String errorMessage,
 			Map<String, String> fieldErrors
@@ -648,8 +717,9 @@ public class AdminAttackProtectionController {
 		model.addAttribute("realm", realm);
 		model.addAttribute("settings", settings);
 		model.addAttribute("turnstileEnabled", enabled);
+		model.addAttribute("botProvider", botProvider);
 		model.addAttribute("turnstileSiteKey", siteKey);
-		model.addAttribute("turnstileSecretConfigured", settings.hasTurnstileSecret());
+		model.addAttribute("turnstileSecretConfigured", settings.hasTurnstileSecret() && settings.botProvider() == botProvider);
 		model.addAttribute("clearTurnstileSecret", clearSecret);
 		model.addAttribute("turnstileIpAllowlist", ipAllowlist);
 		model.addAttribute("turnstileLoginPolicy", loginPolicy);
@@ -657,6 +727,8 @@ public class AdminAttackProtectionController {
 		model.addAttribute("turnstilePasswordResetPolicy", passwordResetPolicy);
 		model.addAttribute("turnstileFailureThreshold", failureThreshold);
 		model.addAttribute("turnstileFailOpen", failOpen);
+		model.addAttribute("altchaDifficulty", altchaDifficulty);
+		model.addAttribute("altchaChallengeTtlSeconds", altchaChallengeTtlSeconds);
 		model.addAttribute("errorMessage", errorMessage);
 		model.addAttribute("fieldErrors", fieldErrors);
 	}
@@ -799,6 +871,16 @@ public class AdminAttackProtectionController {
 			return "";
 		}
 		return validation.normalized();
+	}
+
+	private BotDetectionProvider parseBotProvider(String raw, Map<String, String> fieldErrors) {
+		try {
+			return BotDetectionProvider.parse(raw);
+		}
+		catch (IllegalArgumentException ex) {
+			fieldErrors.put("botProvider", this.localizer.text("admin.attackProtection.error.invalidOption"));
+			return null;
+		}
 	}
 
 	private TurnstilePolicy parseTurnstilePolicy(String raw, String fieldName, Map<String, String> fieldErrors) {

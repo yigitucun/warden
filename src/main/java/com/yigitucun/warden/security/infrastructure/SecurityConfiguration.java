@@ -4,6 +4,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
@@ -160,6 +161,7 @@ public class SecurityConfiguration {
 			IpBlockEnforcementFilter ipBlockEnforcementFilter,
 			TurnstileLoginFilter turnstileLoginFilter,
 			AttackProtectionPolicyService attackProtectionPolicyService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
 			ClientConnectionService clientConnectionService,
 			AuditLogService auditLogService,
 			SecurityEventRecorder securityEventRecorder,
@@ -179,6 +181,7 @@ public class SecurityConfiguration {
 								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/login/passkey/options",
 								"/realms/{realm}/login/passkey/verify",
+								"/realms/{realm}/bot-challenge",
 								"/realms/{realm}/broker/{alias}/login",
 								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",
@@ -262,7 +265,7 @@ public class SecurityConfiguration {
 						})
 				)
 				.headers(headers -> headers
-						.addHeaderWriter(new WardenCspHeaderWriter(attackProtectionPolicyService))
+						.addHeaderWriter(new WardenCspHeaderWriter(attackProtectionPolicyService, attackProtectionSettingsService))
 						.referrerPolicy(referrer -> referrer
 								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
 						.contentTypeOptions(Customizer.withDefaults())

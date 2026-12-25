@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.client.application.ClientConnectionService;
@@ -49,6 +51,7 @@ public class RealmExportService {
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
+	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final RealmConfigCodec codec;
 	private final Clock clock;
 
@@ -64,6 +67,7 @@ public class RealmExportService {
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -77,6 +81,7 @@ public class RealmExportService {
 				identityProviderService,
 				realmSmtpService,
 				resourceServerService,
+				attackProtectionSettingsService,
 				codec,
 				Clock.systemUTC()
 		);
@@ -96,6 +101,38 @@ public class RealmExportService {
 			RealmConfigCodec codec,
 			Clock clock
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				null,
+				codec,
+				clock
+		);
+	}
+
+	RealmExportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			RealmConfigCodec codec,
+			Clock clock
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -106,6 +143,7 @@ public class RealmExportService {
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.codec = codec;
 		this.clock = clock;
 	}
@@ -248,6 +286,27 @@ public class RealmExportService {
 				.map(RealmExportService::toSmtpConfig)
 				.orElse(null);
 
+		RealmConfigDocument.BotDetectionConfig botDetection = null;
+		if (this.attackProtectionSettingsService != null) {
+			RealmAttackProtection ap = this.attackProtectionSettingsService.getOrDefaults(realmId);
+			if (ap.updatedAt() != null && (ap.turnstileEnabled() || ap.turnstileSiteKey() != null || ap.botProvider() != null)) {
+				botDetection = new RealmConfigDocument.BotDetectionConfig(
+						ap.turnstileEnabled(),
+						ap.botProvider().name(),
+						ap.turnstileSiteKey(),
+						null, // Never export bot detection secret key
+						ap.turnstileIpAllowlist() != null && !ap.turnstileIpAllowlist().isBlank() ? ap.turnstileIpAllowlist() : null,
+						ap.turnstileLoginPolicy().name(),
+						ap.turnstileSignupPolicy().name(),
+						ap.turnstilePasswordResetPolicy().name(),
+						ap.turnstileFailureThreshold(),
+						ap.turnstileFailOpen(),
+						ap.altchaDifficulty(),
+						ap.altchaChallengeTtlSeconds()
+				);
+			}
+		}
+
 		RealmConfigDocument.RealmConfig realmConfig = new RealmConfigDocument.RealmConfig(
 				realm.name(),
 				realm.displayName(),
@@ -261,7 +320,8 @@ public class RealmExportService {
 				clients,
 				identityProviders,
 				smtp,
-				resourceServers.isEmpty() ? null : resourceServers
+				resourceServers.isEmpty() ? null : resourceServers,
+				botDetection
 		);
 
 		return new RealmConfigDocument(

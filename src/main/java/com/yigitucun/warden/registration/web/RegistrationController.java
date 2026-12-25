@@ -4,12 +4,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
@@ -52,6 +54,7 @@ public class RegistrationController {
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final TurnstileService turnstileService;
+	private final AltchaService altchaService;
 	private final BreachedPasswordService breachedPasswordService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final EmailTemplateService emailTemplateService;
@@ -65,6 +68,7 @@ public class RegistrationController {
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			TurnstileService turnstileService,
+			AltchaService altchaService,
 			BreachedPasswordService breachedPasswordService,
 			SecurityEventRecorder securityEventRecorder,
 			EmailTemplateService emailTemplateService,
@@ -77,6 +81,7 @@ public class RegistrationController {
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.turnstileService = turnstileService;
+		this.altchaService = altchaService;
 		this.breachedPasswordService = breachedPasswordService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.emailTemplateService = emailTemplateService;
@@ -115,8 +120,9 @@ public class RegistrationController {
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 
+		String botToken = this.turnstileService.extractToken(request, realm.id());
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.SIGNUP, turnstileToken, ClientIpResolver.resolve(request), trimmedUsername, clientKey);
+				realm.id(), TurnstileFlow.SIGNUP, botToken, ClientIpResolver.resolve(request), trimmedUsername, clientKey);
 		if (!botCheck.allowed()) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
@@ -257,9 +263,14 @@ public class RegistrationController {
 			String errorMessage
 	) {
 		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
-		boolean turnstileRequired = this.attackProtectionPolicyService.isTurnstileRequired(
+		boolean botRequired = this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), username);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
+		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
+				? this.altchaService.serializeChallengeJson(this.altchaService.generateChallenge(realm.id(), TurnstileFlow.SIGNUP, attackSettings))
+				: null;
 
 		model.addAttribute("realm", realm);
 		model.addAttribute("realmName", realm.name());
@@ -272,9 +283,11 @@ public class RegistrationController {
 		model.addAttribute("lastName", lastName);
 		model.addAttribute("errorMessage", errorMessage);
 		model.addAttribute("identityProviders", this.identityProviderService.findEnabledByRealm(realm.id()));
-		model.addAttribute("turnstileRequired", turnstileRequired);
-		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileRequired", botRequired);
+		model.addAttribute("turnstileSiteKey", botRequired ? attackSettings.turnstileSiteKey() : null);
 		model.addAttribute("turnstileAction", TurnstileFlow.SIGNUP.actionName());
+		model.addAttribute("botProvider", botProvider);
+		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {

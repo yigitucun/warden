@@ -3,6 +3,8 @@ package com.yigitucun.warden.security.infrastructure;
 import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -12,14 +14,14 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.web.header.HeaderWriter;
 
 /**
- * Writes Warden's strict CSP header on every response, extending {@code script-src},
- * {@code connect-src}, and {@code frame-src} for {@code https://challenges.cloudflare.com}
- * exclusively when the current request actually requires a Cloudflare Turnstile challenge
- * (respecting per-flow policy, {@code AFTER_FAILURES} threshold, and IP allowlist).
+ * Writes Warden's strict CSP header on every response, extending directives strictly
+ * for the active bot detection provider when the current request actually requires
+ * a remote challenge (zero external widening when disabled or using self-hosted ALTCHA).
  */
 public class WardenCspHeaderWriter implements HeaderWriter {
 
 	public static final String TURNSTILE_REQUIRED_ATTRIBUTE = "warden.turnstile.required";
+	public static final String BOT_PROVIDER_ATTRIBUTE = "warden.bot.provider";
 
 	public static final String TURNSTILE_CONTENT_SECURITY_POLICY =
 			"default-src 'self'; script-src 'self' https://challenges.cloudflare.com; "
@@ -28,12 +30,35 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 					+ "frame-src https://challenges.cloudflare.com; "
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 
+	public static final String RECAPTCHA_V2_CONTENT_SECURITY_POLICY =
+			"default-src 'self'; script-src 'self' https://www.google.com https://www.gstatic.com; "
+					+ "style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; "
+					+ "connect-src 'self' https://www.google.com; "
+					+ "frame-src https://www.google.com https://recaptcha.google.com; "
+					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
+
+	public static final String HCAPTCHA_CONTENT_SECURITY_POLICY =
+			"default-src 'self'; script-src 'self' https://js.hcaptcha.com https://hcaptcha.com https://*.hcaptcha.com; "
+					+ "style-src 'self' 'unsafe-inline' https://hcaptcha.com https://*.hcaptcha.com; font-src 'self'; img-src 'self' data: https:; "
+					+ "connect-src 'self' https://hcaptcha.com https://*.hcaptcha.com; "
+					+ "frame-src https://hcaptcha.com https://*.hcaptcha.com; "
+					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
+
 	private static final String REALMS_PREFIX = "/realms/";
 
 	private final AttackProtectionPolicyService policyService;
+	private final AttackProtectionSettingsService settingsService;
 
 	public WardenCspHeaderWriter(AttackProtectionPolicyService policyService) {
+		this(policyService, null);
+	}
+
+	public WardenCspHeaderWriter(
+			AttackProtectionPolicyService policyService,
+			AttackProtectionSettingsService settingsService
+	) {
 		this.policyService = policyService;
+		this.settingsService = settingsService;
 	}
 
 	@Override
@@ -41,32 +66,46 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 		if (response.containsHeader("Content-Security-Policy")) {
 			return;
 		}
-		if (requiresTurnstileCsp(request)) {
-			response.setHeader("Content-Security-Policy", TURNSTILE_CONTENT_SECURITY_POLICY);
-		}
-		else {
-			response.setHeader("Content-Security-Policy", SecurityConfiguration.CONTENT_SECURITY_POLICY);
-		}
+		BotDetectionProvider provider = resolveActiveBotProvider(request);
+		String csp = switch (provider) {
+			case TURNSTILE -> TURNSTILE_CONTENT_SECURITY_POLICY;
+			case RECAPTCHA_V2 -> RECAPTCHA_V2_CONTENT_SECURITY_POLICY;
+			case HCAPTCHA -> HCAPTCHA_CONTENT_SECURITY_POLICY;
+			case ALTCHA -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
+			case null -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
+		};
+		response.setHeader("Content-Security-Policy", csp);
 	}
 
-	private boolean requiresTurnstileCsp(HttpServletRequest request) {
-		Object attribute = request.getAttribute(TURNSTILE_REQUIRED_ATTRIBUTE);
-		if (attribute instanceof Boolean required) {
-			return required;
+	private BotDetectionProvider resolveActiveBotProvider(HttpServletRequest request) {
+		Object providerAttr = request.getAttribute(BOT_PROVIDER_ATTRIBUTE);
+		if (providerAttr instanceof BotDetectionProvider provider) {
+			return provider;
+		}
+		Object requiredAttr = request.getAttribute(TURNSTILE_REQUIRED_ATTRIBUTE);
+		if (requiredAttr instanceof Boolean required) {
+			return required ? BotDetectionProvider.TURNSTILE : null;
 		}
 		if (this.policyService == null) {
-			return false;
+			return null;
 		}
 		TurnstileFlow flow = resolveFlow(request);
 		if (flow == null) {
-			return false;
+			return null;
 		}
 		Optional<Realm> realmOpt = RealmContext.currentOptional();
 		if (realmOpt.isEmpty()) {
-			return false;
+			return null;
 		}
+		Realm realm = realmOpt.get();
 		String clientIp = ClientIpResolver.resolve(request);
-		return this.policyService.isTurnstileRequired(realmOpt.get().id(), flow, clientIp, null);
+		if (!this.policyService.isTurnstileRequired(realm.id(), flow, clientIp, null)) {
+			return null;
+		}
+		if (this.settingsService != null) {
+			return this.settingsService.getOrDefaults(realm.id()).botProvider();
+		}
+		return BotDetectionProvider.TURNSTILE;
 	}
 
 	static TurnstileFlow resolveFlow(HttpServletRequest request) {

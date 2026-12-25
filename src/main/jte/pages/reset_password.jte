@@ -1,3 +1,4 @@
+@import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.credential.application.CredentialService
 @import com.yigitucun.warden.realm.domain.Realm
@@ -16,13 +17,16 @@
 @param boolean turnstileRequired = false
 @param String turnstileSiteKey = null
 @param String turnstileAction = "password_reset"
+@param BotDetectionProvider botProvider = null
+@param String altchaChallengeJson = null
 
 @template.layout.auth(
     localizer = localizer,
     title = localizer.text("resetPassword.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
     realmName = realmName,
     branding = realmBranding,
-    includeTurnstile = turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
+    includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
+    botProvider = turnstileRequired ? botProvider : null,
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
@@ -86,15 +90,15 @@
                                autocomplete="new-password">
                     </div>
 
-                    @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
-                        <div class="flex justify-center pt-1">
-                            <div class="cf-turnstile"
-                                 data-sitekey="${turnstileSiteKey}"
-                                 data-action="${turnstileAction}"
-                                 data-theme="auto"
-                                 data-warden-turnstile="true"></div>
-                        </div>
-                    @endif
+                    @template.tag.botWidget(
+                        localizer = localizer,
+                        required = turnstileRequired,
+                        provider = botProvider,
+                        realmName = realmName,
+                        siteKey = turnstileSiteKey,
+                        action = turnstileAction,
+                        altchaChallengeJson = altchaChallengeJson
+                    )
 
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                         ${localizer.localize("resetPassword.action.submit")}

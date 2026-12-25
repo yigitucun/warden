@@ -15,6 +15,10 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
 import com.yigitucun.warden.client.application.ClientConnectionService;
@@ -57,6 +61,7 @@ public class RealmImportService {
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
+	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
 
@@ -72,6 +77,7 @@ public class RealmImportService {
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -85,6 +91,7 @@ public class RealmImportService {
 				identityProviderService,
 				realmSmtpService,
 				resourceServerService,
+				attackProtectionSettingsService,
 				codec,
 				System::getenv
 		);
@@ -104,6 +111,38 @@ public class RealmImportService {
 			RealmConfigCodec codec,
 			Function<String, String> envResolver
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				null,
+				codec,
+				envResolver
+		);
+	}
+
+	public RealmImportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			RealmConfigCodec codec,
+			Function<String, String> envResolver
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -114,6 +153,7 @@ public class RealmImportService {
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
 	}
@@ -215,6 +255,47 @@ public class RealmImportService {
 			else {
 				this.realmForwardAuthService.save(realmId, cfg.forwardAuth().enabled(), cfg.forwardAuth().allowedHosts());
 				if (forwardAuthExists) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		if (cfg.botDetection() != null && this.attackProtectionSettingsService != null) {
+			RealmAttackProtection existingAp = this.attackProtectionSettingsService.getOrDefaults(realmId);
+			boolean apExists = existingRealmOpt.isPresent() && existingAp.updatedAt() != null;
+			if (apExists && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				RealmConfigDocument.BotDetectionConfig botCfg = cfg.botDetection();
+				String resolvedBotSecret = resolveSecret(botCfg.secretKey(), activeEnvResolver);
+				BotDetectionProvider provider = BotDetectionProvider.parse(botCfg.provider());
+				int difficulty = botCfg.altchaDifficulty() != null
+						? botCfg.altchaDifficulty()
+						: RealmAttackProtection.DEFAULT_ALTCHA_DIFFICULTY;
+				int ttl = botCfg.altchaChallengeTtlSeconds() != null
+						? botCfg.altchaChallengeTtlSeconds()
+						: RealmAttackProtection.DEFAULT_ALTCHA_TTL_SECONDS;
+				this.attackProtectionSettingsService.updateBotDetection(
+						realmId,
+						botCfg.enabled(),
+						provider,
+						botCfg.siteKey(),
+						resolvedBotSecret,
+						false,
+						botCfg.ipAllowlist(),
+						TurnstilePolicy.parse(botCfg.loginPolicy()),
+						TurnstilePolicy.parse(botCfg.signupPolicy()),
+						TurnstilePolicy.parse(botCfg.passwordResetPolicy()),
+						botCfg.failureThreshold() > 0 ? botCfg.failureThreshold() : RealmAttackProtection.DEFAULT_TURNSTILE_FAILURE_THRESHOLD,
+						botCfg.failOpen(),
+						difficulty,
+						ttl
+				);
+				if (apExists) {
 					updated++;
 				}
 				else {

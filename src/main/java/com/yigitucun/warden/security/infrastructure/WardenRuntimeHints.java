@@ -59,6 +59,7 @@ import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutput
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
@@ -116,6 +117,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingPasskeyChallenge.class,
 				PendingCallbackConfirmation.class,
 				ApprovedCallbackConfirmation.class,
+				BotDetectionProvider.class,
 				OAuth2ApplicationType.class,
 				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,

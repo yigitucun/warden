@@ -1,5 +1,6 @@
 @import java.util.Map
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection
 @import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy
 @import com.yigitucun.warden.realm.domain.Realm
@@ -10,6 +11,7 @@
 @param Realm realm
 @param RealmAttackProtection settings
 @param boolean turnstileEnabled
+@param BotDetectionProvider botProvider = BotDetectionProvider.TURNSTILE
 @param String turnstileSiteKey
 @param boolean turnstileSecretConfigured = false
 @param boolean clearTurnstileSecret = false
@@ -19,6 +21,8 @@
 @param TurnstilePolicy turnstilePasswordResetPolicy
 @param String turnstileFailureThreshold
 @param boolean turnstileFailOpen
+@param String altchaDifficulty = "50000"
+@param String altchaChallengeTtlSeconds = "300"
 @param String errorMessage = null
 @param Map<String, String> fieldErrors = Map.of()
 
@@ -26,6 +30,7 @@
     boolean showThreshold = turnstileLoginPolicy == TurnstilePolicy.AFTER_FAILURES
             || turnstileSignupPolicy == TurnstilePolicy.AFTER_FAILURES
             || turnstilePasswordResetPolicy == TurnstilePolicy.AFTER_FAILURES;
+    boolean isAltcha = botProvider == BotDetectionProvider.ALTCHA;
 }
 
 @template.layout.admin(
@@ -55,7 +60,7 @@
                                 disabledLabel = localizer.text("common.disabled")
                             )
                         </div>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.description")}</p>
+                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.bot.description")}</p>
                     </div>
                     <label for="turnstile-enabled" class="inline-flex items-center gap-2.5 shrink-0 pt-0.5 cursor-pointer">
                         <span class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.attackProtection.field.masterToggle")}</span>
@@ -82,87 +87,214 @@
 
             <section class="rounded-xl border border-border bg-card overflow-hidden">
                 <div class="border-b border-border px-5 py-4 sm:px-6">
-                    <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
+                    <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.provider")}</h2>
                 </div>
-                <div class="divide-y divide-border">
-                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
-                        <div class="space-y-1">
-                            <label for="turnstile-ip-allowlist" class="text-sm font-medium text-foreground">
-                                ${localizer.localize("admin.attackProtection.field.ipAllowlist")}
+                <div class="p-5 sm:p-6 space-y-5">
+                    <fieldset class="space-y-2">
+                        <legend class="sr-only">${localizer.localize("admin.attackProtection.section.provider")}</legend>
+                        <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="botProvider">
+                            <label class="warden-radio-card" data-radio-card data-checked="${botProvider == BotDetectionProvider.TURNSTILE ? "true" : "false"}">
+                                <input type="radio" class="sr-only" name="botProvider" value="TURNSTILE" checked="${botProvider == BotDetectionProvider.TURNSTILE}">
+                                <span class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.turnstile.title")}</span>
+                                    <span class="badge font-mono text-[10px]" data-variant="secondary">Cloudflare</span>
+                                </span>
+                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bot.provider.turnstile.short")}</span>
                             </label>
-                            <p class="text-xs text-muted-foreground">
-                                ${localizer.localize("admin.attackProtection.turnstile.field.ipAllowlistHelp")}
-                            </p>
+                            <label class="warden-radio-card" data-radio-card data-checked="${botProvider == BotDetectionProvider.ALTCHA ? "true" : "false"}">
+                                <input type="radio" class="sr-only" name="botProvider" value="ALTCHA" checked="${botProvider == BotDetectionProvider.ALTCHA}">
+                                <span class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.altcha.title")}</span>
+                                    <span class="badge font-mono text-[10px]" data-variant="secondary">${localizer.localize("admin.attackProtection.bot.badge.selfHosted")}</span>
+                                </span>
+                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bot.provider.altcha.short")}</span>
+                            </label>
+                            <label class="warden-radio-card" data-radio-card data-checked="${botProvider == BotDetectionProvider.RECAPTCHA_V2 ? "true" : "false"}">
+                                <input type="radio" class="sr-only" name="botProvider" value="RECAPTCHA_V2" checked="${botProvider == BotDetectionProvider.RECAPTCHA_V2}">
+                                <span class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.recaptcha.title")}</span>
+                                    <span class="badge font-mono text-[10px]" data-variant="secondary">Google</span>
+                                </span>
+                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bot.provider.recaptcha.short")}</span>
+                            </label>
+                            <label class="warden-radio-card" data-radio-card data-checked="${botProvider == BotDetectionProvider.HCAPTCHA ? "true" : "false"}">
+                                <input type="radio" class="sr-only" name="botProvider" value="HCAPTCHA" checked="${botProvider == BotDetectionProvider.HCAPTCHA}">
+                                <span class="flex items-center justify-between gap-2">
+                                    <span class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.title")}</span>
+                                    <span class="badge font-mono text-[10px]" data-variant="secondary">hCaptcha</span>
+                                </span>
+                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.short")}</span>
+                            </label>
                         </div>
-                        <div class="space-y-2 min-w-0">
-                            <textarea id="turnstile-ip-allowlist"
-                                      name="turnstileIpAllowlist"
-                                      rows="4"
-                                      class="textarea w-full font-mono text-xs"
-                                      placeholder="${localizer.text("admin.attackProtection.field.ipAllowlistPlaceholder")}"
-                                      aria-describedby="turnstile-ip-allowlist-help">${turnstileIpAllowlist}</textarea>
-                            @if(fieldErrors.containsKey("turnstileIpAllowlist"))
-                                <p class="text-xs text-destructive">${fieldErrors.get("turnstileIpAllowlist")}</p>
-                            @else
-                                <p id="turnstile-ip-allowlist-help" class="text-xs text-muted-foreground">
-                                    ${localizer.localize("admin.attackProtection.field.ipAllowlistFormatHelp")}
-                                </p>
-                            @endif
-                        </div>
-                    </div>
+                    </fieldset>
 
-                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
-                        <div class="space-y-1">
-                            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.title")}</h3>
-                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.description")}</p>
-                        </div>
-                        <div class="space-y-4 min-w-0">
-                            <div class="space-y-2">
-                                <label for="turnstile-site-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.siteKey")}</label>
-                                <input id="turnstile-site-key"
-                                       name="turnstileSiteKey"
-                                       type="text"
-                                       value="${turnstileSiteKey}"
-                                       class="input w-full font-mono text-xs"
-                                       placeholder="0x4AAAAAAA..."
-                                       maxlength="${RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH}"
-                                       autocomplete="off">
-                                @if(fieldErrors.containsKey("turnstileSiteKey"))
-                                    <p class="text-xs text-destructive">${fieldErrors.get("turnstileSiteKey")}</p>
-                                @endif
+                    <hr class="border-border">
+
+                    <div class="grid gap-4 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1.5 min-w-0">
+                            <div class="${botProvider == BotDetectionProvider.TURNSTILE ? "" : "hidden"}" data-reveal-for-radio="botProvider" data-reveal-value="TURNSTILE">
+                                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.turnstile.title")}</h3>
+                                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.attackProtection.turnstile.provider.description")}</p>
                             </div>
+                            <div class="${botProvider == BotDetectionProvider.ALTCHA ? "" : "hidden"}" data-reveal-for-radio="botProvider" data-reveal-value="ALTCHA">
+                                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.altcha.title")}</h3>
+                                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.attackProtection.bot.provider.altcha.description")}</p>
+                            </div>
+                            <div class="${botProvider == BotDetectionProvider.RECAPTCHA_V2 ? "" : "hidden"}" data-reveal-for-radio="botProvider" data-reveal-value="RECAPTCHA_V2">
+                                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.recaptcha.title")}</h3>
+                                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.attackProtection.bot.provider.recaptcha.description")}</p>
+                            </div>
+                            <div class="${botProvider == BotDetectionProvider.HCAPTCHA ? "" : "hidden"}" data-reveal-for-radio="botProvider" data-reveal-value="HCAPTCHA">
+                                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.title")}</h3>
+                                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.description")}</p>
+                            </div>
+                        </div>
 
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between gap-2">
-                                    <label for="turnstile-secret-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.secretKey")}</label>
-                                    @if(turnstileSecretConfigured)
-                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.attackProtection.turnstile.configured")}`)
+                        <div class="space-y-4 min-w-0">
+                            <div class="space-y-4 ${isAltcha ? "hidden" : ""}"
+                                 data-reveal-any-radio="botProvider"
+                                 data-reveal-value="TURNSTILE,RECAPTCHA_V2,HCAPTCHA"
+                                 data-disable-when-hidden="true">
+                                <div class="space-y-2">
+                                    <label for="turnstile-site-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.siteKey")}</label>
+                                    <input id="turnstile-site-key"
+                                           name="turnstileSiteKey"
+                                           type="text"
+                                           value="${turnstileSiteKey}"
+                                           disabled="${isAltcha}"
+                                           class="input w-full font-mono text-xs"
+                                           placeholder="${localizer.text("admin.attackProtection.bot.field.siteKeyPlaceholder")}"
+                                           maxlength="${RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH}"
+                                           autocomplete="off">
+                                    @if(fieldErrors.containsKey("turnstileSiteKey"))
+                                        <p class="text-xs text-destructive">${fieldErrors.get("turnstileSiteKey")}</p>
                                     @endif
                                 </div>
-                                <input id="turnstile-secret-key"
-                                       name="turnstileSecretKey"
-                                       type="password"
-                                       value=""
-                                       class="input w-full font-mono text-xs"
-                                       placeholder="${turnstileSecretConfigured ? localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholderSaved") : localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholder")}"
-                                       autocomplete="new-password">
-                                @if(fieldErrors.containsKey("turnstileSecretKey"))
-                                    <p class="text-xs text-destructive">${fieldErrors.get("turnstileSecretKey")}</p>
-                                @else
-                                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.field.secretKeyHelp")}</p>
-                                @endif
-                                @if(turnstileSecretConfigured)
-                                    <label class="flex items-center gap-2 text-xs text-muted-foreground pt-1">
-                                        <input type="checkbox"
-                                               class="input shrink-0"
-                                               name="clearTurnstileSecret"
-                                               value="true"
-                                               checked="${clearTurnstileSecret}">
-                                        <span>${localizer.localize("admin.attackProtection.turnstile.field.clearSecret")}</span>
-                                    </label>
-                                @endif
+
+                                <div class="space-y-2">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <label for="turnstile-secret-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.secretKey")}</label>
+                                        @if(turnstileSecretConfigured)
+                                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.attackProtection.turnstile.configured")}`)
+                                        @endif
+                                    </div>
+                                    <input id="turnstile-secret-key"
+                                           name="turnstileSecretKey"
+                                           type="password"
+                                           value=""
+                                           disabled="${isAltcha}"
+                                           class="input w-full font-mono text-xs"
+                                           placeholder="${turnstileSecretConfigured ? localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholderSaved") : localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholder")}"
+                                           autocomplete="new-password">
+                                    @if(fieldErrors.containsKey("turnstileSecretKey"))
+                                        <p class="text-xs text-destructive">${fieldErrors.get("turnstileSecretKey")}</p>
+                                    @else
+                                        <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.field.secretKeyHelp")}</p>
+                                    @endif
+                                    @if(turnstileSecretConfigured)
+                                        <label class="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+                                            <input type="checkbox"
+                                                   class="input shrink-0"
+                                                   name="clearTurnstileSecret"
+                                                   value="true"
+                                                   disabled="${isAltcha}"
+                                                   checked="${clearTurnstileSecret}">
+                                            <span>${localizer.localize("admin.attackProtection.turnstile.field.clearSecret")}</span>
+                                        </label>
+                                    @endif
+                                </div>
                             </div>
+
+                            <div class="space-y-4 ${isAltcha ? "" : "hidden"}"
+                                 data-reveal-for-radio="botProvider"
+                                 data-reveal-value="ALTCHA"
+                                 data-disable-when-hidden="true">
+                                <div class="grid gap-4 sm:grid-cols-2">
+                                    <div class="space-y-2">
+                                        <label for="altcha-difficulty" class="label">${localizer.localize("admin.attackProtection.altcha.field.difficulty")}</label>
+                                        <input id="altcha-difficulty"
+                                               name="altchaDifficulty"
+                                               type="number"
+                                               min="${RealmAttackProtection.MIN_ALTCHA_DIFFICULTY}"
+                                               max="${RealmAttackProtection.MAX_ALTCHA_DIFFICULTY}"
+                                               value="${altchaDifficulty}"
+                                               disabled="${!isAltcha}"
+                                               class="input w-full tabular-nums">
+                                        @if(fieldErrors.containsKey("altchaDifficulty"))
+                                            <p class="text-xs text-destructive">${fieldErrors.get("altchaDifficulty")}</p>
+                                        @else
+                                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.altcha.field.difficultyHelp", RealmAttackProtection.MIN_ALTCHA_DIFFICULTY, RealmAttackProtection.MAX_ALTCHA_DIFFICULTY)}</p>
+                                        @endif
+                                    </div>
+                                    <div class="space-y-2">
+                                        <label for="altcha-ttl" class="label">${localizer.localize("admin.attackProtection.altcha.field.ttl")}</label>
+                                        <input id="altcha-ttl"
+                                               name="altchaChallengeTtlSeconds"
+                                               type="number"
+                                               min="${RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS}"
+                                               max="${RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS}"
+                                               value="${altchaChallengeTtlSeconds}"
+                                               disabled="${!isAltcha}"
+                                               class="input w-full tabular-nums">
+                                        @if(fieldErrors.containsKey("altchaChallengeTtlSeconds"))
+                                            <p class="text-xs text-destructive">${fieldErrors.get("altchaChallengeTtlSeconds")}</p>
+                                        @else
+                                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.altcha.field.ttlHelp", RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS, RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS)}</p>
+                                        @endif
+                                    </div>
+                                </div>
+                                <div class="flex items-start gap-2.5 rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                                    @template.tag.icon(name = "info", className = "size-4 shrink-0 mt-0.5")
+                                    <span>${localizer.localize("admin.attackProtection.altcha.httpsNote")}</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 pt-1">
+                                <button type="button"
+                                        class="btn"
+                                        data-variant="outline"
+                                        hx-post="/admin/realms/${realm.name()}/attack-protection/bot-detection/test"
+                                        hx-target="#bot-test-result"
+                                        hx-swap="outerHTML"
+                                        hx-headers='{"${layout.csrfHeaderName()}": "${layout.csrfToken()}"}'>
+                                    @template.tag.icon(name = "activity", dataIcon = "inline-start")
+                                    <span>${localizer.localize("admin.attackProtection.bot.action.test")}</span>
+                                </button>
+                                <span class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bot.test.hint")}</span>
+                            </div>
+                            <div id="bot-test-result"></div>
                         </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="rounded-xl border border-border bg-card overflow-hidden">
+                <div class="border-b border-border px-5 py-4 sm:px-6">
+                    <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
+                </div>
+                <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                    <div class="space-y-1">
+                        <label for="turnstile-ip-allowlist" class="text-sm font-medium text-foreground">
+                            ${localizer.localize("admin.attackProtection.field.ipAllowlist")}
+                        </label>
+                        <p class="text-xs text-muted-foreground">
+                            ${localizer.localize("admin.attackProtection.turnstile.field.ipAllowlistHelp")}
+                        </p>
+                    </div>
+                    <div class="space-y-2 min-w-0">
+                        <textarea id="turnstile-ip-allowlist"
+                                  name="turnstileIpAllowlist"
+                                  rows="3"
+                                  class="textarea w-full font-mono text-xs"
+                                  placeholder="${localizer.text("admin.attackProtection.field.ipAllowlistPlaceholder")}"
+                                  aria-describedby="turnstile-ip-allowlist-help">${turnstileIpAllowlist}</textarea>
+                        @if(fieldErrors.containsKey("turnstileIpAllowlist"))
+                            <p class="text-xs text-destructive">${fieldErrors.get("turnstileIpAllowlist")}</p>
+                        @else
+                            <p id="turnstile-ip-allowlist-help" class="text-xs text-muted-foreground">
+                                ${localizer.localize("admin.attackProtection.field.ipAllowlistFormatHelp")}
+                            </p>
+                        @endif
                     </div>
                 </div>
             </section>

@@ -1,0 +1,298 @@
+package com.yigitucun.warden.attackprotection.application;
+
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
+import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Self-hosted, zero-external-call Proof-of-Work bot detection compatible with ALTCHA's
+ * SHA-256 HMAC challenge protocol.
+ *
+ * <p>Uses a domain-separated HMAC-SHA-256 key derived from {@link KeyEncryptionService}
+ * and a bounded single-node Caffeine replay cache to prevent challenge reuse.
+ */
+@Service
+public class AltchaService implements BotDetectionProviderVerifier {
+
+	public static final String ALGORITHM = "SHA-256";
+	public static final int MAX_PAYLOAD_LENGTH = 4_096;
+	private static final String SUBKEY_PURPOSE = "warden.bot.altcha.hmac.v1";
+	private static final int SALT_RANDOM_BYTES = 12;
+	private static final long REPLAY_CACHE_MAX_SIZE = 50_000;
+	private static final Duration REPLAY_CACHE_TTL = Duration.ofMinutes(35);
+	private static final HexFormat HEX = HexFormat.of();
+
+	private final byte[] hmacKey;
+	private final Clock clock;
+	private final SecureRandom secureRandom;
+	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+	private final Cache<String, Boolean> replayCache = Caffeine.newBuilder()
+			.maximumSize(REPLAY_CACHE_MAX_SIZE)
+			.expireAfterWrite(REPLAY_CACHE_TTL)
+			.build();
+
+	@Autowired
+	public AltchaService(KeyEncryptionService keyEncryptionService) {
+		this(keyEncryptionService.deriveSubkey(SUBKEY_PURPOSE), Clock.systemUTC(), new SecureRandom());
+	}
+
+	AltchaService(byte[] hmacKey, Clock clock, SecureRandom secureRandom) {
+		if (hmacKey == null || hmacKey.length < 16) {
+			throw new IllegalArgumentException("ALTCHA HMAC key must be at least 16 bytes");
+		}
+		this.hmacKey = hmacKey.clone();
+		this.clock = clock != null ? clock : Clock.systemUTC();
+		this.secureRandom = secureRandom != null ? secureRandom : new SecureRandom();
+	}
+
+	@Override
+	public BotDetectionProvider provider() {
+		return BotDetectionProvider.ALTCHA;
+	}
+
+	public AltchaChallenge generateChallenge(UUID realmId, TurnstileFlow flow, RealmAttackProtection settings) {
+		int maxNumber = Math.max(
+				RealmAttackProtection.MIN_ALTCHA_DIFFICULTY,
+				Math.min(settings.altchaDifficulty(), RealmAttackProtection.MAX_ALTCHA_DIFFICULTY)
+		);
+		int ttlSeconds = Math.max(
+				RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS,
+				Math.min(settings.altchaChallengeTtlSeconds(), RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS)
+		);
+		return generateChallengeInternal(realmId, flow, maxNumber, ttlSeconds);
+	}
+
+	AltchaChallenge generateChallengeInternal(UUID realmId, TurnstileFlow flow, int maxNumber, int ttlSeconds) {
+		byte[] saltBytes = new byte[SALT_RANDOM_BYTES];
+		this.secureRandom.nextBytes(saltBytes);
+		long expiresEpoch = Instant.now(this.clock).getEpochSecond() + ttlSeconds;
+		String salt = HEX.formatHex(saltBytes)
+				+ "?expires=" + expiresEpoch
+				+ "&realm=" + realmId
+				+ "&flow=" + flow.actionName();
+		int secretNumber = this.secureRandom.nextInt(1, maxNumber + 1);
+		String challenge = sha256Hex(salt + secretNumber);
+		String signature = hmacSha256Hex(challenge);
+		return new AltchaChallenge(ALGORITHM, challenge, maxNumber, salt, signature);
+	}
+
+	public String serializeChallengeJson(AltchaChallenge challenge) {
+		ObjectNode node = this.jsonMapper.createObjectNode();
+		node.put("algorithm", challenge.algorithm());
+		node.put("challenge", challenge.challenge());
+		node.put("maxnumber", challenge.maxnumber());
+		node.put("salt", challenge.salt());
+		node.put("signature", challenge.signature());
+		return this.jsonMapper.writeValueAsString(node);
+	}
+
+	@Override
+	public TurnstileService.TurnstileVerificationResult verify(
+			RealmAttackProtection settings,
+			TurnstileFlow flow,
+			String token,
+			String remoteIp
+	) {
+		if (token == null || token.isBlank()) {
+			return TurnstileService.TurnstileVerificationResult.rejected("missing_token");
+		}
+		String trimmed = token.trim();
+		if (trimmed.length() > MAX_PAYLOAD_LENGTH) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		JsonNode root;
+		try {
+			byte[] decoded = Base64.getDecoder().decode(trimmed);
+			root = this.jsonMapper.readTree(decoded);
+		}
+		catch (RuntimeException ex) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		if (root == null || !root.isObject()) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		String algorithm = textValue(root, "algorithm");
+		String challenge = textValue(root, "challenge");
+		String salt = textValue(root, "salt");
+		String signature = textValue(root, "signature");
+		JsonNode numberNode = root.get("number");
+		if (!ALGORITHM.equals(algorithm)
+				|| isBlank(challenge)
+				|| isBlank(salt)
+				|| isBlank(signature)
+				|| numberNode == null
+				|| !numberNode.canConvertToLong()) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		long number = numberNode.asLong();
+		if (number < 0 || number > RealmAttackProtection.MAX_ALTCHA_DIFFICULTY) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_solution");
+		}
+
+		Map<String, String> saltParams = parseSaltParams(salt);
+		String expiresRaw = saltParams.get("expires");
+		String saltRealm = saltParams.get("realm");
+		String saltFlow = saltParams.get("flow");
+		if (isBlank(expiresRaw) || isBlank(saltRealm) || isBlank(saltFlow)) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		long expiresEpoch;
+		try {
+			expiresEpoch = Long.parseLong(expiresRaw);
+		}
+		catch (NumberFormatException ex) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
+		}
+
+		if (Instant.now(this.clock).getEpochSecond() > expiresEpoch) {
+			return TurnstileService.TurnstileVerificationResult.rejected("challenge_expired");
+		}
+		if (!settings.realmId().toString().equals(saltRealm)) {
+			return TurnstileService.TurnstileVerificationResult.rejected("realm_mismatch");
+		}
+		if (!flow.actionName().equals(saltFlow)) {
+			return TurnstileService.TurnstileVerificationResult.rejected("action_mismatch");
+		}
+
+		String expectedSignature = hmacSha256Hex(challenge);
+		if (!constantTimeEqualsHex(expectedSignature, signature)) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_signature");
+		}
+
+		String computedChallenge = sha256Hex(salt + number);
+		if (!constantTimeEqualsHex(computedChallenge, challenge)) {
+			return TurnstileService.TurnstileVerificationResult.rejected("invalid_solution");
+		}
+
+		String normalizedSignature = signature.toLowerCase(java.util.Locale.ROOT);
+		AtomicBoolean fresh = new AtomicBoolean(false);
+		this.replayCache.get(normalizedSignature, ignored -> {
+			fresh.set(true);
+			return Boolean.TRUE;
+		});
+		if (!fresh.get()) {
+			return TurnstileService.TurnstileVerificationResult.rejected("replay_detected");
+		}
+
+		return TurnstileService.TurnstileVerificationResult.ALLOWED;
+	}
+
+	@Override
+	public BotProviderTestResult testConfiguration(RealmAttackProtection settings) {
+		AltchaChallenge challenge = generateChallengeInternal(settings.realmId(), TurnstileFlow.LOGIN, 100, 60);
+		String expectedSig = hmacSha256Hex(challenge.challenge());
+		boolean ok = constantTimeEqualsHex(expectedSig, challenge.signature());
+		return new BotProviderTestResult(
+				ok,
+				ok,
+				ok ? "admin.attackProtection.bot.test.altchaOk" : "admin.attackProtection.bot.test.failed",
+				ok ? 200 : 500
+		);
+	}
+
+	String encodeSolutionForTest(AltchaChallenge challenge, int number) {
+		ObjectNode node = this.jsonMapper.createObjectNode();
+		node.put("algorithm", challenge.algorithm());
+		node.put("challenge", challenge.challenge());
+		node.put("number", number);
+		node.put("salt", challenge.salt());
+		node.put("signature", challenge.signature());
+		byte[] bytes = this.jsonMapper.writeValueAsString(node).getBytes(StandardCharsets.UTF_8);
+		return Base64.getEncoder().encodeToString(bytes);
+	}
+
+	String sha256Hex(String input) {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			return HEX.formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
+		}
+		catch (GeneralSecurityException ex) {
+			throw new IllegalStateException("SHA-256 algorithm unavailable", ex);
+		}
+	}
+
+	String hmacSha256Hex(String data) {
+		try {
+			Mac mac = Mac.getInstance("HmacSHA256");
+			mac.init(new SecretKeySpec(this.hmacKey, "HmacSHA256"));
+			return HEX.formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+		}
+		catch (GeneralSecurityException ex) {
+			throw new IllegalStateException("HmacSHA256 algorithm unavailable", ex);
+		}
+	}
+
+	private static boolean constantTimeEqualsHex(String expectedHex, String actualHex) {
+		if (expectedHex == null || actualHex == null) {
+			return false;
+		}
+		byte[] expected = expectedHex.toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+		byte[] actual = actualHex.toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+		return MessageDigest.isEqual(expected, actual);
+	}
+
+	private static Map<String, String> parseSaltParams(String salt) {
+		int qIdx = salt.indexOf('?');
+		if (qIdx < 0 || qIdx == salt.length() - 1) {
+			return Map.of();
+		}
+		Map<String, String> map = new LinkedHashMap<>();
+		String query = salt.substring(qIdx + 1);
+		for (String part : query.split("&")) {
+			int eqIdx = part.indexOf('=');
+			if (eqIdx > 0 && eqIdx < part.length() - 1) {
+				map.put(part.substring(0, eqIdx), part.substring(eqIdx + 1));
+			}
+		}
+		return map;
+	}
+
+	private static String textValue(JsonNode root, String field) {
+		JsonNode node = root.get(field);
+		return (node != null && node.isString()) ? node.asString() : null;
+	}
+
+	private static boolean isBlank(String value) {
+		return value == null || value.isBlank();
+	}
+
+	public record AltchaChallenge(
+			String algorithm,
+			String challenge,
+			int maxnumber,
+			String salt,
+			String signature
+	) {
+	}
+
+}

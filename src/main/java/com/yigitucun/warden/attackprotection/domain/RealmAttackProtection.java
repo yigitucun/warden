@@ -28,6 +28,7 @@ public record RealmAttackProtection(
 		int hibpTimeoutMs,
 		boolean hibpFailOpen,
 		boolean turnstileEnabled,
+		BotDetectionProvider botProvider,
 		String turnstileSiteKey,
 		String turnstileSecretKeyEncrypted,
 		String turnstileIpAllowlist,
@@ -40,6 +41,8 @@ public record RealmAttackProtection(
 		boolean turnstileProtectSignup,
 		boolean turnstileProtectPasswordReset,
 		boolean turnstileFailOpen,
+		int altchaDifficulty,
+		int altchaChallengeTtlSeconds,
 		Instant updatedAt
 ) {
 
@@ -81,6 +84,112 @@ public record RealmAttackProtection(
 
 	public static final int MAX_TURNSTILE_SITE_KEY_LENGTH = 255;
 
+	public static final int MIN_ALTCHA_DIFFICULTY = 1_000;
+	public static final int MAX_ALTCHA_DIFFICULTY = 1_000_000;
+	public static final int DEFAULT_ALTCHA_DIFFICULTY = 50_000;
+
+	public static final int MIN_ALTCHA_TTL_SECONDS = 30;
+	public static final int MAX_ALTCHA_TTL_SECONDS = 1_800;
+	public static final int DEFAULT_ALTCHA_TTL_SECONDS = 300;
+
+	public RealmAttackProtection {
+		if (botProvider == null) {
+			botProvider = BotDetectionProvider.TURNSTILE;
+		}
+		if (altchaDifficulty <= 0) {
+			altchaDifficulty = DEFAULT_ALTCHA_DIFFICULTY;
+		}
+		if (altchaChallengeTtlSeconds <= 0) {
+			altchaChallengeTtlSeconds = DEFAULT_ALTCHA_TTL_SECONDS;
+		}
+	}
+
+	/**
+	 * Backward-compatible constructor for callers predating V35 multi-provider bot detection.
+	 */
+	public RealmAttackProtection(
+			UUID realmId,
+			boolean bruteForceEnabled,
+			boolean bruteForceUseCustom,
+			int maxFailedAttempts,
+			int failureWindowSeconds,
+			int lockoutDurationSeconds,
+			String bruteForceAllowlist,
+			boolean ipThrottleEnabled,
+			IpThrottleMode ipThrottleMode,
+			boolean ipThrottleUseCustom,
+			int ipDistinctUsernamesThreshold,
+			int ipMaxFailedAttempts,
+			int ipThrottleWindowSeconds,
+			int ipBlockDurationSeconds,
+			String ipThrottleAllowlist,
+			boolean hibpEnabled,
+			HibpAction hibpAction,
+			boolean hibpProtectSignup,
+			boolean hibpProtectPasswordReset,
+			boolean hibpProtectPasswordChange,
+			HibpMode hibpMode,
+			int hibpTimeoutMs,
+			boolean hibpFailOpen,
+			boolean turnstileEnabled,
+			String turnstileSiteKey,
+			String turnstileSecretKeyEncrypted,
+			String turnstileIpAllowlist,
+			TurnstilePolicy turnstileLoginPolicy,
+			TurnstilePolicy turnstileSignupPolicy,
+			TurnstilePolicy turnstilePasswordResetPolicy,
+			TurnstileMode turnstileMode,
+			int turnstileFailureThreshold,
+			boolean turnstileProtectLogin,
+			boolean turnstileProtectSignup,
+			boolean turnstileProtectPasswordReset,
+			boolean turnstileFailOpen,
+			Instant updatedAt
+	) {
+		this(
+				realmId,
+				bruteForceEnabled,
+				bruteForceUseCustom,
+				maxFailedAttempts,
+				failureWindowSeconds,
+				lockoutDurationSeconds,
+				bruteForceAllowlist,
+				ipThrottleEnabled,
+				ipThrottleMode,
+				ipThrottleUseCustom,
+				ipDistinctUsernamesThreshold,
+				ipMaxFailedAttempts,
+				ipThrottleWindowSeconds,
+				ipBlockDurationSeconds,
+				ipThrottleAllowlist,
+				hibpEnabled,
+				hibpAction,
+				hibpProtectSignup,
+				hibpProtectPasswordReset,
+				hibpProtectPasswordChange,
+				hibpMode,
+				hibpTimeoutMs,
+				hibpFailOpen,
+				turnstileEnabled,
+				BotDetectionProvider.TURNSTILE,
+				turnstileSiteKey,
+				turnstileSecretKeyEncrypted,
+				turnstileIpAllowlist,
+				turnstileLoginPolicy,
+				turnstileSignupPolicy,
+				turnstilePasswordResetPolicy,
+				turnstileMode,
+				turnstileFailureThreshold,
+				turnstileProtectLogin,
+				turnstileProtectSignup,
+				turnstileProtectPasswordReset,
+				turnstileFailOpen,
+				DEFAULT_ALTCHA_DIFFICULTY,
+				DEFAULT_ALTCHA_TTL_SECONDS,
+				updatedAt
+		);
+	}
+
 	public static RealmAttackProtection defaults(UUID realmId) {
 		return new RealmAttackProtection(
 				realmId,
@@ -107,6 +216,7 @@ public record RealmAttackProtection(
 				DEFAULT_HIBP_TIMEOUT_MS,
 				true,
 				false,
+				BotDetectionProvider.TURNSTILE,
 				null,
 				null,
 				"",
@@ -119,6 +229,8 @@ public record RealmAttackProtection(
 				false,
 				false,
 				true,
+				DEFAULT_ALTCHA_DIFFICULTY,
+				DEFAULT_ALTCHA_TTL_SECONDS,
 				null
 		);
 	}
@@ -155,8 +267,15 @@ public record RealmAttackProtection(
 		return this.turnstileSecretKeyEncrypted != null && !this.turnstileSecretKeyEncrypted.isBlank();
 	}
 
-	public boolean isTurnstileConfigured() {
+	public boolean isBotDetectionConfigured() {
+		if (this.botProvider == BotDetectionProvider.ALTCHA) {
+			return true;
+		}
 		return this.turnstileSiteKey != null && !this.turnstileSiteKey.isBlank() && hasTurnstileSecret();
+	}
+
+	public boolean isTurnstileConfigured() {
+		return isBotDetectionConfigured();
 	}
 
 	public TurnstilePolicy turnstilePolicyFor(TurnstileFlow flow) {
@@ -226,6 +345,7 @@ public record RealmAttackProtection(
 				this.hibpTimeoutMs,
 				this.hibpFailOpen,
 				this.turnstileEnabled,
+				this.botProvider,
 				this.turnstileSiteKey,
 				this.turnstileSecretKeyEncrypted,
 				this.turnstileIpAllowlist,
@@ -238,6 +358,8 @@ public record RealmAttackProtection(
 				this.turnstileProtectSignup,
 				this.turnstileProtectPasswordReset,
 				this.turnstileFailOpen,
+				this.altchaDifficulty,
+				this.altchaChallengeTtlSeconds,
 				updatedAt
 		);
 	}
@@ -279,6 +401,7 @@ public record RealmAttackProtection(
 				this.hibpTimeoutMs,
 				this.hibpFailOpen,
 				this.turnstileEnabled,
+				this.botProvider,
 				this.turnstileSiteKey,
 				this.turnstileSecretKeyEncrypted,
 				this.turnstileIpAllowlist,
@@ -291,6 +414,8 @@ public record RealmAttackProtection(
 				this.turnstileProtectSignup,
 				this.turnstileProtectPasswordReset,
 				this.turnstileFailOpen,
+				this.altchaDifficulty,
+				this.altchaChallengeTtlSeconds,
 				updatedAt
 		);
 	}
@@ -332,6 +457,7 @@ public record RealmAttackProtection(
 				hibpTimeoutMs,
 				hibpFailOpen,
 				this.turnstileEnabled,
+				this.botProvider,
 				this.turnstileSiteKey,
 				this.turnstileSecretKeyEncrypted,
 				this.turnstileIpAllowlist,
@@ -344,6 +470,8 @@ public record RealmAttackProtection(
 				this.turnstileProtectSignup,
 				this.turnstileProtectPasswordReset,
 				this.turnstileFailOpen,
+				this.altchaDifficulty,
+				this.altchaChallengeTtlSeconds,
 				updatedAt
 		);
 	}
@@ -360,9 +488,42 @@ public record RealmAttackProtection(
 			boolean turnstileFailOpen,
 			Instant updatedAt
 	) {
-		TurnstilePolicy safeLogin = turnstileLoginPolicy != null ? turnstileLoginPolicy : TurnstilePolicy.NEVER;
-		TurnstilePolicy safeSignup = turnstileSignupPolicy != null ? turnstileSignupPolicy : TurnstilePolicy.NEVER;
-		TurnstilePolicy safeReset = turnstilePasswordResetPolicy != null ? turnstilePasswordResetPolicy : TurnstilePolicy.NEVER;
+		return withBotDetection(
+				turnstileEnabled,
+				BotDetectionProvider.TURNSTILE,
+				turnstileSiteKey,
+				turnstileSecretKeyEncrypted,
+				turnstileIpAllowlist,
+				turnstileLoginPolicy,
+				turnstileSignupPolicy,
+				turnstilePasswordResetPolicy,
+				turnstileFailureThreshold,
+				turnstileFailOpen,
+				this.altchaDifficulty,
+				this.altchaChallengeTtlSeconds,
+				updatedAt
+		);
+	}
+
+	public RealmAttackProtection withBotDetection(
+			boolean enabled,
+			BotDetectionProvider provider,
+			String siteKey,
+			String secretKeyEncrypted,
+			String ipAllowlist,
+			TurnstilePolicy loginPolicy,
+			TurnstilePolicy signupPolicy,
+			TurnstilePolicy passwordResetPolicy,
+			int failureThreshold,
+			boolean failOpen,
+			int altchaDifficulty,
+			int altchaChallengeTtlSeconds,
+			Instant updatedAt
+	) {
+		BotDetectionProvider safeProvider = provider != null ? provider : BotDetectionProvider.TURNSTILE;
+		TurnstilePolicy safeLogin = loginPolicy != null ? loginPolicy : TurnstilePolicy.NEVER;
+		TurnstilePolicy safeSignup = signupPolicy != null ? signupPolicy : TurnstilePolicy.NEVER;
+		TurnstilePolicy safeReset = passwordResetPolicy != null ? passwordResetPolicy : TurnstilePolicy.NEVER;
 		TurnstileMode syncedMode = deriveLegacyTurnstileMode(safeLogin, safeSignup, safeReset);
 		return new RealmAttackProtection(
 				this.realmId,
@@ -388,19 +549,22 @@ public record RealmAttackProtection(
 				this.hibpMode,
 				this.hibpTimeoutMs,
 				this.hibpFailOpen,
-				turnstileEnabled,
-				turnstileSiteKey,
-				turnstileSecretKeyEncrypted,
-				emptyIfNull(turnstileIpAllowlist),
+				enabled,
+				safeProvider,
+				siteKey,
+				secretKeyEncrypted,
+				emptyIfNull(ipAllowlist),
 				safeLogin,
 				safeSignup,
 				safeReset,
 				syncedMode,
-				turnstileFailureThreshold,
+				failureThreshold,
 				safeLogin != TurnstilePolicy.NEVER,
 				safeSignup != TurnstilePolicy.NEVER,
 				safeReset != TurnstilePolicy.NEVER,
-				turnstileFailOpen,
+				failOpen,
+				altchaDifficulty,
+				altchaChallengeTtlSeconds,
 				updatedAt
 		);
 	}
@@ -454,6 +618,7 @@ public record RealmAttackProtection(
 				+ ", hibpTimeoutMs=" + this.hibpTimeoutMs
 				+ ", hibpFailOpen=" + this.hibpFailOpen
 				+ ", turnstileEnabled=" + this.turnstileEnabled
+				+ ", botProvider=" + this.botProvider
 				+ ", turnstileSiteKey=" + this.turnstileSiteKey
 				+ ", turnstileSecretKeyEncrypted=" + (hasTurnstileSecret() ? "[REDACTED]" : "null")
 				+ ", turnstileLoginPolicy=" + this.turnstileLoginPolicy
@@ -461,6 +626,8 @@ public record RealmAttackProtection(
 				+ ", turnstilePasswordResetPolicy=" + this.turnstilePasswordResetPolicy
 				+ ", turnstileFailureThreshold=" + this.turnstileFailureThreshold
 				+ ", turnstileFailOpen=" + this.turnstileFailOpen
+				+ ", altchaDifficulty=" + this.altchaDifficulty
+				+ ", altchaChallengeTtlSeconds=" + this.altchaChallengeTtlSeconds
 				+ ", updatedAt=" + this.updatedAt
 				+ "]";
 	}

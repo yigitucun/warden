@@ -716,11 +716,12 @@
                 .split(',')
                 .map((n) => n.trim())
                 .filter(Boolean);
-            const targetValue = section.dataset.revealValue;
-            if (!names.length || targetValue === undefined) return;
+            const rawTarget = section.dataset.revealValue;
+            if (!names.length || rawTarget === undefined) return;
+            const targetValues = rawTarget.split(',').map((v) => v.trim()).filter(Boolean);
             const visible = names.some((name) => {
                 const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(name)}"]:checked`);
-                return Boolean(checked && checked.value === targetValue);
+                return Boolean(checked && targetValues.includes(checked.value));
             });
             setSectionVisibility(section, visible);
         });

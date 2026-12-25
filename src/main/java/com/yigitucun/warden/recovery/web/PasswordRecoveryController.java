@@ -3,11 +3,13 @@ package com.yigitucun.warden.recovery.web;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
@@ -47,6 +49,7 @@ public class PasswordRecoveryController {
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final TurnstileService turnstileService;
+	private final AltchaService altchaService;
 	private final BreachedPasswordService breachedPasswordService;
 	private final EmailTemplateService emailTemplateService;
 	private final OAuth2ClientService oauth2ClientService;
@@ -58,6 +61,7 @@ public class PasswordRecoveryController {
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			TurnstileService turnstileService,
+			AltchaService altchaService,
 			BreachedPasswordService breachedPasswordService,
 			EmailTemplateService emailTemplateService,
 			OAuth2ClientService oauth2ClientService,
@@ -68,6 +72,7 @@ public class PasswordRecoveryController {
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.turnstileService = turnstileService;
+		this.altchaService = altchaService;
 		this.breachedPasswordService = breachedPasswordService;
 		this.emailTemplateService = emailTemplateService;
 		this.oauth2ClientService = oauth2ClientService;
@@ -97,8 +102,9 @@ public class PasswordRecoveryController {
 			Model model
 	) {
 		Realm realm = requirePasswordResetEnabled();
+		String botToken = this.turnstileService.extractToken(request, realm.id());
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), email,
+				realm.id(), TurnstileFlow.PASSWORD_RESET, botToken, ClientIpResolver.resolve(request), email,
 				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService));
 		if (!botCheck.allowed()) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
@@ -164,8 +170,9 @@ public class PasswordRecoveryController {
 		}
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
+		String botToken = this.turnstileService.extractToken(request, realm.id());
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
-				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), null, clientKey);
+				realm.id(), TurnstileFlow.PASSWORD_RESET, botToken, ClientIpResolver.resolve(request), null, clientKey);
 		if (!botCheck.allowed()) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
@@ -247,9 +254,14 @@ public class PasswordRecoveryController {
 			String errorMessage
 	) {
 		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
-		boolean turnstileRequired = this.attackProtectionPolicyService.isTurnstileRequired(
+		boolean botRequired = this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
+		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
+				? this.altchaService.serializeChallengeJson(this.altchaService.generateChallenge(realm.id(), TurnstileFlow.PASSWORD_RESET, attackSettings))
+				: null;
 
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
@@ -257,9 +269,11 @@ public class PasswordRecoveryController {
 		model.addAttribute("csrfToken", csrfToken.getToken());
 		model.addAttribute("sent", sent);
 		model.addAttribute("errorMessage", errorMessage);
-		model.addAttribute("turnstileRequired", turnstileRequired);
-		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileRequired", botRequired);
+		model.addAttribute("turnstileSiteKey", botRequired ? attackSettings.turnstileSiteKey() : null);
 		model.addAttribute("turnstileAction", TurnstileFlow.PASSWORD_RESET.actionName());
+		model.addAttribute("botProvider", botProvider);
+		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
 	}
 
 	private void populateResetModel(
@@ -272,9 +286,14 @@ public class PasswordRecoveryController {
 			String errorMessage
 	) {
 		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
-		boolean turnstileRequired = tokenValid && this.attackProtectionPolicyService.isTurnstileRequired(
+		boolean botRequired = tokenValid && this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
+		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
+				? this.altchaService.serializeChallengeJson(this.altchaService.generateChallenge(realm.id(), TurnstileFlow.PASSWORD_RESET, attackSettings))
+				: null;
 
 		model.addAttribute("realm", realm);
 		model.addAttribute("realmName", realm.name());
@@ -284,9 +303,11 @@ public class PasswordRecoveryController {
 		model.addAttribute("token", token);
 		model.addAttribute("tokenValid", tokenValid);
 		model.addAttribute("errorMessage", errorMessage);
-		model.addAttribute("turnstileRequired", turnstileRequired);
-		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileRequired", botRequired);
+		model.addAttribute("turnstileSiteKey", botRequired ? attackSettings.turnstileSiteKey() : null);
 		model.addAttribute("turnstileAction", TurnstileFlow.PASSWORD_RESET.actionName());
+		model.addAttribute("botProvider", botProvider);
+		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {
