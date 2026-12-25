@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.FilterChain;
@@ -23,9 +24,15 @@ public class TurnstileLoginFilter extends OncePerRequestFilter {
 	private static final String LOGIN_SUFFIX = "/login";
 
 	private final TurnstileService turnstileService;
+	private final OAuth2ClientService oauth2ClientService;
 
 	public TurnstileLoginFilter(TurnstileService turnstileService) {
+		this(turnstileService, null);
+	}
+
+	public TurnstileLoginFilter(TurnstileService turnstileService, OAuth2ClientService oauth2ClientService) {
 		this.turnstileService = turnstileService;
+		this.oauth2ClientService = oauth2ClientService;
 	}
 
 	@Override
@@ -61,7 +68,7 @@ public class TurnstileLoginFilter extends OncePerRequestFilter {
 				token,
 				ClientIpResolver.resolve(request),
 				username,
-				ClientKeyResolver.resolveFromRequest(request)
+				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService)
 		);
 		if (!result.allowed()) {
 			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error=bot_check");

@@ -72,6 +72,7 @@ public record AdminLayoutModel(
 			case "security-center" -> "admin.nav.securityCenter";
 			case "attack-protection" -> "admin.nav.attackProtection";
 			case "email" -> "admin.nav.email";
+			case "email-templates" -> "admin.nav.emailTemplates";
 			case "branding" -> "admin.nav.branding";
 			case "forward-auth" -> "admin.nav.forwardAuth";
 			case "webhooks" -> "admin.nav.webhooks";

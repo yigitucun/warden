@@ -15,6 +15,7 @@ import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
@@ -60,6 +61,7 @@ public class BrokerLoginController {
 	private final WardenRateLimitProperties rateLimitProperties;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private final OAuth2ClientService oauth2ClientService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -73,7 +75,8 @@ public class BrokerLoginController {
 			RateLimiter rateLimiter,
 			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
-			SecurityEventRecorder securityEventRecorder
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService
 	) {
 		this(
 				identityProviderService,
@@ -85,6 +88,7 @@ public class BrokerLoginController {
 				rateLimitProperties,
 				attackProtectionPolicyService,
 				securityEventRecorder,
+				oauth2ClientService,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -109,6 +113,7 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -135,6 +140,7 @@ public class BrokerLoginController {
 				rateLimitProperties,
 				null,
 				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -150,6 +156,7 @@ public class BrokerLoginController {
 			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
 			SecureRandom secureRandom,
 			Clock clock
 	) {
@@ -162,6 +169,7 @@ public class BrokerLoginController {
 		this.rateLimitProperties = rateLimitProperties;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.oauth2ClientService = oauth2ClientService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -291,7 +299,7 @@ public class BrokerLoginController {
 			return;
 		}
 
-		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, false, true, request, response);
 
@@ -441,7 +449,7 @@ public class BrokerLoginController {
 			this.securityEventRecorder.recordEvent(
 					realm.id(),
 					SecurityEventType.LOGIN_FAILURE,
-					ClientKeyResolver.resolveFromRequest(request),
+					ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService),
 					providerAlias
 			);
 		}

@@ -41,6 +41,63 @@
         </span>
     </label>
 
+    <div class="space-y-2 border-b pb-4">
+        <span class="label">${localizer.localize("admin.email.presets.label")}</span>
+        <div class="flex flex-wrap gap-2" role="group" aria-label="${localizer.text("admin.email.presets.label")}">
+            <button type="button"
+                    class="btn"
+                    data-variant="outline"
+                    data-size="xs"
+                    data-smtp-preset="resend"
+                    data-smtp-host="smtp.resend.com"
+                    data-smtp-port="587"
+                    data-smtp-username="resend"
+                    data-smtp-starttls="true"
+                    data-smtp-ssl="false">Resend</button>
+            <button type="button"
+                    class="btn"
+                    data-variant="outline"
+                    data-size="xs"
+                    data-smtp-preset="ses"
+                    data-smtp-host="email-smtp.eu-central-1.amazonaws.com"
+                    data-smtp-port="587"
+                    data-smtp-username=""
+                    data-smtp-starttls="true"
+                    data-smtp-ssl="false">Amazon SES</button>
+            <button type="button"
+                    class="btn"
+                    data-variant="outline"
+                    data-size="xs"
+                    data-smtp-preset="sendgrid"
+                    data-smtp-host="smtp.sendgrid.net"
+                    data-smtp-port="587"
+                    data-smtp-username="apikey"
+                    data-smtp-starttls="true"
+                    data-smtp-ssl="false">SendGrid</button>
+            <button type="button"
+                    class="btn"
+                    data-variant="outline"
+                    data-size="xs"
+                    data-smtp-preset="mailgun"
+                    data-smtp-host="smtp.mailgun.org"
+                    data-smtp-port="587"
+                    data-smtp-username=""
+                    data-smtp-starttls="true"
+                    data-smtp-ssl="false">Mailgun</button>
+            <button type="button"
+                    class="btn"
+                    data-variant="outline"
+                    data-size="xs"
+                    data-smtp-preset="custom"
+                    data-smtp-host=""
+                    data-smtp-port="587"
+                    data-smtp-username=""
+                    data-smtp-starttls="true"
+                    data-smtp-ssl="false">${localizer.localize("admin.email.presets.custom")}</button>
+        </div>
+        <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.presets.help")}</p>
+    </div>
+
     <div class="grid gap-4 sm:grid-cols-3">
         <div class="space-y-2 sm:col-span-2">
             <label for="smtp-host" class="label">${localizer.localize("admin.email.field.host")}</label>
@@ -126,7 +183,8 @@
             <legend class="label">${localizer.localize("admin.email.field.security")}</legend>
             <div class="flex flex-wrap gap-6">
                 <label class="flex items-center gap-2 text-sm text-foreground">
-                    <input type="checkbox"
+                    <input id="smtp-starttls"
+                           type="checkbox"
                            class="input shrink-0"
                            name="starttlsEnabled"
                            value="true"
@@ -134,7 +192,8 @@
                     <span>${localizer.localize("admin.email.field.starttls")}</span>
                 </label>
                 <label class="flex items-center gap-2 text-sm text-foreground">
-                    <input type="checkbox"
+                    <input id="smtp-ssl"
+                           type="checkbox"
                            class="input shrink-0"
                            name="sslEnabled"
                            value="true"

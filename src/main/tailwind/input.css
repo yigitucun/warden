@@ -500,4 +500,22 @@
     .warden-sc-bar-fill-danger {
         background-color: var(--warden-chart-danger);
     }
+
+    /* Email template HTML editor with synchronized line-number gutter */
+    .email-code-editor {
+        @apply flex w-full overflow-hidden rounded-lg border border-input bg-background focus-within:ring-2 focus-within:ring-ring/50 focus-within:border-ring;
+        height: 540px;
+    }
+
+    .email-code-gutter {
+        @apply m-0 select-none overflow-hidden border-r border-border bg-muted/40 px-3 py-3 text-right font-mono text-xs leading-5 text-muted-foreground tabular-nums shrink-0;
+        min-width: 3rem;
+    }
+
+    .email-code-textarea {
+        @apply m-0 flex-1 resize-none border-0 bg-transparent px-3.5 py-3 font-mono text-xs leading-5 text-foreground focus:outline-none;
+        overflow: auto;
+        white-space: pre;
+        tab-size: 2;
+    }
 }

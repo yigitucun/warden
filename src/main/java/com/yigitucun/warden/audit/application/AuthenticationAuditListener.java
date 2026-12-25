@@ -6,6 +6,7 @@ import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -34,15 +35,18 @@ public class AuthenticationAuditListener {
 	private final AuditLogService auditLogService;
 	private final TotpMfaService totpMfaService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private final OAuth2ClientService oauth2ClientService;
 
 	public AuthenticationAuditListener(
 			AuditLogService auditLogService,
 			TotpMfaService totpMfaService,
-			SecurityEventRecorder securityEventRecorder
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService
 	) {
 		this.auditLogService = auditLogService;
 		this.totpMfaService = totpMfaService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.oauth2ClientService = oauth2ClientService;
 	}
 
 	@EventListener
@@ -69,7 +73,7 @@ public class AuthenticationAuditListener {
 		this.securityEventRecorder.recordEvent(
 				userDetails.getRealmId(),
 				SecurityEventType.LOGIN_SUCCESS,
-				ClientKeyResolver.resolveFromRequest(request),
+				ClientKeyResolver.resolveFromRequest(request, userDetails.getRealmId(), this.oauth2ClientService),
 				"password"
 		);
 	}
@@ -99,7 +103,7 @@ public class AuthenticationAuditListener {
 			this.securityEventRecorder.recordEvent(
 					realmId,
 					SecurityEventType.LOGIN_FAILURE,
-					ClientKeyResolver.resolveFromRequest(request),
+					ClientKeyResolver.resolveFromRequest(request, realmId, this.oauth2ClientService),
 					"password"
 			);
 		}

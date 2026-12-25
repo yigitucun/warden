@@ -8,6 +8,9 @@ import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.email.application.EmailRecipient;
+import com.yigitucun.warden.email.application.EmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -15,6 +18,8 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -201,6 +206,34 @@ class BreachedPasswordServiceTest {
 		assertThat(result.reachable()).isTrue();
 		assertThat(result.matchCount()).isEqualTo(1);
 		assertThat(result.errorCode()).isNull();
+		server.verify();
+	}
+
+	@Test
+	void triggersPasswordBreachAlertNotificationOnWarnAndBlock() {
+		AttackProtectionSettingsService settingsService = mock(AttackProtectionSettingsService.class);
+		SecurityEventRecorder recorder = mock(SecurityEventRecorder.class);
+		EmailTemplateService emailTemplateService = mock(EmailTemplateService.class);
+		RestClient.Builder builder = RestClient.builder();
+		MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+		BreachedPasswordService service = new BreachedPasswordService(
+				settingsService, recorder, emailTemplateService, builder.build());
+
+		EmailRecipient recipient = new EmailRecipient("alice@example.test", "alice", "Alice", "Doe");
+		when(settingsService.getOrDefaults(REALM_ID))
+				.thenReturn(settings(true, HibpAction.WARN, true, true, true, true));
+		server.expect(once(), requestTo("https://api.pwnedpasswords.com/range/" + PASSWORD_PREFIX))
+				.andRespond(withSuccess(PASSWORD_SUFFIX + ":50\r\n", MediaType.TEXT_PLAIN));
+
+		assertThat(service.evaluate(REALM_ID, "password", HibpFlow.PASSWORD_CHANGE, "spa-client", recipient))
+				.isEqualTo(BreachedPasswordEvaluation.WARN);
+		verify(emailTemplateService).sendSecurityNotificationAsync(
+				eq(REALM_ID),
+				eq(EmailTemplateKey.PASSWORD_BREACH_ALERT),
+				eq(recipient),
+				eq("spa-client"),
+				anyMap()
+		);
 		server.verify();
 	}
 

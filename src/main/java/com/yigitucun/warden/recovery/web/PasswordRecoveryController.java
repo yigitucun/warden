@@ -14,12 +14,18 @@ import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.email.application.EmailRecipient;
+import com.yigitucun.warden.email.application.EmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.recovery.application.PasswordRecoveryService;
 import com.yigitucun.warden.token.application.InvalidActionTokenException;
+import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,6 +48,8 @@ public class PasswordRecoveryController {
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final TurnstileService turnstileService;
 	private final BreachedPasswordService breachedPasswordService;
+	private final EmailTemplateService emailTemplateService;
+	private final OAuth2ClientService oauth2ClientService;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 
@@ -51,6 +59,8 @@ public class PasswordRecoveryController {
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			TurnstileService turnstileService,
 			BreachedPasswordService breachedPasswordService,
+			EmailTemplateService emailTemplateService,
+			OAuth2ClientService oauth2ClientService,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
@@ -59,6 +69,8 @@ public class PasswordRecoveryController {
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.turnstileService = turnstileService;
 		this.breachedPasswordService = breachedPasswordService;
+		this.emailTemplateService = emailTemplateService;
+		this.oauth2ClientService = oauth2ClientService;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 	}
@@ -87,7 +99,7 @@ public class PasswordRecoveryController {
 		Realm realm = requirePasswordResetEnabled();
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), email,
-				ClientKeyResolver.resolveFromRequest(request));
+				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService));
 		if (!botCheck.allowed()) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateForgotModel(model, realm, csrfToken, request, false,
@@ -141,8 +153,9 @@ public class PasswordRecoveryController {
 		Realm realm = requirePasswordResetEnabled();
 		String trimmedToken = token.trim();
 
+		User resetUser;
 		try {
-			this.passwordRecoveryService.verifyResetToken(realm, trimmedToken);
+			resetUser = this.passwordRecoveryService.findUserForResetToken(realm, trimmedToken).orElse(null);
 		}
 		catch (InvalidActionTokenException ex) {
 			response.setStatus(HttpStatus.BAD_REQUEST.value());
@@ -150,7 +163,7 @@ public class PasswordRecoveryController {
 			return "pages/reset_password";
 		}
 
-		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), null, clientKey);
 		if (!botCheck.allowed()) {
@@ -168,7 +181,7 @@ public class PasswordRecoveryController {
 		}
 
 		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
-				realm.id(), password, HibpFlow.PASSWORD_RESET, clientKey);
+				realm.id(), password, HibpFlow.PASSWORD_RESET, clientKey, EmailRecipient.fromUser(resetUser));
 		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
@@ -195,6 +208,13 @@ public class PasswordRecoveryController {
 						"breachedPasswordWarning",
 						this.localizer.text("attackProtection.hibp.warning")
 				);
+				return "redirect:/realms/" + realm.name() + "/login?reset";
+			}
+			RealmEmailTemplate template = this.emailTemplateService.getOrDefault(
+					realm.id(), EmailTemplateKey.PASSWORD_RESET);
+			if (template.redirectUrl() != null && !template.redirectUrl().isBlank()
+					&& this.emailTemplateService.isAllowedRedirectUrl(realm.id(), template.redirectUrl())) {
+				return "redirect:" + template.redirectUrl();
 			}
 			return "redirect:/realms/" + realm.name() + "/login?reset";
 		}

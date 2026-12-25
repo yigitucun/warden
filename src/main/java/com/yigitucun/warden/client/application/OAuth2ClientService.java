@@ -66,6 +66,8 @@ public class OAuth2ClientService {
 	private static final Pattern CLIENT_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
 	private static final Pattern SCOPE_PATTERN = Pattern.compile("^[a-zA-Z0-9._:/-]+$");
 	private static final long CACHE_MAX_SIZE = 2_000;
+	private static final long KNOWN_CLIENT_IDS_CACHE_MAX_SIZE = 500;
+	private static final int KNOWN_CLIENT_IDS_SET_LIMIT = 1_000;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
 	private static final String CACHE_NAME = "oauth2-client";
 
@@ -84,6 +86,10 @@ public class OAuth2ClientService {
 			.build();
 	private final Cache<RealmClientIdKey, OAuth2Client> clientByClientIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
+	private final Cache<UUID, Optional<Set<String>>> knownClientIdsByRealmCache = Caffeine.newBuilder()
+			.maximumSize(KNOWN_CLIENT_IDS_CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
 
@@ -423,6 +429,41 @@ public class OAuth2ClientService {
 		});
 	}
 
+	public boolean isKnownClientId(UUID realmId, String clientId) {
+		if (realmId == null || clientId == null || clientId.isBlank()) {
+			return false;
+		}
+		String trimmed = clientId.trim();
+		if (trimmed.length() > MAX_CLIENT_ID_LENGTH || !CLIENT_ID_PATTERN.matcher(trimmed).matches()) {
+			return false;
+		}
+		if (this.clientByClientIdCache.getIfPresent(new RealmClientIdKey(realmId, trimmed)) != null) {
+			return true;
+		}
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return this.clientRepository.existsByRealmIdAndClientId(realmId, trimmed);
+		}
+		Optional<Set<String>> knownSet = this.knownClientIdsByRealmCache.getIfPresent(realmId);
+		if (knownSet == null) {
+			if (this.clientQueryRepository == null) {
+				return executeRead(() -> this.clientRepository.existsByRealmIdAndClientId(realmId, trimmed));
+			}
+			long version = this.cacheVersion.get();
+			List<String> clientIds = executeRead(
+					() -> this.clientQueryRepository.findClientIdsByRealm(realmId, KNOWN_CLIENT_IDS_SET_LIMIT + 1));
+			knownSet = clientIds.size() <= KNOWN_CLIENT_IDS_SET_LIMIT
+					? Optional.of(Set.copyOf(clientIds))
+					: Optional.empty();
+			if (this.cacheVersion.get() == version) {
+				this.knownClientIdsByRealmCache.put(realmId, knownSet);
+			}
+		}
+		if (knownSet.isPresent()) {
+			return knownSet.get().contains(trimmed);
+		}
+		return executeRead(() -> this.clientRepository.existsByRealmIdAndClientId(realmId, trimmed));
+	}
+
 	public long countByRealm(UUID realmId) {
 		requireRealmId(realmId);
 		return executeRead(() -> clientRepository.countByRealmId(realmId));
@@ -432,6 +473,7 @@ public class OAuth2ClientService {
 		this.cacheVersion.incrementAndGet();
 		this.clientByIdCache.invalidateAll();
 		this.clientByClientIdCache.invalidateAll();
+		this.knownClientIdsByRealmCache.invalidateAll();
 	}
 
 	private void cache(OAuth2Client client) {
@@ -448,6 +490,7 @@ public class OAuth2ClientService {
 			this.cacheVersion.incrementAndGet();
 			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
 			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
+			this.knownClientIdsByRealmCache.invalidate(realmId);
 		});
 	}
 
@@ -471,6 +514,7 @@ public class OAuth2ClientService {
 			this.cacheVersion.incrementAndGet();
 			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
 			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
+			this.knownClientIdsByRealmCache.invalidate(realmId);
 		}
 		catch (IllegalArgumentException ignored) {
 		}

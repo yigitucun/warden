@@ -87,6 +87,20 @@ public class OAuth2ClientQueryRepository {
 				.single();
 	}
 
+	public List<String> findClientIdsByRealm(UUID realmId, int limit) {
+		return this.jdbcClient.sql("""
+				SELECT client_id
+				FROM oauth2_clients
+				WHERE realm_id = :realmId
+				ORDER BY client_id ASC
+				LIMIT :limit
+				""")
+				.param("realmId", realmId)
+				.param("limit", limit)
+				.query(String.class)
+				.list();
+	}
+
 	private OAuth2Client mapClientRow(ResultSet rs, int rowNum) throws SQLException {
 		return new OAuth2Client(
 				rs.getObject("id", UUID.class),

@@ -17,8 +17,13 @@ import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.email.application.EmailRecipient;
+import com.yigitucun.warden.email.application.EmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -49,6 +54,8 @@ public class RegistrationController {
 	private final TurnstileService turnstileService;
 	private final BreachedPasswordService breachedPasswordService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private final EmailTemplateService emailTemplateService;
+	private final OAuth2ClientService oauth2ClientService;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 
@@ -60,6 +67,8 @@ public class RegistrationController {
 			TurnstileService turnstileService,
 			BreachedPasswordService breachedPasswordService,
 			SecurityEventRecorder securityEventRecorder,
+			EmailTemplateService emailTemplateService,
+			OAuth2ClientService oauth2ClientService,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
@@ -70,6 +79,8 @@ public class RegistrationController {
 		this.turnstileService = turnstileService;
 		this.breachedPasswordService = breachedPasswordService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.emailTemplateService = emailTemplateService;
+		this.oauth2ClientService = oauth2ClientService;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 	}
@@ -102,7 +113,7 @@ public class RegistrationController {
 		String trimmedFirstName = firstName.trim();
 		String trimmedLastName = lastName.trim();
 
-		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
 				realm.id(), TurnstileFlow.SIGNUP, turnstileToken, ClientIpResolver.resolve(request), trimmedUsername, clientKey);
@@ -124,8 +135,10 @@ public class RegistrationController {
 			return "pages/register";
 		}
 
+		EmailRecipient signupRecipient = new EmailRecipient(
+				trimmedEmail, trimmedUsername, trimmedFirstName, trimmedLastName);
 		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
-				realm.id(), password, HibpFlow.SIGNUP, clientKey);
+				realm.id(), password, HibpFlow.SIGNUP, clientKey, signupRecipient);
 		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
@@ -209,6 +222,12 @@ public class RegistrationController {
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent")
 			);
+			RealmEmailTemplate template = this.emailTemplateService.getOrDefault(
+					realm.id(), EmailTemplateKey.VERIFICATION_EMAIL);
+			if (template.redirectUrl() != null && !template.redirectUrl().isBlank()
+					&& this.emailTemplateService.isAllowedRedirectUrl(realm.id(), template.redirectUrl())) {
+				return "redirect:" + template.redirectUrl();
+			}
 			model.addAttribute("verified", true);
 		}
 		catch (InvalidActionTokenException ex) {

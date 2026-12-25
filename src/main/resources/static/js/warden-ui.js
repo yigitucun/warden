@@ -648,6 +648,113 @@
         }
     }
 
+    function updateLineNumberGutter(textarea) {
+        if (!textarea) return;
+        const gutterId = textarea.dataset.lineNumberedEditor;
+        if (!gutterId) return;
+        const gutter = document.querySelector(`[data-editor-gutter="${CSS.escape(gutterId)}"]`);
+        if (!gutter) return;
+        const lines = (textarea.value || '').split('\n').length;
+        const nums = new Array(Math.max(1, lines));
+        for (let i = 0; i < nums.length; i += 1) {
+            nums[i] = String(i + 1);
+        }
+        gutter.textContent = nums.join('\n');
+        gutter.scrollTop = textarea.scrollTop;
+    }
+
+    function initLineNumberedEditors() {
+        document.querySelectorAll('textarea[data-line-numbered-editor]').forEach((textarea) => {
+            updateLineNumberGutter(textarea);
+            if (textarea.dataset.gutterScrollBound === 'true') return;
+            textarea.dataset.gutterScrollBound = 'true';
+            textarea.addEventListener('scroll', () => {
+                const gutterId = textarea.dataset.lineNumberedEditor;
+                const gutter = gutterId ? document.querySelector(`[data-editor-gutter="${CSS.escape(gutterId)}"]`) : null;
+                if (gutter) {
+                    gutter.scrollTop = textarea.scrollTop;
+                }
+            }, { passive: true });
+        });
+    }
+
+    function formatDurationSeconds(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return '';
+        if (seconds % 86400 === 0) {
+            const days = seconds / 86400;
+            return `${seconds}s = ${days}d`;
+        }
+        if (seconds % 3600 === 0) {
+            const hours = seconds / 3600;
+            return `${seconds}s = ${hours}h`;
+        }
+        if (seconds >= 60) {
+            const mins = Math.round(seconds / 60);
+            return `${seconds}s ≈ ${mins} min`;
+        }
+        return `${seconds}s`;
+    }
+
+    function updateDurationHint(input) {
+        if (!input) return;
+        const targetId = input.dataset.durationSecondsInput;
+        if (!targetId) return;
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        if (!el.dataset.origText) {
+            el.dataset.origText = el.textContent || '';
+        }
+        const raw = Number.parseInt(input.value, 10);
+        const formatted = formatDurationSeconds(raw);
+        el.textContent = formatted ? `${formatted} · ${el.dataset.origText}` : el.dataset.origText;
+    }
+
+    function initDurationHints() {
+        document.querySelectorAll('input[data-duration-seconds-input]').forEach((input) => {
+            updateDurationHint(input);
+        });
+    }
+
+    function filterEmailVariables(searchInput) {
+        const listId = searchInput.dataset.varSearchInput;
+        const container = listId ? document.getElementById(listId) : null;
+        if (!container) return;
+        const needle = (searchInput.value || '').trim().toLowerCase();
+        let totalVisible = 0;
+        container.querySelectorAll('[data-var-group]').forEach((group) => {
+            let groupVisible = 0;
+            group.querySelectorAll('[data-var-item]').forEach((item) => {
+                const hay = (item.dataset.varSearch || '').toLowerCase();
+                const match = !needle || hay.includes(needle);
+                item.classList.toggle('hidden', !match);
+                if (match) {
+                    groupVisible += 1;
+                    totalVisible += 1;
+                }
+            });
+            group.classList.toggle('hidden', groupVisible === 0);
+        });
+        const emptyEl = container.querySelector('[data-var-empty]');
+        if (emptyEl) {
+            emptyEl.classList.toggle('hidden', totalVisible > 0);
+        }
+    }
+
+    function syncEmailStatusBadge(toggle) {
+        const pillKey = toggle.dataset.emailStatusToggle;
+        if (!pillKey) return;
+        const badge = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
+        if (!badge) return;
+        const enabled = Boolean(toggle.checked);
+        badge.setAttribute('data-variant', enabled ? 'primary' : 'secondary');
+        const label = badge.querySelector('[data-status-label]');
+        if (label) {
+            label.textContent = enabled
+                ? (badge.dataset.enabledLabel || 'Enabled')
+                : (badge.dataset.disabledLabel || 'Disabled');
+        }
+    }
+
     window.wardenCopy = wardenCopy;
     window.wardenOpenConfirmDialog = wardenOpenConfirmDialog;
     window.wardenEnsureScript = wardenEnsureScript;
@@ -657,6 +764,8 @@
         drainFlashToasts();
         syncTurnstileWidgets(false);
         syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
         openAutoDialogs();
     });
 
@@ -828,6 +937,81 @@
     });
 
     document.addEventListener('click', function (e) {
+        const dialogOpenBtn = e.target?.closest?.('[data-dialog-open]');
+        if (dialogOpenBtn) {
+            const dialog = document.getElementById(dialogOpenBtn.dataset.dialogOpen);
+            if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+                dialog.showModal();
+            }
+            return;
+        }
+        const dialogCloseBtn = e.target?.closest?.('[data-dialog-close]');
+        if (dialogCloseBtn) {
+            const dialog = document.getElementById(dialogCloseBtn.dataset.dialogClose);
+            if (dialog && typeof dialog.close === 'function' && dialog.open) {
+                dialog.close();
+            }
+            return;
+        }
+        if (e.target instanceof HTMLDialogElement && e.target.open && e.target.matches('.dialog, .alert-dialog')) {
+            e.target.close();
+            return;
+        }
+        const smtpPresetBtn = e.target?.closest?.('[data-smtp-preset]');
+        if (smtpPresetBtn) {
+            const hostInput = document.getElementById('smtp-host');
+            const portInput = document.getElementById('smtp-port');
+            const usernameInput = document.getElementById('smtp-username');
+            const starttlsInput = document.getElementById('smtp-starttls');
+            const sslInput = document.getElementById('smtp-ssl');
+            if (hostInput) hostInput.value = smtpPresetBtn.dataset.smtpHost || '';
+            if (portInput && smtpPresetBtn.dataset.smtpPort) portInput.value = smtpPresetBtn.dataset.smtpPort;
+            if (usernameInput && smtpPresetBtn.dataset.smtpPreset !== 'custom') {
+                if (smtpPresetBtn.dataset.smtpUsername !== undefined) {
+                    usernameInput.value = smtpPresetBtn.dataset.smtpUsername;
+                }
+            }
+            if (starttlsInput) starttlsInput.checked = smtpPresetBtn.dataset.smtpStarttls === 'true';
+            if (sslInput) sslInput.checked = smtpPresetBtn.dataset.smtpSsl === 'true';
+            if (hostInput && smtpPresetBtn.dataset.smtpPreset === 'custom') {
+                hostInput.focus();
+            }
+            return;
+        }
+        const emailTabBtn = e.target?.closest?.('[data-email-tab]');
+        if (emailTabBtn) {
+            const mode = emailTabBtn.dataset.emailTab;
+            document.querySelectorAll('[data-email-tab]').forEach((btn) => {
+                btn.setAttribute('aria-selected', btn === emailTabBtn ? 'true' : 'false');
+            });
+            const editorPanel = document.getElementById('email-panel-editor');
+            const previewPanel = document.getElementById('email-panel-preview');
+            if (editorPanel) editorPanel.classList.toggle('hidden', mode !== 'editor');
+            if (previewPanel) previewPanel.classList.toggle('hidden', mode !== 'preview');
+            return;
+        }
+        const emailBodyModeBtn = e.target?.closest?.('[data-email-body-mode]');
+        if (emailBodyModeBtn) {
+            const mode = emailBodyModeBtn.dataset.emailBodyMode;
+            document.querySelectorAll('[data-email-body-mode]').forEach((btn) => {
+                btn.dataset.active = btn === emailBodyModeBtn ? 'true' : 'false';
+            });
+            document.querySelectorAll('[data-email-body-panel]').forEach((panel) => {
+                panel.classList.toggle('hidden', panel.dataset.emailBodyPanel !== mode);
+            });
+            if (mode === 'html') {
+                initLineNumberedEditors();
+            }
+            return;
+        }
+        const rowHref = e.target?.closest?.('tr[data-row-href]');
+        if (rowHref && !e.target?.closest?.('a, button, input, label, select, textarea, summary')) {
+            const href = rowHref.dataset.rowHref;
+            if (href) {
+                window.location.assign(href);
+                return;
+            }
+        }
         const scClearBtn = e.target?.closest?.('[data-sc-multiselect-clear]');
         if (scClearBtn) {
             const root = scClearBtn.closest('[data-sc-popover-root]');
@@ -890,6 +1074,21 @@
     });
 
     document.addEventListener('input', function (e) {
+        const lineEditor = e.target?.closest?.('textarea[data-line-numbered-editor]');
+        if (lineEditor) {
+            updateLineNumberGutter(lineEditor);
+            return;
+        }
+        const durationInput = e.target?.closest?.('input[data-duration-seconds-input]');
+        if (durationInput) {
+            updateDurationHint(durationInput);
+            return;
+        }
+        const varSearch = e.target?.closest?.('[data-var-search-input]');
+        if (varSearch) {
+            filterEmailVariables(varSearch);
+            return;
+        }
         const search = e.target?.closest?.('[data-sc-multiselect-search]');
         if (search) {
             filterScMultiselectOptions(search);
@@ -938,6 +1137,10 @@
         if (masterToggle) {
             syncMasterTogglePill(masterToggle);
         }
+        const emailStatusToggle = e.target?.closest?.('[data-email-status-toggle]');
+        if (emailStatusToggle) {
+            syncEmailStatusBadge(emailStatusToggle);
+        }
         const radioInput = e.target?.closest?.('input[type="radio"]');
         if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {
             syncAttackProtectionControls();
@@ -960,6 +1163,8 @@
         drainFlashToasts();
         syncTurnstileWidgets(true);
         syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
         openAutoDialogs();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');

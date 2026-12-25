@@ -5,6 +5,7 @@ import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.web.WardenLocalizer;
 import gg.jte.TemplateEngine;
@@ -21,6 +22,7 @@ public class AttackProtectionConfiguration {
 			AttackProtectionPolicyService policyService,
 			SecurityEventRecorder securityEventRecorder,
 			RealmService realmService,
+			OAuth2ClientService oauth2ClientService,
 			TemplateEngine templateEngine,
 			WardenLocalizer localizer,
 			LocaleResolver localeResolver
@@ -29,6 +31,7 @@ public class AttackProtectionConfiguration {
 				policyService,
 				securityEventRecorder,
 				realmService,
+				oauth2ClientService,
 				templateEngine,
 				localizer,
 				localeResolver
@@ -45,8 +48,11 @@ public class AttackProtectionConfiguration {
 	}
 
 	@Bean
-	public TurnstileLoginFilter turnstileLoginFilter(TurnstileService turnstileService) {
-		return new TurnstileLoginFilter(turnstileService);
+	public TurnstileLoginFilter turnstileLoginFilter(
+			TurnstileService turnstileService,
+			OAuth2ClientService oauth2ClientService
+	) {
+		return new TurnstileLoginFilter(turnstileService, oauth2ClientService);
 	}
 
 	@Bean

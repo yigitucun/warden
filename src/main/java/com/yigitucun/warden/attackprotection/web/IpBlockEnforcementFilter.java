@@ -13,6 +13,7 @@ import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyS
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.domain.SecurityIpBlock;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -51,11 +52,33 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 	private final AttackProtectionPolicyService policyService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final RealmService realmService;
+	private final OAuth2ClientService oauth2ClientService;
 	private final TemplateEngine templateEngine;
 	private final WardenLocalizer localizer;
 	private final LocaleResolver localeResolver;
 	private final Clock clock;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+	public IpBlockEnforcementFilter(
+			AttackProtectionPolicyService policyService,
+			SecurityEventRecorder securityEventRecorder,
+			RealmService realmService,
+			OAuth2ClientService oauth2ClientService,
+			TemplateEngine templateEngine,
+			WardenLocalizer localizer,
+			LocaleResolver localeResolver
+	) {
+		this(
+				policyService,
+				securityEventRecorder,
+				realmService,
+				oauth2ClientService,
+				templateEngine,
+				localizer,
+				localeResolver,
+				Clock.systemUTC()
+		);
+	}
 
 	public IpBlockEnforcementFilter(
 			AttackProtectionPolicyService policyService,
@@ -69,6 +92,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 				policyService,
 				securityEventRecorder,
 				realmService,
+				null,
 				templateEngine,
 				localizer,
 				localeResolver,
@@ -80,6 +104,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			AttackProtectionPolicyService policyService,
 			SecurityEventRecorder securityEventRecorder,
 			RealmService realmService,
+			OAuth2ClientService oauth2ClientService,
 			TemplateEngine templateEngine,
 			WardenLocalizer localizer,
 			LocaleResolver localeResolver,
@@ -88,6 +113,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		this.policyService = policyService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.realmService = realmService;
+		this.oauth2ClientService = oauth2ClientService;
 		this.templateEngine = templateEngine;
 		this.localizer = localizer;
 		this.localeResolver = localeResolver;
@@ -133,7 +159,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		String connectionKey = resolveConnectionKey(path);
 		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.IP_THROTTLE_BLOCK, clientKey, connectionKey);
 

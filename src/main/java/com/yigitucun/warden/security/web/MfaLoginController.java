@@ -11,6 +11,7 @@ import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.mfa.application.MfaChallengeOutcome;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -41,6 +42,7 @@ public class MfaLoginController {
 	private final AuditLogService auditLogService;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private final OAuth2ClientService oauth2ClientService;
 	private final Clock clock;
 
 	@Autowired
@@ -50,7 +52,8 @@ public class MfaLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			AttackProtectionPolicyService attackProtectionPolicyService,
-			SecurityEventRecorder securityEventRecorder
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService
 	) {
 		this(
 				totpMfaService,
@@ -59,6 +62,7 @@ public class MfaLoginController {
 				auditLogService,
 				attackProtectionPolicyService,
 				securityEventRecorder,
+				oauth2ClientService,
 				Clock.systemUTC()
 		);
 	}
@@ -70,7 +74,7 @@ public class MfaLoginController {
 			AuditLogService auditLogService,
 			Clock clock
 	) {
-		this(totpMfaService, userService, loginCompletionService, auditLogService, null, null, clock);
+		this(totpMfaService, userService, loginCompletionService, auditLogService, null, null, null, clock);
 	}
 
 	MfaLoginController(
@@ -80,6 +84,7 @@ public class MfaLoginController {
 			AuditLogService auditLogService,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
 			Clock clock
 	) {
 		this.totpMfaService = totpMfaService;
@@ -88,6 +93,7 @@ public class MfaLoginController {
 		this.auditLogService = auditLogService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.oauth2ClientService = oauth2ClientService;
 		this.clock = clock;
 	}
 
@@ -157,7 +163,7 @@ public class MfaLoginController {
 			return;
 		}
 
-		String clientKey = ClientKeyResolver.resolveFromRequest(request);
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		MfaChallengeOutcome outcome = this.totpMfaService.verifyChallenge(realm.id(), user.id(), code);
 		if (outcome == MfaChallengeOutcome.FAILURE) {
 			if (this.attackProtectionPolicyService != null) {

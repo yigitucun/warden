@@ -5,6 +5,7 @@ import java.util.Optional;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -27,16 +28,19 @@ public class LoginBruteForceListener {
 	private final UserService userService;
 	private final TotpMfaService totpMfaService;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
+	private final OAuth2ClientService oauth2ClientService;
 
 	@Autowired
 	public LoginBruteForceListener(
 			UserService userService,
 			TotpMfaService totpMfaService,
-			AttackProtectionPolicyService attackProtectionPolicyService
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			OAuth2ClientService oauth2ClientService
 	) {
 		this.userService = userService;
 		this.totpMfaService = totpMfaService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.oauth2ClientService = oauth2ClientService;
 	}
 
 	@EventListener
@@ -59,7 +63,7 @@ public class LoginBruteForceListener {
 				clientIp,
 				userAgent,
 				true,
-				ClientKeyResolver.resolveFromRequest(request)
+				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService)
 		);
 	}
 

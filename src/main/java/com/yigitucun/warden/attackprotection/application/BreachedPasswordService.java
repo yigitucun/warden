@@ -4,10 +4,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -17,6 +19,9 @@ import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.email.application.EmailRecipient;
+import com.yigitucun.warden.email.application.EmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,6 +49,7 @@ public class BreachedPasswordService {
 
 	private final AttackProtectionSettingsService settingsService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private final EmailTemplateService emailTemplateService;
 	private final RestClient customRestClient;
 	private final Cache<String, Set<String>> prefixCache = Caffeine.newBuilder()
 			.maximumSize(PREFIX_CACHE_MAX_SIZE)
@@ -58,9 +64,10 @@ public class BreachedPasswordService {
 	@Autowired
 	public BreachedPasswordService(
 			AttackProtectionSettingsService settingsService,
-			SecurityEventRecorder securityEventRecorder
+			SecurityEventRecorder securityEventRecorder,
+			EmailTemplateService emailTemplateService
 	) {
-		this(settingsService, securityEventRecorder, null);
+		this(settingsService, securityEventRecorder, emailTemplateService, null);
 	}
 
 	BreachedPasswordService(
@@ -68,8 +75,18 @@ public class BreachedPasswordService {
 			SecurityEventRecorder securityEventRecorder,
 			RestClient restClient
 	) {
+		this(settingsService, securityEventRecorder, null, restClient);
+	}
+
+	BreachedPasswordService(
+			AttackProtectionSettingsService settingsService,
+			SecurityEventRecorder securityEventRecorder,
+			EmailTemplateService emailTemplateService,
+			RestClient restClient
+	) {
 		this.settingsService = settingsService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.emailTemplateService = emailTemplateService;
 		this.customRestClient = restClient;
 	}
 
@@ -82,10 +99,20 @@ public class BreachedPasswordService {
 	}
 
 	public BreachedPasswordEvaluation evaluate(UUID realmId, String rawPassword, HibpFlow flow) {
-		return evaluate(realmId, rawPassword, flow, "");
+		return evaluate(realmId, rawPassword, flow, "", null);
 	}
 
 	public BreachedPasswordEvaluation evaluate(UUID realmId, String rawPassword, HibpFlow flow, String clientKey) {
+		return evaluate(realmId, rawPassword, flow, clientKey, null);
+	}
+
+	public BreachedPasswordEvaluation evaluate(
+			UUID realmId,
+			String rawPassword,
+			HibpFlow flow,
+			String clientKey,
+			EmailRecipient recipient
+	) {
 		if (realmId == null || rawPassword == null || rawPassword.isEmpty() || flow == null) {
 			return BreachedPasswordEvaluation.ALLOWED;
 		}
@@ -120,11 +147,37 @@ public class BreachedPasswordService {
 		if (action == HibpAction.WARN) {
 			this.securityEventRecorder.recordEvent(
 					realmId, SecurityEventType.BREACHED_PASSWORD_WARN, safeClientKey, flow.connectionKey());
+			notifyBreachAsync(realmId, flow, safeClientKey, recipient);
 			return BreachedPasswordEvaluation.WARN;
 		}
 		this.securityEventRecorder.recordEvent(
 				realmId, SecurityEventType.BREACHED_PASSWORD_BLOCK, safeClientKey, flow.connectionKey());
+		notifyBreachAsync(realmId, flow, safeClientKey, recipient);
 		return BreachedPasswordEvaluation.BLOCKED;
+	}
+
+	private void notifyBreachAsync(UUID realmId, HibpFlow flow, String clientKey, EmailRecipient recipient) {
+		if (this.emailTemplateService == null || recipient == null) {
+			return;
+		}
+		this.emailTemplateService.sendSecurityNotificationAsync(
+				realmId,
+				EmailTemplateKey.PASSWORD_BREACH_ALERT,
+				recipient,
+				clientKey,
+				Map.of(
+						"flow_name", flowDisplayName(flow),
+						"occurred_at", EmailTemplateService.formatUtcTimestamp(Instant.now())
+				)
+		);
+	}
+
+	private static String flowDisplayName(HibpFlow flow) {
+		return switch (flow) {
+			case SIGNUP -> "Sign up";
+			case PASSWORD_RESET -> "Password reset";
+			case PASSWORD_CHANGE -> "Password change";
+		};
 	}
 
 	public HibpConnectivityResult testConnection(int timeoutMs) {

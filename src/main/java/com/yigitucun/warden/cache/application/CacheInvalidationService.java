@@ -20,6 +20,7 @@ public class CacheInvalidationService {
 	public static final String CACHE_REALM_WEBHOOK = "realm-webhook";
 	public static final String CACHE_ATTACK_PROTECTION_SETTINGS = "attack-protection-settings";
 	public static final String CACHE_SECURITY_IP_BLOCKS = "security-ip-blocks";
+	public static final String CACHE_EMAIL_TEMPLATES = "email-templates";
 
 	private static final Logger log = LoggerFactory.getLogger(CacheInvalidationService.class);
 	private static final CacheInvalidationService NOOP = new CacheInvalidationService(null, false);

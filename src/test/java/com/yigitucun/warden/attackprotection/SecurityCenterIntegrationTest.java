@@ -449,7 +449,11 @@ class SecurityCenterIntegrationTest extends AbstractIntegrationTest {
 
 		MockHttpServletRequest directParamReq = new MockHttpServletRequest("POST", "/realms/acme/login");
 		directParamReq.setParameter("client_id", "my-spa");
-		assertThat(ClientKeyResolver.resolveFromRequest(directParamReq)).isEqualTo("my-spa");
+		// Without an allowlist validator, raw query parameters are rejected to prevent cardinality bloat.
+		assertThat(ClientKeyResolver.resolveFromRequest(directParamReq)).isEmpty();
+		// With a validator, known clients pass and unknown clients are rejected.
+		assertThat(ClientKeyResolver.resolveFromRequest(directParamReq, "my-spa"::equals)).isEqualTo("my-spa");
+		assertThat(ClientKeyResolver.resolveFromRequest(directParamReq, "other-client"::equals)).isEmpty();
 
 		MockHttpServletRequest savedReqHost = new MockHttpServletRequest("POST", "/realms/acme/login");
 		MockHttpSession session = new MockHttpSession();

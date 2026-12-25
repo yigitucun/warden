@@ -1,13 +1,20 @@
 package com.yigitucun.warden.registration.application;
 
+import java.time.Duration;
+import java.util.Map;
+
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
+import com.yigitucun.warden.email.application.EmailRecipient;
 import com.yigitucun.warden.email.application.EmailSender;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.token.application.ActionTokenService;
 import com.yigitucun.warden.token.application.IssuedActionToken;
@@ -36,6 +43,7 @@ public class RegistrationService {
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
 	private final TransactionalEmailTemplateService emailTemplateService;
+	private final EmailTemplateService managedEmailTemplateService;
 	private final AuditLogService auditLogService;
 	private final TransactionOperations writeTx;
 
@@ -47,6 +55,7 @@ public class RegistrationService {
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
 			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
 			AuditLogService auditLogService,
 			PlatformTransactionManager transactionManager
 	) {
@@ -56,6 +65,7 @@ public class RegistrationService {
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
 		this.emailTemplateService = emailTemplateService;
+		this.managedEmailTemplateService = managedEmailTemplateService;
 		this.auditLogService = auditLogService;
 		this.writeTx = transactionManager != null
 				? new TransactionTemplate(transactionManager)
@@ -78,6 +88,7 @@ public class RegistrationService {
 				realmSmtpService,
 				emailSender,
 				emailTemplateService,
+				null,
 				auditLogService,
 				null
 		);
@@ -121,11 +132,13 @@ public class RegistrationService {
 			);
 
 			String rawVerificationToken = null;
+			Duration verificationTtl = resolveVerificationTtl(realm.id());
 			if (realm.emailVerificationRequired()) {
 				IssuedActionToken issued = this.actionTokenService.issueToken(
 						realm.id(),
 						created.id(),
-						ActionTokenType.EMAIL_VERIFICATION
+						ActionTokenType.EMAIL_VERIFICATION,
+						verificationTtl
 				);
 				rawVerificationToken = issued.rawToken();
 			}
@@ -135,6 +148,15 @@ public class RegistrationService {
 		// DB transaction is committed and connection released back to HikariCP before blocking SMTP I/O.
 		if (outcome.rawVerificationToken() != null && this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			sendVerificationEmailNow(realm, outcome.user(), outcome.rawVerificationToken(), baseUrl);
+		}
+		else if (!realm.emailVerificationRequired() && this.managedEmailTemplateService != null) {
+			this.managedEmailTemplateService.sendSecurityNotificationAsync(
+					realm.id(),
+					EmailTemplateKey.WELCOME_EMAIL,
+					EmailRecipient.fromUser(outcome.user()),
+					null,
+					Map.of()
+			);
 		}
 		return outcome.user();
 	}
@@ -149,6 +171,8 @@ public class RegistrationService {
 				ActionTokenType.EMAIL_VERIFICATION,
 				rawToken
 		);
+		User existing = this.userService.getById(realm.id(), consumed.userId());
+		boolean wasVerified = existing.emailVerified();
 		User verified = this.userService.setEmailVerified(realm.id(), consumed.userId(), true);
 		this.auditLogService.record(
 				realm.id(),
@@ -161,6 +185,15 @@ public class RegistrationService {
 				userAgent,
 				verified.email()
 		);
+		if (!wasVerified && this.managedEmailTemplateService != null) {
+			this.managedEmailTemplateService.sendSecurityNotificationAsync(
+					realm.id(),
+					EmailTemplateKey.WELCOME_EMAIL,
+					EmailRecipient.fromUser(verified),
+					null,
+					Map.of()
+			);
+		}
 		return verified;
 	}
 
@@ -171,24 +204,48 @@ public class RegistrationService {
 		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			return false;
 		}
+		if (this.managedEmailTemplateService != null
+				&& !this.managedEmailTemplateService.getOrDefault(realm.id(), EmailTemplateKey.VERIFICATION_EMAIL).enabled()) {
+			return false;
+		}
+		Duration verificationTtl = resolveVerificationTtl(realm.id());
 		IssuedActionToken issued = this.writeTx.execute(status -> this.actionTokenService.issueToken(
 				realm.id(),
 				user.id(),
-				ActionTokenType.EMAIL_VERIFICATION
+				ActionTokenType.EMAIL_VERIFICATION,
+				verificationTtl
 		));
 		// DB transaction is committed and connection released before blocking SMTP I/O.
-		sendVerificationEmailNow(realm, user, issued.rawToken(), baseUrl);
-		return true;
+		return sendVerificationEmailNow(realm, user, issued.rawToken(), baseUrl);
 	}
 
-	private void sendVerificationEmailNow(Realm realm, User user, String rawToken, String baseUrl) {
-		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
+	private Duration resolveVerificationTtl(java.util.UUID realmId) {
+		if (this.managedEmailTemplateService == null) {
+			return ActionTokenType.EMAIL_VERIFICATION.ttl();
+		}
+		RealmEmailTemplate template = this.managedEmailTemplateService.getOrDefault(
+				realmId, EmailTemplateKey.VERIFICATION_EMAIL);
+		return Duration.ofSeconds(template.effectiveUrlLifetimeSeconds());
+	}
+
+	private boolean sendVerificationEmailNow(Realm realm, User user, String rawToken, String baseUrl) {
 		String verifyUrl = UriComponentsBuilder.fromUriString(baseUrl)
 				.path("/realms/{realm}/verify-email")
 				.queryParam("token", rawToken)
 				.buildAndExpand(realm.name())
 				.toUriString();
 
+		if (this.managedEmailTemplateService != null) {
+			return this.managedEmailTemplateService.sendTransactionalEmail(
+					realm,
+					EmailTemplateKey.VERIFICATION_EMAIL,
+					user,
+					null,
+					Map.of("url", verifyUrl)
+			);
+		}
+
+		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
 		RenderedEmail rendered = this.emailTemplateService.renderEmailVerification(
 				realmDisplay,
 				user.username(),
@@ -202,9 +259,11 @@ public class RegistrationService {
 					rendered.plainTextBody(),
 					rendered.htmlBody()
 			);
+			return true;
 		}
 		catch (EmailDeliveryException ex) {
 			log.warn("Failed to deliver verification email for user {} in realm {}", user.id(), realm.id());
+			return false;
 		}
 	}
 

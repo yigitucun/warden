@@ -15,6 +15,9 @@ import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.email.application.EmailRecipient;
+import com.yigitucun.warden.email.application.EmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpSnapshot;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
 import com.yigitucun.warden.user.application.UserService;
@@ -31,6 +34,7 @@ public class AttackProtectionPolicyService {
 	private final SecurityEventRecorder securityEventRecorder;
 	private final UserService userService;
 	private final AuditLogService auditLogService;
+	private final EmailTemplateService emailTemplateService;
 	private final Clock clock;
 
 	@Autowired
@@ -40,7 +44,8 @@ public class AttackProtectionPolicyService {
 			SuspiciousIpTracker suspiciousIpTracker,
 			SecurityEventRecorder securityEventRecorder,
 			UserService userService,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			EmailTemplateService emailTemplateService
 	) {
 		this(
 				settingsService,
@@ -49,6 +54,7 @@ public class AttackProtectionPolicyService {
 				securityEventRecorder,
 				userService,
 				auditLogService,
+				emailTemplateService,
 				Clock.systemUTC()
 		);
 	}
@@ -62,12 +68,35 @@ public class AttackProtectionPolicyService {
 			AuditLogService auditLogService,
 			Clock clock
 	) {
+		this(
+				settingsService,
+				ipBlockService,
+				suspiciousIpTracker,
+				securityEventRecorder,
+				userService,
+				auditLogService,
+				null,
+				clock
+		);
+	}
+
+	AttackProtectionPolicyService(
+			AttackProtectionSettingsService settingsService,
+			SecurityIpBlockService ipBlockService,
+			SuspiciousIpTracker suspiciousIpTracker,
+			SecurityEventRecorder securityEventRecorder,
+			UserService userService,
+			AuditLogService auditLogService,
+			EmailTemplateService emailTemplateService,
+			Clock clock
+	) {
 		this.settingsService = settingsService;
 		this.ipBlockService = ipBlockService;
 		this.suspiciousIpTracker = suspiciousIpTracker;
 		this.securityEventRecorder = securityEventRecorder;
 		this.userService = userService;
 		this.auditLogService = auditLogService;
+		this.emailTemplateService = emailTemplateService;
 		this.clock = clock;
 	}
 
@@ -146,6 +175,7 @@ public class AttackProtectionPolicyService {
 		if (evaluateAccountBruteForce && settings.bruteForceEnabled() && !bruteForceAllowlisted && normalizedUsername != null) {
 			Optional<User> userOpt = this.userService.findByUsername(realmId, normalizedUsername);
 			if (userOpt.isPresent()) {
+				boolean wasAlreadyLocked = userOpt.get().isLocked(now);
 				User updated = this.userService.recordFailedLogin(
 						realmId,
 						userOpt.get().id(),
@@ -179,6 +209,20 @@ public class AttackProtectionPolicyService {
 							"{\"failedAttempts\":" + updated.failedLoginAttempts()
 									+ ",\"lockoutDurationSeconds\":" + bfLockoutSeconds + "}"
 					);
+					if (!wasAlreadyLocked && this.emailTemplateService != null) {
+						int lockoutMinutes = Math.max(1, Math.round(bfLockoutSeconds / 60.0f));
+						this.emailTemplateService.sendSecurityNotificationAsync(
+								realmId,
+								EmailTemplateKey.BLOCKED_ACCOUNT,
+								EmailRecipient.fromUser(updated),
+								safeClientKey,
+								java.util.Map.of(
+										"lockout_duration_minutes", Integer.toString(lockoutMinutes),
+										"source_ip", normalizedIp != null ? normalizedIp : "unknown",
+										"occurred_at", EmailTemplateService.formatUtcTimestamp(now)
+								)
+						);
+					}
 				}
 			}
 		}

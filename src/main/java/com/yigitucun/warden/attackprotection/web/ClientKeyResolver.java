@@ -1,13 +1,20 @@
 package com.yigitucun.warden.attackprotection.web;
 
+import java.util.UUID;
+import java.util.function.Predicate;
+
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.web.savedrequest.SavedRequest;
 
 /**
- * Lightweight helper to extract OAuth2 {@code client_id} from the current request
- * or existing {@code SPRING_SECURITY_SAVED_REQUEST} session attribute without
- * issuing database queries or creating a new HTTP session.
+ * Helper to extract a bounded, validated OAuth2 {@code client_id} from the existing
+ * {@code SPRING_SECURITY_SAVED_REQUEST} session attribute or, when verified against the
+ * realm's known OAuth2 clients, from the current request query parameters.
+ *
+ * <p>Never creates a new HTTP session and never emits unvalidated caller-supplied
+ * {@code client_id} values (preventing high-cardinality bloat in {@code security_metric_buckets}).
  */
 public final class ClientKeyResolver {
 
@@ -18,14 +25,51 @@ public final class ClientKeyResolver {
 	private ClientKeyResolver() {
 	}
 
+	/**
+	 * Extracts {@code client_id} strictly from an existing {@code SavedRequest} in session.
+	 * Raw query parameters are ignored because no realm allowlist validator was supplied.
+	 */
 	public static String resolveFromRequest(HttpServletRequest request) {
+		return resolveFromRequest(request, null);
+	}
+
+	/**
+	 * Extracts {@code client_id} from the existing {@code SavedRequest} session attribute,
+	 * or from the {@code client_id} request parameter only if {@code isKnownClient} accepts it.
+	 */
+	public static String resolveFromRequest(HttpServletRequest request, Predicate<String> isKnownClient) {
 		if (request == null) {
 			return "";
 		}
-		String directParam = sanitize(request.getParameter(CLIENT_ID_PARAM));
-		if (!directParam.isEmpty()) {
-			return directParam;
+		String savedClient = resolveFromSavedRequest(request);
+		if (!savedClient.isEmpty()) {
+			return savedClient;
 		}
+		if (isKnownClient == null) {
+			return "";
+		}
+		String directParam = sanitize(request.getParameter(CLIENT_ID_PARAM));
+		if (directParam.isEmpty()) {
+			return "";
+		}
+		return isKnownClient.test(directParam) ? directParam : "";
+	}
+
+	public static String resolveFromRequest(
+			HttpServletRequest request,
+			UUID realmId,
+			OAuth2ClientService clientService
+	) {
+		if (request == null) {
+			return "";
+		}
+		if (realmId == null || clientService == null) {
+			return resolveFromRequest(request);
+		}
+		return resolveFromRequest(request, candidate -> clientService.isKnownClientId(realmId, candidate));
+	}
+
+	private static String resolveFromSavedRequest(HttpServletRequest request) {
 		HttpSession session = request.getSession(false);
 		if (session == null) {
 			return "";

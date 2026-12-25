@@ -166,6 +166,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/email-templates"
+                           aria-current="${"email-templates".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "file-text")
+                            <span>${localizer.localize("admin.nav.emailTemplates")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/branding"
                            aria-current="${"branding".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "palette")
