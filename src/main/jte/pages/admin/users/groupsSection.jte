@@ -215,7 +215,7 @@
                     class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
                 @template.tag.icon(name = "close")
             </button>
-            <div class="border-b px-5 py-3">
+            <div class="px-5 py-3">
                 <label for="user-group-candidate-search" class="sr-only">${localizer.localize("admin.users.detail.groups.candidatePlaceholder")}</label>
                 <div class="input-group">
                     <span data-align="inline-start" aria-hidden="true">
@@ -242,9 +242,8 @@
                 </div>
             </div>
             <section id="user-group-candidates"
-                     class="max-h-72 sm:max-h-80 overflow-y-auto p-1.5 warden-search-target"
-                     aria-live="polite">
-            </section>
+                     class="max-h-72 sm:max-h-80 overflow-y-auto px-2 pt-0.5 pb-2 empty:hidden warden-search-target"
+                     aria-live="polite"></section>
             <form method="post"
                   action="${userBaseUrl}/groups"
                   hx-post="${userBaseUrl}/groups"
