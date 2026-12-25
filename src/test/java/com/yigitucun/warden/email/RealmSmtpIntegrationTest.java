@@ -225,7 +225,7 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 						.param("port", "587")
 						.param("fromAddress", "invalid-email"))
 				.andExpect(status().isUnprocessableContent())
-				.andExpect(content().string(containsString("Invalid SMTP settings.")));
+				.andExpect(content().string(containsString("Invalid email provider settings. Check required fields, region/domain, port (1-65535), and from address.")));
 
 		assertThat(realmSmtpService.findByRealmId(acmeRealm.id())).isEmpty();
 	}
