@@ -447,6 +447,24 @@ class ResourceServerApiAccessIntegrationTest extends AbstractIntegrationTest {
 		String refreshToken1 = (String) tokenBody.get("refresh_token");
 		assertThat(refreshToken1).isNotBlank();
 
+		// Refresh WITHOUT resource parameter preserves original authorized audiences and min TTL (180s)
+		MvcResult refreshWithoutResourceResult = this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic("portal-web", webApp.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refreshToken1))
+				.andExpect(status().isOk())
+				.andReturn();
+		Map<String, Object> refreshNoResBody = parseJson(refreshWithoutResourceResult.getResponse().getContentAsString());
+		JWTClaimsSet refreshNoResClaims = SignedJWT.parse((String) refreshNoResBody.get("access_token")).getJWTClaimsSet();
+		assertThat(refreshNoResClaims.getAudience()).containsExactlyInAnyOrder(orders.identifier(), billing.identifier());
+		assertThat(extractScopes(refreshNoResClaims)).contains("orders:read", "billing:read", "openid", "profile");
+		long refreshNoResTtl = refreshNoResClaims.getExpirationTime().toInstant().getEpochSecond()
+				- refreshNoResClaims.getIssueTime().toInstant().getEpochSecond();
+		assertThat(refreshNoResTtl).isEqualTo(180L);
+		refreshToken1 = (String) refreshNoResBody.get("refresh_token");
+		assertThat(refreshToken1).isNotBlank();
+
 		// Refresh attempting to escalate to m2mOnlyApi -> invalid_target
 		this.mockMvc.perform(post("/realms/acme/oauth2/token")
 						.with(httpBasic("portal-web", webApp.rawClientSecret()))
@@ -491,6 +509,20 @@ class ResourceServerApiAccessIntegrationTest extends AbstractIntegrationTest {
 		this.resourceServerService.updateClientChannelAccess(
 				this.acmeRealm.id(), webApp.client().id(), billing.id(),
 				ApiAccessChannel.USER_DELEGATED, false, List.of());
+
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic("portal-web", webApp.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refreshToken2))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("invalid_target"));
+
+		// Restore billing grant, disable orders resource server -> refresh without resource still fails with invalid_target
+		this.resourceServerService.updateClientChannelAccess(
+				this.acmeRealm.id(), webApp.client().id(), billing.id(),
+				ApiAccessChannel.USER_DELEGATED, true, List.of("billing:read"));
+		this.resourceServerService.setEnabled(this.acmeRealm.id(), orders.id(), false);
 
 		this.mockMvc.perform(post("/realms/acme/oauth2/token")
 						.with(httpBasic("portal-web", webApp.rawClientSecret()))

@@ -31,6 +31,12 @@ class ClientJwkSetUrlValidatorTest {
 				.isEqualTo("https://keys.example.com/.well-known/jwks.json");
 		assertThat(validator.validateAndResolve("https://keys.example.com/.well-known/jwks.json").getHost())
 				.isEqualTo("keys.example.com");
+		ClientJwkSetUrlValidator.ResolvedJwkSetTarget target =
+				validator.validateAndResolveTarget("https://keys.example.com/.well-known/jwks.json");
+		assertThat(target.uri().getHost()).isEqualTo("keys.example.com");
+		assertThat(target.addresses())
+				.extracting(InetAddress::getHostAddress)
+				.containsExactly("93.184.216.34");
 	}
 
 	@ParameterizedTest
@@ -48,8 +54,14 @@ class ClientJwkSetUrlValidatorTest {
 			"https://[fe80::1]/jwks.json",
 			"https://2130706433/jwks.json",
 			"https://0x7f000001/jwks.json",
+			"https://0177.0.0.1/jwks.json",
+			"https://127.1/jwks.json",
+			"https://0x7f.0.0.1/jwks.json",
 			"https://service.local/jwks.json",
+			"https://service.local./jwks.json",
+			"https://localhost./jwks.json",
 			"https://metadata.internal/jwks.json",
+			"https://metadata.internal./jwks.json",
 			"https://user:pass@keys.example.com/jwks.json",
 			"https://keys.example.com/jwks.json#frag",
 			"https://*.example.com/jwks.json",

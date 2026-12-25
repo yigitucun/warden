@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.api.security.AdminApiScopes;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;
@@ -52,6 +53,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.web.savedrequest.DefaultSavedRequest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -349,6 +353,44 @@ class ClientConnectionsIntegrationTest extends AbstractIntegrationTest {
 		this.mockMvc.perform(get("/realms/acme/login?error=connection_disabled").cookie(oauthCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("This sign-in method is not enabled for this application.")));
+
+		// Matrix parameter on POST /realms/acme/login is rejected by StrictHttpFirewall (400) before auth
+		this.mockMvc.perform(post("/realms/acme/login;jsessionid=fake")
+						.cookie(oauthCookie)
+						.with(csrf())
+						.param("username", "alice")
+						.param("password", USER_PASSWORD))
+				.andExpect(status().isBadRequest())
+				.andExpect(unauthenticated());
+	}
+
+	@Test
+	void clientKeyResolverNormalizesTrailingSlashEncodingCaseAndMatrixParams() {
+		for (String targetPath : List.of(
+				"/realms/acme/oauth2/authorize/",
+				"/realms/acme/oauth2/%61uthorize",
+				"/realms/ACME/oauth2/authorize",
+				"/realms/acme/oauth2/authorize;jsessionid=abc"
+		)) {
+			MockHttpServletRequest saved = new MockHttpServletRequest("GET", targetPath);
+			saved.setScheme("http");
+			saved.setServerName("localhost");
+			saved.setServerPort(80);
+			saved.setRequestURI(targetPath);
+			saved.setQueryString("client_id=acme-web&response_type=code");
+			saved.setParameter("client_id", "acme-web");
+			saved.setParameter("response_type", "code");
+
+			MockHttpSession session = new MockHttpSession();
+			MockHttpServletRequest req = new MockHttpServletRequest("GET", "/realms/acme/login");
+			session.setAttribute("SPRING_SECURITY_SAVED_REQUEST",
+					new DefaultSavedRequest(saved, "continue"));
+			req.setSession(session);
+
+			assertThat(ClientKeyResolver.resolvePendingOAuth2ClientId(req, "acme"))
+					.as("Expected pending client_id for targetPath=%s", targetPath)
+					.isEqualTo("acme-web");
+		}
 	}
 
 	@Test

@@ -8,7 +8,6 @@ import java.security.cert.CertificateNotYetValidException;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
@@ -95,14 +94,19 @@ public final class WardenX509ClientCertificateAuthenticationProvider implements 
 		if (!(clientAuthentication.getCredentials() instanceof X509Certificate[] chain) || chain.length == 0) {
 			throw invalidClient("credentials");
 		}
+		Date nowDate = Date.from(Instant.now(this.clock));
+		for (X509Certificate cert : chain) {
+			if (cert == null) {
+				throw invalidClient("credentials");
+			}
+			try {
+				cert.checkValidity(nowDate);
+			}
+			catch (CertificateExpiredException | CertificateNotYetValidException ex) {
+				throw invalidClient("x509_certificate_validity", ex);
+			}
+		}
 		X509Certificate leafCert = chain[0];
-		Instant now = Instant.now(this.clock);
-		try {
-			leafCert.checkValidity(Date.from(now));
-		}
-		catch (CertificateExpiredException | CertificateNotYetValidException ex) {
-			throw invalidClient("x509_certificate_validity", ex);
-		}
 
 		boolean supportsTls = registeredClient.getClientAuthenticationMethods()
 				.contains(ClientAuthenticationMethod.TLS_CLIENT_AUTH);
@@ -115,7 +119,7 @@ public final class WardenX509ClientCertificateAuthenticationProvider implements 
 			effectiveMethod = ClientAuthenticationMethod.TLS_CLIENT_AUTH;
 		}
 		else if (supportsSelfSigned) {
-			verifyPinnedCertificate(leafCert, registeredClient);
+			verifyPinnedCertificate(leafCert, registeredClient, nowDate);
 			effectiveMethod = ClientAuthenticationMethod.SELF_SIGNED_TLS_CLIENT_AUTH;
 		}
 		else {
@@ -147,7 +151,11 @@ public final class WardenX509ClientCertificateAuthenticationProvider implements 
 		}
 	}
 
-	private void verifyPinnedCertificate(X509Certificate leafCert, RegisteredClient registeredClient) {
+	private void verifyPinnedCertificate(
+			X509Certificate leafCert,
+			RegisteredClient registeredClient,
+			Date nowDate
+	) {
 		UUID realmId = RealmContext.current().id();
 		UUID clientUuid;
 		try {
@@ -163,7 +171,10 @@ public final class WardenX509ClientCertificateAuthenticationProvider implements 
 		}
 		String actualThumbprint = OAuth2ClientCredentialService.computeSha256Thumbprint(leafCert);
 		byte[] actualThumbprintBytes = actualThumbprint.getBytes(StandardCharsets.UTF_8);
-		byte[] actualPublicKey = leafCert.getPublicKey().getEncoded();
+		byte[] actualPublicKey = leafCert.getPublicKey() != null ? leafCert.getPublicKey().getEncoded() : null;
+		if (actualPublicKey == null) {
+			throw invalidClient("x509_certificate");
+		}
 
 		for (OAuth2ClientCredential pinned : pinnedCerts) {
 			byte[] expectedThumbprintBytes = pinned.certThumbprintSha256().getBytes(StandardCharsets.UTF_8);
@@ -172,12 +183,14 @@ public final class WardenX509ClientCertificateAuthenticationProvider implements 
 			}
 			try {
 				X509Certificate pinnedCert = OAuth2ClientCredentialService.parseCertificate(pinned.certPem());
-				if (Arrays.equals(actualPublicKey, pinnedCert.getPublicKey().getEncoded())) {
+				pinnedCert.checkValidity(nowDate);
+				byte[] pinnedPublicKey = pinnedCert.getPublicKey() != null ? pinnedCert.getPublicKey().getEncoded() : null;
+				if (pinnedPublicKey != null && MessageDigest.isEqual(actualPublicKey, pinnedPublicKey)) {
 					return;
 				}
 			}
-			catch (IllegalArgumentException ignored) {
-				// Ignore corrupted pinned cert row
+			catch (CertificateExpiredException | CertificateNotYetValidException | IllegalArgumentException ignored) {
+				// Ignore expired or corrupted pinned cert row
 			}
 		}
 		throw invalidClient("x509_certificate");

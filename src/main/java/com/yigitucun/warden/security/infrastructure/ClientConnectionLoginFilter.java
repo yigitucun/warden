@@ -51,9 +51,10 @@ public class ClientConnectionLoginFilter extends OncePerRequestFilter {
 		}
 		String uri = request.getRequestURI();
 		String contextPath = request.getContextPath();
-		String path = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
+		String rawPath = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
 				? uri.substring(contextPath.length())
 				: uri;
+		String path = ClientKeyResolver.normalizePathForMatching(rawPath);
 		if (!path.startsWith(REALMS_PREFIX) || !path.endsWith(LOGIN_SUFFIX)) {
 			return true;
 		}

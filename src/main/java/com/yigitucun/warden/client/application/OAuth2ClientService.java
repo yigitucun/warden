@@ -376,6 +376,9 @@ public class OAuth2ClientService {
 						"system"
 				));
 			}
+			else if (validated.isPublic() && this.credentialRepository != null) {
+				revokeActiveSecretsInternal(realmId, updated.id(), timestamp);
+			}
 			evict(updated);
 			return updated;
 		});
@@ -530,6 +533,13 @@ public class OAuth2ClientService {
 		if (id == null || rawSecret == null || rawSecret.isEmpty()) {
 			return false;
 		}
+		Optional<OAuth2Client> loadedClient = CacheInvalidationService.isInWriteTransaction()
+				? clientRepository.findByRealmIdAndId(realmId, id)
+				: executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
+		if (loadedClient.isEmpty() || !loadedClient.get().usesClientSecret()) {
+			return false;
+		}
+		OAuth2Client client = loadedClient.get();
 		if (this.credentialRepository != null) {
 			List<OAuth2ClientCredential> secretRows = CacheInvalidationService.isInWriteTransaction()
 					? this.credentialRepository.findAllByRealmIdAndRegisteredClientIdAndCredentialTypeOrderByCreatedAtDesc(
@@ -545,24 +555,16 @@ public class OAuth2ClientService {
 						return true;
 					}
 				}
-				// Allow legacy direct-DB hash updates if the hash is not tracked as revoked/expired.
-				Optional<OAuth2Client> loadedClient = CacheInvalidationService.isInWriteTransaction()
-						? clientRepository.findByRealmIdAndId(realmId, id)
-						: executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
-				return loadedClient
-						.map(OAuth2Client::clientSecretHash)
-						.filter(legacyHash -> secretRows.stream().noneMatch(row -> legacyHash.equals(row.secretHash())))
-						.map(legacyHash -> this.passwordEncoder.matches(rawSecret, legacyHash))
-						.orElse(false);
+				// Allow legacy direct-DB hash updates only if the hash is not tracked as revoked/expired.
+				String legacyHash = client.clientSecretHash();
+				if (legacyHash == null || secretRows.stream().anyMatch(row -> legacyHash.equals(row.secretHash()))) {
+					return false;
+				}
+				return this.passwordEncoder.matches(rawSecret, legacyHash);
 			}
 		}
-		Optional<OAuth2Client> loaded = CacheInvalidationService.isInWriteTransaction()
-				? clientRepository.findByRealmIdAndId(realmId, id)
-				: executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
-		return loaded
-				.filter(client -> client.clientSecretHash() != null)
-				.map(client -> passwordEncoder.matches(rawSecret, client.clientSecretHash()))
-				.orElse(false);
+		return client.clientSecretHash() != null
+				&& passwordEncoder.matches(rawSecret, client.clientSecretHash());
 	}
 
 	public OAuth2Client setEnabled(UUID realmId, UUID id, boolean enabled) {

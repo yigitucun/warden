@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -23,6 +24,15 @@ public class ClientJwkSetUrlValidator {
 	@FunctionalInterface
 	public interface DnsResolver {
 		InetAddress[] resolve(String host) throws UnknownHostException;
+	}
+
+	public record ResolvedJwkSetTarget(URI uri, List<InetAddress> addresses) {
+
+		public ResolvedJwkSetTarget {
+			Objects.requireNonNull(uri, "uri must not be null");
+			addresses = addresses == null ? List.of() : List.copyOf(addresses);
+		}
+
 	}
 
 	private static final int MAX_URL_LENGTH = 2048;
@@ -75,6 +85,14 @@ public class ClientJwkSetUrlValidator {
 	 * on unresolvable hostnames). Intended immediately before outbound HTTP fetches.
 	 */
 	public URI validateAndResolve(String rawUrl) {
+		return validateAndResolveTarget(rawUrl).uri();
+	}
+
+	/**
+	 * Validates URL syntax, scheme, hostname, and DNS resolution strictly and returns
+	 * the validated IP addresses so callers can pin outbound sockets and prevent DNS rebinding.
+	 */
+	public ResolvedJwkSetTarget validateAndResolveTarget(String rawUrl) {
 		URI uri = validateBaseUri(rawUrl);
 		InetAddress[] resolvedAddresses;
 		try {
@@ -91,7 +109,7 @@ public class ClientJwkSetUrlValidator {
 				throw new IllegalArgumentException("jwk_set_url resolves to a disallowed IP address");
 			}
 		}
-		return uri;
+		return new ResolvedJwkSetTarget(uri, List.of(resolvedAddresses));
 	}
 
 	private URI validateBaseUri(String rawUrl) {
@@ -136,20 +154,24 @@ public class ClientJwkSetUrlValidator {
 		}
 
 		String lowerHost = stripIpv6Brackets(host.toLowerCase(Locale.ROOT));
-		if (lowerHost.equals("localhost") || lowerHost.endsWith(".localhost")) {
+		String canonicalHost = stripTrailingDots(lowerHost);
+		if (canonicalHost.isEmpty()) {
+			throw new IllegalArgumentException("jwk_set_url must include a valid hostname");
+		}
+		if (canonicalHost.equals("localhost") || canonicalHost.endsWith(".localhost")) {
 			if (!this.allowInsecureTargets) {
 				throw new IllegalArgumentException("jwk_set_url must not target localhost");
 			}
 		}
-		if (lowerHost.endsWith(".local") || lowerHost.endsWith(".internal")) {
+		if (canonicalHost.endsWith(".local") || canonicalHost.endsWith(".internal")) {
 			throw new IllegalArgumentException("jwk_set_url must not target internal or .local hostnames");
 		}
-		if (DECIMAL_OR_HEX_IP_PATTERN.matcher(lowerHost).matches()) {
+		if (isObfuscatedNumericIpv4(canonicalHost)) {
 			throw new IllegalArgumentException("jwk_set_url must not use obfuscated numeric IP addresses");
 		}
-		if (isIpLiteral(lowerHost)) {
+		if (isIpLiteral(canonicalHost)) {
 			try {
-				InetAddress literal = InetAddress.getByName(lowerHost);
+				InetAddress literal = InetAddress.getByName(canonicalHost);
 				if (isBlockedAddress(literal)) {
 					throw new IllegalArgumentException("jwk_set_url targets a disallowed IP address");
 				}
@@ -159,6 +181,35 @@ public class ClientJwkSetUrlValidator {
 			}
 		}
 		return uri;
+	}
+
+	private static String stripTrailingDots(String host) {
+		int end = host.length();
+		while (end > 0 && host.charAt(end - 1) == '.') {
+			end--;
+		}
+		return host.substring(0, end);
+	}
+
+	private static boolean isObfuscatedNumericIpv4(String host) {
+		if (host.contains(":")) {
+			return false;
+		}
+		String[] labels = host.split("\\.", -1);
+		for (String label : labels) {
+			if (label.isEmpty() || !DECIMAL_OR_HEX_IP_PATTERN.matcher(label).matches()) {
+				return false;
+			}
+		}
+		if (labels.length != 4) {
+			return true;
+		}
+		for (String label : labels) {
+			if (label.startsWith("0x") || (label.length() > 1 && label.startsWith("0"))) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean isIpLiteral(String host) {

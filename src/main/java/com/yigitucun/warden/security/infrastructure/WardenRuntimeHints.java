@@ -61,6 +61,7 @@ import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
@@ -116,6 +117,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingCallbackConfirmation.class,
 				ApprovedCallbackConfirmation.class,
 				OAuth2ApplicationType.class,
+				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,
 				ApiAccessChannel.class,
 				BrokerAuthorizationRequest.class,
@@ -258,6 +260,11 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ResourceServerApiDtos.ClientApiAccessResponse.class,
 				ResourceServerApiDtos.ClientApiAccessChannelResponse.class,
 				ResourceServerApiDtos.UpdateClientApiAccessRequest.class,
+				ClientApiDtos.ClientResponse.class,
+				ClientApiDtos.ClientCreatedResponse.class,
+				ClientApiDtos.ClientSecretRotationResponse.class,
+				ClientApiDtos.CreateClientRequest.class,
+				ClientApiDtos.PatchClientRequest.class,
 				ClientApiDtos.ClientConnectionChannelResponse.class,
 				ClientApiDtos.ClientIdentityProviderConnectionResponse.class,
 				ClientApiDtos.ClientConnectionsResponse.class,

@@ -1,13 +1,16 @@
 package com.yigitucun.warden.attackprotection.web;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.web.savedrequest.SavedRequest;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Helper to extract a bounded, validated OAuth2 {@code client_id} from the existing
@@ -22,6 +25,10 @@ public final class ClientKeyResolver {
 	public static final int MAX_CLIENT_KEY_LENGTH = 128;
 	private static final String CLIENT_ID_PARAM = "client_id";
 	private static final String SAVED_REQUEST_ATTRIBUTE = "SPRING_SECURITY_SAVED_REQUEST";
+	private static final Pattern MATRIX_PARAM_PATTERN = Pattern.compile(";[^/]*");
+	private static final Pattern MULTI_SLASH_PATTERN = Pattern.compile("//+");
+	private static final String REALMS_PREFIX = "/realms/";
+	private static final String AUTHORIZE_SUFFIX = "/oauth2/authorize";
 
 	private ClientKeyResolver() {
 	}
@@ -106,12 +113,38 @@ public final class ClientKeyResolver {
 		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
 			path = path.substring(contextPath.length());
 		}
-		String expectedAuthorizePath = "/realms/" + realmName.trim() + "/oauth2/authorize";
-		if (!expectedAuthorizePath.equals(path)) {
+		String normalizedPath = normalizePathForMatching(path);
+		if (!normalizedPath.startsWith(REALMS_PREFIX) || !normalizedPath.endsWith(AUTHORIZE_SUFFIX)) {
+			return null;
+		}
+		String realmSegment = normalizedPath.substring(
+				REALMS_PREFIX.length(), normalizedPath.length() - AUTHORIZE_SUFFIX.length());
+		if (realmSegment.isEmpty() || realmSegment.indexOf('/') >= 0
+				|| !realmSegment.equalsIgnoreCase(realmName.trim())) {
 			return null;
 		}
 		String clientId = extractClientId(savedRequest);
 		return clientId.isEmpty() ? null : clientId;
+	}
+
+	public static String normalizePathForMatching(String rawPath) {
+		if (rawPath == null || rawPath.isBlank()) {
+			return "";
+		}
+		String decoded;
+		try {
+			decoded = UriUtils.decode(rawPath, StandardCharsets.UTF_8);
+		}
+		catch (IllegalArgumentException ex) {
+			return "";
+		}
+		String withoutMatrix = MATRIX_PARAM_PATTERN.matcher(decoded).replaceAll("");
+		String collapsed = MULTI_SLASH_PATTERN.matcher(withoutMatrix).replaceAll("/");
+		int end = collapsed.length();
+		while (end > 1 && collapsed.charAt(end - 1) == '/') {
+			end--;
+		}
+		return collapsed.substring(0, end);
 	}
 
 	private static String resolveFromSavedRequest(HttpServletRequest request) {

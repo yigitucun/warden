@@ -221,8 +221,10 @@ class ClientCredentialsAndAuthIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("access_token")));
 
-		// Revoke secret1 -> secret1 returns 401 invalid_client, secret2 still works
+		// Revoke secret1 -> secret1 returns 401 invalid_client and verifySecret returns false, secret2 still works
 		this.clientCredentialService.revokeCredential(this.acmeRealm.id(), clientUuid, secret1Row.id());
+		assertThat(this.clientService.verifySecret(this.acmeRealm.id(), clientUuid, secret1)).isFalse();
+		assertThat(this.clientService.verifySecret(this.acmeRealm.id(), clientUuid, secret2)).isTrue();
 
 		this.mockMvc.perform(post("/realms/acme/oauth2/token")
 						.with(httpBasic("m2m-rot", secret1))
@@ -239,10 +241,11 @@ class ClientCredentialsAndAuthIntegrationTest extends AbstractIntegrationTest {
 						.param("scope", "api.read"))
 				.andExpect(status().isOk());
 
-		// Expire secret2 directly in DB -> returns 401 invalid_client
+		// Expire secret2 directly in DB -> returns 401 invalid_client and verifySecret cannot fall back to legacy hash
 		this.jdbcClient.sql("UPDATE oauth2_client_credentials SET expires_at = now() - interval '1 minute' WHERE id = :id")
 				.param("id", secret2Created.credential().id())
 				.update();
+		assertThat(this.clientService.verifySecret(this.acmeRealm.id(), clientUuid, secret2)).isFalse();
 
 		this.mockMvc.perform(post("/realms/acme/oauth2/token")
 						.with(httpBasic("m2m-rot", secret2))
@@ -251,6 +254,39 @@ class ClientCredentialsAndAuthIntegrationTest extends AbstractIntegrationTest {
 						.param("scope", "api.read"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(content().string(containsString("invalid_client")));
+
+		// Re-issue active secret and switch client to public ('none') -> active credentials are revoked and verifySecret returns false
+		CreatedClientSecret secret3Created = this.clientCredentialService.createSecret(
+				this.acmeRealm.id(), clientUuid, "Before Public", "30d", false, "admin");
+		assertThat(this.clientService.verifySecret(this.acmeRealm.id(), clientUuid, secret3Created.rawSecret())).isTrue();
+		this.clientService.update(
+				this.acmeRealm.id(),
+				clientUuid,
+				new OAuth2ClientSettings(
+						"Rotation M2M Public",
+						List.of(OAuth2ClientService.AUTH_METHOD_NONE),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://app.acme.test/callback"),
+						List.of(),
+						List.of("openid"),
+						true,
+						false,
+						false,
+						900,
+						3600,
+						OAuth2ApplicationType.SPA,
+						true,
+						"Switched to public",
+						List.of(),
+						null,
+						null,
+						null,
+						null,
+						null
+				)
+		);
+		assertThat(this.clientService.verifySecret(this.acmeRealm.id(), clientUuid, secret3Created.rawSecret())).isFalse();
+		assertThat(this.clientCredentialService.findActiveSecrets(this.acmeRealm.id(), clientUuid)).isEmpty();
 	}
 
 	@Test
@@ -562,6 +598,133 @@ class ClientCredentialsAndAuthIntegrationTest extends AbstractIntegrationTest {
 						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
 						.param("grant_type", "client_credentials")
 						.param("client_id", "mtls-self")
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+	}
+
+	@Test
+	void mtlsRejectsExpiredAndNotYetValidLeafOrChainCertificatesAndMatchesCanonicalDn() throws Exception {
+		Instant now = Instant.now();
+		GeneratedCert validCa = TestX509CertGenerator.generateEcSelfSigned(
+				"CN=Acme Valid CA,O=Acme Corp,C=US", now.minusSeconds(3600), now.plusSeconds(86400));
+		GeneratedCert expiredCa = TestX509CertGenerator.generateEcSelfSigned(
+				"CN=Acme Expired CA,O=Acme Corp,C=US", now.minusSeconds(7200), now.minusSeconds(60));
+		GeneratedCert validLeaf = TestX509CertGenerator.generateEcIssuedBy(
+				"CN=billing-svc,O=Acme Corp,C=US", validCa, now.minusSeconds(3600), now.plusSeconds(86400));
+		GeneratedCert expiredLeaf = TestX509CertGenerator.generateEcIssuedBy(
+				"CN=billing-svc,O=Acme Corp,C=US", validCa, now.minusSeconds(7200), now.minusSeconds(60));
+		GeneratedCert futureLeaf = TestX509CertGenerator.generateEcIssuedBy(
+				"CN=billing-svc,O=Acme Corp,C=US", validCa, now.plusSeconds(3600), now.plusSeconds(86400));
+
+		// Configure Subject DN with extra whitespace to verify canonical X500Principal matching
+		this.clientService.create(
+				this.acmeRealm.id(),
+				"mtls-validity",
+				new OAuth2ClientSettings(
+						"mTLS Validity Client",
+						List.of(OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of("api.read"),
+						false,
+						false,
+						false,
+						900,
+						3600,
+						OAuth2ApplicationType.M2M,
+						true,
+						null,
+						List.of(),
+						null,
+						null,
+						null,
+						null,
+						"CN=billing-svc, O=Acme Corp, C=US"
+				)
+		);
+
+		// Canonical Subject DN matches and valid chain succeeds
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.requestAttr("jakarta.servlet.request.X509Certificate", new X509Certificate[] { validLeaf.certificate(), validCa.certificate() })
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", "mtls-validity")
+						.param("scope", "api.read"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("access_token")));
+
+		// Expired leaf cert rejected
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.requestAttr("jakarta.servlet.request.X509Certificate", new X509Certificate[] { expiredLeaf.certificate(), validCa.certificate() })
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", "mtls-validity")
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+
+		// Not-yet-valid leaf cert rejected
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.requestAttr("jakarta.servlet.request.X509Certificate", new X509Certificate[] { futureLeaf.certificate(), validCa.certificate() })
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", "mtls-validity")
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+
+		// Valid leaf paired with expired CA in chain[1] rejected
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.requestAttr("jakarta.servlet.request.X509Certificate", new X509Certificate[] { validLeaf.certificate(), expiredCa.certificate() })
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", "mtls-validity")
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+
+		// Expired pinned self-signed cert rejected
+		GeneratedCert shortLivedSelfSigned = TestX509CertGenerator.generateEcSelfSigned(
+				"CN=short-lived,O=Partner,C=US", now.minusSeconds(3600), now.plusSeconds(86400));
+		OAuth2Client ssClient = this.clientService.create(
+				this.acmeRealm.id(),
+				"mtls-self-expired",
+				new OAuth2ClientSettings(
+						"mTLS Self-Signed Expired Client",
+						List.of(OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of("api.read"),
+						false,
+						false,
+						false,
+						900,
+						3600,
+						OAuth2ApplicationType.M2M,
+						true,
+						null,
+						List.of(),
+						null,
+						null,
+						null,
+						null,
+						null
+				)
+		).client();
+		OAuth2ClientCredential pinned = this.clientCredentialService.addX509Certificate(
+				this.acmeRealm.id(), ssClient.id(), "Short Lived", shortLivedSelfSigned.pem(), "admin");
+		this.jdbcClient.sql("UPDATE oauth2_client_credentials SET expires_at = now() - interval '1 minute' WHERE id = :id")
+				.param("id", pinned.id())
+				.update();
+
+		this.mockMvc.perform(post("/realms/acme/oauth2/token")
+						.requestAttr("jakarta.servlet.request.X509Certificate", new X509Certificate[] { shortLivedSelfSigned.certificate() })
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", "mtls-self-expired")
 						.param("scope", "api.read"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(content().string(containsString("invalid_client")));
