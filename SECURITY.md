@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.7.x   | Yes       |
+| 0.8.x   | Yes       |
 
 ## Reporting a Vulnerability
 
@@ -36,6 +36,7 @@ When submitting a report, please include:
 - Do not enable the `dev` Spring profile in production (`DevDataSeeder` seeds default local credentials only under `dev`).
 - Keep `WARDEN_HEALTH_SHOW_DETAILS=never` in public-facing deployments.
 - In multi-replica deployments, enforce rate limiting at your reverse proxy or ingress in addition to Warden's node-local in-memory rate limiter.
+- For mTLS client authentication (`tls_client_auth` / `self_signed_tls_client_auth`), `WardenX509ClientCertificateAuthenticationProvider` reads only `jakarta.servlet.request.X509Certificate` (spoofable headers are ignored), so TLS termination must populate the servlet attribute directly. Note also that `WardenJwtAssertionReplayCache` (`private_key_jwt` `jti` replay cache) is single-node in multi-replica deployments.
 
 ## Security Hardening Controls
 
@@ -65,3 +66,12 @@ When submitting a report, please include:
 - **Strict CSP UI feedback:** Warden enforces `script-src 'self'` with no inline `<script>` tags or inline event handlers (widened dynamically by `WardenCspHeaderWriter` for `https://challenges.cloudflare.com` only when a Turnstile challenge is active). Basecoat toast notifications are triggered via Jackson-serialized `HX-Trigger` headers (`warden:toast`) or server-rendered `data-warden-toast` attributes drained by `/js/warden-ui.js`, and button loading spinners are created programmatically via DOM/SVG APIs.
 - **Email Template Rendering & Preview Safety:** Custom email templates (`VERIFICATION_EMAIL`, `PASSWORD_RESET`, `WELCOME_EMAIL`, `BLOCKED_ACCOUNT`, `PASSWORD_BREACH_ALERT`) use an SSTI-free single-pass `{{ variable }}` renderer with a strict per-template variable allowlist, HTML escaping, CRLF header stripping, and strict URL/open-redirect validation. Admin live previews render inside `<iframe sandbox="">` hydrated safely from a hidden `data-email-preview-source` element.
 - **Bulk assignment boundaries:** Admin Console bulk assignment endpoints (group members, group roles, user groups, user roles) deduplicate input IDs, cap each request at **50 IDs** (`MAX_BULK_ASSIGN_SIZE = 50`), and verify every target entity against the active `realm_id` before persisting any membership or role change, rejecting cross-realm references.
+
+### Client Authentication, API Access & Connection Enforcement
+
+- **Zero-downtime secret rotation & strict revocation:** Supports overlapping client secrets with one-time reveal, optional TTL expiration, and explicit revocation, with no legacy secret fallback after revocation/expiry or after switching a client to `none`.
+- **Non-Verifiable Callback URI Confirmation:** Optional realm-default and client-level override displaying an interstitial confirmation page before redirecting to non-verifiable callback URIs.
+- **`private_key_jwt` (RFC 7523):** Accepts inline public JWKs (max 4 active keys/certificates, rejecting private key material) or SSRF/DNS-rebinding-hardened `jwk_set_url` fetches (`PinnedAddressSslSocketFactory`, `Proxy.NO_PROXY`, redirects disabled), paired with a bounded single-node Caffeine `jti` replay cache (`WardenJwtAssertionReplayCache`; multi-replica caveat). Note that `Spring Security 7.1`'s `private_key_jwt` converter requires `client_id`.
+- **mTLS (`tls_client_auth` & `self_signed_tls_client_auth`):** Reads exclusively from `jakarta.servlet.request.X509Certificate` (ignoring spoofable proxy headers), performs full-chain `checkValidity()` and constant-time pinned key verification, and issues `cnf.x5t#S256` certificate-bound access tokens.
+- **RFC 8707 Resource Indicators & Scope Matrix:** Realm-scoped APIs enforce atomic scope pruning on delete, independent `USER_DELEGATED` / `CLIENT_M2M` grants, strict `resource` validation (`invalid_target` / `invalid_scope`), exact `aud` assignment with the minimum non-null TTL override, and refresh-token preservation/non-escalation (including refresh requests without `resource`).
+- **Per-Client Connections:** Enforces per-client Password, Passkey (primary passwordless login only — `TOTP` / recovery-code MFA 2nd factor via `MfaLoginController` unaffected), and External IdP toggles server-side across `GET`/`POST /realms/{realm}/login`, passkey login, and IdP initiation/callback via `ClientKeyResolver.resolvePendingOAuth2ClientId(...)`. Direct Admin Console / Account Portal logins continue using realm settings.

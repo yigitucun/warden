@@ -22,8 +22,8 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Compiles to a standalone native binary container (`~182 MB` image) with fast cold starts (`~0.55s` startup on the `v0.7.0` native container) and a low memory footprint (`~109 MB` RSS measured in `v0.6.0`) compared to traditional JVM IAM stacks.
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs, attack protection settings, active IP blocks, email templates) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (`PgCacheInvalidationListener` holds 1 dedicated PostgreSQL connection outside the HikariCP pool when enabled, with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V31` (`V27` requires the PostgreSQL `pg_trgm` extension via `CREATE EXTENSION IF NOT EXISTS pg_trgm` for trigram search indexes).
+- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`~0.46s` warm `V34` startup; `~1.50s` clean `V1–V34` bootstrap including `~0.58s` Flyway) and a low memory footprint (`~127 MiB` RSS measured on the `v0.8.0` native container after live QA) compared to traditional JVM IAM stacks.
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs, attack protection settings, active IP blocks, email templates) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (`PgCacheInvalidationListener` holds 1 dedicated PostgreSQL connection outside the HikariCP pool when enabled, with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V34` (`V27` requires the PostgreSQL `pg_trgm` extension via `CREATE EXTENSION IF NOT EXISTS pg_trgm` for trigram search indexes).
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` — zero SPA bundle, strict `script-src 'self'` CSP (zero inline `<script>` tags or `on*=` handlers; widened dynamically for `https://challenges.cloudflare.com` only when Cloudflare Turnstile is required), server-rendered SVG charts in Security Center with zero JS charting libraries, full offline asset delivery, and deterministic content-hashed asset versioning (`?v=<hash>` via `WardenAssets` without classpath scanning) served with `Cache-Control: public, max-age=31536000, immutable` (`VersionedStaticAssetCacheFilter`).
 
 ## Quickstart (Docker Compose)
@@ -53,8 +53,13 @@ docker compose up -d
 - **Realm Branding & Live Preview:** Per-realm logo, colors, display customization, themed auth layout, and live preview in the Admin Console.
 - **Forward Auth Outpost:** Multi-realm `/realms/{realm}/outpost/auth` endpoint for reverse proxies (Traefik, Nginx, Caddy) with per-realm Admin Console settings.
 - **Outbound Webhooks:** HMAC-SHA256 signed event delivery backed by a PostgreSQL transactional outbox, SSRF target validation, delivery history, and Alert Dialog delete confirmation.
-- **Admin REST API & OpenAPI / Swagger UI:** JWT-authenticated `/api/v1/**` management endpoints (realms, users, clients, roles, groups, IdPs, branding, forward auth, SMTP, sessions, audit logs, export/import, webhooks, and JWK signing keys) with optional OpenAPI 3 (`/v3/api-docs`) and Swagger UI (`/swagger-ui/index.html`).
-- **Realm Export / Import & Startup Seeding:** JSON and YAML realm configuration export, import with merge/skip strategies, and automated startup seeding.
+- **Client Platform (`V32`–`V34`):** Expanded per-client management, API access control, and login connection enforcement:
+  - **Client Settings, URLs & Credentials (`V32`):** 5-tab console (`Settings`, `URLs`, `Credentials`, `API Access`, `Connections`), `application_type` (`REGULAR_WEB`, `SPA`, `NATIVE`, `M2M`, `GENERIC`), `first_party` boolean flag (First-party / Third-party consent behavior), `allowed_web_origins`, `application_login_uri`, optional **Non-Verifiable Callback URI Confirmation** (realm default + client override), zero-downtime overlapping **Secret Rotation** (one-time reveal, TTL, revoke, no legacy fallback after revocation/expiry or switch to `none`), **`private_key_jwt` (RFC 7523)** with inline public JWKs (max 4 active keys/certs, private key rejection) or SSRF/DNS-rebinding-hardened `jwk_set_url` (`PinnedAddressSslSocketFactory`, `Proxy.NO_PROXY`, redirects disabled) + bounded single-node Caffeine `jti` replay cache (`WardenJwtAssertionReplayCache`; multi-replica caveat; `Spring Security 7.1`'s `private_key_jwt` converter requires `client_id`), and **mTLS** (`tls_client_auth` & `self_signed_tls_client_auth`, full-chain `checkValidity()`, constant-time pinned key check, `cnf.x5t#S256` bound access tokens; `WardenX509ClientCertificateAuthenticationProvider` reads only `jakarta.servlet.request.X509Certificate`, ignoring spoofable headers).
+  - **API Access & Resource Servers (`V33`):** Realm-scoped **APIs** (`/admin/realms/{realm}/apis`), scope management with atomic pruning on delete, independent `USER_DELEGATED` / `CLIENT_M2M` grants, RFC 8707 `resource` validation (`invalid_target` / `invalid_scope`), exact `aud` + minimum non-null TTL override, refresh-token preservation and non-escalation (including refresh without `resource`), consent screen display, and REST endpoints (`/api/v1/realms/{realm}/resource-servers`, `/api/v1/realms/{realm}/clients/{clientId}/api-access`).
+  - **Per-Client Connections (`V34`):** Per-client Password, Passkey (primary passwordless login only — `TOTP` / recovery-code MFA 2nd factor via `MfaLoginController` unaffected), and External IdP toggles enforced server-side across `GET`/`POST /realms/{realm}/login`, passkey login, and IdP initiation/callback via `ClientKeyResolver.resolvePendingOAuth2ClientId(...)`, plus `/api/v1/realms/{realm}/clients/{clientId}/connections`. Direct Admin Console / Account Portal logins continue using realm settings.
+  - **Audit & Webhook Events:** Adds 11 events to `AuditAction` and `WebhookEventCatalog`: `CLIENT_SECRET_CREATED`, `CLIENT_SECRET_REVOKED`, `CLIENT_CREDENTIAL_ADDED`, `CLIENT_CREDENTIAL_REVOKED`, `RESOURCE_SERVER_CREATED`, `RESOURCE_SERVER_UPDATED`, `RESOURCE_SERVER_DELETED`, `RESOURCE_SERVER_SCOPE_ADDED`, `RESOURCE_SERVER_SCOPE_REMOVED`, `CLIENT_API_ACCESS_UPDATED`, and `CLIENT_CONNECTIONS_UPDATED`.
+- **Admin REST API & OpenAPI / Swagger UI:** JWT-authenticated `/api/v1/**` management endpoints (realms, users, clients, resource servers, client API access, client connections, roles, groups, IdPs, branding, forward auth, SMTP, sessions, audit logs, export/import, webhooks, and JWK signing keys) with optional OpenAPI 3 (`/v3/api-docs`) and Swagger UI (`/swagger-ui/index.html`).
+- **Realm Export / Import & Startup Seeding:** JSON and YAML realm configuration export, import with merge/skip strategies, and automated startup seeding — with backward-compatible `RealmConfigDocument` support covering client settings, URLs, credentials metadata, resource servers, API access grants, and per-client connection controls.
 - **Attack Protection:** Master-detail per-realm security controls at `/admin/realms/{realm}/attack-protection` (`V28`–`V29`):
   - **Bot Detection:** Cloudflare Turnstile with per-flow policy (`NEVER` / `AFTER_FAILURES` / `ALWAYS`) for login, signup, and password reset, fail-open toggle, dynamic CSP widening (`https://challenges.cloudflare.com`) only when required, write-only AES-256-GCM encrypted secret, and per-feature IPv4/IPv6/CIDR allowlist.
   - **Suspicious IP Throttling:** Caffeine-bounded tracker, `MONITORING` (alert/metric only) vs `ACTIVE` (auto-block + `429`) modes, `Default` / `Custom` thresholds, and IPv4/IPv6/CIDR allowlist (`/admin/**`, `/actuator/**`, and `/error/**` are excluded from IP blocking).
@@ -81,6 +86,7 @@ docker compose up -d
 | Endpoint | Purpose |
 | --- | --- |
 | `/admin` | Admin Console (requires `ADMIN` role in `master` realm) |
+| `/admin/realms/{realm}/apis` | Realm-scoped APIs (Resource Servers), scopes, and client access overview |
 | `/admin/realms/{realm}/attack-protection` | Per-realm Attack Protection settings (Bot Detection, IP Throttling, Brute-Force, Breached Passwords) |
 | `/admin/realms/{realm}/security-center` | Realm Security Center (Overview, Threat Monitoring, Blocked IPs, Alert History) |
 | `/admin/realms/{realm}/email-templates` | Per-realm Email Templates editor, live preview, and test delivery |
@@ -88,6 +94,8 @@ docker compose up -d
 | `/realms/{realm}/account` | User Account Portal (profile, passkeys, MFA, theme, language, sessions) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
 | `/realms/{realm}/.well-known/jwks.json` | Realm-specific JSON Web Key Set (JWKS) |
+| `/api/v1/realms/{realm}/resource-servers` | Admin REST API for resource servers and scopes |
+| `/api/v1/realms/{realm}/clients/{clientId}/api-access` and `/connections` | Admin REST API for per-client API access grants and connection controls |
 | `/api/v1/realms/{realm}/webhooks` | Admin REST API for realm webhooks, secret rotation, test pings, and delivery history/retry |
 | `/api/v1/realms/{realm}/keys` | Admin REST API for realm signing key metadata, rotation, and revocation |
 | `/actuator/health` | Liveness and readiness health probes |
@@ -157,6 +165,8 @@ For **Forward Auth** (`/realms/{realm}/outpost/auth`) across sibling subdomains 
 - `SERVER_SERVLET_SESSION_COOKIE_SECURE=true` (recommended for HTTPS)
 - `SERVER_SERVLET_SESSION_COOKIE_SAME_SITE=lax` (default; allows top-level post-login redirects)
 
+For **mTLS client authentication** (`tls_client_auth` / `self_signed_tls_client_auth`), `WardenX509ClientCertificateAuthenticationProvider` reads exclusively from `jakarta.servlet.request.X509Certificate` and ignores spoofable proxy headers (`X-SSL-*`, `X-Forwarded-Client-Cert`), so client-certificate TLS termination must populate the servlet attribute directly. Note also that `WardenJwtAssertionReplayCache` (`private_key_jwt` `jti` replay cache) is single-node; multi-replica deployments should account for node-local replay tracking.
+
 ## Local Development
 
 Prerequisites: Java 25, Node.js 22+, and Docker (for PostgreSQL and Testcontainers).
@@ -178,9 +188,10 @@ docker compose -f compose.dev.yaml up -d
 echo "WARDEN_SECURITY_MASTER_KEY=$(openssl rand -base64 32)" > .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
-# 5. Build a local GraalVM Native Image container (~0.55s cold start)
-# (WardenRuntimeHints registers precompiled JTE templates, WebAuthn, session serialization,
-#  Caffeine cache hints, Turnstile responses, and RealmConfigDocument binding hints)
+# 5. Build a local GraalVM Native Image container (~0.46s warm V34 startup)
+# (WardenRuntimeHints registers precompiled JTE templates, WebAuthn, session serialization
+#  including callback confirmation objects and client/API enums, Caffeine cache hints,
+#  Turnstile responses, and RealmConfigDocument / ClientApiDtos / ResourceServerApiDtos binding hints)
 ./gradlew bootBuildImage --imageName=warden:local
 ```
 
