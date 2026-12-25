@@ -129,7 +129,6 @@
         <fieldset class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.oauth2Section")}</legend>
 
-            <input type="hidden" name="requireNonVerifiableCallbackConfirmation" value="false">
             <label class="flex items-start gap-2.5 text-sm text-foreground">
                 <input type="checkbox"
                        class="input shrink-0 mt-0.5"

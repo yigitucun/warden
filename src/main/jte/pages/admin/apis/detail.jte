@@ -42,10 +42,10 @@
                             <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
                         @endif
                     </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        <code class="badge font-mono text-xs" data-variant="secondary">${resourceServer.identifier()}</code>
+                    <div class="flex items-center gap-1.5 min-w-0 max-w-full">
+                        <code class="badge font-mono text-xs inline-block max-w-full min-w-0 truncate text-left" data-variant="secondary" title="${resourceServer.identifier()}">${resourceServer.identifier()}</code>
                         <button type="button"
-                                class="btn"
+                                class="btn shrink-0"
                                 data-variant="ghost"
                                 data-size="icon-sm"
                                 data-copy-value="${resourceServer.identifier()}"

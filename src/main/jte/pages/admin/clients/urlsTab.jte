@@ -63,17 +63,19 @@
             <p id="urls-allowed-web-origins-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.allowedWebOriginsHelp")}</p>
         </div>
 
-        <div class="border-t pt-4 space-y-2 max-w-xl">
-            <label for="urls-login-uri" class="label">${localizer.localize("admin.clients.field.applicationLoginUri")}</label>
-            <input id="urls-login-uri"
-                   name="applicationLoginUri"
-                   type="url"
-                   value="${form.applicationLoginUri()}"
-                   class="input w-full font-mono text-xs"
-                   aria-describedby="urls-login-uri-help"
-                   placeholder="https://app.example.com/login"
-                   autocomplete="off">
-            <p id="urls-login-uri-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.applicationLoginUriHelp")}</p>
+        <div class="border-t pt-4">
+            <div class="max-w-xl space-y-2">
+                <label for="urls-login-uri" class="label">${localizer.localize("admin.clients.field.applicationLoginUri")}</label>
+                <input id="urls-login-uri"
+                       name="applicationLoginUri"
+                       type="url"
+                       value="${form.applicationLoginUri()}"
+                       class="input w-full font-mono text-xs"
+                       aria-describedby="urls-login-uri-help"
+                       placeholder="https://app.example.com/login"
+                       autocomplete="off">
+                <p id="urls-login-uri-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.applicationLoginUriHelp")}</p>
+            </div>
         </div>
 
         <div class="flex items-center justify-end pt-2">

@@ -65,8 +65,8 @@
                                                 <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
                                             @endif
                                         </div>
-                                        <div class="inline-flex items-center gap-1 min-w-0">
-                                            <code class="badge font-mono text-xs max-w-[18rem] truncate" data-variant="secondary">${rs.identifier()}</code>
+                                        <div class="inline-flex items-center gap-1 min-w-0 max-w-full">
+                                            <code class="badge font-mono text-xs inline-block max-w-[18rem] truncate text-left" data-variant="secondary" title="${rs.identifier()}">${rs.identifier()}</code>
                                             <button type="button"
                                                     class="btn shrink-0"
                                                     data-variant="ghost"
