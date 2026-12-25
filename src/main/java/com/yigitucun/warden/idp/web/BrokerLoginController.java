@@ -15,6 +15,7 @@ import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
@@ -62,6 +63,7 @@ public class BrokerLoginController {
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
+	private final ClientConnectionService clientConnectionService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -76,7 +78,8 @@ public class BrokerLoginController {
 			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
-			OAuth2ClientService oauth2ClientService
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService
 	) {
 		this(
 				identityProviderService,
@@ -89,6 +92,7 @@ public class BrokerLoginController {
 				attackProtectionPolicyService,
 				securityEventRecorder,
 				oauth2ClientService,
+				clientConnectionService,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -114,6 +118,7 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -141,6 +146,7 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -157,6 +163,7 @@ public class BrokerLoginController {
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			SecureRandom secureRandom,
 			Clock clock
 	) {
@@ -170,6 +177,7 @@ public class BrokerLoginController {
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
+		this.clientConnectionService = clientConnectionService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -184,6 +192,16 @@ public class BrokerLoginController {
 		IdentityProvider provider = this.identityProviderService.findByAlias(realm.id(), alias)
 				.filter(IdentityProvider::enabled)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Identity provider not available"));
+
+		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
+		if (this.clientConnectionService != null
+				&& pendingClientId != null
+				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId)
+						.isIdentityProviderAllowed(provider.id())) {
+			recordFailure(realm, provider, provider.alias(), "connection_disabled", request);
+			redirectToLoginError(realm, request, response, "connection_disabled");
+			return;
+		}
 
 		String state = generateRandomToken();
 		String nonce = provider.isOidc() ? generateRandomToken() : null;
@@ -202,7 +220,8 @@ public class BrokerLoginController {
 				nonce,
 				codeVerifier,
 				callbackUri,
-				Instant.now(this.clock)
+				Instant.now(this.clock),
+				pendingClientId
 		);
 		HttpSession session = request.getSession(true);
 		session.setAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE, authRequest);
@@ -246,6 +265,16 @@ public class BrokerLoginController {
 			return;
 		}
 
+		String savedClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
+		if (this.clientConnectionService != null
+				&& savedClientId != null
+				&& !this.clientConnectionService.resolveEffectivePolicy(realm, savedClientId)
+						.isIdentityProviderAllowed(provider.id())) {
+			handleFailedCallback(
+					realm, provider, provider.alias(), "connection_disabled", request, response, "connection_disabled");
+			return;
+		}
+
 		if (error != null && !error.isBlank()) {
 			handleFailedCallback(realm, provider, provider.alias(), "provider_error", request, response);
 			return;
@@ -254,6 +283,17 @@ public class BrokerLoginController {
 		Instant now = Instant.now(this.clock);
 		if (!isValidState(pendingRequest, realm, provider, state, now)) {
 			handleFailedCallback(realm, provider, provider.alias(), "invalid_state", request, response);
+			return;
+		}
+
+		String initiatedClientId = pendingRequest.oauth2ClientId();
+		if (this.clientConnectionService != null
+				&& initiatedClientId != null
+				&& !initiatedClientId.equals(savedClientId)
+				&& !this.clientConnectionService.resolveEffectivePolicy(realm, initiatedClientId)
+						.isIdentityProviderAllowed(provider.id())) {
+			handleFailedCallback(
+					realm, provider, provider.alias(), "connection_disabled", request, response, "connection_disabled");
 			return;
 		}
 
@@ -395,6 +435,18 @@ public class BrokerLoginController {
 			HttpServletRequest request,
 			HttpServletResponse response
 	) throws IOException {
+		handleFailedCallback(realm, provider, providerAlias, reason, request, response, null);
+	}
+
+	private void handleFailedCallback(
+			Realm realm,
+			IdentityProvider provider,
+			String providerAlias,
+			String reason,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			String errorParam
+	) throws IOException {
 		if (this.rateLimiter != null
 				&& (this.rateLimitProperties == null || this.rateLimitProperties.isEnabled())) {
 			String clientIp = request.getRemoteAddr();
@@ -424,7 +476,7 @@ public class BrokerLoginController {
 			}
 		}
 		recordFailure(realm, provider, providerAlias, reason, request);
-		redirectToLoginError(realm, request, response);
+		redirectToLoginError(realm, request, response, errorParam);
 	}
 
 	private void recordFailure(
@@ -460,7 +512,19 @@ public class BrokerLoginController {
 			HttpServletRequest request,
 			HttpServletResponse response
 	) throws IOException {
-		response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
+		redirectToLoginError(realm, request, response, null);
+	}
+
+	private static void redirectToLoginError(
+			Realm realm,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			String errorParam
+	) throws IOException {
+		String query = (errorParam != null && !errorParam.isBlank())
+				? "error=" + errorParam
+				: "error";
+		response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?" + query);
 	}
 
 	private static String sanitizeAlias(String raw) {

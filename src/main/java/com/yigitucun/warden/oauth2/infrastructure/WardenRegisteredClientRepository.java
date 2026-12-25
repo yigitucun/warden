@@ -1,20 +1,26 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
+import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.realm.application.RealmContext;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.stereotype.Repository;
 import org.springframework.util.Assert;
+import org.springframework.util.StringUtils;
 
 @Repository
 public class WardenRegisteredClientRepository implements RegisteredClientRepository {
@@ -22,9 +28,19 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 	public static final String SETTING_INCLUDE_GROUPS_CLAIM = "warden.client.include-groups-claim";
 
 	private final OAuth2ClientService clientService;
+	private final @Nullable OAuth2ClientCredentialService credentialService;
+
+	@Autowired
+	public WardenRegisteredClientRepository(
+			OAuth2ClientService clientService,
+			OAuth2ClientCredentialService credentialService
+	) {
+		this.clientService = clientService;
+		this.credentialService = credentialService;
+	}
 
 	public WardenRegisteredClientRepository(OAuth2ClientService clientService) {
-		this.clientService = clientService;
+		this(clientService, null);
 	}
 
 	@Override
@@ -42,7 +58,7 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		UUID realmId = RealmContext.current().id();
 		return clientService.findById(realmId, uuid)
 				.filter(OAuth2Client::enabled)
-				.map(WardenRegisteredClientRepository::toRegisteredClient)
+				.map(this::toRegisteredClient)
 				.orElse(null);
 	}
 
@@ -52,18 +68,29 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		UUID realmId = RealmContext.current().id();
 		return clientService.findByClientId(realmId, clientId)
 				.filter(OAuth2Client::enabled)
-				.map(WardenRegisteredClientRepository::toRegisteredClient)
+				.map(this::toRegisteredClient)
 				.orElse(null);
 	}
 
-	private static RegisteredClient toRegisteredClient(OAuth2Client client) {
+	private RegisteredClient toRegisteredClient(OAuth2Client client) {
 		RegisteredClient.Builder builder = RegisteredClient.withId(client.id().toString())
 				.clientId(client.clientId())
 				.clientIdIssuedAt(client.createdAt())
 				.clientName(client.clientName());
 
-		if (client.clientSecretHash() != null) {
-			builder.clientSecret(client.clientSecretHash());
+		if (client.usesClientSecret()) {
+			if (this.credentialService != null
+					&& this.credentialService.hasAnySecretCredentials(client.realmId(), client.id())) {
+				List<String> activeHashes = this.credentialService
+						.findActiveSecrets(client.realmId(), client.id())
+						.stream()
+						.map(OAuth2ClientCredential::secretHash)
+						.toList();
+				builder.clientSecret(ClientSecretMultiHashPasswordEncoder.encodeMulti(activeHashes));
+			}
+			else if (client.clientSecretHash() != null) {
+				builder.clientSecret(client.clientSecretHash());
+			}
 		}
 
 		for (String method : client.authenticationMethods()) {
@@ -86,16 +113,34 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 			builder.scope(scope);
 		}
 
-		builder.clientSettings(ClientSettings.builder()
+		ClientSettings.Builder clientSettingsBuilder = ClientSettings.builder()
 				.requireProofKey(client.requirePkce())
 				.requireAuthorizationConsent(client.requireConsent())
-				.setting(SETTING_INCLUDE_GROUPS_CLAIM, client.includeGroupsClaim())
-				.build());
+				.setting(SETTING_INCLUDE_GROUPS_CLAIM, client.includeGroupsClaim());
+
+		if (StringUtils.hasText(client.jwkSetUrl())) {
+			clientSettingsBuilder.jwkSetUrl(client.jwkSetUrl());
+		}
+		if (StringUtils.hasText(client.tokenEndpointAuthSigningAlg())) {
+			SignatureAlgorithm alg = SignatureAlgorithm.from(client.tokenEndpointAuthSigningAlg());
+			if (alg != null) {
+				clientSettingsBuilder.tokenEndpointAuthenticationSigningAlgorithm(alg);
+			}
+		}
+		else if (client.usesPrivateKeyJwt()) {
+			clientSettingsBuilder.tokenEndpointAuthenticationSigningAlgorithm(SignatureAlgorithm.RS256);
+		}
+		if (StringUtils.hasText(client.x509CertificateSubjectDn())) {
+			clientSettingsBuilder.x509CertificateSubjectDN(client.x509CertificateSubjectDn());
+		}
+
+		builder.clientSettings(clientSettingsBuilder.build());
 
 		builder.tokenSettings(TokenSettings.builder()
 				.accessTokenTimeToLive(Duration.ofSeconds(client.accessTokenTtlSeconds()))
 				.refreshTokenTimeToLive(Duration.ofSeconds(client.refreshTokenTtlSeconds()))
 				.reuseRefreshTokens(false)
+				.x509CertificateBoundAccessTokens(client.usesMtls())
 				.build());
 
 		return builder.build();
@@ -108,6 +153,12 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 					ClientAuthenticationMethod.CLIENT_SECRET_BASIC;
 			case OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST ->
 					ClientAuthenticationMethod.CLIENT_SECRET_POST;
+			case OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT ->
+					ClientAuthenticationMethod.PRIVATE_KEY_JWT;
+			case OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH ->
+					ClientAuthenticationMethod.TLS_CLIENT_AUTH;
+			case OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH ->
+					ClientAuthenticationMethod.SELF_SIGNED_TLS_CLIENT_AUTH;
 			default -> new ClientAuthenticationMethod(method);
 		};
 	}

@@ -5,6 +5,7 @@ import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationStart;
@@ -42,6 +43,7 @@ public class PasskeyLoginController {
 	private final AuditLogService auditLogService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
+	private final ClientConnectionService clientConnectionService;
 	private final JsonMapper jsonMapper;
 
 	public PasskeyLoginController(
@@ -51,6 +53,7 @@ public class PasskeyLoginController {
 			AuditLogService auditLogService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
 			JsonMapper jsonMapper
 	) {
 		this.passkeyService = passkeyService;
@@ -59,6 +62,7 @@ public class PasskeyLoginController {
 		this.auditLogService = auditLogService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
+		this.clientConnectionService = clientConnectionService;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -70,6 +74,12 @@ public class PasskeyLoginController {
 		Realm realm = RealmContext.current();
 		if (!realm.enabled() || !realm.passkeysEnabled()) {
 			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
+		}
+		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
+		if (pendingClientId != null
+				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId).passkeyAllowed()) {
+			recordFailureAudit(realm, request, "Passkey login disabled for client: " + pendingClientId);
+			return error(HttpStatus.FORBIDDEN, "Passkey sign-in is not enabled for this application");
 		}
 
 		User optionalUser = null;
@@ -99,6 +109,24 @@ public class PasskeyLoginController {
 
 		if (!realm.enabled() || !realm.passkeysEnabled()) {
 			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
+		}
+		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
+		if (pendingClientId != null
+				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId).passkeyAllowed()) {
+			recordFailureAudit(realm, request, "Passkey login disabled for client: " + pendingClientId);
+			String fallbackRedirect = "/realms/" + realm.name() + "/login?error=connection_disabled";
+			String redirectUrl = SafeRedirectValidator.sanitizeRelativePath(
+					request.getContextPath() + fallbackRedirect,
+					fallbackRedirect
+			);
+			return ResponseEntity.status(HttpStatus.FORBIDDEN)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PasskeyWebDtos.PasskeyErrorResponse(
+							HttpStatus.FORBIDDEN.value(),
+							HttpStatus.FORBIDDEN.getReasonPhrase(),
+							"Passkey sign-in is not enabled for this application",
+							redirectUrl
+					));
 		}
 
 		ExtractedVerifyPayload payload = extractVerifyPayload(rawBody);

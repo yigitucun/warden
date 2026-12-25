@@ -56,13 +56,21 @@ import com.webauthn4j.data.client.TokenBinding;
 import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
+import com.yigitucun.warden.api.web.dto.ClientApiDtos;
+import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.client.domain.ClientConnectionType;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
+import com.yigitucun.warden.oauth2.web.ApprovedCallbackConfirmation;
+import com.yigitucun.warden.oauth2.web.PendingCallbackConfirmation;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
+import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -106,6 +114,12 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				WardenUserDetails.class,
 				PendingMfaAuthentication.class,
 				PendingPasskeyChallenge.class,
+				PendingCallbackConfirmation.class,
+				ApprovedCallbackConfirmation.class,
+				OAuth2ApplicationType.class,
+				OAuth2ClientCredentialType.class,
+				ClientConnectionType.class,
+				ApiAccessChannel.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
@@ -237,7 +251,25 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 
 		new BindingReflectionHintsRegistrar().registerReflectionHints(
 				hints.reflection(),
-				RealmConfigDocument.class
+				RealmConfigDocument.class,
+				ResourceServerApiDtos.ResourceServerResponse.class,
+				ResourceServerApiDtos.ResourceServerScopeResponse.class,
+				ResourceServerApiDtos.CreateResourceServerRequest.class,
+				ResourceServerApiDtos.CreateResourceServerScopeRequest.class,
+				ResourceServerApiDtos.PatchResourceServerRequest.class,
+				ResourceServerApiDtos.ClientApiAccessResponse.class,
+				ResourceServerApiDtos.ClientApiAccessChannelResponse.class,
+				ResourceServerApiDtos.UpdateClientApiAccessRequest.class,
+				ClientApiDtos.ClientResponse.class,
+				ClientApiDtos.ClientCreatedResponse.class,
+				ClientApiDtos.ClientSecretRotationResponse.class,
+				ClientApiDtos.CreateClientRequest.class,
+				ClientApiDtos.PatchClientRequest.class,
+				ClientApiDtos.ClientConnectionChannelResponse.class,
+				ClientApiDtos.ClientIdentityProviderConnectionResponse.class,
+				ClientApiDtos.ClientConnectionsResponse.class,
+				ClientApiDtos.ClientIdentityProviderConnectionInput.class,
+				ClientApiDtos.UpdateClientConnectionsRequest.class
 		);
 
 		hints.resources().registerPattern("messages*.properties");

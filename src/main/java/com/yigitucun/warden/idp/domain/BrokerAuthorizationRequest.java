@@ -14,7 +14,8 @@ public record BrokerAuthorizationRequest(
 		String nonce,
 		String codeVerifier,
 		String redirectUri,
-		Instant createdAt
+		Instant createdAt,
+		String oauth2ClientId
 ) implements Serializable {
 
 	@Serial
@@ -29,10 +30,23 @@ public record BrokerAuthorizationRequest(
 			String alias,
 			String state,
 			String nonce,
+			String codeVerifier,
 			String redirectUri,
 			Instant createdAt
 	) {
-		this(realmId, providerId, alias, state, nonce, null, redirectUri, createdAt);
+		this(realmId, providerId, alias, state, nonce, codeVerifier, redirectUri, createdAt, null);
+	}
+
+	public BrokerAuthorizationRequest(
+			UUID realmId,
+			UUID providerId,
+			String alias,
+			String state,
+			String nonce,
+			String redirectUri,
+			Instant createdAt
+	) {
+		this(realmId, providerId, alias, state, nonce, null, redirectUri, createdAt, null);
 	}
 
 	public boolean isExpired(Instant now) {
@@ -49,6 +63,7 @@ public record BrokerAuthorizationRequest(
 				+ ", nonce=[REDACTED]"
 				+ ", codeVerifier=[REDACTED]"
 				+ ", redirectUri=" + this.redirectUri
+				+ ", oauth2ClientId=" + this.oauth2ClientId
 				+ ", createdAt=" + this.createdAt
 				+ ']';
 	}

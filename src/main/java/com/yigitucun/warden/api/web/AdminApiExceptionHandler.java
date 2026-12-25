@@ -2,6 +2,7 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
@@ -13,6 +14,10 @@ import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerAlreadyExistsException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerNotFoundException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerScopeAlreadyExistsException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerScopeNotFoundException;
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
@@ -77,6 +82,15 @@ public class AdminApiExceptionHandler {
 		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameter.", request);
 	}
 
+	@ExceptionHandler(ClientConnectionValidationException.class)
+	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
+			ClientConnectionValidationException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Invalid client connection configuration.");
+		return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Unprocessable Content", detail, request);
+	}
+
 	@ExceptionHandler({
 			IllegalArgumentException.class,
 			RealmConfigException.class,
@@ -99,7 +113,9 @@ public class AdminApiExceptionHandler {
 			UserSessionNotFoundException.class,
 			IdentityProviderNotFoundException.class,
 			WebhookNotFoundException.class,
-			JwkKeyNotFoundException.class
+			JwkKeyNotFoundException.class,
+			ResourceServerNotFoundException.class,
+			ResourceServerScopeNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -121,6 +137,8 @@ public class AdminApiExceptionHandler {
 			OAuth2ClientAlreadyExistsException.class,
 			UserAlreadyExistsException.class,
 			IdentityProviderAlreadyExistsException.class,
+			ResourceServerAlreadyExistsException.class,
+			ResourceServerScopeAlreadyExistsException.class,
 			SystemRoleProtectedException.class,
 			IllegalStateException.class
 	})

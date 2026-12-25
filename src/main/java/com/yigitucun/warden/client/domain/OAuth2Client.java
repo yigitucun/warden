@@ -26,12 +26,29 @@ public record OAuth2Client(
 		int accessTokenTtlSeconds,
 		int refreshTokenTtlSeconds,
 		boolean enabled,
+		OAuth2ApplicationType applicationType,
+		boolean firstParty,
+		String description,
+		List<String> allowedWebOrigins,
+		String applicationLoginUri,
+		Boolean nonVerifiableCallbackOverride,
+		String jwkSetUrl,
+		String tokenEndpointAuthSigningAlg,
+		String x509CertificateSubjectDn,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
 	public static final int DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900;
 	public static final int DEFAULT_REFRESH_TOKEN_TTL_SECONDS = 2_592_000;
+	public static final int MAX_DESCRIPTION_LENGTH = 140;
+
+	public static final String AUTH_METHOD_NONE = "none";
+	public static final String AUTH_METHOD_CLIENT_SECRET_BASIC = "client_secret_basic";
+	public static final String AUTH_METHOD_CLIENT_SECRET_POST = "client_secret_post";
+	public static final String AUTH_METHOD_PRIVATE_KEY_JWT = "private_key_jwt";
+	public static final String AUTH_METHOD_TLS_CLIENT_AUTH = "tls_client_auth";
+	public static final String AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH = "self_signed_tls_client_auth";
 
 	@PersistenceCreator
 	public OAuth2Client {
@@ -40,6 +57,59 @@ public record OAuth2Client(
 		redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
 		postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 		scopes = scopes == null ? List.of() : List.copyOf(scopes);
+		applicationType = applicationType == null ? OAuth2ApplicationType.GENERIC : applicationType;
+		allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
+	}
+
+	public OAuth2Client(
+			UUID id,
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			boolean enabled,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				enabled,
+				OAuth2ApplicationType.GENERIC,
+				true,
+				null,
+				List.of(),
+				null,
+				null,
+				null,
+				null,
+				null,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public OAuth2Client(
@@ -135,6 +205,60 @@ public record OAuth2Client(
 			int refreshTokenTtlSeconds,
 			Instant now
 	) {
+		return create(
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				OAuth2ApplicationType.GENERIC,
+				true,
+				null,
+				List.of(),
+				null,
+				null,
+				null,
+				null,
+				null,
+				now
+		);
+	}
+
+	public static OAuth2Client create(
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			Instant now
+	) {
 		return new OAuth2Client(
 				null,
 				realmId,
@@ -152,13 +276,47 @@ public record OAuth2Client(
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds,
 				true,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
 				now,
 				now
 		);
 	}
 
 	public boolean isPublic() {
-		return this.authenticationMethods.contains("none");
+		return this.authenticationMethods.contains(AUTH_METHOD_NONE);
+	}
+
+	public boolean usesClientSecret() {
+		return this.authenticationMethods.contains(AUTH_METHOD_CLIENT_SECRET_BASIC)
+				|| this.authenticationMethods.contains(AUTH_METHOD_CLIENT_SECRET_POST);
+	}
+
+	public boolean usesPrivateKeyJwt() {
+		return this.authenticationMethods.contains(AUTH_METHOD_PRIVATE_KEY_JWT);
+	}
+
+	public boolean usesTlsClientAuth() {
+		return this.authenticationMethods.contains(AUTH_METHOD_TLS_CLIENT_AUTH);
+	}
+
+	public boolean usesSelfSignedTlsClientAuth() {
+		return this.authenticationMethods.contains(AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH);
+	}
+
+	public boolean usesMtls() {
+		return usesTlsClientAuth() || usesSelfSignedTlsClientAuth();
+	}
+
+	public String primaryAuthenticationMethod() {
+		return this.authenticationMethods.isEmpty() ? AUTH_METHOD_NONE : this.authenticationMethods.getFirst();
 	}
 
 	public OAuth2Client withSettings(
@@ -188,6 +346,15 @@ public record OAuth2Client(
 				this.includeGroupsClaim,
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds,
+				this.applicationType,
+				this.firstParty,
+				this.description,
+				this.allowedWebOrigins,
+				this.applicationLoginUri,
+				this.nonVerifiableCallbackOverride,
+				this.jwkSetUrl,
+				this.tokenEndpointAuthSigningAlg,
+				this.x509CertificateSubjectDn,
 				now
 		);
 	}
@@ -207,6 +374,56 @@ public record OAuth2Client(
 			int refreshTokenTtlSeconds,
 			Instant now
 	) {
+		return withSettings(
+				clientName,
+				clientSecretHash,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				this.applicationType,
+				this.firstParty,
+				this.description,
+				this.allowedWebOrigins,
+				this.applicationLoginUri,
+				this.nonVerifiableCallbackOverride,
+				this.jwkSetUrl,
+				this.tokenEndpointAuthSigningAlg,
+				this.x509CertificateSubjectDn,
+				now
+		);
+	}
+
+	public OAuth2Client withSettings(
+			String clientName,
+			String clientSecretHash,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			Instant now
+	) {
 		return new OAuth2Client(
 				this.id,
 				this.realmId,
@@ -224,6 +441,15 @@ public record OAuth2Client(
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds,
 				this.enabled,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
 				this.createdAt,
 				now
 		);
@@ -247,6 +473,15 @@ public record OAuth2Client(
 				this.accessTokenTtlSeconds,
 				this.refreshTokenTtlSeconds,
 				this.enabled,
+				this.applicationType,
+				this.firstParty,
+				this.description,
+				this.allowedWebOrigins,
+				this.applicationLoginUri,
+				this.nonVerifiableCallbackOverride,
+				this.jwkSetUrl,
+				this.tokenEndpointAuthSigningAlg,
+				this.x509CertificateSubjectDn,
 				this.createdAt,
 				now
 		);
@@ -270,6 +505,15 @@ public record OAuth2Client(
 				this.accessTokenTtlSeconds,
 				this.refreshTokenTtlSeconds,
 				enabled,
+				this.applicationType,
+				this.firstParty,
+				this.description,
+				this.allowedWebOrigins,
+				this.applicationLoginUri,
+				this.nonVerifiableCallbackOverride,
+				this.jwkSetUrl,
+				this.tokenEndpointAuthSigningAlg,
+				this.x509CertificateSubjectDn,
 				this.createdAt,
 				now
 		);
@@ -282,10 +526,18 @@ public record OAuth2Client(
 				+ ", clientId=" + clientId
 				+ ", clientSecretHash=" + (clientSecretHash != null ? "[REDACTED]" : "null")
 				+ ", clientName=" + clientName
+				+ ", applicationType=" + applicationType
+				+ ", firstParty=" + firstParty
 				+ ", authenticationMethods=" + authenticationMethods
 				+ ", grantTypes=" + grantTypes
 				+ ", redirectUris=" + redirectUris
 				+ ", postLogoutRedirectUris=" + postLogoutRedirectUris
+				+ ", allowedWebOrigins=" + allowedWebOrigins
+				+ ", applicationLoginUri=" + applicationLoginUri
+				+ ", nonVerifiableCallbackOverride=" + nonVerifiableCallbackOverride
+				+ ", jwkSetUrl=" + jwkSetUrl
+				+ ", tokenEndpointAuthSigningAlg=" + tokenEndpointAuthSigningAlg
+				+ ", x509CertificateSubjectDn=" + x509CertificateSubjectDn
 				+ ", scopes=" + scopes
 				+ ", requirePkce=" + requirePkce
 				+ ", requireConsent=" + requireConsent

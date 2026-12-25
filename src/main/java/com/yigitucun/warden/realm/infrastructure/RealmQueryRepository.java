@@ -28,7 +28,8 @@ public class RealmQueryRepository {
 					       password_require_digit, password_require_special,
 					       brute_force_enabled, max_login_failures, lockout_duration_seconds,
 					       registration_enabled, email_verification_required, password_reset_enabled,
-					       mfa_required, passkeys_enabled, created_at, updated_at
+					       mfa_required, passkeys_enabled, require_non_verifiable_callback_confirmation,
+					       created_at, updated_at
 					FROM realms
 					WHERE LOWER(name) LIKE :pattern ESCAPE '\\'
 					   OR LOWER(COALESCE(display_name, '')) LIKE :pattern ESCAPE '\\'
@@ -46,7 +47,8 @@ public class RealmQueryRepository {
 				       password_require_digit, password_require_special,
 				       brute_force_enabled, max_login_failures, lockout_duration_seconds,
 				       registration_enabled, email_verification_required, password_reset_enabled,
-				       mfa_required, passkeys_enabled, created_at, updated_at
+				       mfa_required, passkeys_enabled, require_non_verifiable_callback_confirmation,
+				       created_at, updated_at
 				FROM realms
 				ORDER BY name ASC, id ASC
 				LIMIT :limit
@@ -75,6 +77,7 @@ public class RealmQueryRepository {
 				rs.getBoolean("password_reset_enabled"),
 				rs.getBoolean("mfa_required"),
 				rs.getBoolean("passkeys_enabled"),
+				rs.getBoolean("require_non_verifiable_callback_confirmation"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

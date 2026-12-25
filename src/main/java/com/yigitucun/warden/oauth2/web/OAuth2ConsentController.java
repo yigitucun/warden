@@ -4,18 +4,25 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
+import com.yigitucun.warden.oauth2.infrastructure.ResourceIndicatorSupport;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.web.WardenLocalizer;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -38,17 +45,25 @@ public class OAuth2ConsentController {
 			"offline_access"
 	);
 
+	private static final OAuth2TokenType STATE_TOKEN_TYPE = new OAuth2TokenType(OAuth2ParameterNames.STATE);
+
 	private final RegisteredClientRepository registeredClientRepository;
+	private final OAuth2AuthorizationService authorizationService;
 	private final OAuth2AuthorizationConsentService authorizationConsentService;
+	private final ResourceServerService resourceServerService;
 	private final WardenLocalizer localizer;
 
 	public OAuth2ConsentController(
 			RegisteredClientRepository registeredClientRepository,
+			OAuth2AuthorizationService authorizationService,
 			OAuth2AuthorizationConsentService authorizationConsentService,
+			ResourceServerService resourceServerService,
 			WardenLocalizer localizer
 	) {
 		this.registeredClientRepository = registeredClientRepository;
+		this.authorizationService = authorizationService;
 		this.authorizationConsentService = authorizationConsentService;
+		this.resourceServerService = resourceServerService;
 		this.localizer = localizer;
 	}
 
@@ -74,7 +89,25 @@ public class OAuth2ConsentController {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or unauthorized client for realm");
 		}
 
-		Set<String> allowedScopes = registeredClient.getScopes();
+		Set<String> allowedScopes = new LinkedHashSet<>(registeredClient.getScopes());
+		Map<String, String> apiScopeDescriptions = Map.of();
+		OAuth2Authorization pendingAuthorization = this.authorizationService.findByToken(state, STATE_TOKEN_TYPE);
+		if (pendingAuthorization != null
+				&& registeredClient.getId().equals(pendingAuthorization.getRegisteredClientId())
+				&& principal.getUsername().equals(pendingAuthorization.getPrincipalName())) {
+			OAuth2AuthorizationRequest pendingRequest =
+					pendingAuthorization.getAttribute(OAuth2AuthorizationRequest.class.getName());
+			if (pendingRequest != null) {
+				allowedScopes.addAll(pendingRequest.getScopes());
+				List<String> requestedResources =
+						ResourceIndicatorSupport.extractResources(pendingRequest.getAdditionalParameters());
+				if (!requestedResources.isEmpty()) {
+					apiScopeDescriptions =
+							this.resourceServerService.findScopeDescriptionsForResources(realm.id(), requestedResources);
+				}
+			}
+		}
+
 		Set<String> requestedScopes = new LinkedHashSet<>();
 		for (String requested : StringUtils.delimitedListToStringArray(scope, " ")) {
 			if (!StringUtils.hasText(requested)) {
@@ -102,10 +135,10 @@ public class OAuth2ConsentController {
 				continue;
 			}
 			if (authorizedScopes.contains(requested)) {
-				previouslyApprovedScopes.add(toScopeOption(requested));
+				previouslyApprovedScopes.add(toScopeOption(requested, apiScopeDescriptions));
 			}
 			else {
-				scopesToApprove.add(toScopeOption(requested));
+				scopesToApprove.add(toScopeOption(requested, apiScopeDescriptions));
 			}
 		}
 
@@ -132,7 +165,7 @@ public class OAuth2ConsentController {
 		return "pages/consent";
 	}
 
-	private ConsentScopeOption toScopeOption(String scope) {
+	private ConsentScopeOption toScopeOption(String scope, Map<String, String> apiScopeDescriptions) {
 		if (KNOWN_SCOPES.contains(scope)) {
 			return new ConsentScopeOption(
 					scope,
@@ -140,10 +173,13 @@ public class OAuth2ConsentController {
 					this.localizer.text("consent.scope." + scope + ".description")
 			);
 		}
+		String apiDescription = apiScopeDescriptions.get(scope);
 		return new ConsentScopeOption(
 				scope,
 				scope,
-				this.localizer.text("consent.scope.custom.description")
+				StringUtils.hasText(apiDescription)
+						? apiDescription
+						: this.localizer.text("consent.scope.custom.description")
 		);
 	}
 

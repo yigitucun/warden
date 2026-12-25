@@ -395,6 +395,7 @@ public class AdminRealmController {
 			@RequestParam(name = "lockoutDurationSeconds", required = false) String lockoutDurationSecondsRaw,
 			@RequestParam(name = "mfaRequired", defaultValue = "false") boolean mfaRequired,
 			@RequestParam(name = "passkeysEnabled", defaultValue = "false") boolean passkeysEnabled,
+			@RequestParam(name = "requireNonVerifiableCallbackConfirmation", defaultValue = "false") boolean requireNonVerifiableCallbackConfirmation,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -426,7 +427,8 @@ public class AdminRealmController {
 					maxLoginFailures,
 					lockoutDurationSeconds,
 					mfaRequired,
-					passkeysEnabled
+					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation
 			);
 			this.auditLogService.recordForActor(
 					updated.id(),

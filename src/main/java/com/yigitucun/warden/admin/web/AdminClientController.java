@@ -1,22 +1,40 @@
 package com.yigitucun.warden.admin.web;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientConnectionValidationException;
+import com.yigitucun.warden.client.application.ClientConnectionsView;
+import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
+import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
+import com.yigitucun.warden.client.application.OAuth2ClientCredentialService.CreatedClientSecret;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientPage;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.resourceserver.application.ClientApiAccessView;
+import com.yigitucun.warden.resourceserver.application.ResourceServerService;
+import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenToastHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -43,9 +61,17 @@ public class AdminClientController {
 
 	private static final String HX_REQUEST_HEADER = "HX-Request";
 	private static final String HX_REDIRECT_HEADER = "HX-Redirect";
+	private static final String TAB_SETTINGS = "settings";
+	private static final String TAB_URLS = "urls";
+	private static final String TAB_CREDENTIALS = "credentials";
+	private static final String TAB_API_ACCESS = "api-access";
+	private static final String TAB_CONNECTIONS = "connections";
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
+	private final OAuth2ClientCredentialService credentialService;
+	private final ResourceServerService resourceServerService;
+	private final ClientConnectionService clientConnectionService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -53,12 +79,18 @@ public class AdminClientController {
 	public AdminClientController(
 			RealmService realmService,
 			OAuth2ClientService clientService,
+			OAuth2ClientCredentialService credentialService,
+			ResourceServerService resourceServerService,
+			ClientConnectionService clientConnectionService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
 		this.realmService = realmService;
 		this.clientService = clientService;
+		this.credentialService = credentialService;
+		this.resourceServerService = resourceServerService;
+		this.clientConnectionService = clientConnectionService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -183,6 +215,7 @@ public class AdminClientController {
 	public String detail(
 			@PathVariable("realm") String realmName,
 			@PathVariable("id") UUID id,
+			@RequestParam(name = "tab", defaultValue = TAB_SETTINGS) String tab,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			Model model
@@ -190,32 +223,9 @@ public class AdminClientController {
 		Realm realm = getRealmOrNotFound(realmName);
 		OAuth2Client client = getClientOrNotFound(realm, id);
 		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+		String activeTab = normalizeTab(tab);
 
-		model.addAttribute("layout", layout);
-		model.addAttribute("realm", realm);
-		model.addAttribute("client", client);
-		model.addAttribute("form", AdminClientForm.fromClient(client));
-		if (!model.containsAttribute("generatedClientSecret")) {
-			model.addAttribute("generatedClientSecret", null);
-		}
-		if (!model.containsAttribute("editErrorMessage")) {
-			model.addAttribute("editErrorMessage", null);
-		}
-		if (!model.containsAttribute("editStatusMessage")) {
-			model.addAttribute("editStatusMessage", null);
-		}
-		if (!model.containsAttribute("secretErrorMessage")) {
-			model.addAttribute("secretErrorMessage", null);
-		}
-		if (!model.containsAttribute("secretStatusMessage")) {
-			model.addAttribute("secretStatusMessage", null);
-		}
-		if (!model.containsAttribute("statusUpdateMessage")) {
-			model.addAttribute("statusUpdateMessage", null);
-		}
-		if (!model.containsAttribute("deleteErrorMessage")) {
-			model.addAttribute("deleteErrorMessage", null);
-		}
+		populateDetailDefaults(model, layout, realm, client, AdminClientForm.fromClient(client), activeTab);
 		return "pages/admin/clients/detail";
 	}
 
@@ -247,6 +257,7 @@ public class AdminClientController {
 		List<String> safeAuthMethods = authenticationMethods != null ? authenticationMethods : List.of();
 		List<String> safeGrantTypes = grantTypes != null ? grantTypes : List.of();
 
+		AdminClientForm existingForm = AdminClientForm.fromClient(existing);
 		AdminClientForm submittedForm = new AdminClientForm(
 				existing.clientId(),
 				clientName.trim(),
@@ -260,7 +271,16 @@ public class AdminClientController {
 				requireConsent,
 				includeGroupsClaim,
 				accessTokenTtlSeconds,
-				refreshTokenTtlSeconds
+				refreshTokenTtlSeconds,
+				existingForm.applicationType(),
+				existingForm.firstParty(),
+				existingForm.description(),
+				existingForm.allowedWebOriginsText(),
+				existingForm.applicationLoginUri(),
+				existingForm.nonVerifiableCallbackOverride(),
+				existingForm.jwkSetUrl(),
+				existingForm.tokenEndpointAuthSigningAlg(),
+				existingForm.x509CertificateSubjectDn()
 		);
 
 		try {
@@ -298,9 +318,352 @@ public class AdminClientController {
 				model.addAttribute("editStatusMessage", null);
 				return "pages/admin/clients/editForm";
 			}
-			populateDetailModel(model, layout, realm, existing, submittedForm,
-					null, errorMessage, null, null, null, null, null);
+			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_SETTINGS);
+			model.addAttribute("editErrorMessage", errorMessage);
 			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/settings")
+	public String updateSettings(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "clientName", defaultValue = "") String clientName,
+			@RequestParam(name = "description", defaultValue = "") String description,
+			@RequestParam(name = "applicationType", defaultValue = "GENERIC") String applicationTypeRaw,
+			@RequestParam(name = "firstParty", defaultValue = "true") boolean firstParty,
+			@RequestParam(name = "nonVerifiableCallbackOverride", defaultValue = "inherit") String callbackOverrideRaw,
+			@RequestParam(name = "grantTypes", required = false) List<String> grantTypes,
+			@RequestParam(name = "scopes", defaultValue = "") String scopesText,
+			@RequestParam(name = "requirePkce", defaultValue = "false") boolean requirePkce,
+			@RequestParam(name = "requireConsent", defaultValue = "false") boolean requireConsent,
+			@RequestParam(name = "includeGroupsClaim", defaultValue = "false") boolean includeGroupsClaim,
+			@RequestParam(name = "accessTokenTtlSeconds", defaultValue = "") String accessTokenTtlSeconds,
+			@RequestParam(name = "refreshTokenTtlSeconds", defaultValue = "") String refreshTokenTtlSeconds,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		List<String> safeGrantTypes = grantTypes != null ? grantTypes : List.of();
+		boolean effectiveRequireConsent = !firstParty || requireConsent;
+		AdminClientForm submittedForm = new AdminClientForm(
+				existing.clientId(),
+				clientName.trim(),
+				existing.isPublic(),
+				existing.authenticationMethods(),
+				safeGrantTypes,
+				String.join("\n", existing.redirectUris()),
+				String.join("\n", existing.postLogoutRedirectUris()),
+				scopesText,
+				requirePkce,
+				effectiveRequireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationTypeRaw,
+				firstParty,
+				description,
+				String.join("\n", existing.allowedWebOrigins()),
+				existing.applicationLoginUri(),
+				callbackOverrideRaw,
+				existing.jwkSetUrl(),
+				existing.tokenEndpointAuthSigningAlg(),
+				existing.x509CertificateSubjectDn()
+		);
+
+		try {
+			OAuth2ClientSettings settings = buildSettings(submittedForm);
+			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
+			String details = updated.clientId();
+			if (existing.firstParty() != updated.firstParty() || existing.requireConsent() != updated.requireConsent()) {
+				details = updated.clientId() + " (firstParty=" + updated.firstParty()
+						+ ", requireConsent=" + updated.requireConsent() + ")";
+			}
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_UPDATED, "CLIENT", updated.id().toString(), request, details);
+			redirectAttributes.addFlashAttribute("editStatusMessage", this.localizer.text("admin.clients.status.updated"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + updated.id() + "?tab=settings";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_SETTINGS);
+			model.addAttribute("editErrorMessage", resolveValidationError(ex));
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/urls")
+	public String updateUrls(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "redirectUris", defaultValue = "") String redirectUrisText,
+			@RequestParam(name = "postLogoutRedirectUris", defaultValue = "") String postLogoutRedirectUrisText,
+			@RequestParam(name = "allowedWebOrigins", defaultValue = "") String allowedWebOriginsText,
+			@RequestParam(name = "applicationLoginUri", defaultValue = "") String applicationLoginUri,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		AdminClientForm base = AdminClientForm.fromClient(existing);
+		AdminClientForm submittedForm = new AdminClientForm(
+				base.clientId(),
+				base.clientName(),
+				base.publicClient(),
+				base.authenticationMethods(),
+				base.grantTypes(),
+				redirectUrisText,
+				postLogoutRedirectUrisText,
+				base.scopesText(),
+				base.requirePkce(),
+				base.requireConsent(),
+				base.includeGroupsClaim(),
+				base.accessTokenTtlSeconds(),
+				base.refreshTokenTtlSeconds(),
+				base.applicationType(),
+				base.firstParty(),
+				base.description(),
+				allowedWebOriginsText,
+				applicationLoginUri,
+				base.nonVerifiableCallbackOverride(),
+				base.jwkSetUrl(),
+				base.tokenEndpointAuthSigningAlg(),
+				base.x509CertificateSubjectDn()
+		);
+
+		try {
+			OAuth2ClientSettings settings = buildSettings(submittedForm);
+			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
+			this.auditLogService.recordForActor(
+					realm.id(), authentication, AuditAction.CLIENT_UPDATED, "CLIENT", updated.id().toString(), request,
+					updated.clientId() + " (urls)");
+			redirectAttributes.addFlashAttribute("urlsStatusMessage", this.localizer.text("admin.clients.status.urlsUpdated"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + updated.id() + "?tab=urls";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_URLS);
+			model.addAttribute("urlsErrorMessage", resolveValidationError(ex));
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/credentials/auth-method")
+	public String updateAuthMethod(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "authenticationMethod", defaultValue = "") String authenticationMethod,
+			@RequestParam(name = "jwkSetUrl", defaultValue = "") String jwkSetUrl,
+			@RequestParam(name = "tokenEndpointAuthSigningAlg", defaultValue = "RS256") String signingAlg,
+			@RequestParam(name = "x509CertificateSubjectDn", defaultValue = "") String x509SubjectDn,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		String normalizedMethod = authenticationMethod.trim().toLowerCase(Locale.ROOT);
+		try {
+			OAuth2ClientWithSecret result = this.clientService.updateAuthenticationMethod(
+					realm.id(),
+					existing.id(),
+					List.of(normalizedMethod),
+					jwkSetUrl,
+					signingAlg,
+					x509SubjectDn,
+					actorName(authentication)
+			);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_UPDATED,
+					"CLIENT",
+					result.client().id().toString(),
+					request,
+					result.client().clientId() + " (auth_method=" + normalizedMethod + ")"
+			);
+			if (result.rawClientSecret() != null) {
+				redirectAttributes.addFlashAttribute("generatedClientSecret", result.rawClientSecret());
+			}
+			redirectAttributes.addFlashAttribute(
+					"authMethodStatusMessage", this.localizer.text("admin.clients.status.authMethodUpdated"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + existing.id() + "?tab=credentials";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+			AdminClientForm existingForm = AdminClientForm.fromClient(existing);
+			AdminClientForm submittedForm = new AdminClientForm(
+					existingForm.clientId(),
+					existingForm.clientName(),
+					OAuth2ClientService.AUTH_METHOD_NONE.equals(normalizedMethod),
+					List.of(normalizedMethod),
+					existingForm.grantTypes(),
+					existingForm.redirectUrisText(),
+					existingForm.postLogoutRedirectUrisText(),
+					existingForm.scopesText(),
+					existingForm.requirePkce(),
+					existingForm.requireConsent(),
+					existingForm.includeGroupsClaim(),
+					existingForm.accessTokenTtlSeconds(),
+					existingForm.refreshTokenTtlSeconds(),
+					existingForm.applicationType(),
+					existingForm.firstParty(),
+					existingForm.description(),
+					existingForm.allowedWebOriginsText(),
+					existingForm.applicationLoginUri(),
+					existingForm.nonVerifiableCallbackOverride(),
+					jwkSetUrl,
+					signingAlg,
+					x509SubjectDn
+			);
+			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_CREDENTIALS);
+			model.addAttribute("authMethodErrorMessage", resolveValidationError(ex));
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/credentials/secrets")
+	public String createSecret(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "label", defaultValue = "") String label,
+			@RequestParam(name = "ttlPreset", defaultValue = "never") String ttlPreset,
+			@RequestParam(name = "keepExisting", defaultValue = "false") boolean keepExisting,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		try {
+			CreatedClientSecret created = this.credentialService.createSecret(
+					realm.id(), existing.id(), label, ttlPreset, keepExisting, actorName(authentication));
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					keepExisting ? AuditAction.CLIENT_SECRET_CREATED : AuditAction.CLIENT_SECRET_ROTATED,
+					"CLIENT",
+					existing.id().toString(),
+					request,
+					existing.clientId() + " (credential=" + created.credential().id() + ", ttl=" + ttlPreset + ")"
+			);
+			redirectAttributes.addFlashAttribute("generatedClientSecret", created.rawSecret());
+			redirectAttributes.addFlashAttribute(
+					"secretStatusMessage", this.localizer.text("admin.clients.status.secretRotated"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + existing.id() + "?tab=credentials";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+			populateDetailDefaults(model, layout, realm, existing, AdminClientForm.fromClient(existing), TAB_CREDENTIALS);
+			model.addAttribute("secretErrorMessage", resolveValidationError(ex));
+			model.addAttribute("openRotateSecretModal", true);
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/credentials/keys")
+	public String addKeyOrCertCredential(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "credentialType", defaultValue = "PUBLIC_KEY_JWK") String credentialTypeRaw,
+			@RequestParam(name = "label", defaultValue = "") String label,
+			@RequestParam(name = "publicJwkJson", defaultValue = "") String publicJwkJson,
+			@RequestParam(name = "ttlPreset", defaultValue = "never") String ttlPreset,
+			@RequestParam(name = "certPem", defaultValue = "") String certPem,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		String normalizedType = credentialTypeRaw.trim().toUpperCase(Locale.ROOT);
+		try {
+			OAuth2ClientCredential saved;
+			if (OAuth2ClientCredentialType.X509_CERT.name().equals(normalizedType)) {
+				saved = this.credentialService.addX509Certificate(
+						realm.id(), existing.id(), label, certPem, actorName(authentication));
+			}
+			else {
+				saved = this.credentialService.addPublicJwk(
+						realm.id(), existing.id(), label, publicJwkJson, ttlPreset, actorName(authentication));
+			}
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_CREDENTIAL_ADDED,
+					"CLIENT",
+					existing.id().toString(),
+					request,
+					existing.clientId() + " (type=" + saved.credentialType().name() + ", id=" + saved.id() + ")"
+			);
+			redirectAttributes.addFlashAttribute(
+					"credentialStatusMessage", this.localizer.text("admin.clients.status.credentialAdded"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + existing.id() + "?tab=credentials";
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+			populateDetailDefaults(model, layout, realm, existing, AdminClientForm.fromClient(existing), TAB_CREDENTIALS);
+			model.addAttribute("credentialErrorMessage", resolveValidationError(ex));
+			model.addAttribute("openAddCredentialModal", true);
+			model.addAttribute("credentialFormType", normalizedType);
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	@PostMapping("/{id}/credentials/{credId}/revoke")
+	public String revokeCredential(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@PathVariable("credId") UUID credId,
+			Authentication authentication,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client existing = getClientOrNotFound(realm, id);
+		try {
+			OAuth2ClientCredential revoked = this.credentialService.revokeCredential(realm.id(), existing.id(), credId);
+			AuditAction action = revoked.credentialType() == OAuth2ClientCredentialType.CLIENT_SECRET
+					? AuditAction.CLIENT_SECRET_REVOKED
+					: AuditAction.CLIENT_CREDENTIAL_REVOKED;
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					action,
+					"CLIENT",
+					existing.id().toString(),
+					request,
+					existing.clientId() + " (type=" + revoked.credentialType().name() + ", id=" + revoked.id() + ")"
+			);
+			redirectAttributes.addFlashAttribute(
+					"credentialStatusMessage", this.localizer.text("admin.clients.status.credentialRevoked"));
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + existing.id() + "?tab=credentials";
+		}
+		catch (IllegalArgumentException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Credential not found: " + credId, ex);
 		}
 	}
 
@@ -386,7 +749,7 @@ public class AdminClientController {
 			}
 			redirectAttributes.addFlashAttribute("generatedClientSecret", rotated.rawClientSecret());
 			redirectAttributes.addFlashAttribute("secretStatusMessage", statusMessage);
-			return "redirect:/admin/realms/" + realm.name() + "/clients/" + rotated.client().id();
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + rotated.client().id() + "?tab=credentials";
 		}
 		catch (OAuth2ClientNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Client not found: " + id, ex);
@@ -404,8 +767,8 @@ public class AdminClientController {
 				model.addAttribute("secretStatusMessage", null);
 				return "pages/admin/clients/secretSection";
 			}
-			populateDetailModel(model, layout, realm, existing, AdminClientForm.fromClient(existing),
-					null, null, null, errorMessage, null, null, null);
+			populateDetailDefaults(model, layout, realm, existing, AdminClientForm.fromClient(existing), TAB_CREDENTIALS);
+			model.addAttribute("secretErrorMessage", errorMessage);
 			return "pages/admin/clients/detail";
 		}
 	}
@@ -486,6 +849,238 @@ public class AdminClientController {
 		}
 	}
 
+	@PostMapping("/{id}/api-access/{resourceServerId}")
+	public String updateApiAccess(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@PathVariable("resourceServerId") UUID resourceServerId,
+			@RequestParam(name = "userDelegatedEnabled", defaultValue = "false") boolean userDelegatedEnabled,
+			@RequestParam(name = "userDelegatedScopes", required = false) List<String> userDelegatedScopes,
+			@RequestParam(name = "clientM2mEnabled", defaultValue = "false") boolean clientM2mEnabled,
+			@RequestParam(name = "clientM2mScopes", required = false) List<String> clientM2mScopes,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client client = getClientOrNotFound(realm, id);
+		ResourceServer server = this.resourceServerService.findById(realm.id(), resourceServerId)
+				.orElseThrow(() -> new ResponseStatusException(
+						HttpStatus.NOT_FOUND, "Resource server not found: " + resourceServerId));
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+
+		try {
+			this.resourceServerService.updateClientApiAccess(
+					realm.id(),
+					client.id(),
+					server.id(),
+					userDelegatedEnabled,
+					userDelegatedScopes,
+					clientM2mEnabled,
+					clientM2mScopes
+			);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_API_ACCESS_UPDATED,
+					"CLIENT",
+					client.id().toString(),
+					request,
+					client.clientId() + " -> " + server.identifier()
+			);
+			String statusMessage = this.localizer.text("admin.clients.apiAccess.status.updated", server.name());
+			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
+				List<ClientApiAccessView> apiAccessViews =
+						this.resourceServerService.findClientApiAccessViews(realm.id(), client.id());
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("apiAccessViews", apiAccessViews);
+				model.addAttribute("apiAccessErrorMessage", null);
+				model.addAttribute("openApiAccessModalId", null);
+				return "pages/admin/clients/apiAccessTab";
+			}
+			redirectAttributes.addFlashAttribute("statusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + client.id() + "?tab=" + TAB_API_ACCESS;
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveApiAccessValidationError(ex);
+			List<ClientApiAccessView> apiAccessViews =
+					this.resourceServerService.findClientApiAccessViews(realm.id(), client.id());
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("apiAccessViews", apiAccessViews);
+				model.addAttribute("apiAccessErrorMessage", errorMessage);
+				model.addAttribute("openApiAccessModalId", server.id().toString());
+				return "pages/admin/clients/apiAccessTab";
+			}
+			populateDetailDefaults(model, layout, realm, client, AdminClientForm.fromClient(client), TAB_API_ACCESS);
+			model.addAttribute("apiAccessViews", apiAccessViews);
+			model.addAttribute("apiAccessErrorMessage", errorMessage);
+			model.addAttribute("openApiAccessModalId", server.id().toString());
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	private String resolveApiAccessValidationError(IllegalArgumentException ex) {
+		String lower = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
+		if (lower.contains("authorization_code")) {
+			return this.localizer.text("admin.clients.apiAccess.error.userDelegatedUnsupported");
+		}
+		if (lower.contains("client_credentials")) {
+			return this.localizer.text("admin.clients.apiAccess.error.m2mUnsupported");
+		}
+		if (lower.contains("not defined on resource server")) {
+			return this.localizer.text("admin.clients.apiAccess.error.unknownScope");
+		}
+		return this.localizer.text("admin.clients.apiAccess.error.validationFailed");
+	}
+
+	@PostMapping("/{id}/connections")
+	public String updateConnections(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@RequestParam(name = "passwordEnabled", defaultValue = "false") boolean passwordEnabled,
+			@RequestParam(name = "passkeyEnabled", defaultValue = "false") boolean passkeyEnabled,
+			@RequestParam(name = "passkeyEditable", defaultValue = "false") boolean passkeyEditable,
+			@RequestParam(name = "enabledIdpIds", required = false) List<UUID> enabledIdpIds,
+			@RequestParam(name = "submittedIdpIds", required = false) List<UUID> submittedIdpIds,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client client = getClientOrNotFound(realm, id);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+
+		ClientConnectionsView currentView =
+				this.clientConnectionService.getClientConnectionsView(realm.id(), client.id());
+		boolean effectivePasskeySetting = passkeyEditable ? passkeyEnabled : currentView.passkeyClientEnabled();
+
+		Set<UUID> enabledSet = enabledIdpIds != null ? new HashSet<>(enabledIdpIds) : Set.of();
+		Map<UUID, Boolean> idpOverrides = new LinkedHashMap<>();
+		if (submittedIdpIds != null) {
+			for (UUID submittedId : submittedIdpIds) {
+				idpOverrides.put(submittedId, enabledSet.contains(submittedId));
+			}
+		}
+		else {
+			for (ClientIdentityProviderConnectionView idpView : currentView.identityProviders()) {
+				if (idpView.realmEnabled()) {
+					idpOverrides.put(idpView.provider().id(), enabledSet.contains(idpView.provider().id()));
+				}
+			}
+		}
+		for (UUID enabledId : enabledSet) {
+			idpOverrides.putIfAbsent(enabledId, Boolean.TRUE);
+		}
+
+		try {
+			ClientConnectionsView updatedView = this.clientConnectionService.updateConnections(
+					realm.id(),
+					client.id(),
+					passwordEnabled,
+					effectivePasskeySetting,
+					idpOverrides,
+					false
+			);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_CONNECTIONS_UPDATED,
+					"CLIENT",
+					client.id().toString(),
+					request,
+					client.clientId()
+			);
+			String statusMessage = this.localizer.text("admin.clients.connections.status.updated");
+			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("connectionsView", updatedView);
+				model.addAttribute("connectionsErrorMessage", null);
+				model.addAttribute("connectionsStatusMessage", statusMessage);
+				return "pages/admin/clients/connectionsTab";
+			}
+			redirectAttributes.addFlashAttribute("connectionsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + client.id() + "?tab=" + TAB_CONNECTIONS;
+		}
+		catch (ClientConnectionValidationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveConnectionsValidationError(ex);
+			ClientConnectionsView submittedView = rebuildSubmittedConnectionsView(
+					currentView, realm, passwordEnabled, effectivePasskeySetting, idpOverrides);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("connectionsView", submittedView);
+				model.addAttribute("connectionsErrorMessage", errorMessage);
+				model.addAttribute("connectionsStatusMessage", null);
+				return "pages/admin/clients/connectionsTab";
+			}
+			populateDetailDefaults(model, layout, realm, client, AdminClientForm.fromClient(client), TAB_CONNECTIONS);
+			model.addAttribute("connectionsView", submittedView);
+			model.addAttribute("connectionsErrorMessage", errorMessage);
+			model.addAttribute("connectionsStatusMessage", null);
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	private ClientConnectionsView rebuildSubmittedConnectionsView(
+			ClientConnectionsView current,
+			Realm realm,
+			boolean passwordEnabled,
+			boolean passkeyEnabled,
+			Map<UUID, Boolean> idpOverrides
+	) {
+		List<ClientIdentityProviderConnectionView> idpViews = new ArrayList<>(current.identityProviders().size());
+		for (ClientIdentityProviderConnectionView idpView : current.identityProviders()) {
+			UUID idpId = idpView.provider().id();
+			boolean clientEnabled = idpOverrides.containsKey(idpId)
+					? Boolean.TRUE.equals(idpOverrides.get(idpId))
+					: idpView.clientEnabled();
+			idpViews.add(new ClientIdentityProviderConnectionView(
+					idpView.provider(),
+					idpView.realmEnabled(),
+					clientEnabled,
+					idpView.realmEnabled() && clientEnabled
+			));
+		}
+		return new ClientConnectionsView(
+				current.client(),
+				true,
+				passwordEnabled,
+				passwordEnabled,
+				realm.passkeysEnabled(),
+				passkeyEnabled,
+				realm.passkeysEnabled() && passkeyEnabled,
+				idpViews
+		);
+	}
+
+	private String resolveConnectionsValidationError(ClientConnectionValidationException ex) {
+		return switch (ex.getErrorCode()) {
+			case ZERO_EFFECTIVE_CONNECTIONS -> this.localizer.text("admin.clients.connections.error.atLeastOneRequired");
+			case UNKNOWN_IDENTITY_PROVIDER -> this.localizer.text("admin.clients.connections.error.invalidIdp");
+			case INVALID_INPUT -> this.localizer.text("admin.clients.connections.error.validationFailed");
+		};
+	}
+
 	private Realm getRealmOrNotFound(String realmName) {
 		return this.realmService.findByName(realmName)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));
@@ -511,31 +1106,123 @@ public class AdminClientController {
 		model.addAttribute("errorMessage", errorMessage);
 	}
 
-	private void populateDetailModel(
+	private void populateDetailDefaults(
 			Model model,
 			AdminLayoutModel layout,
 			Realm realm,
 			OAuth2Client client,
 			AdminClientForm form,
-			String generatedClientSecret,
-			String editErrorMessage,
-			String editStatusMessage,
-			String secretErrorMessage,
-			String secretStatusMessage,
-			String statusUpdateMessage,
-			String deleteErrorMessage
+			String activeTab
 	) {
+		List<OAuth2ClientCredential> allCredentials = this.credentialService.findAllForClient(realm.id(), client.id());
+		List<OAuth2ClientCredential> secretCredentials = allCredentials.stream()
+				.filter(c -> c.credentialType() == OAuth2ClientCredentialType.CLIENT_SECRET)
+				.toList();
+		List<OAuth2ClientCredential> keyCertCredentials = allCredentials.stream()
+				.filter(c -> c.credentialType() == OAuth2ClientCredentialType.PUBLIC_KEY_JWK
+						|| c.credentialType() == OAuth2ClientCredentialType.X509_CERT)
+				.toList();
+		long activeKeyCertCount = this.credentialService.countActiveKeyOrCertCredentials(realm.id(), client.id());
+
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("client", client);
 		model.addAttribute("form", form);
-		model.addAttribute("generatedClientSecret", generatedClientSecret);
-		model.addAttribute("editErrorMessage", editErrorMessage);
-		model.addAttribute("editStatusMessage", editStatusMessage);
-		model.addAttribute("secretErrorMessage", secretErrorMessage);
-		model.addAttribute("secretStatusMessage", secretStatusMessage);
-		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
-		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
+		model.addAttribute("activeTab", activeTab);
+		model.addAttribute("secretCredentials", secretCredentials);
+		model.addAttribute("keyCertCredentials", keyCertCredentials);
+		model.addAttribute("activeKeyCertCount", activeKeyCertCount);
+		model.addAttribute("maxKeyCertCredentials", OAuth2ClientCredentialService.MAX_ACTIVE_KEY_OR_CERT_CREDENTIALS);
+		if (!model.containsAttribute("apiAccessViews")) {
+			model.addAttribute("apiAccessViews",
+					TAB_API_ACCESS.equals(activeTab)
+							? this.resourceServerService.findClientApiAccessViews(realm.id(), client.id())
+							: List.of());
+		}
+		if (!model.containsAttribute("apiAccessErrorMessage")) {
+			model.addAttribute("apiAccessErrorMessage", null);
+		}
+		if (!model.containsAttribute("openApiAccessModalId")) {
+			model.addAttribute("openApiAccessModalId", null);
+		}
+		if (!model.containsAttribute("connectionsView")) {
+			model.addAttribute("connectionsView",
+					TAB_CONNECTIONS.equals(activeTab)
+							? this.clientConnectionService.getClientConnectionsView(realm.id(), client.id())
+							: null);
+		}
+		if (!model.containsAttribute("connectionsErrorMessage")) {
+			model.addAttribute("connectionsErrorMessage", null);
+		}
+		if (!model.containsAttribute("connectionsStatusMessage")) {
+			model.addAttribute("connectionsStatusMessage", null);
+		}
+		if (!model.containsAttribute("generatedClientSecret")) {
+			model.addAttribute("generatedClientSecret", null);
+		}
+		if (!model.containsAttribute("editErrorMessage")) {
+			model.addAttribute("editErrorMessage", null);
+		}
+		if (!model.containsAttribute("editStatusMessage")) {
+			model.addAttribute("editStatusMessage", null);
+		}
+		if (!model.containsAttribute("urlsErrorMessage")) {
+			model.addAttribute("urlsErrorMessage", null);
+		}
+		if (!model.containsAttribute("urlsStatusMessage")) {
+			model.addAttribute("urlsStatusMessage", null);
+		}
+		if (!model.containsAttribute("authMethodErrorMessage")) {
+			model.addAttribute("authMethodErrorMessage", null);
+		}
+		if (!model.containsAttribute("authMethodStatusMessage")) {
+			model.addAttribute("authMethodStatusMessage", null);
+		}
+		if (!model.containsAttribute("secretErrorMessage")) {
+			model.addAttribute("secretErrorMessage", null);
+		}
+		if (!model.containsAttribute("secretStatusMessage")) {
+			model.addAttribute("secretStatusMessage", null);
+		}
+		if (!model.containsAttribute("credentialErrorMessage")) {
+			model.addAttribute("credentialErrorMessage", null);
+		}
+		if (!model.containsAttribute("credentialStatusMessage")) {
+			model.addAttribute("credentialStatusMessage", null);
+		}
+		if (!model.containsAttribute("statusUpdateMessage")) {
+			model.addAttribute("statusUpdateMessage", null);
+		}
+		if (!model.containsAttribute("deleteErrorMessage")) {
+			model.addAttribute("deleteErrorMessage", null);
+		}
+		if (!model.containsAttribute("openAddCredentialModal")) {
+			model.addAttribute("openAddCredentialModal", false);
+		}
+		if (!model.containsAttribute("openRotateSecretModal")) {
+			model.addAttribute("openRotateSecretModal", false);
+		}
+		if (!model.containsAttribute("credentialFormType")) {
+			model.addAttribute("credentialFormType",
+					client.usesSelfSignedTlsClientAuth() ? OAuth2ClientCredentialType.X509_CERT.name() : OAuth2ClientCredentialType.PUBLIC_KEY_JWK.name());
+		}
+	}
+
+	private static String normalizeTab(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return TAB_SETTINGS;
+		}
+		return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+			case TAB_URLS -> TAB_URLS;
+			case TAB_CREDENTIALS -> TAB_CREDENTIALS;
+			case TAB_API_ACCESS -> TAB_API_ACCESS;
+			case TAB_CONNECTIONS -> TAB_CONNECTIONS;
+			default -> TAB_SETTINGS;
+		};
+	}
+
+	private static String actorName(Authentication authentication) {
+		return authentication != null ? authentication.getName() : "admin";
 	}
 
 	private static List<String> resolveCreateAuthMethods(String clientType, List<String> authenticationMethods) {
@@ -562,7 +1249,16 @@ public class AdminClientController {
 				form.requireConsent(),
 				form.includeGroupsClaim(),
 				accessTtl,
-				refreshTtl
+				refreshTtl,
+				OAuth2ApplicationType.parse(form.applicationType()),
+				form.firstParty(),
+				form.description(),
+				parseLines(form.allowedWebOriginsText()),
+				form.applicationLoginUri(),
+				form.parseNonVerifiableCallbackOverride(),
+				form.jwkSetUrl(),
+				form.tokenEndpointAuthSigningAlg(),
+				form.x509CertificateSubjectDn()
 		);
 	}
 
@@ -603,45 +1299,85 @@ public class AdminClientController {
 	}
 
 	private String resolveValidationError(IllegalArgumentException ex) {
-		String message = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
-		if (message.contains("client id must not be blank")) {
+		String message = ex.getMessage() != null ? ex.getMessage() : "";
+		String lower = message.toLowerCase(Locale.ROOT);
+		if (lower.contains("client id must not be blank")) {
 			return this.localizer.text("admin.clients.error.clientIdRequired");
 		}
-		if (message.contains("client id")) {
+		if (lower.contains("client id")) {
 			return this.localizer.text("admin.clients.error.clientIdInvalid");
 		}
-		if (message.contains("client name")) {
+		if (lower.contains("client name")) {
 			return this.localizer.text("admin.clients.error.clientNameRequired");
 		}
-		if (message.contains("switch a public client")) {
+		if (lower.contains("description")) {
+			return this.localizer.text("admin.clients.error.descriptionTooLong");
+		}
+		if (lower.contains("switch a public client")) {
 			return this.localizer.text("admin.clients.error.publicToConfidential");
 		}
-		if (message.contains("cannot be combined")) {
+		if (lower.contains("cannot be combined")) {
 			return this.localizer.text("admin.clients.error.authMethodConflict");
 		}
-		if (message.contains("authentication method")) {
+		if (lower.contains("authentication method")) {
 			return this.localizer.text("admin.clients.error.authMethodRequired");
 		}
-		if (message.contains("client_credentials")) {
+		if (lower.contains("client_credentials")) {
 			return this.localizer.text("admin.clients.error.publicClientCredentials");
 		}
-		if (message.contains("grant type")) {
+		if (lower.contains("grant type")) {
 			return this.localizer.text("admin.clients.error.grantTypeRequired");
 		}
-		if (message.contains("pkce")) {
+		if (lower.contains("pkce")) {
 			return this.localizer.text("admin.clients.error.publicRequiresPkce");
 		}
-		if (message.contains("at least one redirect uri")) {
+		if (lower.contains("at least one redirect uri")) {
 			return this.localizer.text("admin.clients.error.redirectUriRequired");
 		}
-		if (message.contains("redirect uri")) {
+		if (lower.contains("redirect uri")) {
 			return this.localizer.text("admin.clients.error.redirectUriInvalid");
 		}
-		if (message.contains("scope")) {
+		if (lower.contains("allowed web origin")) {
+			return this.localizer.text("admin.clients.error.allowedOriginInvalid");
+		}
+		if (lower.contains("application login uri")) {
+			return this.localizer.text("admin.clients.error.applicationLoginUriInvalid");
+		}
+		if (lower.contains("jwk_set_url")) {
+			return this.localizer.text("admin.clients.error.jwkSetUrlInvalid");
+		}
+		if (lower.contains("signing algorithm")) {
+			return this.localizer.text("admin.clients.error.signingAlgInvalid");
+		}
+		if (lower.contains("subject dn")) {
+			return this.localizer.text("admin.clients.error.subjectDnInvalid");
+		}
+		if (lower.contains("private jwk") || lower.contains("private keys are forbidden")) {
+			return this.localizer.text("admin.clients.error.privateKeyForbidden");
+		}
+		if (lower.contains("maximum of 4")) {
+			return this.localizer.text("admin.clients.error.maxCredentialsReached");
+		}
+		if (lower.contains("already exists") && (lower.contains("kid") || lower.contains("thumbprint"))) {
+			return this.localizer.text("admin.clients.error.credentialDuplicate");
+		}
+		if (lower.contains("expired")) {
+			return this.localizer.text("admin.clients.error.certExpired");
+		}
+		if (lower.contains("public jwk") || lower.contains("rsa") || lower.contains("ec curve")) {
+			return this.localizer.text("admin.clients.error.jwkInvalid");
+		}
+		if (lower.contains("x.509 certificate")) {
+			return this.localizer.text("admin.clients.error.certInvalid");
+		}
+		if (lower.contains("scope")) {
 			return this.localizer.text("admin.clients.error.scopeInvalid");
 		}
-		if (message.contains("ttl")) {
+		if (lower.contains("ttl")) {
 			return this.localizer.text("admin.clients.error.ttlInvalid");
+		}
+		if (lower.contains("public client")) {
+			return this.localizer.text("admin.clients.error.publicNoSecret");
 		}
 		return this.localizer.text("admin.clients.error.validationFailed");
 	}

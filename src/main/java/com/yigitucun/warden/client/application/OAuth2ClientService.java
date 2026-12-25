@@ -17,11 +17,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import javax.security.auth.x500.X500Principal;
+
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
+import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
+import com.yigitucun.warden.client.infrastructure.OAuth2ClientCredentialRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientQueryRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
@@ -36,20 +42,33 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OAuth2ClientService {
 
-	public static final String AUTH_METHOD_NONE = "none";
-	public static final String AUTH_METHOD_CLIENT_SECRET_BASIC = "client_secret_basic";
-	public static final String AUTH_METHOD_CLIENT_SECRET_POST = "client_secret_post";
+	public static final String AUTH_METHOD_NONE = OAuth2Client.AUTH_METHOD_NONE;
+	public static final String AUTH_METHOD_CLIENT_SECRET_BASIC = OAuth2Client.AUTH_METHOD_CLIENT_SECRET_BASIC;
+	public static final String AUTH_METHOD_CLIENT_SECRET_POST = OAuth2Client.AUTH_METHOD_CLIENT_SECRET_POST;
+	public static final String AUTH_METHOD_PRIVATE_KEY_JWT = OAuth2Client.AUTH_METHOD_PRIVATE_KEY_JWT;
+	public static final String AUTH_METHOD_TLS_CLIENT_AUTH = OAuth2Client.AUTH_METHOD_TLS_CLIENT_AUTH;
+	public static final String AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH = OAuth2Client.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH;
 
 	public static final String GRANT_TYPE_AUTHORIZATION_CODE = "authorization_code";
 	public static final String GRANT_TYPE_REFRESH_TOKEN = "refresh_token";
 	public static final String GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials";
 	public static final String GRANT_TYPE_DEVICE_CODE = "urn:ietf:params:oauth:grant-type:device_code";
 
-	private static final Set<String> SUPPORTED_AUTH_METHODS = Set.of(
+	public static final Set<String> SUPPORTED_AUTH_METHODS = Set.of(
 			AUTH_METHOD_NONE,
 			AUTH_METHOD_CLIENT_SECRET_BASIC,
-			AUTH_METHOD_CLIENT_SECRET_POST
+			AUTH_METHOD_CLIENT_SECRET_POST,
+			AUTH_METHOD_PRIVATE_KEY_JWT,
+			AUTH_METHOD_TLS_CLIENT_AUTH,
+			AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH
 	);
+
+	public static final Set<String> SUPPORTED_SIGNING_ALGORITHMS = Set.of(
+			"RS256", "RS384", "RS512",
+			"PS256", "PS384", "PS512",
+			"ES256", "ES384", "ES512"
+	);
+
 	private static final Set<String> SUPPORTED_GRANT_TYPES = Set.of(
 			GRANT_TYPE_AUTHORIZATION_CODE,
 			GRANT_TYPE_REFRESH_TOKEN,
@@ -57,14 +76,20 @@ public class OAuth2ClientService {
 			GRANT_TYPE_DEVICE_CODE
 	);
 	private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
+	private static final Set<String> BLOCKED_REDIRECT_SCHEMES = Set.of(
+			"javascript", "data", "vbscript", "file", "blob", "about",
+			"ftp", "ftps", "mailto", "tel", "ws", "wss"
+	);
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CLIENT_ID_LENGTH = 128;
 	private static final int MAX_CLIENT_NAME_LENGTH = 255;
 	private static final int SECRET_BYTE_LENGTH = 32;
+	private static final int SECRET_PREFIX_LENGTH = 6;
 	private static final Pattern CLIENT_ID_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
 	private static final Pattern SCOPE_PATTERN = Pattern.compile("^[a-zA-Z0-9._:/-]+$");
+	private static final Pattern CUSTOM_SCHEME_PATTERN = Pattern.compile("^[a-z][a-z0-9+.-]*$");
 	private static final long CACHE_MAX_SIZE = 2_000;
 	private static final long KNOWN_CLIENT_IDS_CACHE_MAX_SIZE = 500;
 	private static final int KNOWN_CLIENT_IDS_SET_LIMIT = 1_000;
@@ -73,7 +98,9 @@ public class OAuth2ClientService {
 
 	private final OAuth2ClientRepository clientRepository;
 	private final OAuth2ClientQueryRepository clientQueryRepository;
+	private final OAuth2ClientCredentialRepository credentialRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final ClientJwkSetUrlValidator jwkSetUrlValidator;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
 	private final CacheInvalidationService cacheInvalidationService;
@@ -92,16 +119,31 @@ public class OAuth2ClientService {
 			.maximumSize(KNOWN_CLIENT_IDS_CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
+	private final Cache<UUID, Set<String>> allowedWebOriginsByRealmCache = Caffeine.newBuilder()
+			.maximumSize(KNOWN_CLIENT_IDS_CACHE_MAX_SIZE)
+			.expireAfterWrite(CACHE_TTL)
+			.build();
 
 	@Autowired
 	public OAuth2ClientService(
 			OAuth2ClientRepository clientRepository,
 			OAuth2ClientQueryRepository clientQueryRepository,
+			OAuth2ClientCredentialRepository credentialRepository,
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(clientRepository, clientQueryRepository, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, transactionManager);
+		this(
+				clientRepository,
+				clientQueryRepository,
+				credentialRepository,
+				passwordEncoder,
+				new ClientJwkSetUrlValidator(),
+				Clock.systemUTC(),
+				new SecureRandom(),
+				cacheInvalidationService,
+				transactionManager
+		);
 	}
 
 	public OAuth2ClientService(
@@ -109,11 +151,11 @@ public class OAuth2ClientService {
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
 	}
 
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
-		this(clientRepository, null, passwordEncoder, Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -122,7 +164,7 @@ public class OAuth2ClientService {
 			Clock clock,
 			SecureRandom secureRandom
 	) {
-		this(clientRepository, null, passwordEncoder, clock, secureRandom, CacheInvalidationService.noop(), null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -132,7 +174,7 @@ public class OAuth2ClientService {
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, cacheInvalidationService, null);
 	}
 
 	OAuth2ClientService(
@@ -143,13 +185,15 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(clientRepository, null, passwordEncoder, clock, secureRandom, cacheInvalidationService, transactionManager);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, cacheInvalidationService, transactionManager);
 	}
 
 	OAuth2ClientService(
 			OAuth2ClientRepository clientRepository,
 			OAuth2ClientQueryRepository clientQueryRepository,
+			OAuth2ClientCredentialRepository credentialRepository,
 			PasswordEncoder passwordEncoder,
+			ClientJwkSetUrlValidator jwkSetUrlValidator,
 			Clock clock,
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService,
@@ -157,7 +201,9 @@ public class OAuth2ClientService {
 	) {
 		this.clientRepository = clientRepository;
 		this.clientQueryRepository = clientQueryRepository;
+		this.credentialRepository = credentialRepository;
 		this.passwordEncoder = passwordEncoder;
+		this.jwkSetUrlValidator = jwkSetUrlValidator != null ? jwkSetUrlValidator : new ClientJwkSetUrlValidator();
 		this.clock = clock;
 		this.secureRandom = secureRandom;
 		this.cacheInvalidationService = cacheInvalidationService != null
@@ -180,11 +226,11 @@ public class OAuth2ClientService {
 	) {
 		requireRealmId(realmId);
 		String normalizedClientId = normalizeClientId(clientId);
-		ValidatedSettings validated = validateSettings(settings);
+		ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
-		if (validated.isPublic() && hasExplicitSecret) {
-			throw new IllegalArgumentException("Public clients must not specify a client secret");
+		if (!validated.usesClientSecret() && hasExplicitSecret) {
+			throw new IllegalArgumentException("Clients without client_secret authentication must not specify a client secret");
 		}
 
 		boolean alreadyExists = CacheInvalidationService.isInWriteTransaction()
@@ -196,21 +242,20 @@ public class OAuth2ClientService {
 
 		String rawSecret;
 		String secretHash;
-		if (validated.isPublic()) {
+		if (!validated.usesClientSecret()) {
 			rawSecret = null;
 			secretHash = null;
 		}
 		else if (hasExplicitSecret) {
-			// Caller/import-supplied secrets may have lower entropy; keep Argon2 hashing.
 			rawSecret = rawClientSecret;
 			secretHash = passwordEncoder.encode(rawSecret);
 		}
 		else {
-			// Server-generated 256-bit CSPRNG secrets use fast constant-time SHA-256 hashing.
 			rawSecret = generateClientSecret();
 			secretHash = Sha256SecretPasswordEncoder.encodePrefixed(rawSecret);
 		}
 
+		Instant timestamp = now();
 		return executeWrite(() -> {
 			try {
 				OAuth2Client saved = clientRepository.save(OAuth2Client.create(
@@ -228,8 +273,29 @@ public class OAuth2ClientService {
 						validated.includeGroupsClaim(),
 						validated.accessTokenTtlSeconds(),
 						validated.refreshTokenTtlSeconds(),
-						now()
+						validated.applicationType(),
+						validated.firstParty(),
+						validated.description(),
+						validated.allowedWebOrigins(),
+						validated.applicationLoginUri(),
+						validated.nonVerifiableCallbackOverride(),
+						validated.jwkSetUrl(),
+						validated.tokenEndpointAuthSigningAlg(),
+						validated.x509CertificateSubjectDn(),
+						timestamp
 				));
+				if (secretHash != null && this.credentialRepository != null) {
+					this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
+							realmId,
+							saved.id(),
+							"Primary secret",
+							secretHash,
+							secretPrefixOf(rawSecret),
+							null,
+							timestamp,
+							"system"
+					));
+				}
 				evict(saved);
 				return new OAuth2ClientWithSecret(saved, rawSecret);
 			}
@@ -247,19 +313,20 @@ public class OAuth2ClientService {
 	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
 		requireRealmId(realmId);
 		requireId(id);
-		ValidatedSettings validated = validateSettings(settings);
+		ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
-		if (validated.isPublic() && hasExplicitSecret) {
+		if (!validated.usesClientSecret() && hasExplicitSecret) {
 			throw new IllegalArgumentException("Public clients must not specify a client secret");
 		}
 		String explicitSecretHash = hasExplicitSecret ? passwordEncoder.encode(rawClientSecret) : null;
 
 		return executeWrite(() -> {
 			OAuth2Client existing = getById(realmId, id);
+			Instant timestamp = now();
 			String secretHash;
-			if (validated.isPublic()) {
-				secretHash = null;
+			if (!validated.usesClientSecret()) {
+				secretHash = validated.isPublic() ? null : existing.clientSecretHash();
 			}
 			else if (explicitSecretHash != null) {
 				secretHash = explicitSecretHash;
@@ -285,10 +352,122 @@ public class OAuth2ClientService {
 					validated.includeGroupsClaim(),
 					validated.accessTokenTtlSeconds(),
 					validated.refreshTokenTtlSeconds(),
-					now()
+					validated.applicationType(),
+					validated.firstParty(),
+					validated.description(),
+					validated.allowedWebOrigins(),
+					validated.applicationLoginUri(),
+					validated.nonVerifiableCallbackOverride(),
+					validated.jwkSetUrl(),
+					validated.tokenEndpointAuthSigningAlg(),
+					validated.x509CertificateSubjectDn(),
+					timestamp
 			));
+			if (explicitSecretHash != null && this.credentialRepository != null) {
+				revokeActiveSecretsInternal(realmId, updated.id(), timestamp);
+				this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
+						realmId,
+						updated.id(),
+						"Updated secret",
+						explicitSecretHash,
+						secretPrefixOf(rawClientSecret),
+						null,
+						timestamp,
+						"system"
+				));
+			}
+			else if (validated.isPublic() && this.credentialRepository != null) {
+				revokeActiveSecretsInternal(realmId, updated.id(), timestamp);
+			}
 			evict(updated);
 			return updated;
+		});
+	}
+
+	public OAuth2ClientWithSecret updateAuthenticationMethod(
+			UUID realmId,
+			UUID id,
+			List<String> authenticationMethods,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String actorUsername
+	) {
+		requireRealmId(realmId);
+		requireId(id);
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			boolean switchingToPublic = authenticationMethods != null && authenticationMethods.contains(AUTH_METHOD_NONE);
+			OAuth2ClientSettings settings = new OAuth2ClientSettings(
+					existing.clientName(),
+					authenticationMethods,
+					existing.grantTypes(),
+					existing.redirectUris(),
+					existing.postLogoutRedirectUris(),
+					existing.scopes(),
+					switchingToPublic || existing.requirePkce(),
+					existing.requireConsent(),
+					existing.includeGroupsClaim(),
+					existing.accessTokenTtlSeconds(),
+					existing.refreshTokenTtlSeconds(),
+					existing.applicationType(),
+					existing.firstParty(),
+					existing.description(),
+					existing.allowedWebOrigins(),
+					existing.applicationLoginUri(),
+					existing.nonVerifiableCallbackOverride(),
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn
+			);
+			ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
+			Instant timestamp = now();
+			String generatedRawSecret = null;
+			String secretHash = existing.clientSecretHash();
+
+			if (validated.usesClientSecret() && !hasActiveSecret(realmId, existing.id(), existing.clientSecretHash(), timestamp)) {
+				generatedRawSecret = generateClientSecret();
+				secretHash = Sha256SecretPasswordEncoder.encodePrefixed(generatedRawSecret);
+				if (this.credentialRepository != null) {
+					this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
+							realmId,
+							existing.id(),
+							"Primary secret",
+							secretHash,
+							secretPrefixOf(generatedRawSecret),
+							null,
+							timestamp,
+							actorUsername
+					));
+				}
+			}
+
+			OAuth2Client updated = clientRepository.save(existing.withSettings(
+					validated.clientName(),
+					secretHash,
+					validated.authenticationMethods(),
+					validated.grantTypes(),
+					validated.redirectUris(),
+					validated.postLogoutRedirectUris(),
+					validated.scopes(),
+					validated.requirePkce(),
+					validated.requireConsent(),
+					validated.includeGroupsClaim(),
+					validated.accessTokenTtlSeconds(),
+					validated.refreshTokenTtlSeconds(),
+					validated.applicationType(),
+					validated.firstParty(),
+					validated.description(),
+					validated.allowedWebOrigins(),
+					validated.applicationLoginUri(),
+					validated.nonVerifiableCallbackOverride(),
+					validated.jwkSetUrl(),
+					validated.tokenEndpointAuthSigningAlg(),
+					validated.x509CertificateSubjectDn(),
+					timestamp
+			));
+			evict(updated);
+			return new OAuth2ClientWithSecret(updated, generatedRawSecret);
 		});
 	}
 
@@ -299,6 +478,9 @@ public class OAuth2ClientService {
 		if (preCheck.isPublic()) {
 			throw new IllegalArgumentException("Cannot rotate client secret for a public client");
 		}
+		if (!preCheck.usesClientSecret()) {
+			throw new IllegalArgumentException("Cannot rotate client secret for a client that does not use client_secret authentication");
+		}
 
 		String rawSecret = generateClientSecret();
 		String secretHash = Sha256SecretPasswordEncoder.encodePrefixed(rawSecret);
@@ -308,10 +490,42 @@ public class OAuth2ClientService {
 			if (existing.isPublic()) {
 				throw new IllegalArgumentException("Cannot rotate client secret for a public client");
 			}
-			OAuth2Client updated = clientRepository.save(existing.withClientSecretHash(secretHash, now()));
+			if (!existing.usesClientSecret()) {
+				throw new IllegalArgumentException("Cannot rotate client secret for a client that does not use client_secret authentication");
+			}
+			Instant timestamp = now();
+			if (this.credentialRepository != null) {
+				revokeActiveSecretsInternal(realmId, existing.id(), timestamp);
+				this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
+						realmId,
+						existing.id(),
+						"Rotated secret",
+						secretHash,
+						secretPrefixOf(rawSecret),
+						null,
+						timestamp,
+						"system"
+				));
+			}
+			OAuth2Client updated = clientRepository.save(existing.withClientSecretHash(secretHash, timestamp));
 			evict(updated);
 			return new OAuth2ClientWithSecret(updated, rawSecret);
 		});
+	}
+
+	void syncClientSecretHashAndEvict(UUID realmId, UUID id, String secretHash) {
+		executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			OAuth2Client updated = clientRepository.save(existing.withClientSecretHash(secretHash, now()));
+			evict(updated);
+			return updated;
+		});
+	}
+
+	void evictClientCache(OAuth2Client client) {
+		if (client != null) {
+			evict(client);
+		}
 	}
 
 	public boolean verifySecret(UUID realmId, UUID id, String rawSecret) {
@@ -319,13 +533,38 @@ public class OAuth2ClientService {
 		if (id == null || rawSecret == null || rawSecret.isEmpty()) {
 			return false;
 		}
-		Optional<OAuth2Client> loaded = CacheInvalidationService.isInWriteTransaction()
+		Optional<OAuth2Client> loadedClient = CacheInvalidationService.isInWriteTransaction()
 				? clientRepository.findByRealmIdAndId(realmId, id)
 				: executeRead(() -> clientRepository.findByRealmIdAndId(realmId, id));
-		return loaded
-				.filter(client -> client.clientSecretHash() != null)
-				.map(client -> passwordEncoder.matches(rawSecret, client.clientSecretHash()))
-				.orElse(false);
+		if (loadedClient.isEmpty() || !loadedClient.get().usesClientSecret()) {
+			return false;
+		}
+		OAuth2Client client = loadedClient.get();
+		if (this.credentialRepository != null) {
+			List<OAuth2ClientCredential> secretRows = CacheInvalidationService.isInWriteTransaction()
+					? this.credentialRepository.findAllByRealmIdAndRegisteredClientIdAndCredentialTypeOrderByCreatedAtDesc(
+							realmId, id, OAuth2ClientCredentialType.CLIENT_SECRET)
+					: executeRead(() -> this.credentialRepository
+							.findAllByRealmIdAndRegisteredClientIdAndCredentialTypeOrderByCreatedAtDesc(
+									realmId, id, OAuth2ClientCredentialType.CLIENT_SECRET));
+			if (!secretRows.isEmpty()) {
+				Instant current = now();
+				for (OAuth2ClientCredential row : secretRows) {
+					if (row.isActive(current) && row.secretHash() != null
+							&& this.passwordEncoder.matches(rawSecret, row.secretHash())) {
+						return true;
+					}
+				}
+				// Allow legacy direct-DB hash updates only if the hash is not tracked as revoked/expired.
+				String legacyHash = client.clientSecretHash();
+				if (legacyHash == null || secretRows.stream().anyMatch(row -> legacyHash.equals(row.secretHash()))) {
+					return false;
+				}
+				return this.passwordEncoder.matches(rawSecret, legacyHash);
+			}
+		}
+		return client.clientSecretHash() != null
+				&& passwordEncoder.matches(rawSecret, client.clientSecretHash());
 	}
 
 	public OAuth2Client setEnabled(UUID realmId, UUID id, boolean enabled) {
@@ -408,6 +647,27 @@ public class OAuth2ClientService {
 		return executeRead(() -> clientRepository.findAllByRealmIdOrderByClientIdAsc(realmId));
 	}
 
+	public Set<String> findAllowedWebOriginsByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		if (this.clientQueryRepository == null) {
+			return Set.of();
+		}
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return Set.copyOf(this.clientQueryRepository.findAllowedWebOriginsByRealm(realmId));
+		}
+		Set<String> cached = this.allowedWebOriginsByRealmCache.getIfPresent(realmId);
+		if (cached != null) {
+			return cached;
+		}
+		long version = this.cacheVersion.get();
+		Set<String> loaded = Set.copyOf(
+				executeRead(() -> this.clientQueryRepository.findAllowedWebOriginsByRealm(realmId)));
+		if (this.cacheVersion.get() == version) {
+			this.allowedWebOriginsByRealmCache.put(realmId, loaded);
+		}
+		return loaded;
+	}
+
 	public OAuth2ClientPage findPageByRealm(UUID realmId, String searchQuery, int page, int pageSize) {
 		requireRealmId(realmId);
 		int safePage = Math.max(page, 0);
@@ -474,6 +734,30 @@ public class OAuth2ClientService {
 		this.clientByIdCache.invalidateAll();
 		this.clientByClientIdCache.invalidateAll();
 		this.knownClientIdsByRealmCache.invalidateAll();
+		this.allowedWebOriginsByRealmCache.invalidateAll();
+	}
+
+	private boolean hasActiveSecret(UUID realmId, UUID clientId, String fallbackHash, Instant current) {
+		if (this.credentialRepository != null) {
+			List<OAuth2ClientCredential> rows = this.credentialRepository
+					.findAllByRealmIdAndRegisteredClientIdAndCredentialTypeOrderByCreatedAtDesc(
+							realmId, clientId, OAuth2ClientCredentialType.CLIENT_SECRET);
+			if (!rows.isEmpty()) {
+				return rows.stream().anyMatch(row -> row.isActive(current) && row.secretHash() != null);
+			}
+		}
+		return fallbackHash != null && !fallbackHash.isBlank();
+	}
+
+	private void revokeActiveSecretsInternal(UUID realmId, UUID clientId, Instant timestamp) {
+		List<OAuth2ClientCredential> rows = this.credentialRepository
+				.findAllByRealmIdAndRegisteredClientIdAndCredentialTypeOrderByCreatedAtDesc(
+						realmId, clientId, OAuth2ClientCredentialType.CLIENT_SECRET);
+		for (OAuth2ClientCredential row : rows) {
+			if (!row.isRevoked()) {
+				this.credentialRepository.save(row.withRevokedAt(timestamp));
+			}
+		}
 	}
 
 	private void cache(OAuth2Client client) {
@@ -491,6 +775,7 @@ public class OAuth2ClientService {
 			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
 			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
 			this.knownClientIdsByRealmCache.invalidate(realmId);
+			this.allowedWebOriginsByRealmCache.invalidate(realmId);
 		});
 	}
 
@@ -515,6 +800,7 @@ public class OAuth2ClientService {
 			this.clientByIdCache.invalidate(new RealmRecordIdKey(realmId, id));
 			this.clientByClientIdCache.invalidate(new RealmClientIdKey(realmId, clientId));
 			this.knownClientIdsByRealmCache.invalidate(realmId);
+			this.allowedWebOriginsByRealmCache.invalidate(realmId);
 		}
 		catch (IllegalArgumentException ignored) {
 		}
@@ -550,10 +836,19 @@ public class OAuth2ClientService {
 	private record RealmClientIdKey(UUID realmId, String clientId) {
 	}
 
-	private String generateClientSecret() {
+	String generateClientSecret() {
 		byte[] bytes = new byte[SECRET_BYTE_LENGTH];
 		secureRandom.nextBytes(bytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	static String secretPrefixOf(String rawSecret) {
+		if (rawSecret == null || rawSecret.isEmpty()) {
+			return null;
+		}
+		return rawSecret.length() <= SECRET_PREFIX_LENGTH
+				? rawSecret
+				: rawSecret.substring(0, SECRET_PREFIX_LENGTH);
 	}
 
 	private Instant now() {
@@ -584,18 +879,39 @@ public class OAuth2ClientService {
 		return trimmed;
 	}
 
-	private static ValidatedSettings validateSettings(OAuth2ClientSettings settings) {
+	private static ValidatedSettings validateSettings(
+			OAuth2ClientSettings settings,
+			ClientJwkSetUrlValidator jwkSetUrlValidator
+	) {
 		if (settings == null) {
 			throw new IllegalArgumentException("Client settings must not be null");
 		}
 		String clientName = normalizeClientName(settings.clientName());
+		String description = normalizeDescription(settings.description());
+		OAuth2ApplicationType applicationType = settings.applicationType() != null
+				? settings.applicationType()
+				: OAuth2ApplicationType.GENERIC;
+		boolean firstParty = settings.firstParty();
+		boolean requireConsent = !firstParty || settings.requireConsent();
+
 		List<String> authMethods = normalizeAuthenticationMethods(settings.authenticationMethods());
 		boolean isPublic = authMethods.contains(AUTH_METHOD_NONE);
+		boolean usesClientSecret = authMethods.contains(AUTH_METHOD_CLIENT_SECRET_BASIC)
+				|| authMethods.contains(AUTH_METHOD_CLIENT_SECRET_POST);
+		boolean usesPrivateKeyJwt = authMethods.contains(AUTH_METHOD_PRIVATE_KEY_JWT);
+		boolean usesTlsClientAuth = authMethods.contains(AUTH_METHOD_TLS_CLIENT_AUTH);
+
 		List<String> grantTypes = normalizeGrantTypes(settings.grantTypes(), isPublic);
 		List<String> redirectUris = normalizeRedirectUris(settings.redirectUris(), "Redirect URI");
 		List<String> postLogoutRedirectUris = normalizeRedirectUris(
 				settings.postLogoutRedirectUris(), "Post-logout redirect URI");
+		List<String> allowedWebOrigins = normalizeAllowedWebOrigins(settings.allowedWebOrigins());
+		String applicationLoginUri = normalizeApplicationLoginUri(settings.applicationLoginUri());
 		List<String> scopes = normalizeScopes(settings.scopes());
+
+		String jwkSetUrl = normalizeOptionalJwkSetUrl(settings.jwkSetUrl(), jwkSetUrlValidator);
+		String signingAlg = normalizeSigningAlgorithm(settings.tokenEndpointAuthSigningAlg(), usesPrivateKeyJwt);
+		String x509SubjectDn = normalizeSubjectDn(settings.x509CertificateSubjectDn(), usesTlsClientAuth);
 
 		if (isPublic && !settings.requirePkce()) {
 			throw new IllegalArgumentException("Public clients must require PKCE");
@@ -618,11 +934,21 @@ public class OAuth2ClientService {
 				postLogoutRedirectUris,
 				scopes,
 				settings.requirePkce(),
-				settings.requireConsent(),
+				requireConsent,
 				settings.includeGroupsClaim(),
 				settings.accessTokenTtlSeconds(),
 				settings.refreshTokenTtlSeconds(),
-				isPublic
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				settings.nonVerifiableCallbackOverride(),
+				jwkSetUrl,
+				signingAlg,
+				x509SubjectDn,
+				isPublic,
+				usesClientSecret
 		);
 	}
 
@@ -633,6 +959,18 @@ public class OAuth2ClientService {
 		String trimmed = clientName.trim();
 		if (trimmed.length() > MAX_CLIENT_NAME_LENGTH) {
 			throw new IllegalArgumentException("Client name must not exceed " + MAX_CLIENT_NAME_LENGTH + " characters");
+		}
+		return trimmed;
+	}
+
+	private static String normalizeDescription(String description) {
+		if (description == null || description.isBlank()) {
+			return null;
+		}
+		String trimmed = description.trim();
+		if (trimmed.length() > OAuth2Client.MAX_DESCRIPTION_LENGTH) {
+			throw new IllegalArgumentException(
+					"Description must not exceed " + OAuth2Client.MAX_DESCRIPTION_LENGTH + " characters");
 		}
 		return trimmed;
 	}
@@ -715,9 +1053,111 @@ public class OAuth2ClientService {
 			throw new IllegalArgumentException(fieldName + " must not contain user info: " + trimmed);
 		}
 		String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+		if (BLOCKED_REDIRECT_SCHEMES.contains(scheme)) {
+			throw new IllegalArgumentException(fieldName + " uses a disallowed scheme: " + trimmed);
+		}
+		if ("https".equals(scheme)) {
+			String host = uri.getHost();
+			if (host == null || host.isBlank()) {
+				throw new IllegalArgumentException(fieldName + " must include a valid host: " + trimmed);
+			}
+			return trimmed;
+		}
+		if ("http".equals(scheme)) {
+			String host = uri.getHost();
+			if (host != null && !host.isBlank() && LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+				return trimmed;
+			}
+			throw new IllegalArgumentException(
+					fieldName + " must use https or http loopback (localhost, 127.0.0.1, [::1]): " + trimmed);
+		}
+		if (CUSTOM_SCHEME_PATTERN.matcher(scheme).matches()) {
+			String ssp = uri.getRawSchemeSpecificPart();
+			if (ssp == null || ssp.isBlank()) {
+				throw new IllegalArgumentException(fieldName + " is not a valid custom-scheme URI: " + trimmed);
+			}
+			return trimmed;
+		}
+		throw new IllegalArgumentException(
+				fieldName + " must use https, http loopback, or a valid custom scheme: " + trimmed);
+	}
+
+	private static List<String> normalizeAllowedWebOrigins(List<String> origins) {
+		if (origins == null || origins.isEmpty()) {
+			return List.of();
+		}
+		LinkedHashSet<String> normalized = new LinkedHashSet<>();
+		for (String rawOrigin : origins) {
+			normalized.add(validateOrigin(rawOrigin));
+		}
+		return List.copyOf(normalized);
+	}
+
+	private static String validateOrigin(String rawOrigin) {
+		if (rawOrigin == null || rawOrigin.isBlank()) {
+			throw new IllegalArgumentException("Allowed web origin must not be blank");
+		}
+		String trimmed = rawOrigin.trim();
+		if (trimmed.contains("*")) {
+			throw new IllegalArgumentException("Allowed web origin must not contain wildcards: " + trimmed);
+		}
+		URI uri;
+		try {
+			uri = URI.create(trimmed);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Allowed web origin is not a valid URI: " + trimmed, ex);
+		}
+		if (!uri.isAbsolute() || uri.getRawUserInfo() != null || uri.getRawFragment() != null || uri.getRawQuery() != null) {
+			throw new IllegalArgumentException("Allowed web origin must be an exact origin without query, fragment, or userinfo: " + trimmed);
+		}
+		String path = uri.getRawPath();
+		if (path != null && !path.isEmpty() && !"/".equals(path)) {
+			throw new IllegalArgumentException("Allowed web origin must not include a path: " + trimmed);
+		}
+		String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
 		String host = uri.getHost();
 		if (host == null || host.isBlank()) {
-			throw new IllegalArgumentException(fieldName + " must include a valid host: " + trimmed);
+			throw new IllegalArgumentException("Allowed web origin must include a valid host: " + trimmed);
+		}
+		if ("http".equals(scheme) && !LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
+			throw new IllegalArgumentException("Allowed web origin must use https or http loopback: " + trimmed);
+		}
+		if (!"https".equals(scheme) && !"http".equals(scheme)) {
+			throw new IllegalArgumentException("Allowed web origin must use https or http loopback: " + trimmed);
+		}
+		int port = uri.getPort();
+		if (port != -1 && (port < 1 || port > 65535)) {
+			throw new IllegalArgumentException("Allowed web origin contains an invalid port: " + trimmed);
+		}
+		String lowerHost = host.toLowerCase(Locale.ROOT);
+		return port == -1
+				? scheme + "://" + lowerHost
+				: scheme + "://" + lowerHost + ":" + port;
+	}
+
+	private static String normalizeApplicationLoginUri(String rawUri) {
+		if (rawUri == null || rawUri.isBlank()) {
+			return null;
+		}
+		String trimmed = rawUri.trim();
+		if (trimmed.contains("*")) {
+			throw new IllegalArgumentException("Application login URI must not contain wildcards");
+		}
+		URI uri;
+		try {
+			uri = URI.create(trimmed);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Application login URI is not a valid URI", ex);
+		}
+		if (!uri.isAbsolute() || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
+			throw new IllegalArgumentException("Application login URI must be an absolute URI without userinfo or fragment");
+		}
+		String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+		String host = uri.getHost();
+		if (host == null || host.isBlank()) {
+			throw new IllegalArgumentException("Application login URI must include a valid host");
 		}
 		if ("https".equals(scheme)) {
 			return trimmed;
@@ -725,8 +1165,41 @@ public class OAuth2ClientService {
 		if ("http".equals(scheme) && LOOPBACK_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
 			return trimmed;
 		}
-		throw new IllegalArgumentException(
-				fieldName + " must use https or http loopback (localhost, 127.0.0.1, [::1]): " + trimmed);
+		throw new IllegalArgumentException("Application login URI must use https or http loopback");
+	}
+
+	private static String normalizeOptionalJwkSetUrl(String rawUrl, ClientJwkSetUrlValidator validator) {
+		if (rawUrl == null || rawUrl.isBlank()) {
+			return null;
+		}
+		return validator.validateForSave(rawUrl);
+	}
+
+	private static String normalizeSigningAlgorithm(String rawAlg, boolean usesPrivateKeyJwt) {
+		if (rawAlg == null || rawAlg.isBlank()) {
+			return usesPrivateKeyJwt ? "RS256" : null;
+		}
+		String normalized = rawAlg.trim().toUpperCase(Locale.ROOT);
+		if (!SUPPORTED_SIGNING_ALGORITHMS.contains(normalized)) {
+			throw new IllegalArgumentException(
+					"Unsupported token endpoint signing algorithm: " + rawAlg + " (only asymmetric RS/PS/ES algorithms are allowed)");
+		}
+		return normalized;
+	}
+
+	private static String normalizeSubjectDn(String rawSubjectDn, boolean usesTlsClientAuth) {
+		if (rawSubjectDn == null || rawSubjectDn.isBlank()) {
+			if (usesTlsClientAuth) {
+				throw new IllegalArgumentException("X.509 certificate Subject DN is required for tls_client_auth");
+			}
+			return null;
+		}
+		try {
+			return new X500Principal(rawSubjectDn.trim()).getName();
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Invalid X.509 certificate Subject DN syntax", ex);
+		}
 	}
 
 	private static List<String> normalizeScopes(List<String> scopes) {
@@ -759,7 +1232,17 @@ public class OAuth2ClientService {
 			boolean includeGroupsClaim,
 			int accessTokenTtlSeconds,
 			int refreshTokenTtlSeconds,
-			boolean isPublic
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			boolean isPublic,
+			boolean usesClientSecret
 	) {
 	}
 

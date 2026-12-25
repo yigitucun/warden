@@ -185,18 +185,55 @@
         tooltip.style.top = `${Math.round(topPos)}px`;
     }
 
+    function filterApiScopes(searchInput) {
+        const group = searchInput.closest('[data-api-scope-group]');
+        if (!group) return;
+        const needle = (searchInput.value || '').trim().toLowerCase();
+        let visibleCount = 0;
+        group.querySelectorAll('[data-api-scope-item]').forEach((item) => {
+            const hay = (item.dataset.scopeSearch || '').toLowerCase();
+            const match = !needle || hay.includes(needle);
+            item.classList.toggle('hidden', !match);
+            if (match) visibleCount += 1;
+        });
+        const emptyEl = group.querySelector('[data-api-scope-empty]');
+        if (emptyEl) {
+            emptyEl.classList.toggle('hidden', visibleCount > 0);
+        }
+    }
+
+    function syncApiChannelPanel(toggle) {
+        const key = toggle?.dataset?.apiChannelToggle;
+        if (!key) return;
+        const panel = document.querySelector(`[data-api-channel-panel="${CSS.escape(key)}"]`);
+        if (panel) {
+            panel.classList.toggle('opacity-50', !toggle.checked);
+        }
+    }
+
     function resetDialogOnClose(dialog) {
         if (!dialog) return;
         if (dialog.dataset.resetOnClose === 'true') {
             dialog.querySelectorAll('[data-dialog-error]').forEach((el) => el.remove());
             const form = dialog.querySelector('form');
             if (form) {
-                form.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea').forEach((field) => {
-                    field.value = '';
-                });
-                form.querySelectorAll('select[data-default-value]').forEach((select) => {
-                    select.value = select.dataset.defaultValue || '';
-                });
+                if (dialog.dataset.resetFormOnClose === 'true') {
+                    form.reset();
+                    form.querySelectorAll('[data-api-channel-toggle]').forEach((toggle) => {
+                        syncApiChannelPanel(toggle);
+                    });
+                    form.querySelectorAll('[data-api-scope-search]').forEach((input) => {
+                        input.value = '';
+                        filterApiScopes(input);
+                    });
+                } else {
+                    form.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea').forEach((field) => {
+                        field.value = '';
+                    });
+                    form.querySelectorAll('select[data-default-value]').forEach((select) => {
+                        select.value = select.dataset.defaultValue || '';
+                    });
+                }
             }
         }
         if (dialog.id === 'email-variables-dialog') {
@@ -1168,6 +1205,11 @@
             filterEmailVariables(varSearch);
             return;
         }
+        const apiScopeSearch = e.target?.closest?.('[data-api-scope-search]');
+        if (apiScopeSearch) {
+            filterApiScopes(apiScopeSearch);
+            return;
+        }
         const search = e.target?.closest?.('[data-sc-multiselect-search]');
         if (search) {
             filterScMultiselectOptions(search);
@@ -1219,6 +1261,10 @@
         const emailStatusToggle = e.target?.closest?.('[data-email-status-toggle]');
         if (emailStatusToggle) {
             syncEmailStatusBadge(emailStatusToggle);
+        }
+        const apiChannelToggle = e.target?.closest?.('[data-api-channel-toggle]');
+        if (apiChannelToggle) {
+            syncApiChannelPanel(apiChannelToggle);
         }
         const radioInput = e.target?.closest?.('input[type="radio"]');
         if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {

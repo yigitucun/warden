@@ -220,6 +220,39 @@ public class RealmService {
 			boolean mfaRequired,
 			boolean passkeysEnabled
 	) {
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			return updateSecurityPolicy(
+					id,
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
+					existing.requireNonVerifiableCallbackConfirmation()
+			);
+		});
+	}
+
+	public Realm updateSecurityPolicy(
+			UUID id,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation
+	) {
 		if (passwordMinLength < Realm.MIN_PASSWORD_MIN_LENGTH || passwordMinLength > Realm.MAX_PASSWORD_MIN_LENGTH) {
 			throw new IllegalArgumentException(
 					"Password minimum length must be between " + Realm.MIN_PASSWORD_MIN_LENGTH
@@ -249,6 +282,7 @@ public class RealmService {
 					lockoutDurationSeconds,
 					mfaRequired,
 					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation,
 					Instant.now(clock)
 			));
 			if (this.eventPublisher != null) {

@@ -125,6 +125,24 @@
         </fieldset>
     </div>
 
+    <div class="border-t pt-4">
+        <fieldset class="space-y-4">
+            <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.oauth2Section")}</legend>
+
+            <label class="flex items-start gap-2.5 text-sm text-foreground">
+                <input type="checkbox"
+                       class="input shrink-0 mt-0.5"
+                       name="requireNonVerifiableCallbackConfirmation"
+                       value="true"
+                       checked="${realm.requireNonVerifiableCallbackConfirmation()}">
+                <span>
+                    <span class="block font-medium">${localizer.localize("admin.realms.field.requireNonVerifiableCallbackConfirmation")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.requireNonVerifiableCallbackConfirmationHelp")}</span>
+                </span>
+            </label>
+        </fieldset>
+    </div>
+
     <div class="flex items-center justify-end pt-2">
         <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
     </div>
