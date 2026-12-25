@@ -63,20 +63,17 @@
                     </p>
                 </div>
 
-                <nav class="inline-flex items-center rounded-lg border bg-card p-1 self-start sm:self-auto"
+                <nav class="tabs self-start sm:self-auto"
                      aria-label="${localizer.text("admin.activity.range.aria")}">
                     <a href="/admin?realm=${layout.activeRealm().name()}&range=${ActivityRange.DAYS_7.paramValue()}"
-                       class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${activity.range() == ActivityRange.DAYS_7 ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}"
                        aria-current="${activity.range() == ActivityRange.DAYS_7 ? "page" : null}">
                         ${localizer.localize("admin.activity.range.7d")}
                     </a>
                     <a href="/admin?realm=${layout.activeRealm().name()}&range=${ActivityRange.DAYS_30.paramValue()}"
-                       class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${activity.range() == ActivityRange.DAYS_30 ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}"
                        aria-current="${activity.range() == ActivityRange.DAYS_30 ? "page" : null}">
                         ${localizer.localize("admin.activity.range.30d")}
                     </a>
                     <a href="/admin?realm=${layout.activeRealm().name()}&range=${ActivityRange.DAYS_90.paramValue()}"
-                       class="px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${activity.range() == ActivityRange.DAYS_90 ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}"
                        aria-current="${activity.range() == ActivityRange.DAYS_90 ? "page" : null}">
                         ${localizer.localize("admin.activity.range.90d")}
                     </a>

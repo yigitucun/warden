@@ -80,7 +80,7 @@
                               hx-confirm="${localizer.text("admin.realms.danger.confirm", realm.name())}"
                               class="w-full">
                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                            <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
                                 <span>${localizer.localize("common.delete")}</span>
                             </button>
                         </form>

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+@TestPropertySource(properties = "warden.webhooks.enabled=false")
 class CacheHitConnectionCheckoutIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
@@ -52,6 +55,9 @@ class CacheHitConnectionCheckoutIntegrationTest extends AbstractIntegrationTest 
 
 	@Autowired
 	private RealmSmtpService smtpService;
+
+	@Autowired
+	private AttackProtectionSettingsService attackProtectionSettingsService;
 
 	@Autowired
 	private JdbcClient jdbcClient;
@@ -128,6 +134,8 @@ class CacheHitConnectionCheckoutIntegrationTest extends AbstractIntegrationTest 
 		assertThat(this.identityProviderService.findByAlias(this.acme.id(), this.idp.alias())).isPresent();
 		assertThat(this.identityProviderService.findEnabledByRealm(this.acme.id())).hasSize(1);
 		assertThat(this.smtpService.getOrDefaults(this.acme.id()).enabled()).isTrue();
+		assertThat(this.attackProtectionSettingsService.getOrDefaults(this.acme.id())).isNotNull();
+		assertThat(this.attackProtectionSettingsService.getAllowLists(this.acme.id())).isNotNull();
 
 		// 2. Reset spy invocations: subsequent cache hits must NOT touch PlatformTransactionManager (0 HikariCP checkouts)
 		clearInvocations(this.transactionManager);
@@ -148,6 +156,8 @@ class CacheHitConnectionCheckoutIntegrationTest extends AbstractIntegrationTest 
 			assertThat(this.identityProviderService.findEnabledByRealm(this.acme.id())).hasSize(1);
 			assertThat(this.smtpService.getOrDefaults(this.acme.id()).enabled()).isTrue();
 			assertThat(this.smtpService.findByRealmId(this.acme.id())).isPresent();
+			assertThat(this.attackProtectionSettingsService.getOrDefaults(this.acme.id())).isNotNull();
+			assertThat(this.attackProtectionSettingsService.getAllowLists(this.acme.id())).isNotNull();
 		}
 
 		verifyNoInteractions(this.transactionManager);

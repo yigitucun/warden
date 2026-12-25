@@ -7,11 +7,37 @@ public record DataRetentionResult(
 		int actionTokensDeleted,
 		int userSessionsDeleted,
 		int springSessionsDeleted,
+		int securityIpBlocksDeleted,
+		int securityMetricBucketsDeleted,
+		int securityAlertsDeleted,
 		boolean lockAcquired
 ) {
 
+	public DataRetentionResult(
+			int auditLogsDeleted,
+			int webhookDeliveriesDeleted,
+			int oauth2AuthorizationsDeleted,
+			int actionTokensDeleted,
+			int userSessionsDeleted,
+			int springSessionsDeleted,
+			boolean lockAcquired
+	) {
+		this(
+				auditLogsDeleted,
+				webhookDeliveriesDeleted,
+				oauth2AuthorizationsDeleted,
+				actionTokensDeleted,
+				userSessionsDeleted,
+				springSessionsDeleted,
+				0,
+				0,
+				0,
+				lockAcquired
+		);
+	}
+
 	public static DataRetentionResult skipped() {
-		return new DataRetentionResult(0, 0, 0, 0, 0, 0, false);
+		return new DataRetentionResult(0, 0, 0, 0, 0, 0, 0, 0, 0, false);
 	}
 
 	public int totalDeleted() {
@@ -20,7 +46,10 @@ public record DataRetentionResult(
 				+ this.oauth2AuthorizationsDeleted
 				+ this.actionTokensDeleted
 				+ this.userSessionsDeleted
-				+ this.springSessionsDeleted;
+				+ this.springSessionsDeleted
+				+ this.securityIpBlocksDeleted
+				+ this.securityMetricBucketsDeleted
+				+ this.securityAlertsDeleted;
 	}
 
 }

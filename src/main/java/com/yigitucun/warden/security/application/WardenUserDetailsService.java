@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
@@ -25,6 +26,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 	private final CredentialService credentialService;
 	private final GroupService groupService;
 	private final TotpMfaService totpMfaService;
+	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final Clock clock;
 
 	@Autowired
@@ -32,9 +34,10 @@ public class WardenUserDetailsService implements UserDetailsService {
 			UserService userService,
 			CredentialService credentialService,
 			GroupService groupService,
-			TotpMfaService totpMfaService
+			TotpMfaService totpMfaService,
+			AttackProtectionPolicyService attackProtectionPolicyService
 	) {
-		this(userService, credentialService, groupService, totpMfaService, Clock.systemUTC());
+		this(userService, credentialService, groupService, totpMfaService, attackProtectionPolicyService, Clock.systemUTC());
 	}
 
 	WardenUserDetailsService(
@@ -43,7 +46,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 			GroupService groupService,
 			Clock clock
 	) {
-		this(userService, credentialService, groupService, null, clock);
+		this(userService, credentialService, groupService, null, null, clock);
 	}
 
 	WardenUserDetailsService(
@@ -53,10 +56,22 @@ public class WardenUserDetailsService implements UserDetailsService {
 			TotpMfaService totpMfaService,
 			Clock clock
 	) {
+		this(userService, credentialService, groupService, totpMfaService, null, clock);
+	}
+
+	WardenUserDetailsService(
+			UserService userService,
+			CredentialService credentialService,
+			GroupService groupService,
+			TotpMfaService totpMfaService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			Clock clock
+	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.groupService = groupService;
 		this.totpMfaService = totpMfaService;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.clock = clock;
 	}
 
@@ -72,7 +87,9 @@ public class WardenUserDetailsService implements UserDetailsService {
 
 		List<String> roles = groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 		boolean enabled = user.enabled();
-		boolean accountNonLocked = !realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock));
+		boolean accountNonLocked = this.attackProtectionPolicyService != null
+				? !this.attackProtectionPolicyService.isAccountLocked(realm.id(), user)
+				: (!realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock)));
 		boolean emailVerificationPending = realm.emailVerificationRequired() && !user.emailVerified();
 		Boolean mfaEnabled = this.totpMfaService != null
 				? this.totpMfaService.isMfaEnabled(realm.id(), user.id())

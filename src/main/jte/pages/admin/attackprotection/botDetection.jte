@@ -1,0 +1,324 @@
+@import java.util.Map
+@import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection
+@import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy
+@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.web.WardenLocalizer
+
+@param WardenLocalizer localizer
+@param AdminLayoutModel layout
+@param Realm realm
+@param RealmAttackProtection settings
+@param boolean turnstileEnabled
+@param String turnstileSiteKey
+@param boolean turnstileSecretConfigured = false
+@param boolean clearTurnstileSecret = false
+@param String turnstileIpAllowlist
+@param TurnstilePolicy turnstileLoginPolicy
+@param TurnstilePolicy turnstileSignupPolicy
+@param TurnstilePolicy turnstilePasswordResetPolicy
+@param String turnstileFailureThreshold
+@param boolean turnstileFailOpen
+@param String errorMessage = null
+@param Map<String, String> fieldErrors = Map.of()
+
+!{
+    boolean showThreshold = turnstileLoginPolicy == TurnstilePolicy.AFTER_FAILURES
+            || turnstileSignupPolicy == TurnstilePolicy.AFTER_FAILURES
+            || turnstilePasswordResetPolicy == TurnstilePolicy.AFTER_FAILURES;
+}
+
+@template.layout.admin(
+    localizer = localizer,
+    layout = layout,
+    pageTitle = localizer.text("admin.attackProtection.botDetection.title"),
+    content = @`
+        <form method="post"
+              action="/admin/realms/${realm.name()}/attack-protection/bot-detection"
+              class="max-w-4xl mx-auto space-y-6">
+            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+            <div class="space-y-3">
+                <a href="/admin/realms/${realm.name()}/attack-protection" class="btn -ms-2.5" data-variant="ghost">
+                    @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                    <span>${localizer.localize("admin.attackProtection.action.backToOverview")}</span>
+                </a>
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div class="space-y-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-2.5">
+                            <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.attackProtection.botDetection.title")}</h1>
+                            <span data-status-pill="turnstile-status"
+                                  data-enabled-label="${localizer.text("common.enabled")}"
+                                  data-disabled-label="${localizer.text("common.disabled")}"
+                                  class="badge gap-1.5 bg-muted/40"
+                                  data-variant="outline">
+                                <span data-status-dot class="size-2 rounded-full ${turnstileEnabled ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
+                                <span data-status-label>${turnstileEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
+                            </span>
+                        </div>
+                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.description")}</p>
+                    </div>
+                    <label for="turnstile-enabled" class="inline-flex items-center gap-2.5 shrink-0 pt-0.5 cursor-pointer">
+                        <span class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.attackProtection.field.masterToggle")}</span>
+                        <input id="turnstile-enabled"
+                               type="checkbox"
+                               role="switch"
+                               class="input shrink-0"
+                               name="turnstileEnabled"
+                               value="true"
+                               checked="${turnstileEnabled}"
+                               data-master-toggle="turnstile-status"
+                               aria-label="${localizer.text("admin.attackProtection.turnstile.field.enabled")}">
+                    </label>
+                </div>
+            </div>
+
+            @if(errorMessage != null)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                    <section>${errorMessage}</section>
+                </div>
+            @endif
+
+            <section class="rounded-xl border border-border bg-card overflow-hidden">
+                <div class="border-b border-border px-5 py-4 sm:px-6">
+                    <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.detection")}</h2>
+                </div>
+                <div class="divide-y divide-border">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <label for="turnstile-ip-allowlist" class="text-sm font-medium text-foreground">
+                                ${localizer.localize("admin.attackProtection.field.ipAllowlist")}
+                            </label>
+                            <p class="text-xs text-muted-foreground">
+                                ${localizer.localize("admin.attackProtection.turnstile.field.ipAllowlistHelp")}
+                            </p>
+                        </div>
+                        <div class="space-y-2 min-w-0">
+                            <textarea id="turnstile-ip-allowlist"
+                                      name="turnstileIpAllowlist"
+                                      rows="4"
+                                      class="textarea w-full font-mono text-xs"
+                                      placeholder="${localizer.text("admin.attackProtection.field.ipAllowlistPlaceholder")}"
+                                      aria-describedby="turnstile-ip-allowlist-help">${turnstileIpAllowlist}</textarea>
+                            @if(fieldErrors.containsKey("turnstileIpAllowlist"))
+                                <p class="text-xs text-destructive">${fieldErrors.get("turnstileIpAllowlist")}</p>
+                            @else
+                                <p id="turnstile-ip-allowlist-help" class="text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.attackProtection.field.ipAllowlistFormatHelp")}
+                                </p>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.title")}</h3>
+                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.provider.description")}</p>
+                        </div>
+                        <div class="space-y-4 min-w-0">
+                            <div class="space-y-2">
+                                <label for="turnstile-site-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.siteKey")}</label>
+                                <input id="turnstile-site-key"
+                                       name="turnstileSiteKey"
+                                       type="text"
+                                       value="${turnstileSiteKey}"
+                                       class="input w-full font-mono text-xs"
+                                       placeholder="0x4AAAAAAA..."
+                                       maxlength="${RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH}"
+                                       autocomplete="off">
+                                @if(fieldErrors.containsKey("turnstileSiteKey"))
+                                    <p class="text-xs text-destructive">${fieldErrors.get("turnstileSiteKey")}</p>
+                                @endif
+                            </div>
+
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="turnstile-secret-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.secretKey")}</label>
+                                    @if(turnstileSecretConfigured)
+                                        <span class="badge" data-variant="secondary">${localizer.localize("admin.attackProtection.turnstile.configured")}</span>
+                                    @endif
+                                </div>
+                                <input id="turnstile-secret-key"
+                                       name="turnstileSecretKey"
+                                       type="password"
+                                       value=""
+                                       class="input w-full font-mono text-xs"
+                                       placeholder="${turnstileSecretConfigured ? localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholderSaved") : localizer.text("admin.attackProtection.turnstile.field.secretKeyPlaceholder")}"
+                                       autocomplete="new-password">
+                                @if(fieldErrors.containsKey("turnstileSecretKey"))
+                                    <p class="text-xs text-destructive">${fieldErrors.get("turnstileSecretKey")}</p>
+                                @else
+                                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.field.secretKeyHelp")}</p>
+                                @endif
+                                @if(turnstileSecretConfigured)
+                                    <label class="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+                                        <input type="checkbox"
+                                               class="input shrink-0"
+                                               name="clearTurnstileSecret"
+                                               value="true"
+                                               checked="${clearTurnstileSecret}">
+                                        <span>${localizer.localize("admin.attackProtection.turnstile.field.clearSecret")}</span>
+                                    </label>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="rounded-xl border border-border bg-card overflow-hidden">
+                <div class="border-b border-border px-5 py-4 sm:px-6">
+                    <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.response")}</h2>
+                </div>
+                <div class="divide-y divide-border">
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <label for="turnstile-fail-open" class="text-sm font-medium text-foreground">
+                                ${localizer.localize("admin.attackProtection.field.failOpen")}
+                            </label>
+                            <p class="text-xs text-muted-foreground">
+                                ${localizer.localize("admin.attackProtection.turnstile.field.failOpenHelp")}
+                            </p>
+                        </div>
+                        <div class="flex items-center">
+                            <input id="turnstile-fail-open"
+                                   type="checkbox"
+                                   role="switch"
+                                   class="input shrink-0"
+                                   name="turnstileFailOpen"
+                                   value="true"
+                                   checked="${turnstileFailOpen}">
+                        </div>
+                    </div>
+
+                    <div class="${showThreshold ? "" : "hidden"}"
+                         data-reveal-any-radio="turnstileLoginPolicy,turnstileSignupPolicy,turnstilePasswordResetPolicy"
+                         data-reveal-value="AFTER_FAILURES"
+                         data-disable-when-hidden="true">
+                        <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                            <div class="space-y-1">
+                                <label for="turnstile-failure-threshold" class="text-sm font-medium text-foreground">
+                                    ${localizer.localize("admin.attackProtection.turnstile.field.threshold")}
+                                </label>
+                                <p class="text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.attackProtection.turnstile.field.thresholdHelp", RealmAttackProtection.MIN_TURNSTILE_FAILURE_THRESHOLD, RealmAttackProtection.MAX_TURNSTILE_FAILURE_THRESHOLD)}
+                                </p>
+                            </div>
+                            <div class="max-w-xs space-y-2">
+                                <input id="turnstile-failure-threshold"
+                                       name="turnstileFailureThreshold"
+                                       type="number"
+                                       min="${RealmAttackProtection.MIN_TURNSTILE_FAILURE_THRESHOLD}"
+                                       max="${RealmAttackProtection.MAX_TURNSTILE_FAILURE_THRESHOLD}"
+                                       value="${turnstileFailureThreshold}"
+                                       disabled="${!showThreshold}"
+                                       class="input w-full tabular-nums"
+                                       required>
+                                @if(fieldErrors.containsKey("turnstileFailureThreshold"))
+                                    <p class="text-xs text-destructive">${fieldErrors.get("turnstileFailureThreshold")}</p>
+                                @endif
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.loginTitle")}</h3>
+                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.loginHelp")}</p>
+                        </div>
+                        <fieldset class="space-y-2 min-w-0">
+                            <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.loginTitle")}</legend>
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstileLoginPolicy">
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileLoginPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileLoginPolicy" value="NEVER" checked="${turnstileLoginPolicy == TurnstilePolicy.NEVER}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.neverHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileLoginPolicy == TurnstilePolicy.AFTER_FAILURES ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileLoginPolicy" value="AFTER_FAILURES" checked="${turnstileLoginPolicy == TurnstilePolicy.AFTER_FAILURES}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailures")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailuresHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileLoginPolicy == TurnstilePolicy.ALWAYS ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileLoginPolicy" value="ALWAYS" checked="${turnstileLoginPolicy == TurnstilePolicy.ALWAYS}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.always")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.alwaysHelp")}</span>
+                                </label>
+                            </div>
+                            @if(fieldErrors.containsKey("turnstileLoginPolicy"))
+                                <p class="text-xs text-destructive">${fieldErrors.get("turnstileLoginPolicy")}</p>
+                            @endif
+                        </fieldset>
+                    </div>
+
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.signupTitle")}</h3>
+                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.signupHelp")}</p>
+                        </div>
+                        <fieldset class="space-y-2 min-w-0">
+                            <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.signupTitle")}</legend>
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstileSignupPolicy">
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileSignupPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileSignupPolicy" value="NEVER" checked="${turnstileSignupPolicy == TurnstilePolicy.NEVER}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.neverHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileSignupPolicy == TurnstilePolicy.AFTER_FAILURES ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileSignupPolicy" value="AFTER_FAILURES" checked="${turnstileSignupPolicy == TurnstilePolicy.AFTER_FAILURES}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailures")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailuresHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstileSignupPolicy == TurnstilePolicy.ALWAYS ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstileSignupPolicy" value="ALWAYS" checked="${turnstileSignupPolicy == TurnstilePolicy.ALWAYS}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.always")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.alwaysHelp")}</span>
+                                </label>
+                            </div>
+                            @if(fieldErrors.containsKey("turnstileSignupPolicy"))
+                                <p class="text-xs text-destructive">${fieldErrors.get("turnstileSignupPolicy")}</p>
+                            @endif
+                        </fieldset>
+                    </div>
+
+                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
+                        <div class="space-y-1">
+                            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetTitle")}</h3>
+                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetHelp")}</p>
+                        </div>
+                        <fieldset class="space-y-2 min-w-0">
+                            <legend class="sr-only">${localizer.localize("admin.attackProtection.turnstile.flow.passwordResetTitle")}</legend>
+                            <div class="grid gap-2.5 lg:grid-cols-3" data-radio-card-group="turnstilePasswordResetPolicy">
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstilePasswordResetPolicy == TurnstilePolicy.NEVER ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstilePasswordResetPolicy" value="NEVER" checked="${turnstilePasswordResetPolicy == TurnstilePolicy.NEVER}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.never")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.neverHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstilePasswordResetPolicy == TurnstilePolicy.AFTER_FAILURES ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstilePasswordResetPolicy" value="AFTER_FAILURES" checked="${turnstilePasswordResetPolicy == TurnstilePolicy.AFTER_FAILURES}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailures")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.afterFailuresHelp")}</span>
+                                </label>
+                                <label class="warden-radio-card" data-radio-card data-checked="${turnstilePasswordResetPolicy == TurnstilePolicy.ALWAYS ? "true" : "false"}">
+                                    <input type="radio" class="sr-only" name="turnstilePasswordResetPolicy" value="ALWAYS" checked="${turnstilePasswordResetPolicy == TurnstilePolicy.ALWAYS}">
+                                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.always")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.policy.alwaysHelp")}</span>
+                                </label>
+                            </div>
+                            @if(fieldErrors.containsKey("turnstilePasswordResetPolicy"))
+                                <p class="text-xs text-destructive">${fieldErrors.get("turnstilePasswordResetPolicy")}</p>
+                            @endif
+                        </fieldset>
+                    </div>
+                </div>
+            </section>
+
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <a href="/admin/realms/${realm.name()}/attack-protection" class="btn" data-variant="outline">${localizer.localize("common.cancel")}</a>
+                <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
+            </div>
+        </form>
+    `
+)

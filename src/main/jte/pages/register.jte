@@ -18,6 +18,9 @@
 @param String lastName = ""
 @param String errorMessage = null
 @param List<IdentityProvider> identityProviders = List.of()
+@param boolean turnstileRequired = false
+@param String turnstileSiteKey = null
+@param String turnstileAction = "signup"
 
 @template.layout.auth(
     localizer = localizer,
@@ -25,6 +28,7 @@
     realmName = realmName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
+    includeTurnstile = turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
@@ -125,6 +129,16 @@
                            autocomplete="new-password">
                 </div>
 
+                @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
+                    <div class="flex justify-center pt-1">
+                        <div class="cf-turnstile"
+                             data-sitekey="${turnstileSiteKey}"
+                             data-action="${turnstileAction}"
+                             data-theme="auto"
+                             data-warden-turnstile="true"></div>
+                    </div>
+                @endif
+
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                     ${localizer.localize("register.action.submit")}
                 </button>
@@ -132,13 +146,8 @@
 
             @if(!identityProviders.isEmpty())
                 <div class="space-y-4">
-                    <div class="relative">
-                        <div class="absolute inset-0 flex items-center" aria-hidden="true">
-                            <span class="w-full border-t"></span>
-                        </div>
-                        <div class="relative flex justify-center text-xs">
-                            <span class="bg-card px-2 text-muted-foreground">${localizer.localize("login.divider.orContinueWith")}</span>
-                        </div>
+                    <div class="marker text-xs" data-variant="separator">
+                        <span>${localizer.localize("login.divider.orContinueWith")}</span>
                     </div>
 
                     <div class="space-y-2">

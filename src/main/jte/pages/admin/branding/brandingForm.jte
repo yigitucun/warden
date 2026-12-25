@@ -35,39 +35,38 @@
             @endif
 
 
-            <div class="grid grid-cols-3 rounded-lg bg-muted p-1 gap-1"
-                 role="tablist"
-                 aria-label="${localizer.text("admin.branding.tabs.label")}">
-                <button type="button"
-                        role="tab"
-                        id="branding-tab-identity"
-                        aria-controls="branding-panel-identity"
-                        aria-selected="true"
-                        data-branding-tab="identity"
-                        data-active="true"
-                        class="segmented-pill justify-center">
-                    ${localizer.localize("admin.branding.tab.identity")}
-                </button>
-                <button type="button"
-                        role="tab"
-                        id="branding-tab-colors"
-                        aria-controls="branding-panel-colors"
-                        aria-selected="false"
-                        data-branding-tab="colors"
-                        data-active="false"
-                        class="segmented-pill justify-center">
-                    ${localizer.localize("admin.branding.tab.colors")}
-                </button>
-                <button type="button"
-                        role="tab"
-                        id="branding-tab-radius"
-                        aria-controls="branding-panel-radius"
-                        aria-selected="false"
-                        data-branding-tab="radius"
-                        data-active="false"
-                        class="segmented-pill justify-center">
-                    ${localizer.localize("admin.branding.tab.radius")}
-                </button>
+            <div class="tabs">
+                <div role="tablist"
+                     class="w-full"
+                     aria-label="${localizer.text("admin.branding.tabs.label")}">
+                    <button type="button"
+                            role="tab"
+                            id="branding-tab-identity"
+                            aria-controls="branding-panel-identity"
+                            aria-selected="true"
+                            data-branding-tab="identity"
+                            data-active="true">
+                        ${localizer.localize("admin.branding.tab.identity")}
+                    </button>
+                    <button type="button"
+                            role="tab"
+                            id="branding-tab-colors"
+                            aria-controls="branding-panel-colors"
+                            aria-selected="false"
+                            data-branding-tab="colors"
+                            data-active="false">
+                        ${localizer.localize("admin.branding.tab.colors")}
+                    </button>
+                    <button type="button"
+                            role="tab"
+                            id="branding-tab-radius"
+                            aria-controls="branding-panel-radius"
+                            aria-selected="false"
+                            data-branding-tab="radius"
+                            data-active="false">
+                        ${localizer.localize("admin.branding.tab.radius")}
+                    </button>
+                </div>
             </div>
 
             <div id="branding-panel-identity"

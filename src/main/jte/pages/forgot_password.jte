@@ -8,18 +8,31 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean sent = false
+@param String errorMessage = null
+@param boolean turnstileRequired = false
+@param String turnstileSiteKey = null
+@param String turnstileAction = "password_reset"
 
 @template.layout.auth(
     localizer = localizer,
     title = localizer.text("forgotPassword.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
     realmName = realmName,
     branding = realmBranding,
+    includeTurnstile = turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
                 <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                 <p class="text-sm text-muted-foreground">${localizer.localize("forgotPassword.subtitle")}</p>
             </div>
+
+            @if(errorMessage != null)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                    <section>${errorMessage}</section>
+                </div>
+            @endif
 
             @if(sent)
                 <div role="status" class="alert">
@@ -43,6 +56,15 @@
                            autocomplete="email"
                            autofocus>
                 </div>
+                @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
+                    <div class="flex justify-center pt-1">
+                        <div class="cf-turnstile"
+                             data-sitekey="${turnstileSiteKey}"
+                             data-action="${turnstileAction}"
+                             data-theme="auto"
+                             data-warden-turnstile="true"></div>
+                    </div>
+                @endif
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                     ${localizer.localize("forgotPassword.action.submit")}
                 </button>

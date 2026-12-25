@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
+import com.yigitucun.warden.email.application.EmailTemplateRenderer;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import jakarta.mail.internet.MimeMessage;
@@ -30,6 +31,18 @@ public class SmtpEmailSender implements EmailSender {
 
 	@Override
 	public void send(UUID realmId, String toAddress, String subject, String plainTextBody, String htmlBody) {
+		send(realmId, null, toAddress, subject, plainTextBody, htmlBody);
+	}
+
+	@Override
+	public void send(
+			UUID realmId,
+			String fromAddressOverride,
+			String toAddress,
+			String subject,
+			String plainTextBody,
+			String htmlBody
+	) {
 		if (realmId == null) {
 			throw new IllegalArgumentException("Realm ID must not be null");
 		}
@@ -47,20 +60,37 @@ public class SmtpEmailSender implements EmailSender {
 			throw new EmailDeliveryException("SMTP configuration is incomplete for this realm");
 		}
 
+		String safeSubject = EmailTemplateRenderer.sanitizeHeaderValue(subject != null ? subject : "");
+		EmailTemplateRenderer.ParsedFromAddress overrideFrom = null;
+		if (fromAddressOverride != null && !fromAddressOverride.isBlank()) {
+			overrideFrom = EmailTemplateRenderer.parseFromHeader(fromAddressOverride);
+			if (overrideFrom == null) {
+				log.warn("Ignoring invalid template From header override for realm {}", realmId);
+			}
+		}
+
 		JavaMailSenderImpl mailSender = createMailSender(settings);
 		try {
 			MimeMessage message = mailSender.createMimeMessage();
 			boolean multipart = htmlBody != null && !htmlBody.isBlank();
 			MimeMessageHelper helper = new MimeMessageHelper(message, multipart, StandardCharsets.UTF_8.name());
 
-			if (settings.fromName() != null && !settings.fromName().isBlank()) {
-				helper.setFrom(settings.fromAddress(), settings.fromName());
+			if (overrideFrom != null) {
+				if (overrideFrom.displayName() != null && !overrideFrom.displayName().isBlank()) {
+					helper.setFrom(overrideFrom.address(), overrideFrom.displayName());
+				}
+				else {
+					helper.setFrom(overrideFrom.address());
+				}
+			}
+			else if (settings.fromName() != null && !settings.fromName().isBlank()) {
+				helper.setFrom(settings.fromAddress(), EmailTemplateRenderer.sanitizeHeaderValue(settings.fromName()));
 			}
 			else {
 				helper.setFrom(settings.fromAddress());
 			}
 			helper.setTo(toAddress.trim());
-			helper.setSubject(subject != null ? subject : "");
+			helper.setSubject(safeSubject);
 			if (multipart) {
 				helper.setText(plainTextBody != null ? plainTextBody : "", htmlBody);
 			}

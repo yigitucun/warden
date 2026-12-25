@@ -1,5 +1,6 @@
 package com.yigitucun.warden.account.web;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -9,15 +10,24 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
+import com.yigitucun.warden.attackprotection.domain.HibpFlow;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
+import com.yigitucun.warden.email.application.EmailRecipient;
 import com.yigitucun.warden.email.application.EmailSender;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
@@ -73,7 +83,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 @RequestMapping("/realms/{realm}/account")
 public class AccountController {
 
-	private static final Logger log = LoggerFactory.getLogger(AccountController.class);
 	private static final String HX_REQUEST_HEADER = "HX-Request";
 	private static final String ADMIN_ACTIVE_REALM_SESSION_ATTRIBUTE = "WARDEN_ADMIN_ACTIVE_REALM";
 
@@ -89,8 +98,11 @@ public class AccountController {
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
 	private final TransactionalEmailTemplateService emailTemplateService;
+	private final EmailTemplateService managedEmailTemplateService;
+	private final OAuth2ClientService oauth2ClientService;
 	private final WardenOAuth2AuthorizationConsentService authorizationConsentService;
 	private final AuditLogService auditLogService;
+	private final BreachedPasswordService breachedPasswordService;
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
@@ -108,8 +120,11 @@ public class AccountController {
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
 			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
+			OAuth2ClientService oauth2ClientService,
 			WardenOAuth2AuthorizationConsentService authorizationConsentService,
 			AuditLogService auditLogService,
+			BreachedPasswordService breachedPasswordService,
 			LocaleResolver localeResolver,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
@@ -126,8 +141,11 @@ public class AccountController {
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
 		this.emailTemplateService = emailTemplateService;
+		this.managedEmailTemplateService = managedEmailTemplateService;
+		this.oauth2ClientService = oauth2ClientService;
 		this.authorizationConsentService = authorizationConsentService;
 		this.auditLogService = auditLogService;
+		this.breachedPasswordService = breachedPasswordService;
 		this.localeResolver = localeResolver;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
@@ -214,8 +232,14 @@ public class AccountController {
 
 			boolean sendVerification = emailChanged && realm.emailVerificationRequired() && updated.email() != null;
 			if (sendVerification) {
+				RealmEmailTemplate template = this.managedEmailTemplateService.getOrDefault(
+						realm.id(), EmailTemplateKey.VERIFICATION_EMAIL);
 				IssuedActionToken issued = this.actionTokenService.issueToken(
-						realm.id(), updated.id(), ActionTokenType.EMAIL_VERIFICATION);
+						realm.id(),
+						updated.id(),
+						ActionTokenType.EMAIL_VERIFICATION,
+						Duration.ofSeconds(template.effectiveUrlLifetimeSeconds())
+				);
 				String baseUrl = this.publicUrl.baseUrl();
 				sendVerificationEmailIfEnabled(realm, updated, issued.rawToken(), baseUrl);
 			}
@@ -274,6 +298,9 @@ public class AccountController {
 		}
 		if (!model.containsAttribute("passwordStatusMessage")) {
 			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("passwordWarningMessage")) {
+			model.addAttribute("passwordWarningMessage", null);
 		}
 		return "pages/account/security";
 	}
@@ -476,6 +503,25 @@ public class AccountController {
 		}
 
 		try {
+			this.credentialService.validatePassword(realm.id(), newPassword);
+			BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
+					realm.id(),
+					newPassword,
+					HibpFlow.PASSWORD_CHANGE,
+					ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService),
+					EmailRecipient.fromUser(user)
+			);
+			if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderPasswordError(realm, user,
+						this.localizer.text("attackProtection.hibp.blocked"), hxRequest, csrfToken, model);
+			}
+			if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
+				response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+				return renderPasswordError(realm, user,
+						this.localizer.text("attackProtection.hibp.unavailable"), hxRequest, csrfToken, model);
+			}
+
 			this.credentialService.setPassword(realm.id(), user.id(), newPassword);
 			HttpSession session = request.getSession(false);
 			this.userSessionService.revokeOtherUserSessions(
@@ -494,13 +540,20 @@ public class AccountController {
 			);
 
 			String statusMessage = this.localizer.text("account.security.status.passwordChanged");
+			String warningMessage = hibpResult == BreachedPasswordEvaluation.WARN
+					? this.localizer.text("attackProtection.hibp.warning")
+					: null;
 			if (isHtmxRequest(hxRequest)) {
 				populateCommon(model, realm, user, "security", csrfToken);
 				model.addAttribute("passwordErrorMessage", null);
 				model.addAttribute("passwordStatusMessage", statusMessage);
+				model.addAttribute("passwordWarningMessage", warningMessage);
 				return "pages/account/passwordForm";
 			}
 			redirectAttributes.addFlashAttribute("passwordStatusMessage", statusMessage);
+			if (warningMessage != null) {
+				redirectAttributes.addFlashAttribute("passwordWarningMessage", warningMessage);
+			}
 			return "redirect:/realms/" + realm.name() + "/account/security";
 		}
 		catch (PasswordPolicyViolationException ex) {
@@ -748,6 +801,7 @@ public class AccountController {
 		populateCommon(model, realm, user, "security", csrfToken);
 		model.addAttribute("passwordErrorMessage", errorMessage);
 		model.addAttribute("passwordStatusMessage", null);
+		model.addAttribute("passwordWarningMessage", null);
 		if (isHtmxRequest(hxRequest)) {
 			return "pages/account/passwordForm";
 		}
@@ -782,29 +836,18 @@ public class AccountController {
 		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			return;
 		}
-		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
 		String verifyUrl = UriComponentsBuilder.fromUriString(baseUrl)
 				.path("/realms/{realm}/verify-email")
 				.queryParam("token", rawToken)
 				.buildAndExpand(realm.name())
 				.toUriString();
-		RenderedEmail rendered = this.emailTemplateService.renderEmailVerification(
-				realmDisplay,
-				user.username(),
-				verifyUrl
+		this.managedEmailTemplateService.sendTransactionalEmail(
+				realm,
+				EmailTemplateKey.VERIFICATION_EMAIL,
+				user,
+				null,
+				Map.of("url", verifyUrl)
 		);
-		try {
-			this.emailSender.send(
-					realm.id(),
-					user.email(),
-					rendered.subject(),
-					rendered.plainTextBody(),
-					rendered.htmlBody()
-			);
-		}
-		catch (EmailDeliveryException ex) {
-			log.warn("Failed to deliver email verification for user {} in realm {}", user.id(), realm.id());
-		}
 	}
 
 	private static WardenUserDetails requirePrincipalInRealm(Authentication authentication, Realm realm) {

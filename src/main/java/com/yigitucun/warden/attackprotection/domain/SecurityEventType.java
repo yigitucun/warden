@@ -1,0 +1,14 @@
+package com.yigitucun.warden.attackprotection.domain;
+
+public enum SecurityEventType {
+	LOGIN_SUCCESS,
+	LOGIN_FAILURE,
+	SIGNUP_SUCCESS,
+	SIGNUP_FAILURE,
+	BRUTE_FORCE_LOCKOUT,
+	IP_THROTTLE_BLOCK,
+	BREACHED_PASSWORD_WARN,
+	BREACHED_PASSWORD_BLOCK,
+	BOT_CHECK_FAILURE,
+	MFA_FAILURE
+}

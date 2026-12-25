@@ -83,55 +83,16 @@
     </fieldset>
 
     <div class="border-t pt-4">
-        <fieldset class="space-y-4">
-            <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.bruteForce")}</legend>
-
-            <label class="flex items-start gap-2.5 text-sm text-foreground">
-                <input type="checkbox"
-                       class="input shrink-0 mt-0.5"
-                       name="bruteForceEnabled"
-                       value="true"
-                       checked="${realm.bruteForceEnabled()}">
-                <span>
-                    <span class="block font-medium">${localizer.localize("admin.realms.field.bruteForceEnabled")}</span>
-                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.bruteForceEnabledHelp")}</span>
-                </span>
-            </label>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-                <div class="space-y-2">
-                    <label for="realm-max-login-failures" class="label">${localizer.localize("admin.realms.field.maxLoginFailures")}</label>
-                    <input id="realm-max-login-failures"
-                           name="maxLoginFailures"
-                           type="number"
-                           min="${Realm.MIN_MAX_LOGIN_FAILURES}"
-                           max="${Realm.MAX_MAX_LOGIN_FAILURES}"
-                           value="${realm.maxLoginFailures()}"
-                           class="input w-full tabular-nums"
-                           aria-describedby="realm-max-login-failures-help"
-                           required>
-                    <p id="realm-max-login-failures-help" class="text-xs text-muted-foreground">
-                        ${localizer.localize("admin.realms.field.maxLoginFailuresHelp", Realm.MIN_MAX_LOGIN_FAILURES, Realm.MAX_MAX_LOGIN_FAILURES)}
-                    </p>
-                </div>
-
-                <div class="space-y-2">
-                    <label for="realm-lockout-duration" class="label">${localizer.localize("admin.realms.field.lockoutDurationSeconds")}</label>
-                    <input id="realm-lockout-duration"
-                           name="lockoutDurationSeconds"
-                           type="number"
-                           min="${Realm.MIN_LOCKOUT_DURATION_SECONDS}"
-                           max="${Realm.MAX_LOCKOUT_DURATION_SECONDS}"
-                           value="${realm.lockoutDurationSeconds()}"
-                           class="input w-full tabular-nums"
-                           aria-describedby="realm-lockout-duration-help"
-                           required>
-                    <p id="realm-lockout-duration-help" class="text-xs text-muted-foreground">
-                        ${localizer.localize("admin.realms.field.lockoutDurationSecondsHelp", Realm.MIN_LOCKOUT_DURATION_SECONDS, Realm.MAX_LOCKOUT_DURATION_SECONDS)}
-                    </p>
-                </div>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border bg-muted/30 p-4">
+            <div class="space-y-0.5 min-w-0">
+                <p class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.bruteForce")}</p>
+                <p class="text-xs text-muted-foreground">${localizer.localize("admin.realms.security.attackProtectionLinkHelp")}</p>
             </div>
-        </fieldset>
+            <a href="/admin/realms/${realm.name()}/attack-protection" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
+                @template.tag.icon(name = "shield-alert", dataIcon = "inline-start")
+                <span>${localizer.localize("admin.realms.security.manageAttackProtection")}</span>
+            </a>
+        </div>
     </div>
 
     <div class="border-t pt-4">

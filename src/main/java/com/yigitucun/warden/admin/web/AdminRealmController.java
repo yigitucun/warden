@@ -390,9 +390,9 @@ public class AdminRealmController {
 			@RequestParam(name = "passwordRequireLowercase", defaultValue = "false") boolean passwordRequireLowercase,
 			@RequestParam(name = "passwordRequireDigit", defaultValue = "false") boolean passwordRequireDigit,
 			@RequestParam(name = "passwordRequireSpecial", defaultValue = "false") boolean passwordRequireSpecial,
-			@RequestParam(name = "bruteForceEnabled", defaultValue = "false") boolean bruteForceEnabled,
-			@RequestParam(name = "maxLoginFailures", defaultValue = "") String maxLoginFailuresRaw,
-			@RequestParam(name = "lockoutDurationSeconds", defaultValue = "") String lockoutDurationSecondsRaw,
+			@RequestParam(name = "bruteForceEnabled", required = false) Boolean bruteForceEnabledParam,
+			@RequestParam(name = "maxLoginFailures", required = false) String maxLoginFailuresRaw,
+			@RequestParam(name = "lockoutDurationSeconds", required = false) String lockoutDurationSecondsRaw,
 			@RequestParam(name = "mfaRequired", defaultValue = "false") boolean mfaRequired,
 			@RequestParam(name = "passkeysEnabled", defaultValue = "false") boolean passkeysEnabled,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
@@ -406,8 +406,15 @@ public class AdminRealmController {
 		Realm realm = getRealmOrNotFound(name);
 		try {
 			int passwordMinLength = Integer.parseInt(passwordMinLengthRaw.trim());
-			int maxLoginFailures = Integer.parseInt(maxLoginFailuresRaw.trim());
-			int lockoutDurationSeconds = Integer.parseInt(lockoutDurationSecondsRaw.trim());
+			boolean bruteForceEnabled = bruteForceEnabledParam != null
+					? bruteForceEnabledParam
+					: realm.bruteForceEnabled();
+			int maxLoginFailures = (maxLoginFailuresRaw != null && !maxLoginFailuresRaw.isBlank())
+					? Integer.parseInt(maxLoginFailuresRaw.trim())
+					: realm.maxLoginFailures();
+			int lockoutDurationSeconds = (lockoutDurationSecondsRaw != null && !lockoutDurationSecondsRaw.isBlank())
+					? Integer.parseInt(lockoutDurationSecondsRaw.trim())
+					: realm.lockoutDurationSeconds();
 			Realm updated = this.realmService.updateSecurityPolicy(
 					realm.id(),
 					passwordMinLength,

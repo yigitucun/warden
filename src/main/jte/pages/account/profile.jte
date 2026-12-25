@@ -63,26 +63,24 @@
             @if("general".equals(profileTab))
                 <div class="w-full space-y-6">
                     @if(!mfaEnabled)
-                        <div role="status" class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <div class="flex items-start gap-3 min-w-0">
-                                @template.tag.icon(name = "alert-triangle", className = "size-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5")
-                                <div class="space-y-0.5 min-w-0">
-                                    <p class="text-sm font-semibold text-foreground">${localizer.localize("account.mfa.noticeTitle")}</p>
-                                    <p class="text-sm text-muted-foreground">${localizer.localize("account.mfa.noticeDescription")}</p>
-                                </div>
-                            </div>
-                            <a href="/realms/${realmName}/account/security" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
-                                ${localizer.localize("account.mfa.noticeAction")}
-                            </a>
+                        <div role="status" class="alert border-amber-500/40 bg-amber-500/10">
+                            @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 text-amber-600 dark:text-amber-400")
+                            <h2>${localizer.localize("account.mfa.noticeTitle")}</h2>
+                            <section class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <p>${localizer.localize("account.mfa.noticeDescription")}</p>
+                                <a href="/realms/${realmName}/account/security" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
+                                    ${localizer.localize("account.mfa.noticeAction")}
+                                </a>
+                            </section>
                         </div>
                     @endif
 
                     <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
                         <div class="flex items-center justify-between gap-4">
                             <div class="flex items-center gap-3.5 min-w-0">
-                                <div class="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-base font-semibold text-foreground" aria-hidden="true">
-                                    ${initial}
-                                </div>
+                                <span class="avatar size-12" aria-hidden="true">
+                                    <span class="text-base font-semibold text-foreground">${initial}</span>
+                                </span>
                                 <div class="min-w-0 space-y-0.5">
                                     <p class="text-sm font-semibold text-foreground truncate">${displayName}</p>
                                     <p class="font-mono text-xs text-muted-foreground truncate">${user.username()}</p>

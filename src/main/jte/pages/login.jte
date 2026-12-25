@@ -12,6 +12,8 @@
 @param String csrfToken
 @param boolean hasError = false
 @param boolean emailUnverifiedError = false
+@param boolean botCheckError = false
+@param String breachedPasswordWarning = null
 @param boolean loggedOut = false
 @param boolean registered = false
 @param boolean registeredVerifyRequired = false
@@ -21,6 +23,9 @@
 @param boolean passkeysEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
 @param String forwardAuthRedirect = null
+@param boolean turnstileRequired = false
+@param String turnstileSiteKey = null
+@param String turnstileAction = "login"
 
 @template.layout.auth(
     localizer = localizer,
@@ -30,6 +35,7 @@
     csrfHeaderName = csrfHeaderName,
     csrfToken = csrfToken,
     includePasskeys = passkeysEnabled,
+    includeTurnstile = turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
@@ -42,12 +48,21 @@
                     @template.tag.icon(name = "alert-circle")
                     <h2>${localizer.localize("login.error.title")}</h2>
                     <section>
-                        @if(emailUnverifiedError)
+                        @if(botCheckError)
+                            ${localizer.localize("attackProtection.botCheck.failed")}
+                        @elseif(emailUnverifiedError)
                             ${localizer.localize("login.error.emailNotVerified")}
                         @else
                             ${localizer.localize("login.error.invalidCredentials")}
                         @endif
                     </section>
+                </div>
+            @endif
+            @if(breachedPasswordWarning != null && !breachedPasswordWarning.isBlank())
+                <div role="alert" class="alert">
+                    @template.tag.icon(name = "alert-triangle")
+                    <h2>${localizer.localize("attackProtection.hibp.warningTitle")}</h2>
+                    <section>${breachedPasswordWarning}</section>
                 </div>
             @endif
             @if(loggedOut)
@@ -112,6 +127,15 @@
                            required
                            autocomplete="current-password">
                 </div>
+                @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
+                    <div class="flex justify-center pt-1">
+                        <div class="cf-turnstile"
+                             data-sitekey="${turnstileSiteKey}"
+                             data-action="${turnstileAction}"
+                             data-theme="auto"
+                             data-warden-turnstile="true"></div>
+                    </div>
+                @endif
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                     ${localizer.localize("login.action.signIn")}
                 </button>
@@ -119,13 +143,8 @@
 
             @if(passkeysEnabled || !identityProviders.isEmpty())
                 <div class="space-y-4">
-                    <div class="relative">
-                        <div class="absolute inset-0 flex items-center" aria-hidden="true">
-                            <span class="w-full border-t"></span>
-                        </div>
-                        <div class="relative flex justify-center text-xs">
-                            <span class="bg-card px-2 text-muted-foreground">${localizer.localize("login.divider.orContinueWith")}</span>
-                        </div>
+                    <div class="marker text-xs" data-variant="separator">
+                        <span>${localizer.localize("login.divider.orContinueWith")}</span>
                     </div>
 
                     <div class="space-y-2">

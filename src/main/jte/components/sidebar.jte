@@ -36,7 +36,7 @@
                          class="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-lg border bg-popover text-popover-foreground shadow-sm p-1.5 space-y-1.5">
                         <div class="px-1 pt-0.5">
                             <label for="active-realm-search" class="sr-only">${localizer.localize("admin.realmSelector.searchPlaceholder")}</label>
-                            <div class="input-group input h-8 w-full px-2 gap-1.5">
+                            <div class="input-group h-8 w-full">
                                 <input id="active-realm-search"
                                        type="search"
                                        name="q"
@@ -129,6 +129,25 @@
                     </li>
                 </ul>
             </div>
+            <div role="group" aria-labelledby="admin-nav-security">
+                <h3 id="admin-nav-security">${localizer.localize("admin.nav.section.security")}</h3>
+                <ul>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/security-center"
+                           aria-current="${"security-center".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield-check")
+                            <span>${localizer.localize("admin.nav.securityCenter")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/attack-protection"
+                           aria-current="${"attack-protection".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield-alert")
+                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
             <div role="group" aria-labelledby="admin-nav-configuration">
                 <h3 id="admin-nav-configuration">${localizer.localize("admin.nav.section.configuration")}</h3>
                 <ul>
@@ -144,6 +163,13 @@
                            aria-current="${"email".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "mail")
                             <span>${localizer.localize("admin.nav.email")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/email-templates"
+                           aria-current="${"email-templates".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "file-text")
+                            <span>${localizer.localize("admin.nav.emailTemplates")}</span>
                         </a>
                     </li>
                     <li>
@@ -195,8 +221,8 @@
                          class="btn w-full justify-between px-2 font-normal list-none cursor-pointer"
                          data-variant="ghost">
                     <span class="flex items-center gap-2 min-w-0">
-                        <span class="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold uppercase text-foreground" aria-hidden="true">
-                            ${layout.username() != null && !layout.username().isEmpty() ? layout.username().substring(0, 1) : "?"}
+                        <span class="avatar" data-size="sm" aria-hidden="true">
+                            <span class="font-semibold uppercase text-foreground">${layout.username() != null && !layout.username().isEmpty() ? layout.username().substring(0, 1) : "?"}</span>
                         </span>
                         <span class="text-sm font-medium text-foreground truncate">${layout.username()}</span>
                     </span>

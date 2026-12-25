@@ -3,6 +3,9 @@ package com.yigitucun.warden.security.infrastructure;
 import java.util.Locale;
 import java.util.Map;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
+import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -40,6 +43,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -150,6 +154,9 @@ public class SecurityConfiguration {
 			TotpMfaService totpMfaService,
 			LoginCompletionService loginCompletionService,
 			RateLimitingFilter rateLimitingFilter,
+			IpBlockEnforcementFilter ipBlockEnforcementFilter,
+			TurnstileLoginFilter turnstileLoginFilter,
+			AttackProtectionPolicyService attackProtectionPolicyService,
 			RequestCache wardenRequestCache
 	) throws Exception {
 		http
@@ -233,6 +240,8 @@ public class SecurityConfiguration {
 						})
 				)
 				.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class)
+				.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class)
+				.addFilterBefore(turnstileLoginFilter, UsernamePasswordAuthenticationFilter.class)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
 				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions
@@ -242,7 +251,7 @@ public class SecurityConfiguration {
 						})
 				)
 				.headers(headers -> headers
-						.contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
+						.addHeaderWriter(new WardenCspHeaderWriter(attackProtectionPolicyService))
 						.referrerPolicy(referrer -> referrer
 								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
 						.contentTypeOptions(Customizer.withDefaults())

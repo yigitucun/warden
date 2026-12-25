@@ -42,7 +42,7 @@
               class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${groupPage.pageSize()}">
             <label for="groups-search" class="sr-only">${localizer.localize("admin.groups.filter.placeholder")}</label>
-            <div class="input-group input w-full sm:max-w-sm gap-1.5">
+            <div class="input-group w-full sm:max-w-sm">
                 <input id="groups-search"
                        type="search"
                        name="q"

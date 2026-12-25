@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.6.x   | Yes       |
+| 0.7.x   | Yes       |
 
 ## Reporting a Vulnerability
 
@@ -28,9 +28,9 @@ When submitting a report, please include:
 
 ## Security Defaults & Deployment Checklist
 
-- Always generate a unique 32-byte Base64 `WARDEN_SECURITY_MASTER_KEY` (`openssl rand -base64 32`) — or mount it via `WARDEN_SECURITY_MASTER_KEY_FILE` — and keep it out of version control.
+- Always generate a unique 32-byte Base64 `WARDEN_SECURITY_MASTER_KEY` (`openssl rand -base64 32`) — or mount it via `WARDEN_SECURITY_MASTER_KEY_FILE` — to protect JWKS private keys, TOTP secrets, SMTP passwords, IdP client secrets, and Turnstile secrets, and keep it out of version control.
 - Configure `WARDEN_PUBLIC_URL` to your canonical public HTTPS URL (e.g. `https://auth.example.com`) so password reset and email verification links never rely on request headers.
-- Run Warden behind TLS in production (reverse proxy or ingress terminating HTTPS). Enable `SERVER_FORWARD_HEADERS_STRATEGY=framework` **only** when your reverse proxy strictly overwrites client `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` headers.
+- Run Warden behind TLS in production (reverse proxy or ingress terminating HTTPS). `ClientIpResolver` relies solely on `getRemoteAddr()`, so behind Traefik, Nginx, or Caddy you must set `SERVER_FORWARD_HEADERS_STRATEGY=framework` **only** when your trusted proxy strictly overwrites client `X-Forwarded-For`, `X-Forwarded-Host`, and `X-Forwarded-Proto` headers; otherwise IP rate limiting, Suspicious IP Throttling, and IP allowlists/blocks will evaluate the proxy IP instead of real client IPs. Note that `/admin/**`, `/actuator/**`, and `/error/**` are excluded from IP blocking.
 - Keep `/actuator/prometheus` disabled (`WARDEN_METRICS_PROMETHEUS_ACCESS=none`) or blocked from public access at your reverse proxy.
 - Use strong, unique PostgreSQL credentials (`WARDEN_DB_PASSWORD`).
 - Do not enable the `dev` Spring profile in production (`DevDataSeeder` seeds default local credentials only under `dev`).
@@ -53,7 +53,15 @@ When submitting a report, please include:
   - **External OAuth2/OIDC IdP client (`HttpExternalOAuthClient`):** `10s` connect, `10s` request, and `10s` body-read timeouts with a `1 MiB` (`1,048,576` bytes) response cap enforced on both `Content-Length` and streamed bytes.
   - **Outbound webhooks (`WebhookHttpClient`):** `5s` connect, `10s` request, and `10s` body-read timeouts with a `4 KiB` (`4,096` bytes) response cap (error snippets truncated to 500 characters) and pre-request URL scheme and DNS SSRF re-validation.
 
+### Attack Protection & Security Center
+
+- **Bot Detection (Cloudflare Turnstile):** Per-flow policy (`NEVER` / `AFTER_FAILURES` / `ALWAYS`) for login, signup, and password reset, fail-open toggle, write-only AES-256-GCM encrypted secret key, and per-feature IPv4/IPv6/CIDR allowlist. `WardenCspHeaderWriter` widens CSP (`script-src`, `connect-src`, `frame-src`) to allow `https://challenges.cloudflare.com` exclusively on requests that require a Turnstile challenge.
+- **Suspicious IP Throttling & Brute-Force Protection:** Bounded Caffeine tracker (`WARDEN_RATE_LIMIT_SUSPICIOUS_IP_MAX_ENTRIES`, default `50000`) supporting `MONITORING` (alert/metric only) and `ACTIVE` (auto-block + HTTP `429` with `Retry-After`) modes, alongside single-account brute-force lockout with `Default` / `Custom` thresholds. Uses a pure-JDK, DNS-free `IpAllowListMatcher` and proxy-safe `ClientIpResolver` (`getRemoteAddr()`). Administrative and operational endpoints (`/admin/**`, `/actuator/**`, `/error/**`) are excluded from IP blocking.
+- **Breached Password Detection (HIBP k-anonymity):** Queries the Have I Been Pwned range API with `Add-Padding: true` sending only the first 5 characters of the uppercase SHA-1 digest. Supports `WARN` / `BLOCK` actions, timeout/fail-open settings, and per-flow toggles for `signup`, `password_reset`, and `password_change` (intentionally excluded from login).
+- **Security Center hardening:** Time-series metrics (`24h`, `7d`, `30d`, `90d`) use `ClientKeyResolver` cardinality hardening (`SavedRequest` + cached `isKnownClientId`), server-rendered SVG charts with zero JS charting libraries, escaped `metadata_json` display in Alert History, and PostgreSQL `LISTEN/NOTIFY` invalidation for manual/automated IP blocks.
+
 ### UI & Multi-Realm Isolation Controls
 
-- **Strict CSP UI feedback:** Warden enforces `script-src 'self'` with no inline `<script>` tags or inline event handlers. Basecoat toast notifications are triggered via Jackson-serialized `HX-Trigger` headers (`warden:toast`) or server-rendered `data-warden-toast` attributes drained by `/js/warden-ui.js`, and button loading spinners are created programmatically via DOM/SVG APIs.
+- **Strict CSP UI feedback:** Warden enforces `script-src 'self'` with no inline `<script>` tags or inline event handlers (widened dynamically by `WardenCspHeaderWriter` for `https://challenges.cloudflare.com` only when a Turnstile challenge is active). Basecoat toast notifications are triggered via Jackson-serialized `HX-Trigger` headers (`warden:toast`) or server-rendered `data-warden-toast` attributes drained by `/js/warden-ui.js`, and button loading spinners are created programmatically via DOM/SVG APIs.
+- **Email Template Rendering & Preview Safety:** Custom email templates (`VERIFICATION_EMAIL`, `PASSWORD_RESET`, `WELCOME_EMAIL`, `BLOCKED_ACCOUNT`, `PASSWORD_BREACH_ALERT`) use an SSTI-free single-pass `{{ variable }}` renderer with a strict per-template variable allowlist, HTML escaping, CRLF header stripping, and strict URL/open-redirect validation. Admin live previews render inside `<iframe sandbox="">` hydrated safely from a hidden `data-email-preview-source` element.
 - **Bulk assignment boundaries:** Admin Console bulk assignment endpoints (group members, group roles, user groups, user roles) deduplicate input IDs, cap each request at **50 IDs** (`MAX_BULK_ASSIGN_SIZE = 50`), and verify every target entity against the active `realm_id` before persisting any membership or role change, rejecting cross-realm references.

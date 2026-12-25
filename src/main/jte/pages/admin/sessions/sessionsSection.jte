@@ -23,7 +23,7 @@
               class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${sessionPage.pageSize()}">
             <label for="sessions-search" class="sr-only">${localizer.localize("admin.sessions.filter.placeholder")}</label>
-            <div class="input-group input w-full sm:max-w-sm gap-1.5">
+            <div class="input-group w-full sm:max-w-sm">
                 <input id="sessions-search"
                        type="search"
                        name="q"
@@ -116,7 +116,7 @@
                                                       hx-confirm="${localizer.text("admin.sessions.action.revokeConfirm", session.username())}"
                                                       class="w-full">
                                                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                    <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                                    <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
                                                         <span>${localizer.localize("admin.sessions.action.revoke")}</span>
                                                     </button>
                                                 </form>

@@ -10,6 +10,218 @@
     let progressDelayTimer = null;
     let progressResetTimer = null;
     let activeTableDropdown = null;
+    let activeScPopover = null;
+
+    function closeActiveScPopover(focusTrigger = false) {
+        const root = activeScPopover;
+        if (!root) return;
+        activeScPopover = null;
+        if (!root.isConnected) return;
+        const trigger = root.querySelector('[data-sc-popover-trigger]');
+        const panel = root.querySelector('[data-sc-popover-panel]');
+        if (panel) panel.hidden = true;
+        if (trigger) {
+            trigger.setAttribute('aria-expanded', 'false');
+            if (focusTrigger) trigger.focus();
+        }
+    }
+
+    function positionScPopover(root) {
+        const trigger = root.querySelector('[data-sc-popover-trigger]');
+        const panel = root.querySelector('[data-sc-popover-panel]');
+        if (!trigger || !panel || panel.hidden) return;
+        const gap = 6;
+        const margin = 8;
+        const triggerRect = trigger.getBoundingClientRect();
+        const panelWidth = panel.offsetWidth;
+        const panelHeight = panel.offsetHeight;
+        const align = panel.dataset.align || 'start';
+
+        let left = align === 'end'
+            ? triggerRect.right - panelWidth
+            : triggerRect.left;
+        left = Math.max(margin, Math.min(left, window.innerWidth - panelWidth - margin));
+
+        const spaceBelow = window.innerHeight - triggerRect.bottom - gap - margin;
+        const spaceAbove = triggerRect.top - gap - margin;
+        const preferTop = spaceBelow < panelHeight && spaceAbove > spaceBelow;
+        let top = preferTop
+            ? triggerRect.top - panelHeight - gap
+            : triggerRect.bottom + gap;
+        top = Math.max(margin, Math.min(top, window.innerHeight - panelHeight - margin));
+
+        panel.style.setProperty('--warden-popover-top', `${Math.round(top)}px`);
+        panel.style.setProperty('--warden-popover-left', `${Math.round(left)}px`);
+        activeScPopover = root;
+    }
+
+    function updateScMultiselectSummary(root) {
+        if (!root) return;
+        const checkboxes = Array.from(root.querySelectorAll('input[type="checkbox"][data-sc-option-checkbox]'));
+        const total = checkboxes.length;
+        const selected = checkboxes.filter((cb) => cb.checked).length;
+        const summary = root.querySelector('[data-sc-multiselect-summary]');
+        if (summary) {
+            const tpl = summary.dataset.summaryTemplate || '{0} of {1} selected';
+            summary.textContent = tpl.replace('{0}', String(selected)).replace('{1}', String(total));
+        }
+        const badge = root.querySelector('[data-sc-multiselect-badge]');
+        if (badge) {
+            badge.textContent = String(selected);
+            badge.classList.toggle('hidden', selected === 0);
+        }
+    }
+
+    function filterScMultiselectOptions(input) {
+        const root = input.closest('[data-sc-popover-root]');
+        if (!root) return;
+        const needle = (input.value || '').trim().toLowerCase();
+        const items = root.querySelectorAll('[data-sc-option-item]');
+        let visibleCount = 0;
+        items.forEach((item) => {
+            const hay = (item.dataset.scSearch || '').toLowerCase();
+            const match = !needle || hay.includes(needle);
+            item.classList.toggle('hidden', !match);
+            if (match) visibleCount += 1;
+        });
+        const emptyEl = root.querySelector('[data-sc-option-empty]');
+        if (emptyEl) {
+            emptyEl.classList.toggle('hidden', visibleCount > 0);
+        }
+    }
+
+    function hideChartTooltip(chartRoot) {
+        if (!chartRoot) return;
+        const tooltip = chartRoot.querySelector('[data-chart-tooltip]');
+        if (tooltip) tooltip.hidden = true;
+        const crosshair = chartRoot.querySelector('[data-chart-crosshair]');
+        if (crosshair) crosshair.setAttribute('visibility', 'hidden');
+        const dots = chartRoot.querySelector('[data-chart-dots]');
+        if (dots) dots.replaceChildren();
+    }
+
+    function showChartTooltip(band) {
+        const chartRoot = band.closest('[data-warden-chart]');
+        if (!chartRoot) return;
+        const svg = chartRoot.querySelector('svg');
+        const tooltip = chartRoot.querySelector('[data-chart-tooltip]');
+        const crosshair = chartRoot.querySelector('[data-chart-crosshair]');
+        const dots = chartRoot.querySelector('[data-chart-dots]');
+        if (!svg || !tooltip) return;
+
+        const cx = band.dataset.chartCx || '0';
+        if (crosshair) {
+            crosshair.setAttribute('x1', cx);
+            crosshair.setAttribute('x2', cx);
+            crosshair.setAttribute('visibility', 'visible');
+        }
+
+        let items = [];
+        try {
+            items = JSON.parse(band.dataset.tooltipItems || '[]');
+        } catch (_) {
+            items = [];
+        }
+
+        if (dots) {
+            dots.replaceChildren();
+            items.forEach((item) => {
+                const circle = document.createElementNS(SVG_NS, 'circle');
+                circle.setAttribute('cx', cx);
+                circle.setAttribute('cy', String(item.y));
+                circle.setAttribute('r', '3.5');
+                circle.setAttribute('fill', item.color || 'currentColor');
+                circle.setAttribute('stroke', 'var(--card)');
+                circle.setAttribute('stroke-width', '1.5');
+                dots.appendChild(circle);
+            });
+        }
+
+        tooltip.replaceChildren();
+        const heading = document.createElement('div');
+        heading.className = 'font-medium text-foreground mb-1 tabular-nums';
+        heading.textContent = band.dataset.tooltipLabel || '';
+        tooltip.appendChild(heading);
+
+        const list = document.createElement('div');
+        list.className = 'space-y-0.5';
+        items.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-4';
+
+            const left = document.createElement('span');
+            left.className = 'flex items-center gap-1.5 text-muted-foreground min-w-0';
+            const dot = document.createElement('span');
+            dot.className = 'warden-sc-dot';
+            dot.style.setProperty('--dot-color', item.color || 'var(--primary)');
+            const label = document.createElement('span');
+            label.className = 'truncate';
+            label.textContent = String(item.label || '');
+            left.appendChild(dot);
+            left.appendChild(label);
+
+            const val = document.createElement('span');
+            val.className = 'font-medium text-foreground tabular-nums';
+            val.textContent = String(item.value ?? 0);
+
+            row.appendChild(left);
+            row.appendChild(val);
+            list.appendChild(row);
+        });
+        tooltip.appendChild(list);
+        tooltip.hidden = false;
+
+        const rootRect = chartRoot.getBoundingClientRect();
+        const bandRect = band.getBoundingClientRect();
+        const tipWidth = tooltip.offsetWidth;
+        const tipHeight = tooltip.offsetHeight;
+        let leftPos = (bandRect.left - rootRect.left) + (bandRect.width / 2) + 12;
+        if (leftPos + tipWidth > rootRect.width - 4) {
+            leftPos = (bandRect.left - rootRect.left) + (bandRect.width / 2) - tipWidth - 12;
+        }
+        leftPos = Math.max(4, Math.min(leftPos, rootRect.width - tipWidth - 4));
+        const topPos = Math.max(4, Math.min(18, rootRect.height - tipHeight - 4));
+        tooltip.style.left = `${Math.round(leftPos)}px`;
+        tooltip.style.top = `${Math.round(topPos)}px`;
+    }
+
+    function resetDialogOnClose(dialog) {
+        if (!dialog) return;
+        if (dialog.dataset.resetOnClose === 'true') {
+            dialog.querySelectorAll('[data-dialog-error]').forEach((el) => el.remove());
+            const form = dialog.querySelector('form');
+            if (form) {
+                form.querySelectorAll('input[type="text"], input[type="email"], input[type="search"], textarea').forEach((field) => {
+                    field.value = '';
+                });
+                form.querySelectorAll('select[data-default-value]').forEach((select) => {
+                    select.value = select.dataset.defaultValue || '';
+                });
+            }
+        }
+        if (dialog.id === 'email-variables-dialog') {
+            const searchInput = dialog.querySelector('[data-var-search-input]');
+            if (searchInput) {
+                searchInput.value = '';
+                filterEmailVariables(searchInput);
+            }
+        }
+    }
+
+    function openAutoDialogs() {
+        document.querySelectorAll('dialog[data-auto-open-dialog="true"]').forEach((dialog) => {
+            dialog.removeAttribute('data-auto-open-dialog');
+            if (!dialog.dataset.dialogCloseBound) {
+                dialog.dataset.dialogCloseBound = 'true';
+                dialog.addEventListener('close', () => {
+                    resetDialogOnClose(dialog);
+                });
+            }
+            if (!dialog.open && typeof dialog.showModal === 'function') {
+                dialog.showModal();
+            }
+        });
+    }
 
     function closeActiveTableDropdown(focusOnTrigger = false) {
         const root = activeTableDropdown;
@@ -295,23 +507,67 @@
         }
     }
 
+    function copyTextToClipboard(value) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(value).catch(() => fallbackExecCopy(value));
+        }
+        return fallbackExecCopy(value);
+    }
+
+    function fallbackExecCopy(value) {
+        return new Promise((resolve, reject) => {
+            const textarea = document.createElement('textarea');
+            textarea.value = value;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.top = '-9999px';
+            textarea.style.left = '-9999px';
+            document.body.appendChild(textarea);
+            try {
+                textarea.select();
+                const ok = document.execCommand('copy');
+                if (ok) {
+                    resolve();
+                } else {
+                    reject(new Error('execCommand copy failed'));
+                }
+            } catch (err) {
+                reject(err);
+            } finally {
+                textarea.remove();
+            }
+        });
+    }
+
     function wardenCopy(btn) {
         const value = btn?.dataset?.copyValue;
-        if (!value || !navigator.clipboard) return;
-        navigator.clipboard.writeText(value).then(() => {
+        if (!value) return;
+        copyTextToClipboard(value).then(() => {
             const live = document.getElementById('warden-live-region');
             const copiedLabel = btn.dataset.copiedLabel || getUiText('copied', 'Copied');
             const origTitle = btn.dataset.origTitle ?? btn.getAttribute('title') ?? '';
             btn.dataset.origTitle = origTitle;
             btn.setAttribute('title', copiedLabel);
             btn.dataset.copied = 'true';
+            const labelSpan = btn.querySelector('span');
+            if (labelSpan) {
+                if (btn.dataset.origLabel === undefined) {
+                    btn.dataset.origLabel = labelSpan.textContent || '';
+                }
+                labelSpan.textContent = copiedLabel;
+            }
             if (live) live.textContent = copiedLabel;
             wardenToast({ category: 'success', title: copiedLabel, duration: 2500 });
             clearTimeout(btn._copyTimer);
             btn._copyTimer = setTimeout(() => {
                 btn.setAttribute('title', btn.dataset.origTitle || '');
+                if (labelSpan && btn.dataset.origLabel !== undefined) {
+                    labelSpan.textContent = btn.dataset.origLabel;
+                }
                 delete btn.dataset.copied;
             }, 1500);
+        }).catch(() => {
+            // Silently ignore if clipboard access is denied by the browser
         });
     }
 
@@ -383,17 +639,230 @@
         document.head.appendChild(script);
     }
 
+    function syncTurnstileWidgets(resetWidgets) {
+        const widgets = document.querySelectorAll('[data-warden-turnstile="true"]');
+        if (!widgets.length) return;
+        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        widgets.forEach((widget) => {
+            widget.setAttribute('data-theme', theme);
+            if (resetWidgets && window.turnstile && typeof window.turnstile.reset === 'function') {
+                try {
+                    window.turnstile.reset(widget);
+                } catch (_) {
+                    // Widget may not be initialized yet
+                }
+            }
+        });
+    }
+
+    function syncAttackProtectionControls() {
+        document.querySelectorAll('[data-radio-card-group]').forEach((group) => {
+            group.querySelectorAll('[data-radio-card]').forEach((card) => {
+                const radio = card.querySelector('input[type="radio"]');
+                if (radio) {
+                    card.dataset.checked = radio.checked ? 'true' : 'false';
+                }
+            });
+        });
+
+        document.querySelectorAll('[data-reveal-for-radio]').forEach((section) => {
+            const radioName = section.dataset.revealForRadio;
+            const targetValue = section.dataset.revealValue;
+            if (!radioName || targetValue === undefined) return;
+            const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(radioName)}"]:checked`);
+            const visible = Boolean(checked && checked.value === targetValue);
+            setSectionVisibility(section, visible);
+        });
+
+        document.querySelectorAll('[data-reveal-any-radio]').forEach((section) => {
+            const names = (section.dataset.revealAnyRadio || '')
+                .split(',')
+                .map((n) => n.trim())
+                .filter(Boolean);
+            const targetValue = section.dataset.revealValue;
+            if (!names.length || targetValue === undefined) return;
+            const visible = names.some((name) => {
+                const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(name)}"]:checked`);
+                return Boolean(checked && checked.value === targetValue);
+            });
+            setSectionVisibility(section, visible);
+        });
+
+        document.querySelectorAll('[data-master-toggle]').forEach((toggle) => {
+            syncMasterTogglePill(toggle);
+        });
+    }
+
+    function setSectionVisibility(section, visible) {
+        section.classList.toggle('hidden', !visible);
+        if (section.dataset.disableWhenHidden === 'true') {
+            section.querySelectorAll('input, select, textarea').forEach((field) => {
+                field.disabled = !visible;
+            });
+        }
+    }
+
+    function syncMasterTogglePill(toggle) {
+        const pillKey = toggle.dataset.masterToggle;
+        if (!pillKey) return;
+        const pill = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
+        if (!pill) return;
+        const enabled = Boolean(toggle.checked);
+        const dot = pill.querySelector('[data-status-dot]');
+        const label = pill.querySelector('[data-status-label]');
+        if (dot) {
+            dot.classList.toggle('bg-emerald-500', enabled);
+            dot.classList.toggle('bg-muted-foreground/40', !enabled);
+        }
+        if (label) {
+            label.textContent = enabled
+                ? (pill.dataset.enabledLabel || 'Enabled')
+                : (pill.dataset.disabledLabel || 'Disabled');
+        }
+    }
+
+    function updateLineNumberGutter(textarea) {
+        if (!textarea) return;
+        const gutterId = textarea.dataset.lineNumberedEditor;
+        if (!gutterId) return;
+        const gutter = document.querySelector(`[data-editor-gutter="${CSS.escape(gutterId)}"]`);
+        if (!gutter) return;
+        const lines = (textarea.value || '').split('\n').length;
+        const nums = new Array(Math.max(1, lines));
+        for (let i = 0; i < nums.length; i += 1) {
+            nums[i] = String(i + 1);
+        }
+        gutter.textContent = nums.join('\n');
+        gutter.scrollTop = textarea.scrollTop;
+    }
+
+    function initLineNumberedEditors() {
+        document.querySelectorAll('textarea[data-line-numbered-editor]').forEach((textarea) => {
+            updateLineNumberGutter(textarea);
+            if (textarea.dataset.gutterScrollBound === 'true') return;
+            textarea.dataset.gutterScrollBound = 'true';
+            textarea.addEventListener('scroll', () => {
+                const gutterId = textarea.dataset.lineNumberedEditor;
+                const gutter = gutterId ? document.querySelector(`[data-editor-gutter="${CSS.escape(gutterId)}"]`) : null;
+                if (gutter) {
+                    gutter.scrollTop = textarea.scrollTop;
+                }
+            }, { passive: true });
+        });
+    }
+
+    function formatDurationSeconds(seconds) {
+        if (!Number.isFinite(seconds) || seconds <= 0) return '';
+        if (seconds % 86400 === 0) {
+            const days = seconds / 86400;
+            return `${seconds}s = ${days}d`;
+        }
+        if (seconds % 3600 === 0) {
+            const hours = seconds / 3600;
+            return `${seconds}s = ${hours}h`;
+        }
+        if (seconds >= 60) {
+            const mins = Math.round(seconds / 60);
+            return `${seconds}s ≈ ${mins} min`;
+        }
+        return `${seconds}s`;
+    }
+
+    function updateDurationHint(input) {
+        if (!input) return;
+        const targetId = input.dataset.durationSecondsInput;
+        if (!targetId) return;
+        const el = document.getElementById(targetId);
+        if (!el) return;
+        if (!el.dataset.origText) {
+            el.dataset.origText = el.textContent || '';
+        }
+        const raw = Number.parseInt(input.value, 10);
+        const formatted = formatDurationSeconds(raw);
+        el.textContent = formatted ? `${formatted} · ${el.dataset.origText}` : el.dataset.origText;
+    }
+
+    function initDurationHints() {
+        document.querySelectorAll('input[data-duration-seconds-input]').forEach((input) => {
+            updateDurationHint(input);
+        });
+    }
+
+    function filterEmailVariables(searchInput) {
+        const listId = searchInput.dataset.varSearchInput;
+        const container = listId ? document.getElementById(listId) : null;
+        if (!container) return;
+        const needle = (searchInput.value || '').trim().toLowerCase();
+        let totalVisible = 0;
+        container.querySelectorAll('[data-var-group]').forEach((group) => {
+            let groupVisible = 0;
+            group.querySelectorAll('[data-var-item]').forEach((item) => {
+                const hay = (item.dataset.varSearch || '').toLowerCase();
+                const match = !needle || hay.includes(needle);
+                item.classList.toggle('hidden', !match);
+                if (match) {
+                    groupVisible += 1;
+                    totalVisible += 1;
+                }
+            });
+            group.classList.toggle('hidden', groupVisible === 0);
+        });
+        const emptyEl = container.querySelector('[data-var-empty]');
+        if (emptyEl) {
+            emptyEl.classList.toggle('hidden', totalVisible > 0);
+        }
+    }
+
+    function syncEmailStatusBadge(toggle) {
+        const pillKey = toggle.dataset.emailStatusToggle;
+        if (!pillKey) return;
+        const badge = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
+        if (!badge) return;
+        const enabled = Boolean(toggle.checked);
+        badge.setAttribute('data-variant', enabled ? 'primary' : 'secondary');
+        const label = badge.querySelector('[data-status-label]');
+        if (label) {
+            label.textContent = enabled
+                ? (badge.dataset.enabledLabel || 'Enabled')
+                : (badge.dataset.disabledLabel || 'Disabled');
+        }
+    }
+
+    function hydrateEmailPreviews() {
+        document.querySelectorAll('[data-email-preview-root]').forEach((root) => {
+            const source = root.querySelector('textarea[data-email-preview-source]');
+            const frame = root.querySelector('iframe[data-email-preview-frame]');
+            if (!source || !frame) return;
+            const html = source.value || '';
+            if (frame.getAttribute('srcdoc') !== html) {
+                frame.srcdoc = html;
+            }
+        });
+    }
+
     window.wardenCopy = wardenCopy;
     window.wardenOpenConfirmDialog = wardenOpenConfirmDialog;
     window.wardenEnsureScript = wardenEnsureScript;
     window.wardenToast = wardenToast;
+    window.wardenResetDialogOnClose = resetDialogOnClose;
 
     document.addEventListener('DOMContentLoaded', () => {
         drainFlashToasts();
+        syncTurnstileWidgets(false);
+        syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
+        hydrateEmailPreviews();
+        openAutoDialogs();
+    });
+
+    document.addEventListener('basecoat:theme', () => {
+        syncTurnstileWidgets(false);
     });
 
     window.addEventListener('pageshow', () => {
         resetAllLoadingButtons();
+        syncTurnstileWidgets(true);
     });
 
     document.addEventListener('basecoat:popover', (e) => {
@@ -407,21 +876,31 @@
 
     window.addEventListener('resize', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
     }, { passive: true });
 
     window.addEventListener('scroll', (e) => {
-        if (!activeTableDropdown) return;
-        if (e.target instanceof Node && activeTableDropdown.contains(e.target)) return;
-        closeActiveTableDropdown(false);
+        if (activeTableDropdown && !(e.target instanceof Node && activeTableDropdown.contains(e.target))) {
+            closeActiveTableDropdown(false);
+        }
+        if (activeScPopover && !(e.target instanceof Node && activeScPopover.contains(e.target))) {
+            closeActiveScPopover(false);
+        }
     }, { capture: true, passive: true });
 
     document.addEventListener('htmx:beforeSwap', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
     });
 
     document.addEventListener('htmx:historyRestore', () => {
         closeActiveTableDropdown(false);
+        closeActiveScPopover(false);
         resetAllLoadingButtons();
+        syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
+        hydrateEmailPreviews();
     });
 
     document.addEventListener('warden:toast', (e) => {
@@ -549,6 +1028,101 @@
     });
 
     document.addEventListener('click', function (e) {
+        const smtpPresetBtn = e.target?.closest?.('[data-smtp-preset]');
+        if (smtpPresetBtn) {
+            const hostInput = document.getElementById('smtp-host');
+            const portInput = document.getElementById('smtp-port');
+            const usernameInput = document.getElementById('smtp-username');
+            const starttlsInput = document.getElementById('smtp-starttls');
+            const sslInput = document.getElementById('smtp-ssl');
+            if (hostInput) hostInput.value = smtpPresetBtn.dataset.smtpHost || '';
+            if (portInput && smtpPresetBtn.dataset.smtpPort) portInput.value = smtpPresetBtn.dataset.smtpPort;
+            if (usernameInput && smtpPresetBtn.dataset.smtpPreset !== 'custom') {
+                if (smtpPresetBtn.dataset.smtpUsername !== undefined) {
+                    usernameInput.value = smtpPresetBtn.dataset.smtpUsername;
+                }
+            }
+            if (starttlsInput) starttlsInput.checked = smtpPresetBtn.dataset.smtpStarttls === 'true';
+            if (sslInput) sslInput.checked = smtpPresetBtn.dataset.smtpSsl === 'true';
+            if (hostInput && smtpPresetBtn.dataset.smtpPreset === 'custom') {
+                hostInput.focus();
+            }
+            return;
+        }
+        const emailTabBtn = e.target?.closest?.('[data-email-tab]');
+        if (emailTabBtn) {
+            const mode = emailTabBtn.dataset.emailTab;
+            document.querySelectorAll('[data-email-tab]').forEach((btn) => {
+                btn.setAttribute('aria-selected', btn === emailTabBtn ? 'true' : 'false');
+            });
+            const editorPanel = document.getElementById('email-panel-editor');
+            const previewPanel = document.getElementById('email-panel-preview');
+            if (editorPanel) editorPanel.classList.toggle('hidden', mode !== 'editor');
+            if (previewPanel) previewPanel.classList.toggle('hidden', mode !== 'preview');
+            if (mode === 'preview') {
+                hydrateEmailPreviews();
+            }
+            return;
+        }
+        const emailBodyModeBtn = e.target?.closest?.('[data-email-body-mode]');
+        if (emailBodyModeBtn) {
+            const mode = emailBodyModeBtn.dataset.emailBodyMode;
+            document.querySelectorAll('[data-email-body-mode]').forEach((btn) => {
+                btn.dataset.active = btn === emailBodyModeBtn ? 'true' : 'false';
+            });
+            document.querySelectorAll('[data-email-body-panel]').forEach((panel) => {
+                panel.classList.toggle('hidden', panel.dataset.emailBodyPanel !== mode);
+            });
+            if (mode === 'html') {
+                initLineNumberedEditors();
+            }
+            return;
+        }
+        const rowHref = e.target?.closest?.('tr[data-row-href]');
+        if (rowHref && !e.target?.closest?.('a, button, input, label, select, textarea, summary')) {
+            const link = rowHref.querySelector('a[href]');
+            if (link) {
+                link.click();
+                return;
+            }
+            const href = rowHref.dataset.rowHref;
+            if (href) {
+                window.location.assign(href);
+                return;
+            }
+        }
+        const scClearBtn = e.target?.closest?.('[data-sc-multiselect-clear]');
+        if (scClearBtn) {
+            const root = scClearBtn.closest('[data-sc-popover-root]');
+            if (root) {
+                root.querySelectorAll('input[type="checkbox"][data-sc-option-checkbox]').forEach((cb) => {
+                    cb.checked = false;
+                });
+                updateScMultiselectSummary(root);
+            }
+            return;
+        }
+        const scTrigger = e.target?.closest?.('[data-sc-popover-trigger]');
+        if (scTrigger) {
+            const root = scTrigger.closest('[data-sc-popover-root]');
+            const panel = root ? root.querySelector('[data-sc-popover-panel]') : null;
+            if (root && panel) {
+                const opening = panel.hidden;
+                closeActiveScPopover(false);
+                if (opening) {
+                    panel.hidden = false;
+                    scTrigger.setAttribute('aria-expanded', 'true');
+                    updateScMultiselectSummary(root);
+                    positionScPopover(root);
+                    const search = panel.querySelector('[data-sc-multiselect-search]');
+                    if (search) search.focus();
+                }
+            }
+            return;
+        }
+        if (activeScPopover && !(e.target instanceof Node && activeScPopover.contains(e.target))) {
+            closeActiveScPopover(false);
+        }
         const passwordToggleBtn = e.target?.closest?.('[data-password-toggle]');
         if (passwordToggleBtn) {
             const targetId = passwordToggleBtn.dataset.passwordToggle;
@@ -572,7 +1146,84 @@
         }
     });
 
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && activeScPopover) {
+            closeActiveScPopover(true);
+        }
+    });
+
+    document.addEventListener('input', function (e) {
+        const lineEditor = e.target?.closest?.('textarea[data-line-numbered-editor]');
+        if (lineEditor) {
+            updateLineNumberGutter(lineEditor);
+            return;
+        }
+        const durationInput = e.target?.closest?.('input[data-duration-seconds-input]');
+        if (durationInput) {
+            updateDurationHint(durationInput);
+            return;
+        }
+        const varSearch = e.target?.closest?.('[data-var-search-input]');
+        if (varSearch) {
+            filterEmailVariables(varSearch);
+            return;
+        }
+        const search = e.target?.closest?.('[data-sc-multiselect-search]');
+        if (search) {
+            filterScMultiselectOptions(search);
+        }
+    });
+
+    document.addEventListener('pointerover', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            showChartTooltip(band);
+        }
+    });
+
+    document.addEventListener('pointerout', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (!band) return;
+        const chartRoot = band.closest('[data-warden-chart]');
+        const related = e.relatedTarget;
+        if (chartRoot && related instanceof Node && related.closest?.('.warden-chart-hit')?.closest?.('[data-warden-chart]') === chartRoot) {
+            return;
+        }
+        hideChartTooltip(chartRoot);
+    });
+
+    document.addEventListener('focusin', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            showChartTooltip(band);
+        }
+    });
+
+    document.addEventListener('focusout', function (e) {
+        const band = e.target?.closest?.('.warden-chart-hit');
+        if (band) {
+            hideChartTooltip(band.closest('[data-warden-chart]'));
+        }
+    });
+
     document.addEventListener('change', function (e) {
+        const scCheckbox = e.target?.closest?.('input[type="checkbox"][data-sc-option-checkbox]');
+        if (scCheckbox) {
+            updateScMultiselectSummary(scCheckbox.closest('[data-sc-popover-root]'));
+            return;
+        }
+        const masterToggle = e.target?.closest?.('[data-master-toggle]');
+        if (masterToggle) {
+            syncMasterTogglePill(masterToggle);
+        }
+        const emailStatusToggle = e.target?.closest?.('[data-email-status-toggle]');
+        if (emailStatusToggle) {
+            syncEmailStatusBadge(emailStatusToggle);
+        }
+        const radioInput = e.target?.closest?.('input[type="radio"]');
+        if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {
+            syncAttackProtectionControls();
+        }
         const autoSubmit = e.target?.closest?.('[data-auto-submit="true"]');
         if (!autoSubmit) return;
         const form = autoSubmit.closest('form');
@@ -589,6 +1240,12 @@
             window.basecoat.initAll();
         }
         drainFlashToasts();
+        syncTurnstileWidgets(true);
+        syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
+        hydrateEmailPreviews();
+        openAutoDialogs();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');
         }

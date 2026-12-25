@@ -1,3 +1,4 @@
+@import com.yigitucun.warden.admin.web.AdminBreadcrumbItem
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -16,14 +17,43 @@
         @template.tag.icon(name = "panel-left")
     </button>
     <div class="h-4 w-px bg-border shrink-0" aria-hidden="true"></div>
-    <nav aria-label="Breadcrumb" class="flex items-center gap-2 text-sm min-w-0">
-        <span class="text-muted-foreground truncate">
-            ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()}
-        </span>
-        <span class="text-muted-foreground/60 shrink-0" aria-hidden="true">/</span>
-        <span class="font-medium text-foreground truncate" aria-current="page">
-            ${localizer.localize(layout.activeNavLabelKey())}
-        </span>
+    <nav aria-label="Breadcrumb" class="breadcrumb min-w-0">
+        <ol class="flex-nowrap overflow-hidden">
+            <li class="min-w-0">
+                <span class="truncate">
+                    ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()}
+                </span>
+            </li>
+            @if(layout.breadcrumbs() != null && !layout.breadcrumbs().isEmpty())
+                @for(int i = 0; i < layout.breadcrumbs().size(); i++)
+                    !{AdminBreadcrumbItem crumb = layout.breadcrumbs().get(i);}
+                    !{boolean isLast = (i == layout.breadcrumbs().size() - 1);}
+                    <li aria-hidden="true" class="shrink-0 text-muted-foreground/60">/</li>
+                    <li class="min-w-0">
+                        @if(isLast)
+                            <span class="font-medium truncate" aria-current="page">
+                                ${localizer.localize(crumb.labelKey())}
+                            </span>
+                        @elseif(crumb.href() != null && !crumb.href().isBlank())
+                            <a href="${crumb.href()}" class="truncate">
+                                ${localizer.localize(crumb.labelKey())}
+                            </a>
+                        @else
+                            <span class="truncate">
+                                ${localizer.localize(crumb.labelKey())}
+                            </span>
+                        @endif
+                    </li>
+                @endfor
+            @else
+                <li aria-hidden="true" class="shrink-0 text-muted-foreground/60">/</li>
+                <li class="min-w-0">
+                    <span class="font-medium truncate" aria-current="page">
+                        ${localizer.localize(layout.activeNavLabelKey())}
+                    </span>
+                </li>
+            @endif
+        </ol>
     </nav>
     <button type="button"
             class="btn ml-auto shrink-0"

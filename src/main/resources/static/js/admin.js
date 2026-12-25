@@ -76,7 +76,9 @@ document.addEventListener('click', function (e) {
         }
         return;
     }
-    if (e.target && e.target.tagName === 'DIALOG' && e.target.classList.contains('dialog') && e.target.open) {
+    if (e.target && e.target.tagName === 'DIALOG'
+            && (e.target.classList.contains('dialog') || e.target.classList.contains('alert-dialog'))
+            && e.target.open) {
         e.target.close();
         return;
     }
@@ -87,11 +89,37 @@ document.addEventListener('click', function (e) {
     });
 });
 
+let isMobileViewport = window.innerWidth < 768;
+
+window.addEventListener('resize', function () {
+    const nowMobile = window.innerWidth < 768;
+    if (!isMobileViewport && nowMobile) {
+        const sidebar = document.getElementById('sidebar');
+        if (sidebar && sidebar.getAttribute('aria-hidden') !== 'true') {
+            if (typeof sidebar.close === 'function') {
+                sidebar.close();
+            } else {
+                sidebar.setAttribute('aria-hidden', 'true');
+                sidebar.setAttribute('inert', '');
+                document.querySelectorAll('button[aria-controls~="sidebar"]').forEach(btn => {
+                    btn.setAttribute('aria-expanded', 'false');
+                });
+            }
+        }
+    }
+    isMobileViewport = nowMobile;
+}, { passive: true });
+
 document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
         details.removeAttribute('open');
     });
+    const openDialog = document.querySelector('dialog.dialog[open]');
+    if (openDialog) {
+        e.preventDefault();
+        openDialog.close();
+    }
 });
 
 function syncClientTypeFields(select) {
@@ -214,6 +242,9 @@ function openWardenDialog(dialog) {
             if (modal) {
                 resetMultiselectModal(modal);
             }
+            if (typeof window.wardenResetDialogOnClose === 'function') {
+                window.wardenResetDialogOnClose(dialog);
+            }
         });
     }
     const modal = dialog.matches('[data-multiselect-modal]')
@@ -222,13 +253,20 @@ function openWardenDialog(dialog) {
     if (modal) {
         resetMultiselectModal(modal);
     }
-    dialog.showModal();
+    if (!dialog.open) {
+        dialog.showModal();
+    }
     const searchInput = dialog.querySelector('[data-multiselect-search]');
     if (searchInput) {
         searchInput.focus();
         if (window.htmx && typeof window.htmx.trigger === 'function') {
             window.htmx.trigger(searchInput, 'warden:load');
         }
+        return;
+    }
+    const varSearchInput = dialog.querySelector('[data-var-search-input]');
+    if (varSearchInput) {
+        varSearchInput.focus();
     }
 }
 
@@ -239,7 +277,7 @@ document.addEventListener('DOMContentLoaded', function () {
 document.addEventListener('htmx:beforeSwap', function (e) {
     const target = e.detail && e.detail.target;
     if (!target || typeof target.querySelectorAll !== 'function') return;
-    target.querySelectorAll('dialog.dialog[open]').forEach(dialog => {
+    target.querySelectorAll('dialog.dialog[open], dialog.alert-dialog[open]').forEach(dialog => {
         dialog.close();
     });
 });

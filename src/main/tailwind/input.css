@@ -11,6 +11,28 @@
     font-display: swap;
 }
 
+:root {
+    --warden-chart-1: oklch(0.55 0.16 250);
+    --warden-chart-2: oklch(0.60 0.15 20);
+    --warden-chart-3: oklch(0.64 0.14 65);
+    --warden-chart-4: oklch(0.52 0.14 300);
+    --warden-chart-5: oklch(0.58 0.13 165);
+    --warden-chart-success: oklch(0.56 0.14 155);
+    --warden-chart-danger: oklch(0.58 0.19 25);
+    --warden-chart-warn: oklch(0.66 0.14 75);
+}
+
+.dark {
+    --warden-chart-1: oklch(0.72 0.14 250);
+    --warden-chart-2: oklch(0.70 0.16 20);
+    --warden-chart-3: oklch(0.76 0.14 70);
+    --warden-chart-4: oklch(0.72 0.14 300);
+    --warden-chart-5: oklch(0.72 0.13 165);
+    --warden-chart-success: oklch(0.72 0.14 155);
+    --warden-chart-danger: oklch(0.68 0.19 25);
+    --warden-chart-warn: oklch(0.78 0.14 75);
+}
+
 :root:not(.dark) {
     --sidebar: oklch(0.988 0 0);
 }
@@ -141,7 +163,7 @@
         @apply w-full max-w-full overflow-x-auto;
     }
 
-    .table-container .dropdown-menu > [data-popover][data-warden-floating="true"] {
+    .table-container .dropdown-menu > [data-popover] {
         position: fixed;
         inset: auto;
         top: var(--warden-popover-top, 0px);
@@ -152,8 +174,27 @@
         z-index: 50;
     }
 
-    .table-container .dropdown-menu > [data-popover][data-warden-floating="true"][aria-hidden="true"] {
+    .table-container .dropdown-menu > [data-popover][aria-hidden="true"] {
         pointer-events: none;
+    }
+
+    /* Prevent Basecoat addon padding from collapsing fixed-size SVG icons inside .input-group
+       (specificity matches/beats Basecoat's `.input-group > :is(svg, kbd, .popover, .dropdown-menu)`) */
+    .input-group > svg[viewBox] {
+        padding-block: 0;
+    }
+
+    /* Ensure native select indicators do not stack with Basecoat custom chevron */
+    .field > select,
+    select.select {
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        appearance: none;
+    }
+
+    .field > select::picker-icon,
+    select.select::picker-icon {
+        display: none;
     }
 
     /* Compact grouped sidebar */
@@ -214,6 +255,15 @@
 
     .radius-sample {
         @apply block size-7 border-2 border-current bg-muted/40;
+    }
+
+    /* Attack protection selectable radio cards (semantic tokens, light & dark native) */
+    .warden-radio-card {
+        @apply flex flex-col justify-start gap-1 min-w-0 break-words rounded-lg border border-border bg-background p-3.5 text-left transition-colors cursor-pointer hover:bg-muted/40 has-[:checked]:border-primary has-[:checked]:bg-accent/40 has-[:checked]:ring-1 has-[:checked]:ring-primary/30 has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring;
+    }
+
+    .warden-radio-card[data-checked="true"] {
+        @apply border-primary bg-accent/40 ring-1 ring-primary/30;
     }
 
     /* Isolated Branding Live Preview (immune to Admin Console html.dark) */
@@ -352,5 +402,125 @@
     .proxy-code-copy-btn:hover {
         color: oklch(0.985 0 0);
         background-color: oklch(0.28 0 0);
+    }
+
+    /* Security Center SVG charts & floating popovers */
+    .warden-chart-root {
+        @apply relative w-full min-w-0;
+    }
+
+    .warden-chart-svg {
+        @apply block w-full h-auto overflow-visible select-none;
+    }
+
+    .warden-chart-gridline {
+        stroke: var(--border);
+        stroke-width: 1;
+        stroke-dasharray: 3 3;
+    }
+
+    .warden-chart-baseline {
+        stroke: var(--border);
+        stroke-width: 1;
+    }
+
+    .warden-chart-axis-text {
+        fill: var(--muted-foreground);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .warden-chart-crosshair {
+        stroke: var(--muted-foreground);
+        stroke-opacity: 0.45;
+        stroke-width: 1;
+        stroke-dasharray: 2 2;
+        pointer-events: none;
+    }
+
+    .warden-chart-line {
+        fill: none;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: none;
+    }
+
+    .warden-chart-hit {
+        fill: transparent;
+        cursor: crosshair;
+        outline: none;
+    }
+
+    .warden-chart-tooltip {
+        position: absolute;
+        z-index: 30;
+        pointer-events: none;
+        min-width: 10rem;
+        max-width: 16rem;
+        border: 1px solid var(--border);
+        background-color: var(--popover);
+        color: var(--popover-foreground);
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.625rem;
+        box-shadow: 0 2px 8px oklch(0 0 0 / 12%);
+        font-size: 0.75rem;
+        line-height: 1.35;
+    }
+
+    .warden-sc-popover {
+        position: fixed;
+        inset: auto;
+        top: var(--warden-popover-top, 0px);
+        left: var(--warden-popover-left, 0px);
+        z-index: 50;
+        margin: 0;
+        max-width: calc(100vw - 1rem);
+        max-height: calc(100vh - 1rem);
+        border: 1px solid var(--border);
+        background-color: var(--popover);
+        color: var(--popover-foreground);
+        border-radius: 0.625rem;
+        box-shadow: 0 4px 16px oklch(0 0 0 / 14%);
+    }
+
+    .warden-sc-popover[hidden] {
+        display: none;
+    }
+
+    .warden-sc-dot {
+        display: inline-block;
+        width: 0.5rem;
+        height: 0.5rem;
+        border-radius: 9999px;
+        flex-shrink: 0;
+        background-color: var(--dot-color, var(--primary));
+    }
+
+    .warden-sc-dot-1 { background-color: var(--warden-chart-1); }
+    .warden-sc-dot-2 { background-color: var(--warden-chart-2); }
+    .warden-sc-dot-3 { background-color: var(--warden-chart-3); }
+    .warden-sc-dot-4 { background-color: var(--warden-chart-4); }
+    .warden-sc-dot-5 { background-color: var(--warden-chart-5); }
+    .warden-sc-dot-success { background-color: var(--warden-chart-success); }
+    .warden-sc-dot-danger { background-color: var(--warden-chart-danger); }
+    .warden-sc-dot-warn { background-color: var(--warden-chart-warn); }
+
+    /* Email template HTML editor with synchronized line-number gutter */
+    .email-code-editor {
+        @apply flex w-full overflow-hidden rounded-lg border border-input bg-background focus-within:ring-2 focus-within:ring-ring/50 focus-within:border-ring;
+        height: 540px;
+    }
+
+    .email-code-gutter {
+        @apply m-0 select-none overflow-hidden border-r border-border bg-muted/40 px-3 py-3 text-right font-mono text-xs leading-5 text-muted-foreground tabular-nums shrink-0;
+        min-width: 3rem;
+    }
+
+    .email-code-textarea {
+        @apply m-0 flex-1 resize-none border-0 bg-transparent px-3.5 py-3 font-mono text-xs leading-5 text-foreground focus:outline-none;
+        overflow: auto;
+        white-space: pre;
+        tab-size: 2;
     }
 }

@@ -19,6 +19,9 @@ public class DataRetentionProperties {
 	private Duration actionTokenGracePeriod = Duration.ofDays(7);
 	private Duration userSessionMaxAge = Duration.ofDays(30);
 	private boolean springSessionEnabled = true;
+	private Duration securityMetricBucketMaxAge = Duration.ofDays(90);
+	private Duration securityResolvedAlertMaxAge = Duration.ofDays(90);
+	private boolean securityIpBlockCleanupEnabled = true;
 
 	public boolean isEnabled() {
 		return this.enabled;
@@ -120,6 +123,30 @@ public class DataRetentionProperties {
 
 	public void setSpringSessionEnabled(boolean springSessionEnabled) {
 		this.springSessionEnabled = springSessionEnabled;
+	}
+
+	public Duration getSecurityMetricBucketMaxAge() {
+		return this.securityMetricBucketMaxAge;
+	}
+
+	public void setSecurityMetricBucketMaxAge(Duration securityMetricBucketMaxAge) {
+		this.securityMetricBucketMaxAge = securityMetricBucketMaxAge;
+	}
+
+	public Duration getSecurityResolvedAlertMaxAge() {
+		return this.securityResolvedAlertMaxAge;
+	}
+
+	public void setSecurityResolvedAlertMaxAge(Duration securityResolvedAlertMaxAge) {
+		this.securityResolvedAlertMaxAge = securityResolvedAlertMaxAge;
+	}
+
+	public boolean isSecurityIpBlockCleanupEnabled() {
+		return this.securityIpBlockCleanupEnabled;
+	}
+
+	public void setSecurityIpBlockCleanupEnabled(boolean securityIpBlockCleanupEnabled) {
+		this.securityIpBlockCleanupEnabled = securityIpBlockCleanupEnabled;
 	}
 
 }

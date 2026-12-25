@@ -49,6 +49,16 @@ public class ActionTokenService {
 
 	@Transactional
 	public IssuedActionToken issueToken(UUID realmId, UUID userId, ActionTokenType tokenType) {
+		return issueToken(realmId, userId, tokenType, null);
+	}
+
+	@Transactional
+	public IssuedActionToken issueToken(
+			UUID realmId,
+			UUID userId,
+			ActionTokenType tokenType,
+			java.time.Duration customTtl
+	) {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		requireTokenType(tokenType);
@@ -60,7 +70,10 @@ public class ActionTokenService {
 
 		String rawToken = generateRawToken();
 		String tokenHash = sha256Hex(rawToken);
-		Instant expiresAt = now.plus(tokenType.ttl());
+		java.time.Duration effectiveTtl = (customTtl != null && !customTtl.isZero() && !customTtl.isNegative())
+				? customTtl
+				: tokenType.ttl();
+		Instant expiresAt = now.plus(effectiveTtl);
 
 		UserActionToken saved = this.repository.save(
 				UserActionToken.create(realmId, userId, tokenType, tokenHash, expiresAt, now)

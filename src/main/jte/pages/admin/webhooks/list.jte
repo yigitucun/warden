@@ -41,7 +41,7 @@
                         @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 mt-0.5 text-foreground")
                         <div class="space-y-1 min-w-0">
                             <p class="text-sm font-medium text-foreground">${localizer.localize("admin.webhooks.secret.oneTimeTitle")}</p>
-                            <p class="text-xs text-foreground/80">${localizer.localize("admin.webhooks.secret.oneTimeWarning")}</p>
+                            <p class="text-xs text-foreground/80">${localizer.text("admin.webhooks.secret.oneTimeWarning")}</p>
                         </div>
                     </div>
                     <div class="flex items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 min-w-0">

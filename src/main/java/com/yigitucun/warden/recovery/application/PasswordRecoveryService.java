@@ -1,5 +1,7 @@
 package com.yigitucun.warden.recovery.application;
 
+import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
@@ -7,9 +9,12 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailSender;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.token.application.ActionTokenService;
@@ -40,6 +45,7 @@ public class PasswordRecoveryService {
 	private final RealmSmtpService realmSmtpService;
 	private final EmailSender emailSender;
 	private final TransactionalEmailTemplateService emailTemplateService;
+	private final EmailTemplateService managedEmailTemplateService;
 	private final AuditLogService auditLogService;
 	private final TransactionOperations writeTx;
 
@@ -52,6 +58,7 @@ public class PasswordRecoveryService {
 			RealmSmtpService realmSmtpService,
 			EmailSender emailSender,
 			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
 			AuditLogService auditLogService,
 			PlatformTransactionManager transactionManager
 	) {
@@ -62,6 +69,7 @@ public class PasswordRecoveryService {
 		this.realmSmtpService = realmSmtpService;
 		this.emailSender = emailSender;
 		this.emailTemplateService = emailTemplateService;
+		this.managedEmailTemplateService = managedEmailTemplateService;
 		this.auditLogService = auditLogService;
 		this.writeTx = transactionManager != null
 				? new TransactionTemplate(transactionManager)
@@ -86,6 +94,7 @@ public class PasswordRecoveryService {
 				realmSmtpService,
 				emailSender,
 				emailTemplateService,
+				null,
 				auditLogService,
 				null
 		);
@@ -107,7 +116,12 @@ public class PasswordRecoveryService {
 		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
 			return;
 		}
+		if (this.managedEmailTemplateService != null
+				&& !this.managedEmailTemplateService.getOrDefault(realm.id(), EmailTemplateKey.PASSWORD_RESET).enabled()) {
+			return;
+		}
 
+		Duration resetTtl = resolveResetTtl(realm.id());
 		PendingResetEmail pending = this.writeTx.execute(status -> {
 			Optional<User> userOpt = this.userService.findByEmail(realm.id(), email);
 			if (userOpt.isEmpty() || !userOpt.get().enabled()) {
@@ -117,7 +131,8 @@ public class PasswordRecoveryService {
 			IssuedActionToken issued = this.actionTokenService.issueToken(
 					realm.id(),
 					user.id(),
-					ActionTokenType.PASSWORD_RESET
+					ActionTokenType.PASSWORD_RESET,
+					resetTtl
 			);
 			this.auditLogService.record(
 					realm.id(),
@@ -138,13 +153,24 @@ public class PasswordRecoveryService {
 		}
 
 		// DB transaction is committed and connection released back to HikariCP before blocking SMTP I/O.
-		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
 		String resetUrl = UriComponentsBuilder.fromUriString(baseUrl)
 				.path("/realms/{realm}/reset-password")
 				.queryParam("token", pending.rawToken())
 				.buildAndExpand(realm.name())
 				.toUriString();
 
+		if (this.managedEmailTemplateService != null) {
+			this.managedEmailTemplateService.sendTransactionalEmail(
+					realm,
+					EmailTemplateKey.PASSWORD_RESET,
+					pending.user(),
+					null,
+					Map.of("url", resetUrl)
+			);
+			return;
+		}
+
+		String realmDisplay = realm.displayName() != null ? realm.displayName() : realm.name();
 		RenderedEmail rendered = this.emailTemplateService.renderPasswordReset(
 				realmDisplay,
 				pending.user().username(),
@@ -164,12 +190,31 @@ public class PasswordRecoveryService {
 		}
 	}
 
+	private Duration resolveResetTtl(java.util.UUID realmId) {
+		if (this.managedEmailTemplateService == null) {
+			return ActionTokenType.PASSWORD_RESET.ttl();
+		}
+		RealmEmailTemplate template = this.managedEmailTemplateService.getOrDefault(
+				realmId, EmailTemplateKey.PASSWORD_RESET);
+		return Duration.ofSeconds(template.effectiveUrlLifetimeSeconds());
+	}
+
 	@Transactional(readOnly = true)
 	public void verifyResetToken(Realm realm, String rawToken) {
 		if (realm == null || !realm.passwordResetEnabled()) {
 			throw new IllegalStateException("Password reset is not enabled for this realm");
 		}
 		this.actionTokenService.verifyToken(realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<User> findUserForResetToken(Realm realm, String rawToken) {
+		if (realm == null || !realm.passwordResetEnabled()) {
+			throw new IllegalStateException("Password reset is not enabled for this realm");
+		}
+		UserActionToken verified = this.actionTokenService.verifyToken(
+				realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
+		return this.userService.findById(realm.id(), verified.userId());
 	}
 
 	public void completePasswordReset(

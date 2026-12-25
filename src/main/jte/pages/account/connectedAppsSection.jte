@@ -17,10 +17,11 @@
 
 
     @if(connectedApps.isEmpty())
-        <div class="rounded-lg border border-dashed p-8 text-center space-y-1">
-            <p class="text-sm font-medium text-foreground">${localizer.localize("account.connectedApps.empty.title")}</p>
-            <p class="text-xs text-muted-foreground">${localizer.localize("account.connectedApps.empty.description")}</p>
-        </div>
+        @template.components.empty_state(
+            iconName = "clients",
+            title = localizer.text("account.connectedApps.empty.title"),
+            description = localizer.text("account.connectedApps.empty.description")
+        )
     @else
         <div class="divide-y rounded-lg border">
             @for(UserConsentSummary app : connectedApps)

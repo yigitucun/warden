@@ -28,7 +28,7 @@ public class UserQueryRepository {
 			return this.jdbcClient.sql("""
 					SELECT id, realm_id, username, email, first_name, last_name,
 					       enabled, email_verified, failed_login_attempts, locked_until,
-					       created_at, updated_at
+					       last_failed_login_at, created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
 					  AND (LOWER(username) LIKE :pattern ESCAPE '\\'
@@ -46,7 +46,7 @@ public class UserQueryRepository {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
 				       enabled, email_verified, failed_login_attempts, locked_until,
-				       created_at, updated_at
+				       last_failed_login_at, created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId
 				ORDER BY created_at DESC, id DESC
@@ -91,7 +91,7 @@ public class UserQueryRepository {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
 				       enabled, email_verified, failed_login_attempts, locked_until,
-				       created_at, updated_at
+				       last_failed_login_at, created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId AND id IN (:userIds)
 				""")
@@ -106,10 +106,11 @@ public class UserQueryRepository {
 				UPDATE users
 				SET failed_login_attempts = 0,
 				    locked_until = NULL,
+				    last_failed_login_at = NULL,
 				    updated_at = :now
 				WHERE realm_id = :realmId
 				  AND id = :userId
-				  AND (failed_login_attempts > 0 OR locked_until IS NOT NULL)
+				  AND (failed_login_attempts > 0 OR locked_until IS NOT NULL OR last_failed_login_at IS NOT NULL)
 				""")
 				.param("now", Timestamp.from(now))
 				.param("realmId", realmId)
@@ -152,6 +153,7 @@ public class UserQueryRepository {
 
 	private User mapRow(ResultSet rs, int rowNum) throws SQLException {
 		Timestamp lockedUntil = rs.getTimestamp("locked_until");
+		Timestamp lastFailedLoginAt = rs.getTimestamp("last_failed_login_at");
 		return new User(
 				rs.getObject("id", UUID.class),
 				rs.getObject("realm_id", UUID.class),
@@ -163,6 +165,7 @@ public class UserQueryRepository {
 				rs.getBoolean("email_verified"),
 				rs.getInt("failed_login_attempts"),
 				lockedUntil != null ? lockedUntil.toInstant() : null,
+				lastFailedLoginAt != null ? lastFailedLoginAt.toInstant() : null,
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

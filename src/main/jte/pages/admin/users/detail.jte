@@ -71,9 +71,9 @@
 
                 <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                     <div class="flex items-start gap-4 min-w-0">
-                        <div class="flex size-12 shrink-0 items-center justify-center rounded-full bg-muted text-lg font-semibold text-foreground" aria-hidden="true">
-                            ${initial}
-                        </div>
+                        <span class="avatar size-12" aria-hidden="true">
+                            <span class="text-lg font-semibold text-foreground">${initial}</span>
+                        </span>
                         <div class="space-y-1.5 min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                                 <h1 class="text-2xl font-semibold tracking-tight break-words">${user.username()}</h1>
@@ -147,7 +147,7 @@
                                       hx-confirm="${localizer.text("admin.users.danger.confirm", user.username())}"
                                       class="w-full">
                                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                    <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                                    <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
                                         <span>${localizer.localize("common.delete")}</span>
                                     </button>
                                 </form>
@@ -158,50 +158,50 @@
             </div>
 
 
-            <nav aria-label="${localizer.text("admin.users.tabs.label")}" class="border-b overflow-x-auto">
-                <div class="flex items-center gap-6 min-w-max">
+            <div class="border-b border-border overflow-x-auto">
+                <nav aria-label="${localizer.text("admin.users.tabs.label")}" class="tabs h-auto pb-1.5 min-w-max gap-4" data-variant="line">
                     <a href="${baseUrl}?tab=details"
                        aria-current="${"details".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"details".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.details")}
                     </a>
                     <a href="${baseUrl}?tab=sessions"
                        aria-current="${"sessions".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"sessions".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.sessions")}
                     </a>
                     <a href="${baseUrl}?tab=history"
                        aria-current="${"history".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"history".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.history")}
                     </a>
                     <a href="${baseUrl}?tab=raw-json"
                        aria-current="${"raw-json".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"raw-json".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.rawJson")}
                     </a>
                     <a href="${baseUrl}?tab=groups"
                        aria-current="${"groups".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"groups".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.groups")}
                     </a>
                     <a href="${baseUrl}?tab=roles"
                        aria-current="${"roles".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"roles".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.roles")}
                     </a>
                     <a href="${baseUrl}?tab=security"
                        aria-current="${"security".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"security".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.security")}
                     </a>
                     <a href="${baseUrl}?tab=connected-accounts"
                        aria-current="${"connected-accounts".equals(activeTab) ? "page" : null}"
-                       class="pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"connected-accounts".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+                       class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.connectedAccounts")}
                     </a>
-                </div>
-            </nav>
+                </nav>
+            </div>
 
             @if("details".equals(activeTab))
                 <div class="w-full space-y-6">
@@ -393,7 +393,9 @@
                             <span>${localizer.localize("admin.users.rawJson.copy")}</span>
                         </button>
                     </div>
-                    <pre class="rounded-xl border bg-zinc-950 text-zinc-100 p-4 sm:p-5 text-xs font-mono overflow-x-auto leading-relaxed"><code>${rawJson}</code></pre>
+                    <div class="code-block" data-size="sm">
+                        <pre><code>${rawJson}</code></pre>
+                    </div>
                 </div>
 
             @elseif("groups".equals(activeTab))

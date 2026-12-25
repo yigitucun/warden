@@ -1,7 +1,11 @@
 package com.yigitucun.warden.passkey.web;
 
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationStart;
 import com.yigitucun.warden.passkey.application.PasskeyException;
@@ -36,6 +40,8 @@ public class PasskeyLoginController {
 	private final UserService userService;
 	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
+	private final SecurityEventRecorder securityEventRecorder;
+	private final OAuth2ClientService oauth2ClientService;
 	private final JsonMapper jsonMapper;
 
 	public PasskeyLoginController(
@@ -43,12 +49,16 @@ public class PasskeyLoginController {
 			UserService userService,
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
 			JsonMapper jsonMapper
 	) {
 		this.passkeyService = passkeyService;
 		this.userService = userService;
 		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
+		this.securityEventRecorder = securityEventRecorder;
+		this.oauth2ClientService = oauth2ClientService;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -136,6 +146,7 @@ public class PasskeyLoginController {
 		}
 
 		boolean uvVerified = authResult.uvVerified();
+		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		HttpServletRequest effectiveRequest = withRedirectParamIfMissing(request, payload.redirectParam());
 
 		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
@@ -158,6 +169,7 @@ public class PasskeyLoginController {
 				request.getHeader("User-Agent"),
 				"uv=" + uvVerified + ", status=" + completion.status().name()
 		);
+		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, "passkey");
 
 		return ResponseEntity.ok(new PasskeyWebDtos.PasskeyLoginVerifyResponse(
 				completion.status().name(),
@@ -217,6 +229,12 @@ public class PasskeyLoginController {
 				request.getRemoteAddr(),
 				request.getHeader("User-Agent"),
 				safeDetails
+		);
+		this.securityEventRecorder.recordEvent(
+				realm.id(),
+				SecurityEventType.LOGIN_FAILURE,
+				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService),
+				"passkey"
 		);
 	}
 
