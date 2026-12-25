@@ -1,4 +1,6 @@
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
+@import com.yigitucun.warden.client.application.ClientConnectionCategorizer
+@import com.yigitucun.warden.client.application.ClientConnectionCategorizer.CategorizedIdentityProviders
 @import com.yigitucun.warden.client.application.ClientConnectionsView
 @import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView
 @import com.yigitucun.warden.client.domain.OAuth2Client
@@ -13,7 +15,10 @@
 @param String connectionsErrorMessage = null
 @param String connectionsStatusMessage = null
 
-!{String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();}
+!{
+    String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();
+    CategorizedIdentityProviders categorized = ClientConnectionCategorizer.categorize(connectionsView.identityProviders());
+}
 
 <div id="client-connections-section" class="space-y-6">
     <div role="status" class="alert">
@@ -86,37 +91,33 @@
 
         <section class="rounded-xl border border-border bg-card overflow-hidden">
             <div class="border-b border-border px-5 py-4 sm:px-6 space-y-1">
-                <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.connections.passwordless.title")}</h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.connections.passwordless.title")}</h2>
+                    @if(!connectionsView.passkeyRealmEnabled())
+                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
+                    @endif
+                </div>
                 <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.connections.passwordless.description")}</p>
             </div>
-            <div class="divide-y divide-border">
-                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 py-4 sm:px-6 min-w-0">
-                    <div class="flex items-start gap-3 min-w-0">
-                        <div class="mt-0.5 text-muted-foreground shrink-0">
-                            @template.tag.icon(name = "keys")
-                        </div>
-                        <div class="space-y-1 min-w-0">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <label for="conn-passkey-enabled" class="text-sm font-medium text-foreground ${connectionsView.passkeyRealmEnabled() ? "cursor-pointer" : "text-muted-foreground"}">
-                                    ${localizer.localize("admin.clients.connections.passkey.label")}
-                                </label>
-                                @if(!connectionsView.passkeyRealmEnabled())
-                                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
-                                @else
-                                    @template.tag.statusBadge(variant = connectionsView.passkeyEffectiveEnabled() ? "success" : "neutral", label = @`${connectionsView.passkeyEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`)
-                                @endif
+            @if(connectionsView.passkeyRealmEnabled())
+                <div class="divide-y divide-border">
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 py-4 sm:px-6 min-w-0">
+                        <div class="flex items-start gap-3 min-w-0">
+                            <div class="mt-0.5 text-muted-foreground shrink-0">
+                                @template.tag.icon(name = "keys")
                             </div>
-                            <p class="text-xs text-muted-foreground break-words">
-                                ${localizer.localize("admin.clients.connections.passkey.description")}
-                            </p>
-                            @if(!connectionsView.passkeyRealmEnabled())
+                            <div class="space-y-1 min-w-0">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <label for="conn-passkey-enabled" class="text-sm font-medium text-foreground cursor-pointer">
+                                        ${localizer.localize("admin.clients.connections.passkey.label")}
+                                    </label>
+                                    @template.tag.statusBadge(variant = connectionsView.passkeyEffectiveEnabled() ? "success" : "neutral", label = @`${connectionsView.passkeyEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`)
+                                </div>
                                 <p class="text-xs text-muted-foreground break-words">
-                                    ${localizer.localize("admin.clients.connections.realmDisabledHint")}
+                                    ${localizer.localize("admin.clients.connections.passkey.description")}
                                 </p>
-                            @endif
+                            </div>
                         </div>
-                    </div>
-                    @if(connectionsView.passkeyRealmEnabled())
                         <input type="hidden" name="passkeyEditable" value="true">
                         <label for="conn-passkey-enabled" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
                             <input id="conn-passkey-enabled"
@@ -128,41 +129,48 @@
                                    checked="${connectionsView.passkeyClientEnabled()}"
                                    aria-label="${localizer.text("admin.clients.connections.passkey.label")}">
                         </label>
-                    @else
-                        <label for="conn-passkey-enabled" class="inline-flex items-center gap-2 shrink-0">
-                            <input id="conn-passkey-enabled"
-                                   type="checkbox"
-                                   role="switch"
-                                   class="input shrink-0"
-                                   checked="${connectionsView.passkeyClientEnabled()}"
-                                   disabled
-                                   aria-label="${localizer.text("admin.clients.connections.passkey.label")}">
-                        </label>
-                    @endif
+                    </div>
                 </div>
-            </div>
+            @else
+                <div class="p-6">
+                    @template.components.empty_state(
+                        iconName = "keys",
+                        title = localizer.text("admin.clients.connections.passwordless.realmDisabledTitle"),
+                        description = localizer.text("admin.clients.connections.realmDisabledHint"),
+                        bordered = false,
+                        action = @`
+                            <a href="/admin/realms/${realm.name()}" class="btn" data-variant="outline">
+                                <span>${localizer.localize("admin.clients.connections.passwordless.openRealmSettings")}</span>
+                            </a>
+                        `
+                    )
+                </div>
+            @endif
         </section>
 
-        @if(connectionsView.identityProviders().isEmpty())
-            @template.components.empty_state(
-                iconName = "link-2",
-                title = localizer.text("admin.clients.connections.idp.empty.title"),
-                description = localizer.text("admin.clients.connections.idp.empty.description"),
-                action = @`
-                    <a href="/admin/realms/${realm.name()}/identity-providers" class="btn" data-variant="outline">
-                        @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                        <span>${localizer.localize("admin.clients.connections.idp.empty.action")}</span>
-                    </a>
-                `
-            )
-        @else
-            <section class="rounded-xl border border-border bg-card overflow-hidden">
-                <div class="border-b border-border px-5 py-4 sm:px-6 space-y-1">
-                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.connections.idp.title")}</h2>
-                    <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.connections.idp.description")}</p>
+        <section id="connections-social-section" class="rounded-xl border border-border bg-card overflow-hidden">
+            <div class="border-b border-border px-5 py-4 sm:px-6 space-y-1">
+                <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.connections.social.title")}</h2>
+                <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.connections.social.description")}</p>
+            </div>
+            @if(categorized.social().isEmpty())
+                <div class="p-6">
+                    @template.components.empty_state(
+                        iconName = "link-2",
+                        title = localizer.text("admin.clients.connections.social.empty.title"),
+                        description = localizer.text("admin.clients.connections.social.empty.description"),
+                        bordered = false,
+                        action = @`
+                            <a href="/admin/realms/${realm.name()}/identity-providers" class="btn" data-variant="outline">
+                                @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                                <span>${localizer.localize("admin.clients.connections.idp.empty.action")}</span>
+                            </a>
+                        `
+                    )
                 </div>
+            @else
                 <div class="divide-y divide-border">
-                    @for(ClientIdentityProviderConnectionView idpView : connectionsView.identityProviders())
+                    @for(ClientIdentityProviderConnectionView idpView : categorized.social())
                         !{String idpId = idpView.provider().id().toString();}
                         !{String inputId = "conn-idp-" + idpId;}
                         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 py-4 sm:px-6 min-w-0">
@@ -216,8 +224,87 @@
                         </div>
                     @endfor
                 </div>
-            </section>
-        @endif
+            @endif
+        </section>
+
+        <section id="connections-enterprise-section" class="rounded-xl border border-border bg-card overflow-hidden">
+            <div class="border-b border-border px-5 py-4 sm:px-6 space-y-1">
+                <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.clients.connections.enterprise.title")}</h2>
+                <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.connections.enterprise.description")}</p>
+            </div>
+            @if(categorized.enterprise().isEmpty())
+                <div class="p-6">
+                    @template.components.empty_state(
+                        iconName = "shield",
+                        title = localizer.text("admin.clients.connections.enterprise.empty.title"),
+                        description = localizer.text("admin.clients.connections.enterprise.empty.description"),
+                        bordered = false,
+                        action = @`
+                            <a href="/admin/realms/${realm.name()}/identity-providers" class="btn" data-variant="outline">
+                                @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                                <span>${localizer.localize("admin.clients.connections.idp.empty.action")}</span>
+                            </a>
+                        `
+                    )
+                </div>
+            @else
+                <div class="divide-y divide-border">
+                    @for(ClientIdentityProviderConnectionView idpView : categorized.enterprise())
+                        !{String idpId = idpView.provider().id().toString();}
+                        !{String inputId = "conn-idp-" + idpId;}
+                        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 py-4 sm:px-6 min-w-0">
+                            <div class="flex items-start gap-3 min-w-0">
+                                <div class="mt-0.5 shrink-0">
+                                    @template.tag.icon(name = idpView.provider().iconName())
+                                </div>
+                                <div class="space-y-1 min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                        <label for="${inputId}" class="text-sm font-medium break-words ${idpView.realmEnabled() ? "text-foreground cursor-pointer" : "text-muted-foreground"}">
+                                            ${idpView.provider().displayName()}
+                                        </label>
+                                        <code class="badge font-mono text-xs" data-variant="secondary">${idpView.provider().alias()}</code>
+                                        <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType().name()}</span>
+                                        @if(!idpView.realmEnabled())
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
+                                        @elseif(!idpView.effectiveEnabled())
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+                                        @endif
+                                    </div>
+                                    @if(!idpView.realmEnabled())
+                                        <p class="text-xs text-muted-foreground break-words">
+                                            ${localizer.localize("admin.clients.connections.realmDisabledHint")}
+                                        </p>
+                                    @endif
+                                </div>
+                            </div>
+                            @if(idpView.realmEnabled())
+                                <input type="hidden" name="submittedIdpIds" value="${idpId}">
+                                <label for="${inputId}" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
+                                    <input id="${inputId}"
+                                           type="checkbox"
+                                           role="switch"
+                                           class="input shrink-0"
+                                           name="enabledIdpIds"
+                                           value="${idpId}"
+                                           checked="${idpView.clientEnabled()}"
+                                           aria-label="${idpView.provider().displayName()}">
+                                </label>
+                            @else
+                                <label for="${inputId}" class="inline-flex items-center gap-2 shrink-0">
+                                    <input id="${inputId}"
+                                           type="checkbox"
+                                           role="switch"
+                                           class="input shrink-0"
+                                           checked="${idpView.clientEnabled()}"
+                                           disabled
+                                           aria-label="${idpView.provider().displayName()}">
+                                </label>
+                            @endif
+                        </div>
+                    @endfor
+                </div>
+            @endif
+        </section>
 
         <div class="flex items-center justify-end gap-2">
             <button type="submit" class="btn" data-variant="primary">
