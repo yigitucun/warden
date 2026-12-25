@@ -14,6 +14,7 @@ import com.yigitucun.warden.attackprotection.application.AttackProtectionSetting
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.domain.RealmBranding;
+import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -369,6 +370,7 @@ public class RealmExportService {
 						.sorted(Comparator.comparing(RealmConfigDocument.ClientApiAccessConfig::resourceIdentifier)
 								.thenComparing(RealmConfigDocument.ClientApiAccessConfig::channel))
 						.toList();
+		List<String> fingerprints = ClientApplicationIdsValidator.toFingerprintList(client.androidSha256Fingerprints());
 		return new RealmConfigDocument.ClientConfig(
 				client.clientId(),
 				client.clientName(),
@@ -394,7 +396,11 @@ public class RealmExportService {
 				client.tokenEndpointAuthSigningAlg(),
 				client.x509CertificateSubjectDn(),
 				sortedApiAccess,
-				connections
+				connections,
+				client.iosTeamId(),
+				client.iosBundleId(),
+				client.androidPackageName(),
+				fingerprints.isEmpty() ? null : sortedCopy(fingerprints)
 		);
 	}
 

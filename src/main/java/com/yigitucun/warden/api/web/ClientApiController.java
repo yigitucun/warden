@@ -16,6 +16,7 @@ import com.yigitucun.warden.api.web.dto.ClientApiDtos.CreateClientRequest;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.PatchClientRequest;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.UpdateClientConnectionsRequest;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException.ErrorCode;
@@ -97,6 +98,8 @@ public class ClientApiController {
 				? body.authenticationMethods()
 				: List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC);
 		boolean isPublic = authMethods.contains(OAuth2ClientService.AUTH_METHOD_NONE);
+		String normalizedFingerprints = ClientApplicationIdsValidator
+				.normalizeAndroidSha256Fingerprints(body.androidSha256Fingerprints());
 		OAuth2ClientSettings settings = new OAuth2ClientSettings(
 				body.clientName(),
 				authMethods,
@@ -121,7 +124,11 @@ public class ClientApiController {
 				body.nonVerifiableCallbackOverride(),
 				body.jwkSetUrl(),
 				body.tokenEndpointAuthSigningAlg(),
-				body.x509CertificateSubjectDn()
+				body.x509CertificateSubjectDn(),
+				body.iosTeamId(),
+				body.iosBundleId(),
+				body.androidPackageName(),
+				normalizedFingerprints
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
@@ -191,10 +198,17 @@ public class ClientApiController {
 				|| body.nonVerifiableCallbackOverride() != null
 				|| body.jwkSetUrl() != null
 				|| body.tokenEndpointAuthSigningAlg() != null
-				|| body.x509CertificateSubjectDn() != null;
+				|| body.x509CertificateSubjectDn() != null
+				|| body.iosTeamId() != null
+				|| body.iosBundleId() != null
+				|| body.androidPackageName() != null
+				|| body.androidSha256Fingerprints() != null;
 
 		OAuth2Client updated = existing;
 		if (settingsModified) {
+			String patchedFingerprints = body.androidSha256Fingerprints() != null
+					? ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(body.androidSha256Fingerprints())
+					: existing.androidSha256Fingerprints();
 			OAuth2ClientSettings merged = new OAuth2ClientSettings(
 					body.clientName() != null ? body.clientName() : existing.clientName(),
 					body.authenticationMethods() != null ? body.authenticationMethods() : existing.authenticationMethods(),
@@ -229,7 +243,11 @@ public class ClientApiController {
 							: existing.tokenEndpointAuthSigningAlg(),
 					body.x509CertificateSubjectDn() != null
 							? body.x509CertificateSubjectDn()
-							: existing.x509CertificateSubjectDn()
+							: existing.x509CertificateSubjectDn(),
+					body.iosTeamId() != null ? body.iosTeamId() : existing.iosTeamId(),
+					body.iosBundleId() != null ? body.iosBundleId() : existing.iosBundleId(),
+					body.androidPackageName() != null ? body.androidPackageName() : existing.androidPackageName(),
+					patchedFingerprints
 			);
 			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
 		}

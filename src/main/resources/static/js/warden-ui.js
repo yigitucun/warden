@@ -219,6 +219,20 @@
             if (form) {
                 if (dialog.dataset.resetFormOnClose === 'true') {
                     form.reset();
+                    if (form.dataset.createClientModalForm === 'true') {
+                        const nameInput = form.querySelector('#modal-client-name');
+                        if (nameInput) nameInput.value = '';
+                        const idInput = form.querySelector('#modal-client-id');
+                        if (idInput) {
+                            idInput.value = '';
+                            delete idInput.dataset.slugManual;
+                        }
+                        const thirdPartyInput = form.querySelector('#modal-third-party');
+                        if (thirdPartyInput) thirdPartyInput.checked = false;
+                        form.querySelectorAll('input[type="radio"][name="applicationType"]').forEach((radio) => {
+                            radio.checked = radio.value === 'REGULAR_WEB';
+                        });
+                    }
                     form.querySelectorAll('[data-api-channel-toggle]').forEach((toggle) => {
                         syncApiChannelPanel(toggle);
                     });
@@ -234,6 +248,10 @@
                         select.value = select.dataset.defaultValue || '';
                     });
                 }
+                form.querySelectorAll('[data-client-id-slug-target]').forEach((field) => {
+                    delete field.dataset.slugManual;
+                });
+                syncAttackProtectionControls();
             }
         }
         if (dialog.id === 'email-variables-dialog') {
@@ -1246,6 +1264,47 @@
         const copyBtn = e.target?.closest?.('[data-copy-value]');
         if (copyBtn) {
             wardenCopy(copyBtn);
+            return;
+        }
+        const quickstartTab = e.target?.closest?.('[data-quickstart-tab]');
+        if (quickstartTab) {
+            const container = quickstartTab.closest('[data-quickstart-tabs]');
+            if (container) {
+                const target = quickstartTab.dataset.quickstartTab;
+                container.querySelectorAll('[data-quickstart-tab]').forEach((btn) => {
+                    const active = btn.dataset.quickstartTab === target;
+                    btn.dataset.active = active ? 'true' : 'false';
+                    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                let activeCode = '';
+                container.querySelectorAll('[data-quickstart-panel]').forEach((panel) => {
+                    const active = panel.dataset.quickstartPanel === target;
+                    panel.classList.toggle('hidden', !active);
+                    if (active) {
+                        activeCode = panel.querySelector('code')?.textContent || panel.textContent || '';
+                    }
+                });
+                const qsCopyBtn = container.querySelector('[data-quickstart-copy]');
+                if (qsCopyBtn && activeCode) {
+                    qsCopyBtn.dataset.copyValue = activeCode;
+                }
+            }
+            return;
+        }
+        const appIdsTab = e.target?.closest?.('[data-app-ids-tab]');
+        if (appIdsTab) {
+            const container = appIdsTab.closest('[data-app-ids-root]');
+            if (container) {
+                const target = appIdsTab.dataset.appIdsTab;
+                container.querySelectorAll('[data-app-ids-tab]').forEach((btn) => {
+                    const active = btn.dataset.appIdsTab === target;
+                    btn.dataset.active = active ? 'true' : 'false';
+                    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                container.querySelectorAll('[data-app-ids-panel]').forEach((panel) => {
+                    panel.classList.toggle('hidden', panel.dataset.appIdsPanel !== target);
+                });
+            }
         }
     });
 
@@ -1255,7 +1314,48 @@
         }
     });
 
+    function slugifyClientId(value) {
+        if (!value) return '';
+        const trMap = {
+            '\u0131': 'i', '\u0130': 'i',
+            '\u011f': 'g', '\u011e': 'g',
+            '\u015f': 's', '\u015e': 's',
+            '\u00fc': 'u', '\u00dc': 'u',
+            '\u00f6': 'o', '\u00d6': 'o',
+            '\u00e7': 'c', '\u00c7': 'c'
+        };
+        let mapped = String(value).replace(/[\u0131\u0130\u011f\u011e\u015f\u015e\u00fc\u00dc\u00f6\u00d6\u00e7\u00c7]/g, (ch) => trMap[ch] || ch);
+        if (typeof mapped.normalize === 'function') {
+            mapped = mapped.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+        }
+        return mapped
+            .toLowerCase()
+            .replace(/[^a-z0-9._-]+/g, '-')
+            .replace(/-{2,}/g, '-')
+            .replace(/^[._-]+|[._-]+$/g, '')
+            .slice(0, 128)
+            .replace(/[._-]+$/g, '');
+    }
+
     document.addEventListener('input', function (e) {
+        const slugSource = e.target?.closest?.('[data-client-name-slug-source]');
+        if (slugSource) {
+            const targetId = slugSource.dataset.clientNameSlugSource;
+            const target = targetId ? document.getElementById(targetId) : null;
+            if (target && target.dataset.slugManual !== 'true') {
+                target.value = slugifyClientId(slugSource.value);
+            }
+            return;
+        }
+        const slugTarget = e.target?.closest?.('[data-client-id-slug-target]');
+        if (slugTarget) {
+            if ((slugTarget.value || '').trim().length > 0) {
+                slugTarget.dataset.slugManual = 'true';
+            } else {
+                delete slugTarget.dataset.slugManual;
+            }
+            return;
+        }
         const lineEditor = e.target?.closest?.('textarea[data-line-numbered-editor]');
         if (lineEditor) {
             updateLineNumberGutter(lineEditor);

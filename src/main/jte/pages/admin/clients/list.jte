@@ -1,5 +1,6 @@
 @import java.net.URLEncoder
 @import java.nio.charset.StandardCharsets
+@import com.yigitucun.warden.admin.web.AdminClientForm
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.client.application.OAuth2ClientPage
 @import com.yigitucun.warden.client.domain.OAuth2Client
@@ -11,6 +12,9 @@
 @param Realm realm
 @param OAuth2ClientPage clientPage
 @param String searchQuery = ""
+@param AdminClientForm createForm = AdminClientForm.modalDefaults()
+@param String createErrorMessage = null
+@param boolean openCreateModal = false
 
 @template.layout.admin(
     localizer = localizer,
@@ -24,10 +28,13 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.clients.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.description", realm.name())}</p>
                 </div>
-                <a href="/admin/realms/${realm.name()}/clients/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
+                <button type="button"
+                        class="btn shrink-0 self-start sm:self-auto"
+                        data-variant="primary"
+                        data-dialog-open="create-client-dialog">
                     @template.tag.icon(name = "plus", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.clients.action.create")}</span>
-                </a>
+                </button>
             </div>
 
             @if(clientPage.items().isEmpty() && searchQuery.isEmpty())
@@ -36,10 +43,13 @@
                     title = localizer.text("admin.clients.empty.title"),
                     description = localizer.text("admin.clients.empty.description"),
                     action = @`
-                        <a href="/admin/realms/${realm.name()}/clients/new" class="btn" data-variant="outline">
+                        <button type="button"
+                                class="btn"
+                                data-variant="outline"
+                                data-dialog-open="create-client-dialog">
                             @template.tag.icon(name = "plus", dataIcon = "inline-start")
                             <span>${localizer.localize("admin.clients.action.create")}</span>
-                        </a>
+                        </button>
                     `
                 )
             @else
@@ -142,6 +152,34 @@
                     </div>
                 </div>
             @endif
+
+            <dialog id="create-client-dialog"
+                    class="dialog"
+                    aria-labelledby="create-client-dialog-title"
+                    aria-describedby="create-client-dialog-desc"
+                    data-reset-on-close="true"
+                    data-reset-form-on-close="true"
+                    data-auto-open-dialog="${openCreateModal ? "true" : null}">
+                <div class="sm:max-w-2xl min-w-0">
+                    <header>
+                        <h2 id="create-client-dialog-title">${localizer.localize("admin.clients.createModal.title")}</h2>
+                        <p id="create-client-dialog-desc">${localizer.localize("admin.clients.createModal.description", realm.name())}</p>
+                    </header>
+                    <button type="button"
+                            data-dialog-close
+                            aria-label="${localizer.text("common.close")}"
+                            class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+                        @template.tag.icon(name = "close")
+                    </button>
+                    @template.pages.admin.clients.createModalForm(
+                        localizer = localizer,
+                        layout = layout,
+                        realm = realm,
+                        form = createForm,
+                        createErrorMessage = createErrorMessage
+                    )
+                </div>
+            </dialog>
         </div>
     `
 )

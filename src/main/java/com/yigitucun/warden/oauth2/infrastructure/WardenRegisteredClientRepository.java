@@ -2,6 +2,7 @@ package com.yigitucun.warden.oauth2.infrastructure;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
@@ -59,6 +60,7 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		return clientService.findById(realmId, uuid)
 				.filter(OAuth2Client::enabled)
 				.map(this::toRegisteredClient)
+				.filter(Objects::nonNull)
 				.orElse(null);
 	}
 
@@ -69,10 +71,13 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		return clientService.findByClientId(realmId, clientId)
 				.filter(OAuth2Client::enabled)
 				.map(this::toRegisteredClient)
+				.filter(Objects::nonNull)
 				.orElse(null);
 	}
 
-	private RegisteredClient toRegisteredClient(OAuth2Client client) {
+	private @Nullable RegisteredClient toRegisteredClient(OAuth2Client client) {
+		boolean hasRedirectUris = !client.redirectUris().isEmpty();
+		boolean hasExecutableGrant = false;
 		RegisteredClient.Builder builder = RegisteredClient.withId(client.id().toString())
 				.clientId(client.clientId())
 				.clientIdIssuedAt(client.createdAt())
@@ -98,7 +103,17 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		}
 
 		for (String grantType : client.grantTypes()) {
-			builder.authorizationGrantType(resolveGrantType(grantType));
+			if (OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE.equals(grantType) && !hasRedirectUris) {
+				continue;
+			}
+			AuthorizationGrantType resolvedGrant = resolveGrantType(grantType);
+			builder.authorizationGrantType(resolvedGrant);
+			if (!AuthorizationGrantType.REFRESH_TOKEN.equals(resolvedGrant)) {
+				hasExecutableGrant = true;
+			}
+		}
+		if (!hasExecutableGrant) {
+			return null;
 		}
 
 		for (String redirectUri : client.redirectUris()) {

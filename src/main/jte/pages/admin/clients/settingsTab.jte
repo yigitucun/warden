@@ -137,14 +137,16 @@
                 </fieldset>
             </div>
 
-            <div class="border-t pt-4 space-y-2 max-w-md">
-                <label for="settings-callback-override" class="label">${localizer.localize("admin.clients.field.nonVerifiableCallback")}</label>
-                <select id="settings-callback-override" name="nonVerifiableCallbackOverride" class="select w-full">
-                    <option value="inherit" selected="${"inherit".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.inherit", realm.requireNonVerifiableCallbackConfirmation() ? localizer.text("common.enabled") : localizer.text("common.disabled"))}</option>
-                    <option value="true" selected="${"true".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.always")}</option>
-                    <option value="false" selected="${"false".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.skip")}</option>
-                </select>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.nonVerifiableCallbackHelp")}</p>
+            <div class="border-t pt-4">
+                <div class="max-w-md space-y-2">
+                    <label for="settings-callback-override" class="label">${localizer.localize("admin.clients.field.nonVerifiableCallback")}</label>
+                    <select id="settings-callback-override" name="nonVerifiableCallbackOverride" class="select w-full">
+                        <option value="inherit" selected="${"inherit".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.inherit", realm.requireNonVerifiableCallbackConfirmation() ? localizer.text("common.enabled") : localizer.text("common.disabled"))}</option>
+                        <option value="true" selected="${"true".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.always")}</option>
+                        <option value="false" selected="${"false".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.skip")}</option>
+                    </select>
+                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.nonVerifiableCallbackHelp")}</p>
+                </div>
             </div>
 
             <div class="border-t pt-4 grid gap-4 lg:grid-cols-2">
@@ -240,19 +242,28 @@
         </form>
     </section>
 
-    @template.pages.admin.clients.statusSection(
-        localizer = localizer,
-        layout = layout,
-        realm = realm,
-        client = client,
-        statusUpdateMessage = statusUpdateMessage
-    )
+    <div class="space-y-3 pt-2">
+        <div class="space-y-0.5">
+            <h2 class="text-base font-semibold tracking-tight text-destructive">${localizer.localize("admin.clients.detail.danger.title")}</h2>
+            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.detail.danger.sectionDescription")}</p>
+        </div>
 
-    @template.pages.admin.clients.dangerSection(
-        localizer = localizer,
-        layout = layout,
-        realm = realm,
-        client = client,
-        deleteErrorMessage = deleteErrorMessage
-    )
+        <div class="space-y-3">
+            @template.pages.admin.clients.statusSection(
+                localizer = localizer,
+                layout = layout,
+                realm = realm,
+                client = client,
+                statusUpdateMessage = statusUpdateMessage
+            )
+
+            @template.pages.admin.clients.dangerSection(
+                localizer = localizer,
+                layout = layout,
+                realm = realm,
+                client = client,
+                deleteErrorMessage = deleteErrorMessage
+            )
+        </div>
+    </div>
 </div>

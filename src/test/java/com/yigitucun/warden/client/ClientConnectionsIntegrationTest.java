@@ -720,8 +720,33 @@ class ClientConnectionsIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("?tab=api-access")))
 				.andExpect(content().string(containsString("?tab=connections")))
 				.andExpect(content().string(containsString("Disabled in realm")))
+				.andExpect(content().string(containsString("id=\"connections-social-section\"")))
+				.andExpect(content().string(containsString("id=\"connections-enterprise-section\"")))
+				.andExpect(content().string(containsString("No enterprise providers configured")))
 				.andReturn();
 		assertStrictCspMarkup(pageResult.getResponse().getContentAsString());
+
+		// Adding an enterprise OIDC provider renders it under Enterprise section
+		IdentityProvider oktaIdp = this.identityProviderService.create(
+				this.acmeRealm.id(), IdentityProviderPreset.OIDC, "acme-sso", "Acme SSO", true,
+				"sso-cid", "sso-secret-123", "https://idp.acme.test",
+				"https://idp.acme.test/auth", "https://idp.acme.test/token",
+				"https://idp.acme.test/userinfo", "https://idp.acme.test/jwks",
+				"openid email profile", "sub", "email", "name", true);
+		MvcResult withEnterprise = this.mockMvc.perform(get("/admin/realms/acme/clients/" + this.webClient.id())
+						.cookie(adminSession)
+						.param("tab", "connections"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Acme SSO")))
+				.andExpect(content().string(not(containsString("No enterprise providers configured"))))
+				.andReturn();
+		String enterpriseHtml = withEnterprise.getResponse().getContentAsString();
+		assertThat(enterpriseHtml.indexOf("id=\"connections-social-section\""))
+				.isLessThan(enterpriseHtml.indexOf("Google"));
+		assertThat(enterpriseHtml.indexOf("id=\"connections-enterprise-section\""))
+				.isLessThan(enterpriseHtml.indexOf("Acme SSO"));
+		assertStrictCspMarkup(enterpriseHtml);
+		this.identityProviderService.delete(this.acmeRealm.id(), oktaIdp.id());
 
 		// HTMX save disabling all realm-enabled connections -> 422 inline alert
 		MvcResult errorResult = this.mockMvc.perform(post("/admin/realms/acme/clients/" + this.webClient.id() + "/connections")

@@ -238,24 +238,91 @@ class OAuth2ClientServiceTest {
 	}
 
 	@Test
-	void rejectsAuthorizationCodeClientWithoutRedirectUris() {
+	void allowsAuthorizationCodeClientWithoutRedirectUrisForQuickCreate() {
+		UUID id = UUID.randomUUID();
+		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "draft-app")).thenReturn(false);
+		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> withId(inv.getArgument(0), id));
+
+		OAuth2ClientSettings settings = OAuth2ClientSettings.presetFor(
+				"Draft App", com.yigitucun.warden.client.domain.OAuth2ApplicationType.REGULAR_WEB, true);
+
+		OAuth2ClientWithSecret created = clientService.create(REALM_ID, "draft-app", settings);
+		assertThat(created.client().redirectUris()).isEmpty();
+		assertThat(created.client().grantTypes()).containsExactly("authorization_code", "refresh_token");
+		assertThat(created.client().requirePkce()).isTrue();
+		assertThat(created.rawClientSecret()).isNotBlank();
+	}
+
+	@Test
+	void validatesAndNormalizesApplicationIdsOnCreateAndUpdate() {
+		UUID id = UUID.randomUUID();
+		when(clientRepository.existsByRealmIdAndClientId(REALM_ID, "mobile-app")).thenReturn(false);
+		when(clientRepository.save(any(OAuth2Client.class))).thenAnswer(inv -> inv.getArgument(0));
+
+		String fpLower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99";
+		String fpUpper = fpLower.toUpperCase(java.util.Locale.ROOT);
 		OAuth2ClientSettings settings = new OAuth2ClientSettings(
-				"No Redirect Client",
-				List.of("client_secret_basic"),
-				List.of("authorization_code"),
-				List.of(),
+				"Mobile App",
+				List.of("none"),
+				List.of("authorization_code", "refresh_token"),
+				List.of("com.acme.app://callback"),
 				List.of(),
 				List.of("openid"),
 				true,
 				false,
+				false,
 				900,
-				3600
+				3600,
+				com.yigitucun.warden.client.domain.OAuth2ApplicationType.NATIVE,
+				true,
+				null,
+				List.of(),
+				null,
+				null,
+				null,
+				null,
+				null,
+				"  AB12CD34EF  ",
+				"  com.acme.ios-app  ",
+				"  com.acme.android_app  ",
+				fpLower + "\n" + fpUpper
 		);
 
-		assertThatThrownBy(() -> clientService.create(REALM_ID, "no-redirect", settings))
+		OAuth2Client created = clientService.create(REALM_ID, "mobile-app", settings).client();
+		assertThat(created.iosTeamId()).isEqualTo("AB12CD34EF");
+		assertThat(created.iosBundleId()).isEqualTo("com.acme.ios-app");
+		assertThat(created.androidPackageName()).isEqualTo("com.acme.android_app");
+		assertThat(created.androidSha256Fingerprints()).isEqualTo(fpUpper);
+
+		OAuth2ClientSettings badTeam = new OAuth2ClientSettings(
+				"Mobile App",
+				List.of("none"),
+				List.of("authorization_code"),
+				List.of("com.acme.app://callback"),
+				List.of(),
+				List.of("openid"),
+				true,
+				false,
+				false,
+				900,
+				3600,
+				com.yigitucun.warden.client.domain.OAuth2ApplicationType.NATIVE,
+				true,
+				null,
+				List.of(),
+				null,
+				null,
+				null,
+				null,
+				null,
+				"invalid",
+				null,
+				null,
+				null
+		);
+		assertThatThrownBy(() -> clientService.create(REALM_ID, "bad-mobile", badTeam))
 				.isInstanceOf(IllegalArgumentException.class)
-				.hasMessageContaining("redirect URI");
-		verify(clientRepository, never()).save(any());
+				.hasMessageContaining("iOS Team ID");
 	}
 
 	@ParameterizedTest
@@ -548,9 +615,23 @@ class OAuth2ClientServiceTest {
 				client.scopes(),
 				client.requirePkce(),
 				client.requireConsent(),
+				client.includeGroupsClaim(),
 				client.accessTokenTtlSeconds(),
 				client.refreshTokenTtlSeconds(),
 				client.enabled(),
+				client.applicationType(),
+				client.firstParty(),
+				client.description(),
+				client.allowedWebOrigins(),
+				client.applicationLoginUri(),
+				client.nonVerifiableCallbackOverride(),
+				client.jwkSetUrl(),
+				client.tokenEndpointAuthSigningAlg(),
+				client.x509CertificateSubjectDn(),
+				client.iosTeamId(),
+				client.iosBundleId(),
+				client.androidPackageName(),
+				client.androidSha256Fingerprints(),
 				client.createdAt(),
 				client.updatedAt()
 		);

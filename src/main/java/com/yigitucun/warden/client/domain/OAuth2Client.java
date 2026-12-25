@@ -35,6 +35,10 @@ public record OAuth2Client(
 		String jwkSetUrl,
 		String tokenEndpointAuthSigningAlg,
 		String x509CertificateSubjectDn,
+		String iosTeamId,
+		String iosBundleId,
+		String androidPackageName,
+		String androidSha256Fingerprints,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -102,6 +106,10 @@ public record OAuth2Client(
 				true,
 				null,
 				List.of(),
+				null,
+				null,
+				null,
+				null,
 				null,
 				null,
 				null,
@@ -285,6 +293,75 @@ public record OAuth2Client(
 				jwkSetUrl,
 				tokenEndpointAuthSigningAlg,
 				x509CertificateSubjectDn,
+				null,
+				null,
+				null,
+				null,
+				now,
+				now
+		);
+	}
+
+	public static OAuth2Client create(
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			Instant now
+	) {
+		return new OAuth2Client(
+				null,
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				true,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
 				now,
 				now
 		);
@@ -424,6 +501,64 @@ public record OAuth2Client(
 			String x509CertificateSubjectDn,
 			Instant now
 	) {
+		return withSettings(
+				clientName,
+				clientSecretHash,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				this.iosTeamId,
+				this.iosBundleId,
+				this.androidPackageName,
+				this.androidSha256Fingerprints,
+				now
+		);
+	}
+
+	public OAuth2Client withSettings(
+			String clientName,
+			String clientSecretHash,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			Instant now
+	) {
 		return new OAuth2Client(
 				this.id,
 				this.realmId,
@@ -450,6 +585,10 @@ public record OAuth2Client(
 				jwkSetUrl,
 				tokenEndpointAuthSigningAlg,
 				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
 				this.createdAt,
 				now
 		);
@@ -482,6 +621,10 @@ public record OAuth2Client(
 				this.jwkSetUrl,
 				this.tokenEndpointAuthSigningAlg,
 				this.x509CertificateSubjectDn,
+				this.iosTeamId,
+				this.iosBundleId,
+				this.androidPackageName,
+				this.androidSha256Fingerprints,
 				this.createdAt,
 				now
 		);
@@ -514,6 +657,10 @@ public record OAuth2Client(
 				this.jwkSetUrl,
 				this.tokenEndpointAuthSigningAlg,
 				this.x509CertificateSubjectDn,
+				this.iosTeamId,
+				this.iosBundleId,
+				this.androidPackageName,
+				this.androidSha256Fingerprints,
 				this.createdAt,
 				now
 		);
@@ -538,6 +685,10 @@ public record OAuth2Client(
 				+ ", jwkSetUrl=" + jwkSetUrl
 				+ ", tokenEndpointAuthSigningAlg=" + tokenEndpointAuthSigningAlg
 				+ ", x509CertificateSubjectDn=" + x509CertificateSubjectDn
+				+ ", iosTeamId=" + iosTeamId
+				+ ", iosBundleId=" + iosBundleId
+				+ ", androidPackageName=" + androidPackageName
+				+ ", androidSha256Fingerprints=" + androidSha256Fingerprints
 				+ ", scopes=" + scopes
 				+ ", requirePkce=" + requirePkce
 				+ ", requireConsent=" + requireConsent

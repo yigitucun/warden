@@ -9,6 +9,7 @@ import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -372,7 +373,10 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("enabled", "false")
 						.param("view", "detail"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("HX-Trigger", containsString("Client disabled.")));
+				.andExpect(header().string("HX-Trigger", containsString("Client disabled.")))
+				.andExpect(content().string(containsString("id=\"client-header-status-badge\"")))
+				.andExpect(content().string(containsString("hx-swap-oob=\"outerHTML\"")))
+				.andExpect(content().string(containsString("Disabled")));
 		assertThat(clientService.getById(acmeRealm.id(), acmeConfidentialClient.id()).enabled()).isFalse();
 
 		mockMvc.perform(delete("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
@@ -421,6 +425,246 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		OAuth2Client stillIntact = clientService.getById(globexRealm.id(), globexClientId);
 		assertThat(stillIntact.clientName()).isEqualTo("Globex API");
 		assertThat(stillIntact.enabled()).isTrue();
+	}
+
+	@Test
+	void createClientNewEndpointRedirectsToListModalAndListRendersAutoOpenDialog() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		mockMvc.perform(get("/admin/realms/acme/clients/new").cookie(sessionCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/clients?create=1"));
+
+		MvcResult page = mockMvc.perform(get("/admin/realms/acme/clients")
+						.param("create", "1")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"create-client-dialog\"")))
+				.andExpect(content().string(containsString("data-auto-open-dialog=\"true\"")))
+				.andExpect(content().string(containsString("data-client-name-slug-source=\"modal-client-id\"")))
+				.andExpect(content().string(containsString("name=\"thirdParty\"")))
+				.andExpect(content().string(not(containsString("name=\"thirdParty\" value=\"false\""))))
+				.andReturn();
+
+		String html = page.getResponse().getContentAsString();
+		assertThat(html).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(html).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+	}
+
+	@Test
+	void quickCreateModalAppliesApplicationTypePresetsForcesThirdPartyConsentAndRevealsSecretOnce() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// 1. REGULAR_WEB (confidential, one-time secret revealed once on detail page)
+		MvcResult webCreate = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Acme Portal")
+						.param("clientId", "acme-portal")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isOk())
+				.andReturn();
+		String webRedirect = webCreate.getResponse().getHeader("HX-Redirect");
+		OAuth2Client webClient = clientService.findByClientId(acmeRealm.id(), "acme-portal").orElseThrow();
+		assertThat(webRedirect).isEqualTo("/admin/realms/acme/clients/" + webClient.id());
+		assertThat(webClient.isPublic()).isFalse();
+		assertThat(webClient.firstParty()).isTrue();
+		assertThat(webClient.requireConsent()).isFalse();
+		assertThat(webClient.requirePkce()).isTrue();
+		assertThat(webClient.redirectUris()).isEmpty();
+
+		MvcResult firstDetail = mockMvc.perform(get(webRedirect).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"one-time-client-secret\"")))
+				.andReturn();
+		String secret = extractOneTimeSecret(firstDetail.getResponse().getContentAsString());
+		assertThat(clientService.verifySecret(acmeRealm.id(), webClient.id(), secret)).isTrue();
+		mockMvc.perform(get(webRedirect).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("id=\"one-time-client-secret\""))));
+
+		// 2. SPA with thirdParty=true (public, no secret, requireConsent=true)
+		MvcResult spaCreate = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Partner SPA")
+						.param("clientId", "partner-spa")
+						.param("applicationType", "SPA")
+						.param("thirdParty", "true"))
+				.andExpect(status().isOk())
+				.andReturn();
+		OAuth2Client spaClient = clientService.findByClientId(acmeRealm.id(), "partner-spa").orElseThrow();
+		assertThat(spaClient.isPublic()).isTrue();
+		assertThat(spaClient.firstParty()).isFalse();
+		assertThat(spaClient.requireConsent()).isTrue();
+		assertThat(spaClient.requirePkce()).isTrue();
+		mockMvc.perform(get(spaCreate.getResponse().getHeader("HX-Redirect")).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("id=\"one-time-client-secret\""))));
+
+		// 3. M2M (client_credentials only, confidential)
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Billing Worker")
+						.param("clientId", "billing-worker")
+						.param("applicationType", "M2M"))
+				.andExpect(status().isOk());
+		OAuth2Client m2mClient = clientService.findByClientId(acmeRealm.id(), "billing-worker").orElseThrow();
+		assertThat(m2mClient.grantTypes()).containsExactly("client_credentials");
+		assertThat(m2mClient.isPublic()).isFalse();
+		assertThat(m2mClient.requirePkce()).isFalse();
+
+		// 4. Duplicate client ID returns 409 modal form fragment
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Duplicate Portal")
+						.param("clientId", "acme-portal")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isConflict())
+				.andExpect(content().string(containsString("id=\"create-client-modal-form\"")))
+				.andExpect(content().string(containsString("data-dialog-error=\"true\"")));
+	}
+
+	@Test
+	void detailHeaderQuickstartDangerZoneAndUrlsApplicationIdsWork() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// Detail page shows monogram, copyable client ID pill, Quickstart dialog without secret leakage, and Danger Zone
+		MvcResult detailResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("id=\"client-quickstart-dialog\"")))
+				.andExpect(content().string(containsString("data-quickstart-tabs")))
+				.andExpect(content().string(containsString("&lt;YOUR_CLIENT_SECRET&gt;")))
+				.andExpect(content().string(containsString("id=\"client-status-section\"")))
+				.andExpect(content().string(containsString("id=\"client-danger-section\"")))
+				.andExpect(content().string(containsString("border-destructive/35")))
+				.andExpect(content().string(not(containsString(acmeConfidentialInitialSecret))))
+				.andExpect(content().string(not(containsString("<div class=\"border-t pt-4 space-y-2 max-w-md\">"))))
+				.andReturn();
+		String detailHtml = detailResult.getResponse().getContentAsString();
+		assertThat(detailHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(detailHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+
+		// URLs tab: invalid Android fingerprint returns 422 and preserves entered values without losing state
+		mockMvc.perform(post("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "/urls")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("redirectUris", "https://acme.example.com/callback")
+						.param("iosTeamId", "AB12CD34EF")
+						.param("iosBundleId", "com.acme.ios")
+						.param("androidPackageName", "com.acme.android")
+						.param("androidSha256Fingerprints", "not-a-fingerprint"))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("AB12CD34EF")))
+				.andExpect(content().string(containsString("com.acme.android")))
+				.andExpect(content().string(containsString("not-a-fingerprint")))
+				.andExpect(content().string(containsString("Android SHA-256 fingerprint")));
+
+		// URLs tab: valid iOS & Android application IDs persist cleanly (normalized uppercase & deduplicated)
+		String fpLower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99";
+		String fpUpper = fpLower.toUpperCase(java.util.Locale.ROOT);
+		mockMvc.perform(post("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "/urls")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("redirectUris", "https://acme.example.com/callback")
+						.param("iosTeamId", "AB12CD34EF")
+						.param("iosBundleId", "com.acme.ios")
+						.param("androidPackageName", "com.acme.android")
+						.param("androidSha256Fingerprints", fpLower + "\n" + fpUpper))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/clients/" + acmeConfidentialClient.id() + "?tab=urls"));
+
+		OAuth2Client updated = clientService.getById(acmeRealm.id(), acmeConfidentialClient.id());
+		assertThat(updated.iosTeamId()).isEqualTo("AB12CD34EF");
+		assertThat(updated.iosBundleId()).isEqualTo("com.acme.ios");
+		assertThat(updated.androidPackageName()).isEqualTo("com.acme.android");
+		assertThat(updated.androidSha256Fingerprints()).isEqualTo(fpUpper);
+
+		// URLs tab renders both iOS and Android fields cleanly with strict CSP
+		MvcResult urlsResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
+						.param("tab", "urls")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-app-ids-root")))
+				.andExpect(content().string(containsString("AB12CD34EF")))
+				.andExpect(content().string(containsString("com.acme.android")))
+				.andExpect(content().string(containsString(fpUpper)))
+				.andReturn();
+		String urlsHtml = urlsResult.getResponse().getContentAsString();
+		assertThat(urlsHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(urlsHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+	}
+
+	@Test
+	void draftClientAuthorizeFailsClosedAndQuickstartEscapesUntrustedContent() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// Modal form carries reset marker for clean close/reopen after HTMX errors
+		mockMvc.perform(get("/admin/realms/acme/clients")
+						.param("create", "1")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-create-client-modal-form=\"true\"")));
+
+		// Create draft REGULAR_WEB client (empty redirectUris)
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("quickCreate", "true")
+						.param("clientName", "Draft Web App")
+						.param("clientId", "draft-web-auth-check")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().is3xxRedirection());
+
+		// /oauth2/authorize with draft client (no redirect_uri configured) must fail closed with HTTP 400, never 500
+		MvcResult draftAuthorize = mockMvc.perform(get("/realms/acme/oauth2/authorize")
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "draft-web-auth-check")
+						.queryParam("redirect_uri", "https://evil.example/cb")
+						.queryParam("scope", "openid"))
+				.andExpect(status().isBadRequest())
+				.andReturn();
+		assertThat(draftAuthorize.getResponse().getErrorMessage())
+				.isEqualTo("[invalid_request] OAuth 2.0 Parameter: client_id");
+
+		// Client with HTML/script/quote characters must be safely escaped in detail header and quickstart
+		String xssName = "Acme \"Quote\" <script>alert(1)</script>";
+		OAuth2Client xssClient = clientService.create(
+				acmeRealm.id(),
+				"xss-quickstart-check",
+				new OAuth2ClientSettings(
+						xssName,
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://acme.example.com/cb?a='b'"),
+						List.of(),
+						List.of("openid"),
+						true, false, false, 900, 3600,
+						OAuth2ApplicationType.REGULAR_WEB, true, null,
+						List.of(), null, null, null, null, null
+				)
+		).client();
+
+		MvcResult xssDetail = mockMvc.perform(get("/admin/realms/acme/clients/" + xssClient.id())
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("<script>alert(1)</script>"))))
+				.andExpect(content().string(containsString("&lt;script&gt;alert(1)&lt;/script&gt;")))
+				.andReturn();
+		String xssHtml = xssDetail.getResponse().getContentAsString();
+		assertThat(xssHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(xssHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
 	}
 
 	private Cookie loginAsAlice() throws Exception {

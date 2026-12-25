@@ -28,7 +28,11 @@ public record AdminClientForm(
 		String nonVerifiableCallbackOverride,
 		String jwkSetUrl,
 		String tokenEndpointAuthSigningAlg,
-		String x509CertificateSubjectDn
+		String x509CertificateSubjectDn,
+		String iosTeamId,
+		String iosBundleId,
+		String androidPackageName,
+		String androidSha256FingerprintsText
 ) {
 
 	public AdminClientForm {
@@ -48,6 +52,64 @@ public record AdminClientForm(
 				? "RS256"
 				: tokenEndpointAuthSigningAlg;
 		x509CertificateSubjectDn = x509CertificateSubjectDn == null ? "" : x509CertificateSubjectDn;
+		iosTeamId = iosTeamId == null ? "" : iosTeamId;
+		iosBundleId = iosBundleId == null ? "" : iosBundleId;
+		androidPackageName = androidPackageName == null ? "" : androidPackageName;
+		androidSha256FingerprintsText = androidSha256FingerprintsText == null ? "" : androidSha256FingerprintsText;
+	}
+
+	public AdminClientForm(
+			String clientId,
+			String clientName,
+			boolean publicClient,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			String redirectUrisText,
+			String postLogoutRedirectUrisText,
+			String scopesText,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			String accessTokenTtlSeconds,
+			String refreshTokenTtlSeconds,
+			String applicationType,
+			boolean firstParty,
+			String description,
+			String allowedWebOriginsText,
+			String applicationLoginUri,
+			String nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn
+	) {
+		this(
+				clientId,
+				clientName,
+				publicClient,
+				authenticationMethods,
+				grantTypes,
+				redirectUrisText,
+				postLogoutRedirectUrisText,
+				scopesText,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOriginsText,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				"",
+				"",
+				"",
+				""
+		);
 	}
 
 	public AdminClientForm(
@@ -143,6 +205,40 @@ public record AdminClientForm(
 		);
 	}
 
+	public static AdminClientForm modalDefaults() {
+		return new AdminClientForm(
+				"",
+				"",
+				false,
+				List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+				List.of(
+						OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE,
+						OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN
+				),
+				"",
+				"",
+				"openid profile email",
+				true,
+				false,
+				false,
+				String.valueOf(OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS),
+				String.valueOf(OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS),
+				OAuth2ApplicationType.REGULAR_WEB.name(),
+				true,
+				"",
+				"",
+				"",
+				"inherit",
+				"",
+				"RS256",
+				"",
+				"",
+				"",
+				"",
+				""
+		);
+	}
+
 	public static AdminClientForm fromClient(OAuth2Client client) {
 		String overrideValue = client.nonVerifiableCallbackOverride() == null
 				? "inherit"
@@ -169,7 +265,11 @@ public record AdminClientForm(
 				overrideValue,
 				client.jwkSetUrl() != null ? client.jwkSetUrl() : "",
 				client.tokenEndpointAuthSigningAlg() != null ? client.tokenEndpointAuthSigningAlg() : "RS256",
-				client.x509CertificateSubjectDn() != null ? client.x509CertificateSubjectDn() : ""
+				client.x509CertificateSubjectDn() != null ? client.x509CertificateSubjectDn() : "",
+				client.iosTeamId() != null ? client.iosTeamId() : "",
+				client.iosBundleId() != null ? client.iosBundleId() : "",
+				client.androidPackageName() != null ? client.androidPackageName() : "",
+				client.androidSha256Fingerprints() != null ? client.androidSha256Fingerprints() : ""
 		);
 	}
 
