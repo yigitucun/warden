@@ -21,6 +21,7 @@ import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
+import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -449,7 +450,11 @@ public class RealmImportService {
 					clientCfg.nonVerifiableCallbackOverride(),
 					clientCfg.jwkSetUrl(),
 					clientCfg.tokenEndpointAuthSigningAlg(),
-					clientCfg.x509CertificateSubjectDn()
+					clientCfg.x509CertificateSubjectDn(),
+					clientCfg.iosTeamId(),
+					clientCfg.iosBundleId(),
+					clientCfg.androidPackageName(),
+					ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints())
 			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
 			if (existingClient.isEmpty()) {

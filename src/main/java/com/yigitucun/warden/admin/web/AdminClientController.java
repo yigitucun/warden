@@ -300,7 +300,11 @@ public class AdminClientController {
 				existingForm.nonVerifiableCallbackOverride(),
 				existingForm.jwkSetUrl(),
 				existingForm.tokenEndpointAuthSigningAlg(),
-				existingForm.x509CertificateSubjectDn()
+				existingForm.x509CertificateSubjectDn(),
+				existingForm.iosTeamId(),
+				existingForm.iosBundleId(),
+				existingForm.androidPackageName(),
+				existingForm.androidSha256FingerprintsText()
 		);
 
 		try {
@@ -393,7 +397,11 @@ public class AdminClientController {
 				callbackOverrideRaw,
 				existing.jwkSetUrl(),
 				existing.tokenEndpointAuthSigningAlg(),
-				existing.x509CertificateSubjectDn()
+				existing.x509CertificateSubjectDn(),
+				existing.iosTeamId(),
+				existing.iosBundleId(),
+				existing.androidPackageName(),
+				existing.androidSha256Fingerprints()
 		);
 
 		try {
@@ -426,6 +434,10 @@ public class AdminClientController {
 			@RequestParam(name = "postLogoutRedirectUris", defaultValue = "") String postLogoutRedirectUrisText,
 			@RequestParam(name = "allowedWebOrigins", defaultValue = "") String allowedWebOriginsText,
 			@RequestParam(name = "applicationLoginUri", defaultValue = "") String applicationLoginUri,
+			@RequestParam(name = "iosTeamId", defaultValue = "") String iosTeamId,
+			@RequestParam(name = "iosBundleId", defaultValue = "") String iosBundleId,
+			@RequestParam(name = "androidPackageName", defaultValue = "") String androidPackageName,
+			@RequestParam(name = "androidSha256Fingerprints", defaultValue = "") String androidSha256FingerprintsText,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
@@ -458,7 +470,11 @@ public class AdminClientController {
 				base.nonVerifiableCallbackOverride(),
 				base.jwkSetUrl(),
 				base.tokenEndpointAuthSigningAlg(),
-				base.x509CertificateSubjectDn()
+				base.x509CertificateSubjectDn(),
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256FingerprintsText
 		);
 
 		try {
@@ -549,7 +565,11 @@ public class AdminClientController {
 					existingForm.nonVerifiableCallbackOverride(),
 					jwkSetUrl,
 					signingAlg,
-					x509SubjectDn
+					x509SubjectDn,
+					existingForm.iosTeamId(),
+					existingForm.iosBundleId(),
+					existingForm.androidPackageName(),
+					existingForm.androidSha256FingerprintsText()
 			);
 			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_CREDENTIALS);
 			model.addAttribute("authMethodErrorMessage", resolveValidationError(ex));
@@ -1287,7 +1307,11 @@ public class AdminClientController {
 				form.parseNonVerifiableCallbackOverride(),
 				usesPrivateKeyJwt ? form.jwkSetUrl() : null,
 				usesPrivateKeyJwt ? form.tokenEndpointAuthSigningAlg() : null,
-				usesTlsClientAuth ? form.x509CertificateSubjectDn() : null
+				usesTlsClientAuth ? form.x509CertificateSubjectDn() : null,
+				form.iosTeamId(),
+				form.iosBundleId(),
+				form.androidPackageName(),
+				form.androidSha256FingerprintsText()
 		);
 	}
 
@@ -1383,6 +1407,21 @@ public class AdminClientController {
 		}
 		if (lower.contains("subject dn")) {
 			return this.localizer.text("admin.clients.error.subjectDnInvalid");
+		}
+		if (lower.contains("ios team id")) {
+			return this.localizer.text("admin.clients.error.iosTeamIdInvalid");
+		}
+		if (lower.contains("ios bundle id")) {
+			return this.localizer.text("admin.clients.error.iosBundleIdInvalid");
+		}
+		if (lower.contains("android package name")) {
+			return this.localizer.text("admin.clients.error.androidPackageNameInvalid");
+		}
+		if (lower.contains("exceed 20 entries")) {
+			return this.localizer.text("admin.clients.error.androidFingerprintsTooMany");
+		}
+		if (lower.contains("android sha-256 fingerprint")) {
+			return this.localizer.text("admin.clients.error.androidFingerprintInvalid");
 		}
 		if (lower.contains("private jwk") || lower.contains("private keys are forbidden")) {
 			return this.localizer.text("admin.clients.error.privateKeyForbidden");

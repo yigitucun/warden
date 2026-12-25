@@ -38,6 +38,10 @@ public final class ClientApiDtos {
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
 			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			List<String> androidSha256Fingerprints,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -49,9 +53,16 @@ public final class ClientApiDtos {
 			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
 			allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
+			androidSha256Fingerprints = (androidSha256Fingerprints == null || androidSha256Fingerprints.isEmpty())
+					? null
+					: List.copyOf(androidSha256Fingerprints);
 		}
 
 		public static ClientResponse from(OAuth2Client client) {
+			List<String> fingerprints = (client.androidSha256Fingerprints() == null
+					|| client.androidSha256Fingerprints().isBlank())
+					? null
+					: List.of(client.androidSha256Fingerprints().split("\\r?\\n"));
 			return new ClientResponse(
 					client.clientId(),
 					client.clientName(),
@@ -75,6 +86,10 @@ public final class ClientApiDtos {
 					client.jwkSetUrl(),
 					client.tokenEndpointAuthSigningAlg(),
 					client.x509CertificateSubjectDn(),
+					client.iosTeamId(),
+					client.iosBundleId(),
+					client.androidPackageName(),
+					fingerprints,
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -181,8 +196,68 @@ public final class ClientApiDtos {
 			Boolean nonVerifiableCallbackOverride,
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
-			String x509CertificateSubjectDn
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			List<String> androidSha256Fingerprints
 	) {
+
+		public CreateClientRequest(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		public CreateClientRequest(
 				String clientId,
@@ -259,8 +334,66 @@ public final class ClientApiDtos {
 			Boolean nonVerifiableCallbackOverride,
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
-			String x509CertificateSubjectDn
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			List<String> androidSha256Fingerprints
 	) {
+
+		public PatchClientRequest(
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn
+		) {
+			this(
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		public PatchClientRequest(
 				String clientName,

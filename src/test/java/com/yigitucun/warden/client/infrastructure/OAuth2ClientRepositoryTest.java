@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.junit.jupiter.api.AfterEach;
@@ -149,6 +150,48 @@ class OAuth2ClientRepositoryTest extends AbstractIntegrationTest {
 		);
 		assertThatThrownBy(() -> clientRepository.save(invalidTtl))
 				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void persistsAndLoadsNativeApplicationIds() {
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		String fingerprint = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+		OAuth2Client saved = clientRepository.save(OAuth2Client.create(
+				realmAId,
+				"native-mobile",
+				null,
+				"Native Mobile",
+				List.of("none"),
+				List.of("authorization_code", "refresh_token"),
+				List.of("com.acme.app://callback"),
+				List.of(),
+				List.of("openid"),
+				true,
+				false,
+				false,
+				900,
+				2_592_000,
+				OAuth2ApplicationType.NATIVE,
+				true,
+				"Mobile client",
+				List.of(),
+				null,
+				null,
+				null,
+				null,
+				null,
+				"AB12CD34EF",
+				"com.acme.ios",
+				"com.acme.android",
+				fingerprint,
+				now
+		));
+
+		OAuth2Client loaded = clientRepository.findByRealmIdAndId(realmAId, saved.id()).orElseThrow();
+		assertThat(loaded.iosTeamId()).isEqualTo("AB12CD34EF");
+		assertThat(loaded.iosBundleId()).isEqualTo("com.acme.ios");
+		assertThat(loaded.androidPackageName()).isEqualTo("com.acme.android");
+		assertThat(loaded.androidSha256Fingerprints()).isEqualTo(fingerprint);
 	}
 
 	private static OAuth2Client sampleClient(UUID realmId, String clientId, Instant now) {

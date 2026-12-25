@@ -33,6 +33,7 @@ public class OAuth2ClientQueryRepository {
 					       c.enabled, c.application_type, c.first_party, c.description,
 					       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
 					       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
+					       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 					       c.created_at, c.updated_at
 					FROM oauth2_clients c
 					WHERE c.realm_id = :realmId
@@ -56,6 +57,7 @@ public class OAuth2ClientQueryRepository {
 				       c.enabled, c.application_type, c.first_party, c.description,
 				       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
 				       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
+				       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 				       c.created_at, c.updated_at
 				FROM oauth2_clients c
 				WHERE c.realm_id = :realmId
@@ -148,6 +150,10 @@ public class OAuth2ClientQueryRepository {
 				rs.getString("jwk_set_url"),
 				rs.getString("token_endpoint_auth_signing_alg"),
 				rs.getString("x509_certificate_subject_dn"),
+				rs.getString("ios_team_id"),
+				rs.getString("ios_bundle_id"),
+				rs.getString("android_package_name"),
+				rs.getString("android_sha256_fingerprints"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

@@ -3,6 +3,7 @@ package com.yigitucun.warden.client.application;
 import java.util.List;
 
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
+import com.yigitucun.warden.client.domain.OAuth2Client;
 
 public record OAuth2ClientSettings(
 		String clientName,
@@ -24,12 +25,66 @@ public record OAuth2ClientSettings(
 		Boolean nonVerifiableCallbackOverride,
 		String jwkSetUrl,
 		String tokenEndpointAuthSigningAlg,
-		String x509CertificateSubjectDn
+		String x509CertificateSubjectDn,
+		String iosTeamId,
+		String iosBundleId,
+		String androidPackageName,
+		String androidSha256Fingerprints
 ) {
 
 	public OAuth2ClientSettings {
 		applicationType = applicationType == null ? OAuth2ApplicationType.GENERIC : applicationType;
 		allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
+	}
+
+	public OAuth2ClientSettings(
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn
+	) {
+		this(
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				null,
+				null,
+				null,
+				null
+		);
 	}
 
 	public OAuth2ClientSettings(
@@ -65,6 +120,10 @@ public record OAuth2ClientSettings(
 				null,
 				null,
 				null,
+				null,
+				null,
+				null,
+				null,
 				null
 		);
 	}
@@ -94,6 +153,101 @@ public record OAuth2ClientSettings(
 				accessTokenTtlSeconds,
 				refreshTokenTtlSeconds
 		);
+	}
+
+	public static OAuth2ClientSettings presetFor(
+			String clientName,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty
+	) {
+		OAuth2ApplicationType resolvedType = applicationType != null ? applicationType : OAuth2ApplicationType.GENERIC;
+		boolean requireConsent = !firstParty;
+		return switch (resolvedType) {
+			case SPA, NATIVE -> new OAuth2ClientSettings(
+					clientName,
+					List.of(OAuth2ClientService.AUTH_METHOD_NONE),
+					List.of(
+							OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE,
+							OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN
+					),
+					List.of(),
+					List.of(),
+					List.of("openid", "profile", "email"),
+					true,
+					requireConsent,
+					false,
+					OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+					OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+					resolvedType,
+					firstParty,
+					null,
+					List.of(),
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+			case M2M -> new OAuth2ClientSettings(
+					clientName,
+					List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+					List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+					List.of(),
+					List.of(),
+					List.of(),
+					false,
+					requireConsent,
+					false,
+					OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+					OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+					resolvedType,
+					firstParty,
+					null,
+					List.of(),
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+			case REGULAR_WEB, GENERIC -> new OAuth2ClientSettings(
+					clientName,
+					List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+					List.of(
+							OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE,
+							OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN
+					),
+					List.of(),
+					List.of(),
+					List.of("openid", "profile", "email"),
+					true,
+					requireConsent,
+					false,
+					OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
+					OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
+					resolvedType,
+					firstParty,
+					null,
+					List.of(),
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		};
 	}
 
 }

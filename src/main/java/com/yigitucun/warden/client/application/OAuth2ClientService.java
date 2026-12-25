@@ -282,6 +282,10 @@ public class OAuth2ClientService {
 						validated.jwkSetUrl(),
 						validated.tokenEndpointAuthSigningAlg(),
 						validated.x509CertificateSubjectDn(),
+						validated.iosTeamId(),
+						validated.iosBundleId(),
+						validated.androidPackageName(),
+						validated.androidSha256Fingerprints(),
 						timestamp
 				));
 				if (secretHash != null && this.credentialRepository != null) {
@@ -361,6 +365,10 @@ public class OAuth2ClientService {
 					validated.jwkSetUrl(),
 					validated.tokenEndpointAuthSigningAlg(),
 					validated.x509CertificateSubjectDn(),
+					validated.iosTeamId(),
+					validated.iosBundleId(),
+					validated.androidPackageName(),
+					validated.androidSha256Fingerprints(),
 					timestamp
 			));
 			if (explicitSecretHash != null && this.credentialRepository != null) {
@@ -418,7 +426,11 @@ public class OAuth2ClientService {
 					existing.nonVerifiableCallbackOverride(),
 					jwkSetUrl,
 					tokenEndpointAuthSigningAlg,
-					x509CertificateSubjectDn
+					x509CertificateSubjectDn,
+					existing.iosTeamId(),
+					existing.iosBundleId(),
+					existing.androidPackageName(),
+					existing.androidSha256Fingerprints()
 			);
 			ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
 			Instant timestamp = now();
@@ -464,6 +476,10 @@ public class OAuth2ClientService {
 					validated.jwkSetUrl(),
 					validated.tokenEndpointAuthSigningAlg(),
 					validated.x509CertificateSubjectDn(),
+					validated.iosTeamId(),
+					validated.iosBundleId(),
+					validated.androidPackageName(),
+					validated.androidSha256Fingerprints(),
 					timestamp
 			));
 			evict(updated);
@@ -912,12 +928,15 @@ public class OAuth2ClientService {
 		String jwkSetUrl = normalizeOptionalJwkSetUrl(settings.jwkSetUrl(), jwkSetUrlValidator);
 		String signingAlg = normalizeSigningAlgorithm(settings.tokenEndpointAuthSigningAlg(), usesPrivateKeyJwt);
 		String x509SubjectDn = normalizeSubjectDn(settings.x509CertificateSubjectDn(), usesTlsClientAuth);
+		ClientApplicationIdsValidator.NormalizedApplicationIds appIds = ClientApplicationIdsValidator.validate(
+				settings.iosTeamId(),
+				settings.iosBundleId(),
+				settings.androidPackageName(),
+				settings.androidSha256Fingerprints()
+		);
 
 		if (isPublic && !settings.requirePkce()) {
 			throw new IllegalArgumentException("Public clients must require PKCE");
-		}
-		if (grantTypes.contains(GRANT_TYPE_AUTHORIZATION_CODE) && redirectUris.isEmpty()) {
-			throw new IllegalArgumentException("At least one redirect URI is required for authorization_code grant type");
 		}
 		if (settings.accessTokenTtlSeconds() <= 0) {
 			throw new IllegalArgumentException("Access token TTL must be positive");
@@ -947,6 +966,10 @@ public class OAuth2ClientService {
 				jwkSetUrl,
 				signingAlg,
 				x509SubjectDn,
+				appIds.iosTeamId(),
+				appIds.iosBundleId(),
+				appIds.androidPackageName(),
+				appIds.androidSha256Fingerprints(),
 				isPublic,
 				usesClientSecret
 		);
@@ -1241,6 +1264,10 @@ public class OAuth2ClientService {
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
 			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
 			boolean isPublic,
 			boolean usesClientSecret
 	) {
