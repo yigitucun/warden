@@ -175,7 +175,9 @@
                                     <div class="flex items-center justify-between gap-2">
                                         <label for="turnstile-secret-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.secretKey")}</label>
                                         @if(turnstileSecretConfigured)
-                                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.attackProtection.turnstile.configured")}`)
+                                            <span data-reveal-for-radio="botProvider" data-reveal-value="${botProvider.name()}">
+                                                @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.attackProtection.turnstile.configured")}`)
+                                            </span>
                                         @endif
                                     </div>
                                     <input id="turnstile-secret-key"
@@ -192,7 +194,10 @@
                                         <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.field.secretKeyHelp")}</p>
                                     @endif
                                     @if(turnstileSecretConfigured)
-                                        <label class="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+                                        <label class="flex items-center gap-2 text-xs text-muted-foreground pt-1"
+                                               data-reveal-for-radio="botProvider"
+                                               data-reveal-value="${botProvider.name()}"
+                                               data-disable-when-hidden="true">
                                             <input type="checkbox"
                                                    class="input shrink-0"
                                                    name="clearTurnstileSecret"

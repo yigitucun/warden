@@ -702,15 +702,6 @@
             });
         });
 
-        document.querySelectorAll('[data-reveal-for-radio]').forEach((section) => {
-            const radioName = section.dataset.revealForRadio;
-            const targetValue = section.dataset.revealValue;
-            if (!radioName || targetValue === undefined) return;
-            const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(radioName)}"]:checked`);
-            const visible = Boolean(checked && checked.value === targetValue);
-            setSectionVisibility(section, visible);
-        });
-
         document.querySelectorAll('[data-reveal-any-radio]').forEach((section) => {
             const names = (section.dataset.revealAnyRadio || '')
                 .split(',')
@@ -723,6 +714,15 @@
                 const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(name)}"]:checked`);
                 return Boolean(checked && targetValues.includes(checked.value));
             });
+            setSectionVisibility(section, visible);
+        });
+
+        document.querySelectorAll('[data-reveal-for-radio]').forEach((section) => {
+            const radioName = section.dataset.revealForRadio;
+            const targetValue = section.dataset.revealValue;
+            if (!radioName || targetValue === undefined) return;
+            const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(radioName)}"]:checked`);
+            const visible = Boolean(checked && checked.value === targetValue);
             setSectionVisibility(section, visible);
         });
 
@@ -908,7 +908,10 @@
         const toggle = group.querySelector('[data-sidebar-group-toggle]');
         const list = group.querySelector(':scope > ul');
         if (toggle) toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        if (list) list.classList.toggle('hidden', !expanded);
+        if (list) {
+            list.classList.toggle('hidden', !expanded);
+            list.hidden = !expanded;
+        }
     }
 
     function initSidebarGroups() {
@@ -1359,6 +1362,11 @@
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');
         }
+    });
+
+    document.addEventListener('htmx:afterSettle', function () {
+        initSidebarGroups();
+        syncAttackProtectionControls();
     });
 
     document.addEventListener('htmx:confirm', function (e) {

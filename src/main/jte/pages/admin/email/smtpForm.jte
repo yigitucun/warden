@@ -245,7 +245,9 @@
                 <div class="flex items-center justify-between gap-2">
                     <label for="provider-api-key" class="label">${localizer.localize("admin.email.field.apiKey")}</label>
                     @if(isHttpApi && settings.hasApiKey())
-                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.email.field.apiKeyConfigured")}`)
+                        <span data-reveal-for-radio="providerType" data-reveal-value="${provider.name()}">
+                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.email.field.apiKeyConfigured")}`)
+                        </span>
                     @endif
                 </div>
                 <input id="provider-api-key"
@@ -257,7 +259,10 @@
                        placeholder="${isHttpApi && settings.hasApiKey() ? localizer.text("admin.email.field.apiKeyPlaceholderSaved") : localizer.text("admin.email.field.apiKeyPlaceholder")}"
                        autocomplete="new-password">
                 @if(isHttpApi && settings.hasApiKey())
-                    <label class="flex items-center gap-2 text-xs text-muted-foreground pt-0.5">
+                    <label class="flex items-center gap-2 text-xs text-muted-foreground pt-0.5"
+                           data-reveal-for-radio="providerType"
+                           data-reveal-value="${provider.name()}"
+                           data-disable-when-hidden="true">
                         <input type="checkbox" class="input shrink-0" name="clearApiKey" value="true" disabled="${!isHttpApi}">
                         <span>${localizer.localize("admin.email.field.clearApiKey")}</span>
                     </label>
