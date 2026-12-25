@@ -38,14 +38,13 @@
                     <div class="space-y-1 min-w-0">
                         <div class="flex flex-wrap items-center gap-2.5">
                             <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.attackProtection.hibp.title")}</h1>
-                            <span data-status-pill="hibp-status"
-                                  data-enabled-label="${localizer.text("common.enabled")}"
-                                  data-disabled-label="${localizer.text("common.disabled")}"
-                                  class="badge gap-1.5 bg-muted/40"
-                                  data-variant="outline">
-                                <span data-status-dot class="size-2 rounded-full ${hibpEnabled ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
-                                <span data-status-label>${hibpEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                            </span>
+                            @template.tag.statusBadge(
+                                variant = hibpEnabled ? "success" : "neutral",
+                                label = @`${hibpEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
+                                statusPillKey = "hibp-status",
+                                enabledLabel = localizer.text("common.enabled"),
+                                disabledLabel = localizer.text("common.disabled")
+                            )
                         </div>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.description")}</p>
                     </div>

@@ -9,6 +9,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -116,6 +117,24 @@ public class KeyEncryptionService {
 		}
 		catch (GeneralSecurityException ex) {
 			throw new IllegalStateException("Failed to decrypt key material", ex);
+		}
+	}
+
+	/**
+	 * Derives a domain-separated 256-bit subkey via HMAC-SHA256 from the master key
+	 * without exposing raw AES key bytes.
+	 */
+	public byte[] deriveSubkey(String purpose) {
+		if (purpose == null || purpose.isBlank()) {
+			throw new IllegalArgumentException("Subkey purpose must not be blank");
+		}
+		try {
+			Mac mac = Mac.getInstance("HmacSHA256");
+			mac.init(new SecretKeySpec(this.masterKey.getEncoded(), "HmacSHA256"));
+			return mac.doFinal(purpose.getBytes(StandardCharsets.UTF_8));
+		}
+		catch (GeneralSecurityException ex) {
+			throw new IllegalStateException("Failed to derive subkey", ex);
 		}
 	}
 

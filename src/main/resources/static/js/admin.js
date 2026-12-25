@@ -133,6 +133,66 @@ function syncClientTypeFields(select) {
     }
 }
 
+function syncClientCreateConstraints(form) {
+    if (!form) return;
+    const ownership = form.querySelector('input[type="radio"][name="firstParty"]:checked');
+    const requireConsent = form.querySelector('#create-require-consent');
+    if (requireConsent && ownership) {
+        const isThirdParty = ownership.value === 'false';
+        if (isThirdParty) {
+            requireConsent.checked = true;
+            requireConsent.disabled = true;
+        } else {
+            requireConsent.disabled = false;
+        }
+    }
+    const authMethod = form.querySelector('input[type="radio"][name="authenticationMethod"]:checked');
+    const requirePkce = form.querySelector('#create-require-pkce');
+    if (requirePkce && authMethod && authMethod.value === 'none') {
+        requirePkce.checked = true;
+    }
+}
+
+function applyApplicationTypePreset(select) {
+    const form = select?.closest('form');
+    if (!form) return;
+    const presets = {
+        REGULAR_WEB: { auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token'], pkce: true, defaultScopes: 'openid profile email' },
+        SPA: { auth: 'none', grants: ['authorization_code', 'refresh_token'], pkce: true, defaultScopes: 'openid profile email' },
+        NATIVE: { auth: 'none', grants: ['authorization_code', 'refresh_token'], pkce: true, defaultScopes: 'openid profile email' },
+        M2M: { auth: 'client_secret_basic', grants: ['client_credentials'], pkce: false, defaultScopes: '' },
+        GENERIC: { auth: 'client_secret_basic', grants: ['authorization_code', 'refresh_token'], pkce: true, defaultScopes: 'openid profile email' }
+    };
+    const preset = presets[select.value];
+    if (!preset) return;
+
+    const authRadio = form.querySelector(`input[type="radio"][name="authenticationMethod"][value="${preset.auth}"]`);
+    if (authRadio) {
+        authRadio.checked = true;
+        authRadio.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    const grantSet = new Set(preset.grants);
+    form.querySelectorAll('input[type="checkbox"][name="grantTypes"]').forEach((cb) => {
+        cb.checked = grantSet.has(cb.value);
+    });
+
+    const requirePkce = form.querySelector('#create-require-pkce');
+    if (requirePkce) requirePkce.checked = preset.pkce;
+
+    const scopesInput = form.querySelector('#client-scopes');
+    if (scopesInput) {
+        const currentScopes = scopesInput.value.trim();
+        if (preset.defaultScopes === '' && currentScopes === 'openid profile email') {
+            scopesInput.value = '';
+        } else if (preset.defaultScopes !== '' && currentScopes === '') {
+            scopesInput.value = preset.defaultScopes;
+        }
+    }
+
+    syncClientCreateConstraints(form);
+}
+
 function initLazyAdminModules() {
     if (typeof window.wardenEnsureScript !== 'function') return;
     const initBasecoat = () => {
@@ -272,6 +332,7 @@ function openWardenDialog(dialog) {
 
 document.addEventListener('DOMContentLoaded', function () {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+    syncClientCreateConstraints(document.getElementById('create-client-form'));
 });
 
 document.addEventListener('htmx:beforeSwap', function (e) {
@@ -284,6 +345,7 @@ document.addEventListener('htmx:beforeSwap', function (e) {
 
 document.addEventListener('htmx:afterSwap', function (e) {
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
+    syncClientCreateConstraints(document.getElementById('create-client-form'));
     initLazyAdminModules();
     const target = e.detail && e.detail.target;
     if (target && typeof target.closest === 'function') {
@@ -308,6 +370,16 @@ document.addEventListener('change', function (e) {
             }
             syncMultiselectUi(modal);
         }
+        return;
+    }
+    const appTypeSelect = e.target?.closest?.('[data-application-type-preset]');
+    if (appTypeSelect) {
+        applyApplicationTypePreset(appTypeSelect);
+        return;
+    }
+    const createFormRadio = e.target?.closest?.('#create-client-form input[type="radio"][name="firstParty"], #create-client-form input[type="radio"][name="authenticationMethod"]');
+    if (createFormRadio) {
+        syncClientCreateConstraints(createFormRadio.closest('form'));
         return;
     }
     const clientTypeSelect = e.target?.closest?.('[data-client-type-toggle]');

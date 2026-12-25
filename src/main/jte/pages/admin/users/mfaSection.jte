@@ -16,9 +16,9 @@
             <div class="flex flex-wrap items-center gap-2">
                 <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.mfa.title")}</h2>
                 @if(mfaEnabled)
-                    <span class="badge" data-variant="outline">${localizer.localize("admin.users.detail.mfa.badge.enabled")}</span>
+                    @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.users.detail.mfa.badge.enabled")}`)
                 @else
-                    <span class="badge" data-variant="secondary">${localizer.localize("admin.users.detail.mfa.badge.disabled")}</span>
+                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.users.detail.mfa.badge.disabled")}`)
                 @endif
             </div>
             <p class="text-sm text-muted-foreground">

@@ -108,6 +108,10 @@ public final class RealmIntegrationApiDtos {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record SmtpSettingsResponse(
 			boolean enabled,
+			String providerType,
+			String providerRegion,
+			String providerDomain,
+			boolean apiKeyConfigured,
 			String host,
 			int port,
 			String username,
@@ -122,6 +126,10 @@ public final class RealmIntegrationApiDtos {
 		public static SmtpSettingsResponse from(RealmSmtpSettings settings) {
 			return new SmtpSettingsResponse(
 					settings.enabled(),
+					settings.providerType().name(),
+					settings.providerRegion(),
+					settings.providerDomain(),
+					settings.hasApiKey(),
 					settings.host(),
 					settings.port(),
 					settings.username(),
@@ -138,10 +146,16 @@ public final class RealmIntegrationApiDtos {
 
 	public record PutSmtpSettingsRequest(
 			Boolean enabled,
+			String providerType,
+			String providerRegion,
+			String providerDomain,
+			String apiKey,
+			Boolean clearApiKey,
 			String host,
 			Integer port,
 			String username,
 			String password,
+			Boolean clearPassword,
 			String fromAddress,
 			String fromName,
 			Boolean starttlsEnabled,

@@ -28,7 +28,8 @@ public record RealmConfigDocument(
 			List<ClientConfig> clients,
 			List<IdentityProviderConfig> identityProviders,
 			SmtpConfig smtp,
-			List<ResourceServerConfig> resourceServers
+			List<ResourceServerConfig> resourceServers,
+			BotDetectionConfig botDetection
 	) {
 
 		public RealmConfig {
@@ -37,6 +38,39 @@ public record RealmConfigDocument(
 			clients = clients == null ? List.of() : List.copyOf(clients);
 			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
 			resourceServers = resourceServers == null ? List.of() : List.copyOf(resourceServers);
+		}
+
+		public RealmConfig(
+				String slug,
+				String displayName,
+				Boolean enabled,
+				SecurityPolicyConfig securityPolicy,
+				SelfServiceConfig selfService,
+				BrandingConfig branding,
+				ForwardAuthConfig forwardAuth,
+				List<RoleConfig> roles,
+				List<GroupConfig> groups,
+				List<ClientConfig> clients,
+				List<IdentityProviderConfig> identityProviders,
+				SmtpConfig smtp,
+				List<ResourceServerConfig> resourceServers
+		) {
+			this(
+					slug,
+					displayName,
+					enabled,
+					securityPolicy,
+					selfService,
+					branding,
+					forwardAuth,
+					roles,
+					groups,
+					clients,
+					identityProviders,
+					smtp,
+					resourceServers,
+					null
+			);
 		}
 
 		public RealmConfig(
@@ -487,8 +521,39 @@ public record RealmConfigDocument(
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BotDetectionConfig(
+			boolean enabled,
+			String provider,
+			String siteKey,
+			String secretKey,
+			String ipAllowlist,
+			String loginPolicy,
+			String signupPolicy,
+			String passwordResetPolicy,
+			int failureThreshold,
+			boolean failOpen,
+			Integer altchaDifficulty,
+			Integer altchaChallengeTtlSeconds
+	) {
+
+		@Override
+		public String toString() {
+			return "BotDetectionConfig[enabled=" + this.enabled
+					+ ", provider=" + this.provider
+					+ ", siteKey=" + this.siteKey
+					+ ", secretKey=" + (this.secretKey != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record SmtpConfig(
 			boolean enabled,
+			String providerType,
+			String providerRegion,
+			String providerDomain,
+			String apiKey,
 			String host,
 			int port,
 			String username,
@@ -499,9 +564,27 @@ public record RealmConfigDocument(
 			boolean sslEnabled
 	) {
 
+		public SmtpConfig(
+				boolean enabled,
+				String host,
+				int port,
+				String username,
+				String password,
+				String fromAddress,
+				String fromName,
+				boolean starttlsEnabled,
+				boolean sslEnabled
+		) {
+			this(enabled, "SMTP", null, null, null, host, port, username, password, fromAddress, fromName, starttlsEnabled, sslEnabled);
+		}
+
 		@Override
 		public String toString() {
 			return "SmtpConfig[enabled=" + this.enabled
+					+ ", providerType=" + this.providerType
+					+ ", providerRegion=" + this.providerRegion
+					+ ", providerDomain=" + this.providerDomain
+					+ ", apiKey=" + (this.apiKey != null ? "[REDACTED]" : "null")
 					+ ", host=" + this.host
 					+ ", port=" + this.port
 					+ ", username=" + this.username

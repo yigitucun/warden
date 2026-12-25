@@ -1,4 +1,5 @@
 @import gg.jte.Content
+@import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenAssets
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -13,6 +14,7 @@
 @param boolean includePasskeys = false
 @param boolean includeMfaOtp = false
 @param boolean includeTurnstile = false
+@param BotDetectionProvider botProvider = null
 @param Content content
 
 !{
@@ -49,7 +51,13 @@
             <script src="${WardenAssets.url("/js/input-otp.min.js")}" defer></script>
             <script src="${WardenAssets.url("/js/mfa-login.js")}" defer></script>
         @endif
-        @if(includeTurnstile)
+        @if(botProvider == BotDetectionProvider.ALTCHA)
+            <script src="${WardenAssets.url("/js/warden-altcha.js")}" defer></script>
+        @elseif(botProvider == BotDetectionProvider.RECAPTCHA_V2)
+            <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+        @elseif(botProvider == BotDetectionProvider.HCAPTCHA)
+            <script src="https://js.hcaptcha.com/1/api.js" async defer></script>
+        @elseif(botProvider == BotDetectionProvider.TURNSTILE || includeTurnstile)
             <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
         @endif
     `,

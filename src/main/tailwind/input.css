@@ -197,17 +197,50 @@
         display: none;
     }
 
+    /* Semantic status badges (tinted pills, no dots) */
+    .badge[data-variant="status"][data-status="success"] {
+        @apply bg-green-50 text-green-700 border-green-200/70 dark:bg-green-950 dark:text-green-300 dark:border-green-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="neutral"] {
+        @apply bg-muted text-muted-foreground border-border;
+    }
+
+    .badge[data-variant="status"][data-status="danger"] {
+        @apply bg-red-50 text-red-700 border-red-200/70 dark:bg-red-950 dark:text-red-300 dark:border-red-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="info"] {
+        @apply bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="warning"] {
+        @apply bg-amber-50 text-amber-800 border-amber-200/70 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800/60;
+    }
+
     /* Compact grouped sidebar */
     .sidebar > nav > section.sidebar-compact {
         @apply gap-0.5 py-1.5;
     }
 
     .sidebar > nav > section.sidebar-compact > [role="group"] {
-        @apply px-2 py-1;
+        @apply px-2 py-0.5;
     }
 
     .sidebar > nav > section.sidebar-compact h3 {
         @apply h-6 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-toggle {
+        @apply flex w-full items-center justify-between h-6 px-2 rounded-md text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hover:text-foreground hover:bg-sidebar-accent/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-chevron {
+        transition: transform 150ms ease;
+    }
+
+    .sidebar > nav > section.sidebar-compact .sidebar-group-toggle[aria-expanded="false"] .sidebar-group-chevron {
+        transform: rotate(-90deg);
     }
 
     .sidebar > nav > section.sidebar-compact > [role="group"] > ul {

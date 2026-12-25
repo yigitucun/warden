@@ -50,13 +50,13 @@
                         <div class="space-y-1 min-w-0">
                             <div class="flex flex-wrap items-center gap-2.5">
                                 <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize(templateKey.titleKey())}</h1>
-                                <span data-status-pill="email-template-status"
-                                      data-enabled-label="${localizer.text("common.enabled")}"
-                                      data-disabled-label="${localizer.text("common.disabled")}"
-                                      class="badge"
-                                      data-variant="${enabled ? "primary" : "secondary"}">
-                                    <span data-status-label>${enabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                                </span>
+                                @template.tag.statusBadge(
+                                    variant = enabled ? "success" : "neutral",
+                                    label = @`${enabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
+                                    statusPillKey = "email-template-status",
+                                    enabledLabel = localizer.text("common.enabled"),
+                                    disabledLabel = localizer.text("common.disabled")
+                                )
                             </div>
                             <p class="text-sm text-muted-foreground">
                                 ${localizer.localize(templateKey.descriptionKey())}

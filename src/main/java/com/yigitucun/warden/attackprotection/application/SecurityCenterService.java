@@ -251,8 +251,7 @@ public class SecurityCenterService {
 				|| settings.turnstilePolicyFor(TurnstileFlow.PASSWORD_RESET) != TurnstilePolicy.NEVER;
 		MonitorStatus botStatus = (settings.turnstileEnabled()
 				&& anyTurnstileFlow
-				&& settings.turnstileSiteKey() != null
-				&& !settings.turnstileSiteKey().isBlank())
+				&& settings.isBotDetectionConfigured())
 				? MonitorStatus.ENABLED
 				: MonitorStatus.DISABLED;
 

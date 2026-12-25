@@ -37,9 +37,9 @@
                     <div class="flex flex-wrap items-center gap-2">
                         <h1 class="text-2xl font-semibold tracking-tight break-words">${resourceServer.name()}</h1>
                         @if(resourceServer.enabled())
-                            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
                         @else
-                            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                         @endif
                     </div>
                     <div class="flex items-center gap-1.5 min-w-0 max-w-full">

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.HibpMode;
 import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
@@ -38,12 +39,12 @@ public class RealmAttackProtectionRepository {
 				       hibp_enabled, hibp_action,
 				       hibp_protect_signup, hibp_protect_password_reset, hibp_protect_password_change,
 				       hibp_mode, hibp_timeout_ms, hibp_fail_open,
-				       turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted,
+				       turnstile_enabled, bot_provider, turnstile_site_key, turnstile_secret_key_encrypted,
 				       turnstile_ip_allowlist,
 				       turnstile_login_policy, turnstile_signup_policy, turnstile_password_reset_policy,
 				       turnstile_mode, turnstile_failure_threshold,
 				       turnstile_protect_login, turnstile_protect_signup, turnstile_protect_password_reset,
-				       turnstile_fail_open, updated_at
+				       turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds, updated_at
 				FROM realm_attack_protection
 				WHERE realm_id = :realmId
 				""")
@@ -96,12 +97,12 @@ public class RealmAttackProtectionRepository {
 				    hibp_enabled, hibp_action,
 				    hibp_protect_signup, hibp_protect_password_reset, hibp_protect_password_change,
 				    hibp_mode, hibp_timeout_ms, hibp_fail_open,
-				    turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted,
+				    turnstile_enabled, bot_provider, turnstile_site_key, turnstile_secret_key_encrypted,
 				    turnstile_ip_allowlist,
 				    turnstile_login_policy, turnstile_signup_policy, turnstile_password_reset_policy,
 				    turnstile_mode, turnstile_failure_threshold,
 				    turnstile_protect_login, turnstile_protect_signup, turnstile_protect_password_reset,
-				    turnstile_fail_open, updated_at
+				    turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds, updated_at
 				)
 				VALUES (
 				    :realmId,
@@ -115,12 +116,12 @@ public class RealmAttackProtectionRepository {
 				    :hibpEnabled, :hibpAction,
 				    :hibpProtectSignup, :hibpProtectPasswordReset, :hibpProtectPasswordChange,
 				    :hibpMode, :hibpTimeoutMs, :hibpFailOpen,
-				    :turnstileEnabled, :turnstileSiteKey, :turnstileSecretKeyEncrypted,
+				    :turnstileEnabled, :botProvider, :turnstileSiteKey, :turnstileSecretKeyEncrypted,
 				    :turnstileIpAllowlist,
 				    :turnstileLoginPolicy, :turnstileSignupPolicy, :turnstilePasswordResetPolicy,
 				    :turnstileMode, :turnstileFailureThreshold,
 				    :turnstileProtectLogin, :turnstileProtectSignup, :turnstileProtectPasswordReset,
-				    :turnstileFailOpen, :updatedAt
+				    :turnstileFailOpen, :altchaDifficulty, :altchaChallengeTtlSeconds, :updatedAt
 				)
 				ON CONFLICT (realm_id) DO UPDATE SET
 				    brute_force_enabled = EXCLUDED.brute_force_enabled,
@@ -146,6 +147,7 @@ public class RealmAttackProtectionRepository {
 				    hibp_timeout_ms = EXCLUDED.hibp_timeout_ms,
 				    hibp_fail_open = EXCLUDED.hibp_fail_open,
 				    turnstile_enabled = EXCLUDED.turnstile_enabled,
+				    bot_provider = EXCLUDED.bot_provider,
 				    turnstile_site_key = EXCLUDED.turnstile_site_key,
 				    turnstile_secret_key_encrypted = EXCLUDED.turnstile_secret_key_encrypted,
 				    turnstile_ip_allowlist = EXCLUDED.turnstile_ip_allowlist,
@@ -158,6 +160,8 @@ public class RealmAttackProtectionRepository {
 				    turnstile_protect_signup = EXCLUDED.turnstile_protect_signup,
 				    turnstile_protect_password_reset = EXCLUDED.turnstile_protect_password_reset,
 				    turnstile_fail_open = EXCLUDED.turnstile_fail_open,
+				    altcha_difficulty = EXCLUDED.altcha_difficulty,
+				    altcha_challenge_ttl_seconds = EXCLUDED.altcha_challenge_ttl_seconds,
 				    updated_at = EXCLUDED.updated_at
 				""")
 				.param("realmId", settings.realmId())
@@ -184,6 +188,7 @@ public class RealmAttackProtectionRepository {
 				.param("hibpTimeoutMs", settings.hibpTimeoutMs())
 				.param("hibpFailOpen", settings.hibpFailOpen())
 				.param("turnstileEnabled", settings.turnstileEnabled())
+				.param("botProvider", settings.botProvider().name())
 				.param("turnstileSiteKey", settings.turnstileSiteKey())
 				.param("turnstileSecretKeyEncrypted", settings.turnstileSecretKeyEncrypted())
 				.param("turnstileIpAllowlist", emptyIfNull(settings.turnstileIpAllowlist()))
@@ -196,6 +201,8 @@ public class RealmAttackProtectionRepository {
 				.param("turnstileProtectSignup", settings.turnstileProtectSignup())
 				.param("turnstileProtectPasswordReset", settings.turnstileProtectPasswordReset())
 				.param("turnstileFailOpen", settings.turnstileFailOpen())
+				.param("altchaDifficulty", settings.altchaDifficulty())
+				.param("altchaChallengeTtlSeconds", settings.altchaChallengeTtlSeconds())
 				.param("updatedAt", Timestamp.from(settings.updatedAt()))
 				.update();
 		return settings;
@@ -228,6 +235,7 @@ public class RealmAttackProtectionRepository {
 				rs.getInt("hibp_timeout_ms"),
 				rs.getBoolean("hibp_fail_open"),
 				rs.getBoolean("turnstile_enabled"),
+				BotDetectionProvider.parse(rs.getString("bot_provider")),
 				rs.getString("turnstile_site_key"),
 				rs.getString("turnstile_secret_key_encrypted"),
 				emptyIfNull(rs.getString("turnstile_ip_allowlist")),
@@ -240,6 +248,8 @@ public class RealmAttackProtectionRepository {
 				rs.getBoolean("turnstile_protect_signup"),
 				rs.getBoolean("turnstile_protect_password_reset"),
 				rs.getBoolean("turnstile_fail_open"),
+				rs.getInt("altcha_difficulty"),
+				rs.getInt("altcha_challenge_ttl_seconds"),
 				updatedAt != null ? updatedAt.toInstant() : Instant.EPOCH
 		);
 	}

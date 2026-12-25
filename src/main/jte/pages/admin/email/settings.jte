@@ -19,10 +19,11 @@
     pageTitle = localizer.text("admin.email.title"),
     content = @`
         <div class="max-w-4xl mx-auto space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.email.title")}</h1>
-                <p class="text-sm text-muted-foreground">${localizer.localize("admin.email.description", realm.name())}</p>
-            </div>
+            @template.pages.admin.email.header(
+                localizer = localizer,
+                realm = realm,
+                activeTab = "provider"
+            )
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
@@ -39,7 +40,7 @@
                 )
             </section>
 
-            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+            <section id="realm-test-email-section" class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.email.section.test.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.email.section.test.description")}</p>

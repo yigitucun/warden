@@ -35,9 +35,9 @@
         @endif
 
         @if(provider.enabled())
-            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
         @else
-            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
         @endif
 
         <div id="idp-actions-${providerId}" class="dropdown-menu">

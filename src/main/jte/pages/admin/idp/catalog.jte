@@ -45,7 +45,7 @@
                                 </div>
                                 <div class="flex flex-wrap items-center justify-end gap-1.5">
                                     @if(alreadyConfigured)
-                                        <span class="badge" data-variant="outline">${localizer.localize("admin.idp.catalog.configured")}</span>
+                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.idp.catalog.configured")}`)
                                     @endif
                                     <span class="badge font-mono" data-variant="secondary">${preset.protocol().name()}</span>
                                 </div>

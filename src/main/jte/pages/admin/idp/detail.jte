@@ -42,9 +42,9 @@
                     <div class="flex items-center gap-2 shrink-0 sm:pt-1">
                         <span class="badge font-mono" data-variant="secondary">${provider.protocol().name()}</span>
                         @if(provider.enabled())
-                            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
                         @else
-                            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                         @endif
                     </div>
                 </div>

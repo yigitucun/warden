@@ -4,7 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -14,6 +16,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.email.infrastructure.RealmSmtpSettingsRepository;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
@@ -31,7 +34,13 @@ public class RealmSmtpService {
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
 	private static final String CACHE_NAME = "realm-smtp";
 	private static final int MAX_EMAIL_LENGTH = 254;
+	private static final int MAX_DOMAIN_LENGTH = 253;
 	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
+	private static final Pattern MAILGUN_DOMAIN_PATTERN = Pattern.compile(
+			"^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$");
+	private static final Pattern AWS_REGION_PATTERN = Pattern.compile("^[a-z]{2}(-[a-z]+)+-\\d+$");
+	private static final Set<String> SENDGRID_REGIONS = Set.of("global", "eu");
+	private static final Set<String> MAILGUN_REGIONS = Set.of("us", "eu");
 
 	private final RealmSmtpSettingsRepository repository;
 	private final RealmService realmService;
@@ -130,53 +139,210 @@ public class RealmSmtpService {
 			boolean starttlsEnabled,
 			boolean sslEnabled
 	) {
+		return saveProviderSettings(
+				realmId,
+				enabled,
+				EmailProviderType.SMTP,
+				null,
+				null,
+				null,
+				false,
+				host,
+				port,
+				username,
+				rawPassword,
+				false,
+				fromAddress,
+				fromName,
+				starttlsEnabled,
+				sslEnabled
+		);
+	}
+
+	public RealmSmtpSettings saveProviderSettings(
+			UUID realmId,
+			boolean enabled,
+			EmailProviderType providerType,
+			String providerRegion,
+			String providerDomain,
+			String rawApiKey,
+			boolean clearApiKey,
+			String host,
+			int port,
+			String username,
+			String rawPassword,
+			boolean clearPassword,
+			String fromAddress,
+			String fromName,
+			boolean starttlsEnabled,
+			boolean sslEnabled
+	) {
 		requireRealmId(realmId);
+		EmailProviderType effectiveProvider = providerType != null ? providerType : EmailProviderType.SMTP;
+
+		rejectControlChars(host, "Host");
+		rejectControlChars(username, "Username");
+		rejectControlChars(providerRegion, "Region");
+		rejectControlChars(providerDomain, "Domain");
+		rejectControlChars(fromAddress, "From address");
+		rejectControlChars(fromName, "From name");
 
 		String normalizedHost = trimToNull(host);
 		String normalizedUsername = trimToNull(username);
+		String normalizedRegion = normalizeRegion(effectiveProvider, providerRegion);
+		String normalizedDomain = trimToNull(providerDomain);
 		String normalizedFromAddress = trimToNull(fromAddress);
 		String normalizedFromName = trimToNull(fromName);
+		int effectivePort = port > 0 ? port : RealmSmtpSettings.DEFAULT_PORT;
 
-		if (port < RealmSmtpSettings.MIN_PORT || port > RealmSmtpSettings.MAX_PORT) {
+		if (effectivePort < RealmSmtpSettings.MIN_PORT || effectivePort > RealmSmtpSettings.MAX_PORT) {
 			throw new IllegalArgumentException(
 					"SMTP port must be between " + RealmSmtpSettings.MIN_PORT + " and " + RealmSmtpSettings.MAX_PORT);
 		}
-		if (enabled) {
-			if (normalizedHost == null) {
-				throw new IllegalArgumentException("SMTP host is required when email is enabled");
-			}
-			if (normalizedFromAddress == null || !isValidEmail(normalizedFromAddress)) {
-				throw new IllegalArgumentException("A valid from email address is required when email is enabled");
-			}
-		}
-		else if (normalizedFromAddress != null && !isValidEmail(normalizedFromAddress)) {
+
+		// Validate From address (plain addr@domain or Display Name <addr@domain>)
+		if (normalizedFromAddress != null && !isValidFromAddress(normalizedFromAddress)) {
 			throw new IllegalArgumentException("From email address must be valid");
 		}
+		if (enabled && normalizedFromAddress == null) {
+			throw new IllegalArgumentException("A valid from email address is required when email is enabled");
+		}
 
-		String normalizedPassword = rawPassword != null ? rawPassword.trim() : null;
-		String newEncryptedPassword = (normalizedPassword != null && !normalizedPassword.isEmpty())
-				? this.keyEncryptionService.encrypt(normalizedPassword)
+		// Provider-specific non-secret validation
+		boolean effectiveStartTls = starttlsEnabled;
+		boolean effectiveSsl = sslEnabled;
+		switch (effectiveProvider) {
+			case RESEND -> {
+				normalizedHost = null;
+				normalizedUsername = null;
+				normalizedRegion = null;
+				normalizedDomain = null;
+			}
+			case SENDGRID -> {
+				normalizedHost = null;
+				normalizedUsername = null;
+				normalizedDomain = null;
+				if (!SENDGRID_REGIONS.contains(normalizedRegion)) {
+					throw new IllegalArgumentException("SendGrid region must be 'global' or 'eu'");
+				}
+			}
+			case MAILGUN -> {
+				normalizedHost = null;
+				normalizedUsername = null;
+				if (!MAILGUN_REGIONS.contains(normalizedRegion)) {
+					throw new IllegalArgumentException("Mailgun region must be 'us' or 'eu'");
+				}
+				if (enabled || normalizedDomain != null) {
+					normalizedDomain = validateMailgunDomain(normalizedDomain);
+				}
+			}
+			case AMAZON_SES -> {
+				normalizedDomain = null;
+				if (enabled || normalizedRegion != null) {
+					normalizedRegion = validateAwsRegion(normalizedRegion);
+				}
+				normalizedHost = normalizedRegion != null
+						? "email-smtp." + normalizedRegion + ".amazonaws.com"
+						: null;
+				if (effectivePort == 465) {
+					effectiveSsl = true;
+					effectiveStartTls = false;
+				}
+				else {
+					effectiveSsl = false;
+					effectiveStartTls = true;
+				}
+				if (enabled && normalizedUsername == null) {
+					throw new IllegalArgumentException("SMTP username is required for Amazon SES");
+				}
+			}
+			case SMTP -> {
+				normalizedRegion = null;
+				normalizedDomain = null;
+				if (enabled && normalizedHost == null) {
+					throw new IllegalArgumentException("SMTP host is required when email is enabled");
+				}
+			}
+		}
+
+		// Encrypt secrets outside the DB write transaction so crypto never holds a HikariCP connection.
+		String trimmedApiKey = rawApiKey != null ? rawApiKey.trim() : null;
+		String newEncryptedApiKey = (effectiveProvider.isHttpApi() && trimmedApiKey != null && !trimmedApiKey.isEmpty())
+				? this.keyEncryptionService.encrypt(trimmedApiKey)
 				: null;
+
+		String trimmedPassword = rawPassword != null ? rawPassword.trim() : null;
+		String newEncryptedPassword = (effectiveProvider.isSmtp() && trimmedPassword != null && !trimmedPassword.isEmpty())
+				? this.keyEncryptionService.encrypt(trimmedPassword)
+				: null;
+
+		final String finalHost = normalizedHost;
+		final String finalUsername = normalizedUsername;
+		final String finalRegion = normalizedRegion;
+		final String finalDomain = normalizedDomain;
+		final boolean finalStartTls = effectiveStartTls;
+		final boolean finalSsl = effectiveSsl;
 
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
-			String encryptedPassword = newEncryptedPassword != null
-					? newEncryptedPassword
-					: this.repository.findByRealmId(realmId)
-							.map(RealmSmtpSettings::encryptedPassword)
-							.orElse(null);
+			boolean needsExistingLookup = (effectiveProvider.isHttpApi() && newEncryptedApiKey == null && !clearApiKey)
+					|| (effectiveProvider.isSmtp() && newEncryptedPassword == null && !clearPassword);
+			RealmSmtpSettings existing = needsExistingLookup
+					? this.repository.findByRealmId(realmId).orElse(null)
+					: null;
+			boolean providerChanged = existing != null && existing.providerType() != effectiveProvider;
+
+			String apiKeyEncrypted;
+			if (!effectiveProvider.isHttpApi()) {
+				apiKeyEncrypted = null;
+			}
+			else if (newEncryptedApiKey != null) {
+				apiKeyEncrypted = newEncryptedApiKey;
+			}
+			else if (clearApiKey || providerChanged) {
+				apiKeyEncrypted = null;
+			}
+			else {
+				apiKeyEncrypted = existing != null ? existing.apiKeyEncrypted() : null;
+			}
+
+			String encryptedPassword;
+			if (!effectiveProvider.isSmtp()) {
+				encryptedPassword = null;
+			}
+			else if (newEncryptedPassword != null) {
+				encryptedPassword = newEncryptedPassword;
+			}
+			else if (clearPassword || providerChanged) {
+				encryptedPassword = null;
+			}
+			else {
+				encryptedPassword = existing != null ? existing.encryptedPassword() : null;
+			}
+
+			if (enabled && effectiveProvider.isHttpApi() && (apiKeyEncrypted == null || apiKeyEncrypted.isBlank())) {
+				throw new IllegalArgumentException("API key is required when " + effectiveProvider.name() + " is enabled");
+			}
+			if (enabled && effectiveProvider == EmailProviderType.AMAZON_SES
+					&& (encryptedPassword == null || encryptedPassword.isBlank())) {
+				throw new IllegalArgumentException("SMTP password is required for Amazon SES");
+			}
 
 			RealmSmtpSettings toSave = new RealmSmtpSettings(
 					realmId,
 					enabled,
-					normalizedHost,
-					port,
-					normalizedUsername,
+					effectiveProvider,
+					finalRegion,
+					finalDomain,
+					apiKeyEncrypted,
+					finalHost,
+					effectivePort,
+					finalUsername,
 					encryptedPassword,
 					normalizedFromAddress,
 					normalizedFromName,
-					starttlsEnabled,
-					sslEnabled,
+					finalStartTls,
+					finalSsl,
 					now()
 			);
 			RealmSmtpSettings saved = this.repository.save(toSave);
@@ -243,6 +409,13 @@ public class RealmSmtpService {
 		return Optional.of(this.keyEncryptionService.decrypt(settings.encryptedPassword()));
 	}
 
+	public Optional<String> decryptApiKey(RealmSmtpSettings settings) {
+		if (settings == null || !settings.hasApiKey()) {
+			return Optional.empty();
+		}
+		return Optional.of(this.keyEncryptionService.decrypt(settings.apiKeyEncrypted()));
+	}
+
 	public static boolean isValidEmail(String email) {
 		if (email == null) {
 			return false;
@@ -250,7 +423,70 @@ public class RealmSmtpService {
 		String trimmed = email.trim();
 		return !trimmed.isEmpty()
 				&& trimmed.length() <= MAX_EMAIL_LENGTH
+				&& !containsControlChar(trimmed)
 				&& EMAIL_PATTERN.matcher(trimmed).matches();
+	}
+
+	public static boolean isValidFromAddress(String value) {
+		if (value == null || value.isBlank() || containsControlChar(value)) {
+			return false;
+		}
+		if (isValidEmail(value)) {
+			return true;
+		}
+		EmailTemplateRenderer.ParsedFromAddress parsed = EmailTemplateRenderer.parseFromHeader(value.trim());
+		return parsed != null && isValidEmail(parsed.address());
+	}
+
+	public static String validateMailgunDomain(String rawDomain) {
+		if (rawDomain == null || rawDomain.isBlank()) {
+			throw new IllegalArgumentException("Mailgun sending domain is required");
+		}
+		String trimmed = rawDomain.trim().toLowerCase(Locale.ROOT);
+		if (trimmed.length() > MAX_DOMAIN_LENGTH || !MAILGUN_DOMAIN_PATTERN.matcher(trimmed).matches()) {
+			throw new IllegalArgumentException("Invalid Mailgun sending domain");
+		}
+		return trimmed;
+	}
+
+	public static String validateAwsRegion(String rawRegion) {
+		if (rawRegion == null || rawRegion.isBlank()) {
+			throw new IllegalArgumentException("AWS region is required for Amazon SES");
+		}
+		String trimmed = rawRegion.trim().toLowerCase(Locale.ROOT);
+		if (!AWS_REGION_PATTERN.matcher(trimmed).matches()) {
+			throw new IllegalArgumentException("Invalid AWS region for Amazon SES");
+		}
+		return trimmed;
+	}
+
+	private static String normalizeRegion(EmailProviderType provider, String rawRegion) {
+		String trimmed = trimToNull(rawRegion);
+		return switch (provider) {
+			case SENDGRID -> trimmed != null ? trimmed.toLowerCase(Locale.ROOT) : "global";
+			case MAILGUN -> trimmed != null ? trimmed.toLowerCase(Locale.ROOT) : "us";
+			case AMAZON_SES -> trimmed != null ? trimmed.toLowerCase(Locale.ROOT) : null;
+			default -> null;
+		};
+	}
+
+	private static void rejectControlChars(String value, String fieldName) {
+		if (containsControlChar(value)) {
+			throw new IllegalArgumentException(fieldName + " must not contain line breaks or control characters");
+		}
+	}
+
+	private static boolean containsControlChar(String value) {
+		if (value == null) {
+			return false;
+		}
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c == '\r' || c == '\n' || c == '\0' || c < 0x20 || c == 0x7f) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private Instant now() {

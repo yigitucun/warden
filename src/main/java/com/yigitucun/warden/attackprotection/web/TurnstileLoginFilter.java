@@ -60,7 +60,7 @@ public class TurnstileLoginFilter extends OncePerRequestFilter {
 			return;
 		}
 		Realm realm = realmOpt.get();
-		String token = request.getParameter(TurnstileService.RESPONSE_PARAM);
+		String token = this.turnstileService.extractToken(request, realm.id());
 		String username = request.getParameter("username");
 		TurnstileService.TurnstileVerificationResult result = this.turnstileService.verifyIfRequired(
 				realm.id(),

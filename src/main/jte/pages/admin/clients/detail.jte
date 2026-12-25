@@ -69,7 +69,7 @@
                             <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.ownership.thirdPartyBadge")}</span>
                         @endif
                         @if(!client.enabled())
-                            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                         @endif
                     </div>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.clients.detail.description")}</p>

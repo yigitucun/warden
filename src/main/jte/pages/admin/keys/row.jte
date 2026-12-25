@@ -31,11 +31,11 @@
     </td>
     <td class="text-left whitespace-nowrap">
         @if(key.active())
-            <span class="badge" data-variant="outline">${localizer.localize("admin.keys.status.active")}</span>
+            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.keys.status.active")}`)
         @elseif(key.revoked())
-            <span class="badge" data-variant="destructive">${localizer.localize("admin.keys.status.revoked")}</span>
+            @template.tag.statusBadge(variant = "danger", label = @`${localizer.localize("admin.keys.status.revoked")}`)
         @else
-            <span class="badge" data-variant="secondary">${localizer.localize("admin.keys.status.passive")}</span>
+            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.keys.status.passive")}`)
         @endif
     </td>
     <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">

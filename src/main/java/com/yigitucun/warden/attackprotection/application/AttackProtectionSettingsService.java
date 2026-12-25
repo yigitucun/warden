@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.IpAllowListMatcher;
 import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
@@ -321,30 +322,74 @@ public class AttackProtectionSettingsService {
 			int turnstileFailureThreshold,
 			boolean failOpen
 	) {
+		RealmAttackProtection current = getOrDefaults(realmId);
+		return updateBotDetection(
+				realmId,
+				turnstileEnabled,
+				BotDetectionProvider.TURNSTILE,
+				siteKey,
+				rawSecretKey,
+				clearSecret,
+				ipAllowlist,
+				loginPolicy,
+				signupPolicy,
+				passwordResetPolicy,
+				turnstileFailureThreshold,
+				failOpen,
+				current.altchaDifficulty(),
+				current.altchaChallengeTtlSeconds()
+		);
+	}
+
+	public RealmAttackProtection updateBotDetection(
+			UUID realmId,
+			boolean enabled,
+			BotDetectionProvider provider,
+			String siteKey,
+			String rawSecretKey,
+			boolean clearSecret,
+			String ipAllowlist,
+			TurnstilePolicy loginPolicy,
+			TurnstilePolicy signupPolicy,
+			TurnstilePolicy passwordResetPolicy,
+			int failureThreshold,
+			boolean failOpen,
+			int altchaDifficulty,
+			int altchaChallengeTtlSeconds
+	) {
 		requireRealmId(realmId);
-		Objects.requireNonNull(loginPolicy, "Turnstile login policy must not be null");
-		Objects.requireNonNull(signupPolicy, "Turnstile signup policy must not be null");
-		Objects.requireNonNull(passwordResetPolicy, "Turnstile password reset policy must not be null");
+		BotDetectionProvider safeProvider = provider != null ? provider : BotDetectionProvider.TURNSTILE;
+		Objects.requireNonNull(loginPolicy, "Bot detection login policy must not be null");
+		Objects.requireNonNull(signupPolicy, "Bot detection signup policy must not be null");
+		Objects.requireNonNull(passwordResetPolicy, "Bot detection password reset policy must not be null");
 		String normalizedAllowlist = validateAndNormalizeAllowlist(ipAllowlist);
-		String normalizedSiteKey = trimToNull(siteKey);
+		String normalizedSiteKey = safeProvider.requiresRemoteKeys() ? trimToNull(siteKey) : null;
 		if (normalizedSiteKey != null
 				&& normalizedSiteKey.length() > RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH) {
 			throw new IllegalArgumentException(
-					"Turnstile site key must not exceed " + RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH + " characters");
+					"Site key must not exceed " + RealmAttackProtection.MAX_TURNSTILE_SITE_KEY_LENGTH + " characters");
 		}
-		requireRange(turnstileFailureThreshold,
+		requireRange(failureThreshold,
 				RealmAttackProtection.MIN_TURNSTILE_FAILURE_THRESHOLD,
 				RealmAttackProtection.MAX_TURNSTILE_FAILURE_THRESHOLD,
-				"Turnstile failure threshold");
+				"Bot detection failure threshold");
+		requireRange(altchaDifficulty,
+				RealmAttackProtection.MIN_ALTCHA_DIFFICULTY,
+				RealmAttackProtection.MAX_ALTCHA_DIFFICULTY,
+				"ALTCHA difficulty");
+		requireRange(altchaChallengeTtlSeconds,
+				RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS,
+				RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS,
+				"ALTCHA challenge TTL (seconds)");
 
 		String trimmedSecret = rawSecretKey != null ? rawSecretKey.trim() : null;
-		boolean hasNewSecret = trimmedSecret != null && !trimmedSecret.isEmpty();
+		boolean hasNewSecret = safeProvider.requiresRemoteKeys() && trimmedSecret != null && !trimmedSecret.isEmpty();
 
-		if (turnstileEnabled && normalizedSiteKey == null) {
-			throw new IllegalArgumentException("Turnstile site key is required when bot detection is enabled");
+		if (enabled && safeProvider.requiresRemoteKeys() && normalizedSiteKey == null) {
+			throw new IllegalArgumentException("Site key is required when bot detection is enabled");
 		}
-		if (turnstileEnabled && clearSecret && !hasNewSecret) {
-			throw new IllegalArgumentException("Turnstile secret key is required when bot detection is enabled");
+		if (enabled && safeProvider.requiresRemoteKeys() && clearSecret && !hasNewSecret) {
+			throw new IllegalArgumentException("Secret key is required when bot detection is enabled");
 		}
 
 		// Encrypt secret outside DB transaction so crypto never holds a HikariCP connection.
@@ -353,31 +398,39 @@ public class AttackProtectionSettingsService {
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
 			RealmAttackProtection existing = loadOrDefaults(realmId);
+			boolean providerChanged = existing.botProvider() != safeProvider;
 			String finalEncryptedSecret;
-			if (encryptedNewSecret != null) {
+			if (!safeProvider.requiresRemoteKeys()) {
+				finalEncryptedSecret = null;
+			}
+			else if (encryptedNewSecret != null) {
 				finalEncryptedSecret = encryptedNewSecret;
 			}
-			else if (clearSecret) {
+			else if (clearSecret || providerChanged) {
 				finalEncryptedSecret = null;
 			}
 			else {
 				finalEncryptedSecret = existing.turnstileSecretKeyEncrypted();
 			}
 
-			if (turnstileEnabled && (finalEncryptedSecret == null || finalEncryptedSecret.isBlank())) {
-				throw new IllegalArgumentException("Turnstile secret key is required when bot detection is enabled");
+			if (enabled && safeProvider.requiresRemoteKeys()
+					&& (finalEncryptedSecret == null || finalEncryptedSecret.isBlank())) {
+				throw new IllegalArgumentException("Secret key is required when bot detection is enabled");
 			}
 
-			RealmAttackProtection saved = this.repository.save(existing.withTurnstile(
-					turnstileEnabled,
+			RealmAttackProtection saved = this.repository.save(existing.withBotDetection(
+					enabled,
+					safeProvider,
 					normalizedSiteKey,
 					finalEncryptedSecret,
 					normalizedAllowlist,
 					loginPolicy,
 					signupPolicy,
 					passwordResetPolicy,
-					turnstileFailureThreshold,
+					failureThreshold,
 					failOpen,
+					altchaDifficulty,
+					altchaChallengeTtlSeconds,
 					now()
 			));
 			evict(realmId);

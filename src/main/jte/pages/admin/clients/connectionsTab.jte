@@ -63,9 +63,7 @@
                                 <label for="conn-password-enabled" class="text-sm font-medium text-foreground cursor-pointer">
                                     ${localizer.localize("admin.clients.connections.password.label")}
                                 </label>
-                                <span class="badge" data-variant="${connectionsView.passwordEffectiveEnabled() ? "outline" : "secondary"}">
-                                    ${connectionsView.passwordEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}
-                                </span>
+                                @template.tag.statusBadge(variant = connectionsView.passwordEffectiveEnabled() ? "success" : "neutral", label = @`${connectionsView.passwordEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`)
                             </div>
                             <p class="text-xs text-muted-foreground break-words">
                                 ${localizer.localize("admin.clients.connections.password.description")}
@@ -103,11 +101,9 @@
                                     ${localizer.localize("admin.clients.connections.passkey.label")}
                                 </label>
                                 @if(!connectionsView.passkeyRealmEnabled())
-                                    <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.connections.badge.disabledInRealm")}</span>
+                                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                                 @else
-                                    <span class="badge" data-variant="${connectionsView.passkeyEffectiveEnabled() ? "outline" : "secondary"}">
-                                        ${connectionsView.passkeyEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}
-                                    </span>
+                                    @template.tag.statusBadge(variant = connectionsView.passkeyEffectiveEnabled() ? "success" : "neutral", label = @`${connectionsView.passkeyEffectiveEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`)
                                 @endif
                             </div>
                             <p class="text-xs text-muted-foreground break-words">
@@ -182,9 +178,9 @@
                                         <code class="badge font-mono text-xs" data-variant="secondary">${idpView.provider().alias()}</code>
                                         <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType().name()}</span>
                                         @if(!idpView.realmEnabled())
-                                            <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.connections.badge.disabledInRealm")}</span>
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                                         @elseif(!idpView.effectiveEnabled())
-                                            <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                         @endif
                                     </div>
                                     @if(!idpView.realmEnabled())

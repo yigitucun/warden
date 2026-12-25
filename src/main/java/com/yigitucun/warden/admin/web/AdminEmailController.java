@@ -7,6 +7,7 @@ import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -95,10 +96,16 @@ public class AdminEmailController {
 	public String save(
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "enabled", defaultValue = "false") boolean enabled,
+			@RequestParam(name = "providerType", defaultValue = "SMTP") String providerTypeRaw,
+			@RequestParam(name = "providerRegion", defaultValue = "") String providerRegion,
+			@RequestParam(name = "providerDomain", defaultValue = "") String providerDomain,
+			@RequestParam(name = "apiKey", defaultValue = "") String apiKey,
+			@RequestParam(name = "clearApiKey", defaultValue = "false") boolean clearApiKey,
 			@RequestParam(name = "host", defaultValue = "") String host,
 			@RequestParam(name = "port", defaultValue = "") String portRaw,
 			@RequestParam(name = "username", defaultValue = "") String username,
 			@RequestParam(name = "password", defaultValue = "") String password,
+			@RequestParam(name = "clearPassword", defaultValue = "false") boolean clearPassword,
 			@RequestParam(name = "fromAddress", defaultValue = "") String fromAddress,
 			@RequestParam(name = "fromName", defaultValue = "") String fromName,
 			@RequestParam(name = "starttlsEnabled", defaultValue = "false") boolean starttlsEnabled,
@@ -113,21 +120,32 @@ public class AdminEmailController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		try {
-			int port = Integer.parseInt(portRaw.trim());
-			RealmSmtpSettings saved = this.realmSmtpService.saveSettings(
+			EmailProviderType providerType = EmailProviderType.parse(providerTypeRaw);
+			int port = (portRaw == null || portRaw.isBlank())
+					? RealmSmtpSettings.DEFAULT_PORT
+					: Integer.parseInt(portRaw.trim());
+			RealmSmtpSettings saved = this.realmSmtpService.saveProviderSettings(
 					realm.id(),
 					enabled,
+					providerType,
+					providerRegion,
+					providerDomain,
+					apiKey,
+					clearApiKey,
 					host,
 					port,
 					username,
 					password,
+					clearPassword,
 					fromAddress,
 					fromName,
 					starttlsEnabled,
 					sslEnabled
 			);
-			String details = "enabled=" + saved.enabled()
-					+ ", host=" + (saved.host() != null ? saved.host() : "-")
+			String details = "provider=" + saved.providerType().name()
+					+ ", enabled=" + saved.enabled()
+					+ ", region=" + (saved.providerRegion() != null ? saved.providerRegion() : "-")
+					+ ", host=" + (saved.effectiveSmtpHost() != null ? saved.effectiveSmtpHost() : "-")
 					+ ", port=" + saved.port();
 			this.auditLogService.recordForActor(
 					realm.id(),
@@ -154,11 +172,45 @@ public class AdminEmailController {
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			RealmSmtpSettings current = this.realmSmtpService.getOrDefaults(realm.id());
+			EmailProviderType submittedProvider;
+			try {
+				submittedProvider = EmailProviderType.parse(providerTypeRaw);
+			}
+			catch (IllegalArgumentException ignored) {
+				submittedProvider = current.providerType();
+			}
+			int submittedPort = current.port();
+			if (portRaw != null && !portRaw.isBlank()) {
+				try {
+					submittedPort = Integer.parseInt(portRaw.trim());
+				}
+				catch (NumberFormatException ignored) {
+					submittedPort = current.port();
+				}
+			}
+			boolean sameProvider = submittedProvider == current.providerType();
+			RealmSmtpSettings submittedSettings = new RealmSmtpSettings(
+					realm.id(),
+					enabled,
+					submittedProvider,
+					providerRegion,
+					providerDomain,
+					sameProvider ? current.apiKeyEncrypted() : null,
+					host,
+					submittedPort,
+					username,
+					sameProvider ? current.encryptedPassword() : null,
+					fromAddress,
+					fromName,
+					starttlsEnabled,
+					sslEnabled,
+					current.updatedAt()
+			);
 			String errorMessage = this.localizer.text("admin.email.error.invalid");
 			AdminLayoutModel layout = this.layoutSupport.createLayout("email", realm.name(), authentication, csrfToken);
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", realm);
-			model.addAttribute("settings", current);
+			model.addAttribute("settings", submittedSettings);
 			model.addAttribute("smtpErrorMessage", errorMessage);
 			model.addAttribute("smtpStatusMessage", null);
 			if (isHtmxRequest(hxRequest)) {
