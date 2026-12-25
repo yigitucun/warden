@@ -453,6 +453,10 @@ public class RealmExportService {
 	private static RealmConfigDocument.SmtpConfig toSmtpConfig(RealmSmtpSettings smtp) {
 		return new RealmConfigDocument.SmtpConfig(
 				smtp.enabled(),
+				smtp.providerType().name(),
+				smtp.providerRegion(),
+				smtp.providerDomain(),
+				null, // Never export API key
 				smtp.host(),
 				smtp.port(),
 				smtp.username(),

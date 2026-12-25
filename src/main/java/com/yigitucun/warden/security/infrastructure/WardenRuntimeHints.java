@@ -63,6 +63,7 @@ import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
@@ -118,6 +119,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingCallbackConfirmation.class,
 				ApprovedCallbackConfirmation.class,
 				BotDetectionProvider.class,
+				EmailProviderType.class,
 				OAuth2ApplicationType.class,
 				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,

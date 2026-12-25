@@ -40,7 +40,7 @@
                 )
             </section>
 
-            <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
+            <section id="realm-test-email-section" class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.email.section.test.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.email.section.test.description")}</p>

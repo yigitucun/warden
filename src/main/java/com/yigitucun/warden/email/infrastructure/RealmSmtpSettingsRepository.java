@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -22,7 +23,8 @@ public class RealmSmtpSettingsRepository {
 
 	public Optional<RealmSmtpSettings> findByRealmId(UUID realmId) {
 		return this.jdbcClient.sql("""
-				SELECT realm_id, enabled, host, port, username, encrypted_password,
+				SELECT realm_id, enabled, provider_type, provider_region, provider_domain, api_key_encrypted,
+				       host, port, username, encrypted_password,
 				       from_address, from_name, starttls_enabled, ssl_enabled, updated_at
 				FROM realm_smtp_settings
 				WHERE realm_id = :realmId
@@ -35,15 +37,21 @@ public class RealmSmtpSettingsRepository {
 	public RealmSmtpSettings save(RealmSmtpSettings settings) {
 		this.jdbcClient.sql("""
 				INSERT INTO realm_smtp_settings (
-				    realm_id, enabled, host, port, username, encrypted_password,
+				    realm_id, enabled, provider_type, provider_region, provider_domain, api_key_encrypted,
+				    host, port, username, encrypted_password,
 				    from_address, from_name, starttls_enabled, ssl_enabled, updated_at
 				)
 				VALUES (
-				    :realmId, :enabled, :host, :port, :username, :encryptedPassword,
+				    :realmId, :enabled, :providerType, :providerRegion, :providerDomain, :apiKeyEncrypted,
+				    :host, :port, :username, :encryptedPassword,
 				    :fromAddress, :fromName, :starttlsEnabled, :sslEnabled, :updatedAt
 				)
 				ON CONFLICT (realm_id) DO UPDATE SET
 				    enabled = EXCLUDED.enabled,
+				    provider_type = EXCLUDED.provider_type,
+				    provider_region = EXCLUDED.provider_region,
+				    provider_domain = EXCLUDED.provider_domain,
+				    api_key_encrypted = EXCLUDED.api_key_encrypted,
 				    host = EXCLUDED.host,
 				    port = EXCLUDED.port,
 				    username = EXCLUDED.username,
@@ -56,6 +64,10 @@ public class RealmSmtpSettingsRepository {
 				""")
 				.param("realmId", settings.realmId())
 				.param("enabled", settings.enabled())
+				.param("providerType", settings.providerType().name())
+				.param("providerRegion", settings.providerRegion())
+				.param("providerDomain", settings.providerDomain())
+				.param("apiKeyEncrypted", settings.apiKeyEncrypted())
 				.param("host", settings.host())
 				.param("port", settings.port())
 				.param("username", settings.username())
@@ -74,6 +86,10 @@ public class RealmSmtpSettingsRepository {
 		return new RealmSmtpSettings(
 				rs.getObject("realm_id", UUID.class),
 				rs.getBoolean("enabled"),
+				EmailProviderType.parse(rs.getString("provider_type")),
+				rs.getString("provider_region"),
+				rs.getString("provider_domain"),
+				rs.getString("api_key_encrypted"),
 				rs.getString("host"),
 				rs.getInt("port"),
 				rs.getString("username"),

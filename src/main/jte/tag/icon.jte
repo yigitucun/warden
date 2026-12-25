@@ -92,6 +92,59 @@
      aria-hidden="true">
     <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"></path>
 </svg>
+@elseif("resend".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="currentColor"
+     aria-hidden="true">
+    <path d="M4 3h9.5a5.5 5.5 0 0 1 2.9 10.17L20.5 21h-4.2l-3.6-7H8v7H4V3zm4 3.5V11h5.3a2.25 2.25 0 0 0 0-4.5H8z"></path>
+</svg>
+@elseif("sendgrid".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     aria-hidden="true">
+    <rect x="2" y="10" width="6.5" height="6.5" rx="0.5" fill="#1A82E2"></rect>
+    <rect x="8.5" y="10" width="6.5" height="6.5" rx="0.5" fill="#009DD9"></rect>
+    <rect x="8.5" y="3.5" width="6.5" height="6.5" rx="0.5" fill="#1A82E2"></rect>
+    <rect x="15" y="3.5" width="6.5" height="6.5" rx="0.5" fill="#00B5E2"></rect>
+    <rect x="2" y="16.5" width="6.5" height="6.5" rx="0.5" fill="#009DD9"></rect>
+    <rect x="15" y="10" width="6.5" height="6.5" rx="0.5" fill="#009DD9"></rect>
+</svg>
+@elseif("mailgun".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="2"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true">
+    <circle cx="12" cy="12" r="9" stroke="#DC2626"></circle>
+    <circle cx="12" cy="12" r="4" stroke="#DC2626"></circle>
+    <circle cx="12" cy="12" r="1.5" fill="#DC2626" stroke="none"></circle>
+</svg>
+@elseif("amazon-ses".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="1.8"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true">
+    <path d="M12 2 4 6v12l8 4 8-4V6z" stroke="#EA580C"></path>
+    <path d="m7 9 5 3.5L17 9" stroke="#EA580C"></path>
+    <path d="M12 12.5V22" stroke="#EA580C" stroke-opacity="0.6"></path>
+</svg>
 @else
 <svg xmlns="http://www.w3.org/2000/svg"
      class="${className}"

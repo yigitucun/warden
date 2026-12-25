@@ -28,6 +28,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
@@ -311,13 +312,21 @@ public class RealmImportService {
 			}
 			else {
 				String resolvedPassword = resolveSecret(cfg.smtp().password(), activeEnvResolver);
-				this.realmSmtpService.saveSettings(
+				String resolvedApiKey = resolveSecret(cfg.smtp().apiKey(), activeEnvResolver);
+				EmailProviderType providerType = EmailProviderType.parse(cfg.smtp().providerType());
+				this.realmSmtpService.saveProviderSettings(
 						realmId,
 						cfg.smtp().enabled(),
+						providerType,
+						cfg.smtp().providerRegion(),
+						cfg.smtp().providerDomain(),
+						resolvedApiKey,
+						false,
 						cfg.smtp().host(),
 						cfg.smtp().port(),
 						cfg.smtp().username(),
 						resolvedPassword,
+						false,
 						cfg.smtp().fromAddress(),
 						cfg.smtp().fromName(),
 						cfg.smtp().starttlsEnabled(),

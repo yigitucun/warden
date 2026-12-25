@@ -550,6 +550,10 @@ public record RealmConfigDocument(
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record SmtpConfig(
 			boolean enabled,
+			String providerType,
+			String providerRegion,
+			String providerDomain,
+			String apiKey,
 			String host,
 			int port,
 			String username,
@@ -560,9 +564,27 @@ public record RealmConfigDocument(
 			boolean sslEnabled
 	) {
 
+		public SmtpConfig(
+				boolean enabled,
+				String host,
+				int port,
+				String username,
+				String password,
+				String fromAddress,
+				String fromName,
+				boolean starttlsEnabled,
+				boolean sslEnabled
+		) {
+			this(enabled, "SMTP", null, null, null, host, port, username, password, fromAddress, fromName, starttlsEnabled, sslEnabled);
+		}
+
 		@Override
 		public String toString() {
 			return "SmtpConfig[enabled=" + this.enabled
+					+ ", providerType=" + this.providerType
+					+ ", providerRegion=" + this.providerRegion
+					+ ", providerDomain=" + this.providerDomain
+					+ ", apiKey=" + (this.apiKey != null ? "[REDACTED]" : "null")
 					+ ", host=" + this.host
 					+ ", port=" + this.port
 					+ ", username=" + this.username

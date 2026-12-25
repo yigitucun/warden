@@ -230,13 +230,14 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 			}
 		}
 
-		// SMTP presets render on existing SMTP page
+		// Email provider cards render on the unified Email -> Provider tab
 		MvcResult smtpResult = this.mockMvc.perform(get("/admin/realms/et-alpha/email").cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("data-smtp-preset=\"resend\"")))
-				.andExpect(content().string(containsString("data-smtp-preset=\"ses\"")))
-				.andExpect(content().string(containsString("data-smtp-preset=\"sendgrid\"")))
-				.andExpect(content().string(containsString("data-smtp-preset=\"mailgun\"")))
+				.andExpect(content().string(containsString("value=\"RESEND\"")))
+				.andExpect(content().string(containsString("value=\"SENDGRID\"")))
+				.andExpect(content().string(containsString("value=\"MAILGUN\"")))
+				.andExpect(content().string(containsString("value=\"AMAZON_SES\"")))
+				.andExpect(content().string(containsString("value=\"SMTP\"")))
 				.andReturn();
 		assertNoInlineScriptOrHandlers(smtpResult.getResponse().getContentAsString());
 	}

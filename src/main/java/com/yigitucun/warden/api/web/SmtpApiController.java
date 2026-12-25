@@ -4,6 +4,7 @@ import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos.PutSmtpSettingsR
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos.SmtpSettingsResponse;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -57,20 +58,27 @@ public class SmtpApiController {
 		boolean starttlsEnabled = body.starttlsEnabled() == null || body.starttlsEnabled();
 		boolean sslEnabled = body.sslEnabled() != null && body.sslEnabled();
 
-		RealmSmtpSettings saved = this.realmSmtpService.saveSettings(
+		RealmSmtpSettings saved = this.realmSmtpService.saveProviderSettings(
 				realm.id(),
 				enabled,
+				EmailProviderType.parse(body.providerType()),
+				body.providerRegion(),
+				body.providerDomain(),
+				body.apiKey(),
+				Boolean.TRUE.equals(body.clearApiKey()),
 				body.host(),
 				port,
 				body.username(),
 				body.password(),
+				Boolean.TRUE.equals(body.clearPassword()),
 				body.fromAddress(),
 				body.fromName(),
 				starttlsEnabled,
 				sslEnabled
 		);
-		String details = "enabled=" + saved.enabled()
-				+ ", host=" + (saved.host() != null ? saved.host() : "-")
+		String details = "provider=" + saved.providerType().name()
+				+ ", enabled=" + saved.enabled()
+				+ ", host=" + (saved.effectiveSmtpHost() != null ? saved.effectiveSmtpHost() : "-")
 				+ ", port=" + saved.port();
 		this.auditHelper.record(
 				realm.id(),
