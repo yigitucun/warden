@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.security.Principal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -23,6 +24,7 @@ import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
 import jakarta.servlet.FilterChain;
@@ -66,8 +68,13 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.ClientSecretAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.JwtClientAssertionAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceAuthorizationRequestAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceVerificationAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.X509ClientCertificateAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
@@ -138,6 +145,7 @@ public class AuthorizationServerConfiguration {
 			GroupService groupService,
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
+			ResourceServerService resourceServerService,
 			UserService userService,
 			RegisteredClientRepository registeredClientRepository,
 			OAuth2AuthorizationService authorizationService,
@@ -187,6 +195,37 @@ public class AuthorizationServerConfiguration {
 			);
 			authorizationServer.authorizationEndpoint(authorizationEndpoint -> authorizationEndpoint
 					.consentPage("/oauth2/consent")
+					.authenticationProviders(providers -> {
+						var validator = OAuth2AuthorizationCodeRequestAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
+								.andThen(new WardenAuthorizationCodeRequestResourceAndScopeValidator(resourceServerService));
+						for (var provider : providers) {
+							if (provider instanceof OAuth2AuthorizationCodeRequestAuthenticationProvider authCodeRequestProvider) {
+								authCodeRequestProvider.setAuthenticationValidator(validator);
+							}
+						}
+					})
+			);
+			authorizationServer.tokenEndpoint(tokenEndpoint -> tokenEndpoint
+					.authenticationProviders(providers -> {
+						var clientCredsValidator =
+								new WardenClientCredentialsResourceAndScopeValidator(resourceServerService);
+						for (int i = 0; i < providers.size(); i++) {
+							var provider = providers.get(i);
+							if (provider instanceof OAuth2ClientCredentialsAuthenticationProvider clientCredsProvider) {
+								clientCredsProvider.setAuthenticationValidator(clientCredsValidator);
+								providers.set(i, new ResourceAwareTokenEndpointProviders.ClientCredentialsCleanupWrapper(
+										clientCredsProvider));
+							}
+							else if (provider instanceof OAuth2AuthorizationCodeAuthenticationProvider authCodeProvider) {
+								providers.set(i, new ResourceAwareTokenEndpointProviders.AuthorizationCodeResourceProvider(
+										authCodeProvider, authorizationService, resourceServerService));
+							}
+							else if (provider instanceof OAuth2RefreshTokenAuthenticationProvider refreshProvider) {
+								providers.set(i, new ResourceAwareTokenEndpointProviders.RefreshTokenResourceProvider(
+										refreshProvider, authorizationService, resourceServerService));
+							}
+						}
+					})
 			);
 			authorizationServer.deviceAuthorizationEndpoint(deviceAuthorization -> deviceAuthorization
 					.verificationUri("/oauth2/device_verification")
@@ -332,6 +371,17 @@ public class AuthorizationServerConfiguration {
 					&& OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
 			if (!isAccessToken && !isIdToken) {
 				return;
+			}
+			if (isAccessToken) {
+				ResourceGrantContext.ResolvedResourceGrant resourceGrant = ResourceGrantContext.current();
+				if (resourceGrant != null && !resourceGrant.audiences().isEmpty()) {
+					context.getClaims().audience(new ArrayList<>(resourceGrant.audiences()));
+					if (resourceGrant.accessTokenTtlSeconds() != null) {
+						Instant issuedAt = context.getClaims().build().getIssuedAt();
+						Instant base = issuedAt != null ? issuedAt : Instant.now();
+						context.getClaims().expiresAt(base.plusSeconds(resourceGrant.accessTokenTtlSeconds()));
+					}
+				}
 			}
 			if (isAccessToken
 					&& AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())

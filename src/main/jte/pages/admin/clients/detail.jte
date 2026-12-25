@@ -4,6 +4,7 @@
 @import com.yigitucun.warden.client.domain.OAuth2Client
 @import com.yigitucun.warden.client.domain.OAuth2ClientCredential
 @import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.resourceserver.application.ClientApiAccessView
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -32,6 +33,9 @@
 @param boolean openAddCredentialModal = false
 @param boolean openRotateSecretModal = false
 @param String credentialFormType = "PUBLIC_KEY_JWK"
+@param List<ClientApiAccessView> apiAccessViews = List.of()
+@param String apiAccessErrorMessage = null
+@param String openApiAccessModalId = null
 
 !{String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();}
 
@@ -83,6 +87,11 @@
                            aria-current="${"credentials".equals(activeTab) ? "page" : null}"
                            class="px-1 py-2">
                             <span>${localizer.localize("admin.clients.tab.credentials")}</span>
+                        </a>
+                        <a href="${baseUrl}?tab=api-access"
+                           aria-current="${"api-access".equals(activeTab) ? "page" : null}"
+                           class="px-1 py-2">
+                            <span>${localizer.localize("admin.clients.tab.apiAccess")}</span>
                         </a>
                     </nav>
                 </div>
@@ -139,6 +148,16 @@
                     openAddCredentialModal = openAddCredentialModal,
                     openRotateSecretModal = openRotateSecretModal,
                     credentialFormType = credentialFormType
+                )
+            @elseif("api-access".equals(activeTab))
+                @template.pages.admin.clients.apiAccessTab(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    client = client,
+                    apiAccessViews = apiAccessViews,
+                    apiAccessErrorMessage = apiAccessErrorMessage,
+                    openApiAccessModalId = openApiAccessModalId
                 )
             @else
                 @template.pages.admin.clients.settingsTab(

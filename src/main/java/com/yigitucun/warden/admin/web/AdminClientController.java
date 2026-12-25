@@ -21,7 +21,11 @@ import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.resourceserver.application.ClientApiAccessView;
+import com.yigitucun.warden.resourceserver.application.ResourceServerService;
+import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenToastHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -51,10 +55,12 @@ public class AdminClientController {
 	private static final String TAB_SETTINGS = "settings";
 	private static final String TAB_URLS = "urls";
 	private static final String TAB_CREDENTIALS = "credentials";
+	private static final String TAB_API_ACCESS = "api-access";
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
 	private final OAuth2ClientCredentialService credentialService;
+	private final ResourceServerService resourceServerService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -63,6 +69,7 @@ public class AdminClientController {
 			RealmService realmService,
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
+			ResourceServerService resourceServerService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -70,6 +77,7 @@ public class AdminClientController {
 		this.realmService = realmService;
 		this.clientService = clientService;
 		this.credentialService = credentialService;
+		this.resourceServerService = resourceServerService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -828,6 +836,101 @@ public class AdminClientController {
 		}
 	}
 
+	@PostMapping("/{id}/api-access/{resourceServerId}")
+	public String updateApiAccess(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID id,
+			@PathVariable("resourceServerId") UUID resourceServerId,
+			@RequestParam(name = "userDelegatedEnabled", defaultValue = "false") boolean userDelegatedEnabled,
+			@RequestParam(name = "userDelegatedScopes", required = false) List<String> userDelegatedScopes,
+			@RequestParam(name = "clientM2mEnabled", defaultValue = "false") boolean clientM2mEnabled,
+			@RequestParam(name = "clientM2mScopes", required = false) List<String> clientM2mScopes,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		OAuth2Client client = getClientOrNotFound(realm, id);
+		ResourceServer server = this.resourceServerService.findById(realm.id(), resourceServerId)
+				.orElseThrow(() -> new ResponseStatusException(
+						HttpStatus.NOT_FOUND, "Resource server not found: " + resourceServerId));
+		AdminLayoutModel layout = this.layoutSupport.createLayout("clients", realm.name(), authentication, csrfToken);
+
+		try {
+			this.resourceServerService.updateClientApiAccess(
+					realm.id(),
+					client.id(),
+					server.id(),
+					userDelegatedEnabled,
+					userDelegatedScopes,
+					clientM2mEnabled,
+					clientM2mScopes
+			);
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.CLIENT_API_ACCESS_UPDATED,
+					"CLIENT",
+					client.id().toString(),
+					request,
+					client.clientId() + " -> " + server.identifier()
+			);
+			String statusMessage = this.localizer.text("admin.clients.apiAccess.status.updated", server.name());
+			if (isHtmxRequest(hxRequest)) {
+				WardenToastHeaders.addSuccess(response, statusMessage);
+				List<ClientApiAccessView> apiAccessViews =
+						this.resourceServerService.findClientApiAccessViews(realm.id(), client.id());
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("apiAccessViews", apiAccessViews);
+				model.addAttribute("apiAccessErrorMessage", null);
+				model.addAttribute("openApiAccessModalId", null);
+				return "pages/admin/clients/apiAccessTab";
+			}
+			redirectAttributes.addFlashAttribute("statusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/clients/" + client.id() + "?tab=" + TAB_API_ACCESS;
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = resolveApiAccessValidationError(ex);
+			List<ClientApiAccessView> apiAccessViews =
+					this.resourceServerService.findClientApiAccessViews(realm.id(), client.id());
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("client", client);
+				model.addAttribute("apiAccessViews", apiAccessViews);
+				model.addAttribute("apiAccessErrorMessage", errorMessage);
+				model.addAttribute("openApiAccessModalId", server.id().toString());
+				return "pages/admin/clients/apiAccessTab";
+			}
+			populateDetailDefaults(model, layout, realm, client, AdminClientForm.fromClient(client), TAB_API_ACCESS);
+			model.addAttribute("apiAccessViews", apiAccessViews);
+			model.addAttribute("apiAccessErrorMessage", errorMessage);
+			model.addAttribute("openApiAccessModalId", server.id().toString());
+			return "pages/admin/clients/detail";
+		}
+	}
+
+	private String resolveApiAccessValidationError(IllegalArgumentException ex) {
+		String lower = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
+		if (lower.contains("authorization_code")) {
+			return this.localizer.text("admin.clients.apiAccess.error.userDelegatedUnsupported");
+		}
+		if (lower.contains("client_credentials")) {
+			return this.localizer.text("admin.clients.apiAccess.error.m2mUnsupported");
+		}
+		if (lower.contains("not defined on resource server")) {
+			return this.localizer.text("admin.clients.apiAccess.error.unknownScope");
+		}
+		return this.localizer.text("admin.clients.apiAccess.error.validationFailed");
+	}
+
 	private Realm getRealmOrNotFound(String realmName) {
 		return this.realmService.findByName(realmName)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));
@@ -880,6 +983,18 @@ public class AdminClientController {
 		model.addAttribute("keyCertCredentials", keyCertCredentials);
 		model.addAttribute("activeKeyCertCount", activeKeyCertCount);
 		model.addAttribute("maxKeyCertCredentials", OAuth2ClientCredentialService.MAX_ACTIVE_KEY_OR_CERT_CREDENTIALS);
+		if (!model.containsAttribute("apiAccessViews")) {
+			model.addAttribute("apiAccessViews",
+					TAB_API_ACCESS.equals(activeTab)
+							? this.resourceServerService.findClientApiAccessViews(realm.id(), client.id())
+							: List.of());
+		}
+		if (!model.containsAttribute("apiAccessErrorMessage")) {
+			model.addAttribute("apiAccessErrorMessage", null);
+		}
+		if (!model.containsAttribute("openApiAccessModalId")) {
+			model.addAttribute("openApiAccessModalId", null);
+		}
 		if (!model.containsAttribute("generatedClientSecret")) {
 			model.addAttribute("generatedClientSecret", null);
 		}
@@ -938,6 +1053,7 @@ public class AdminClientController {
 		return switch (raw.trim().toLowerCase(Locale.ROOT)) {
 			case TAB_URLS -> TAB_URLS;
 			case TAB_CREDENTIALS -> TAB_CREDENTIALS;
+			case TAB_API_ACCESS -> TAB_API_ACCESS;
 			default -> TAB_SETTINGS;
 		};
 	}

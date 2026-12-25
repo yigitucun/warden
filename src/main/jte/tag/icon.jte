@@ -320,6 +320,11 @@
     @elseif("braces".equals(name))
         <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path>
         <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path>
+    @elseif("server".equals(name))
+        <rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect>
+        <rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect>
+        <line x1="6" x2="6.01" y1="6" y2="6"></line>
+        <line x1="6" x2="6.01" y1="18" y2="18"></line>
     @endif
 </svg>
 @endif

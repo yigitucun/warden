@@ -13,6 +13,10 @@ import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerAlreadyExistsException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerNotFoundException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerScopeAlreadyExistsException;
+import com.yigitucun.warden.resourceserver.application.ResourceServerScopeNotFoundException;
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
@@ -99,7 +103,9 @@ public class AdminApiExceptionHandler {
 			UserSessionNotFoundException.class,
 			IdentityProviderNotFoundException.class,
 			WebhookNotFoundException.class,
-			JwkKeyNotFoundException.class
+			JwkKeyNotFoundException.class,
+			ResourceServerNotFoundException.class,
+			ResourceServerScopeNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -121,6 +127,8 @@ public class AdminApiExceptionHandler {
 			OAuth2ClientAlreadyExistsException.class,
 			UserAlreadyExistsException.class,
 			IdentityProviderAlreadyExistsException.class,
+			ResourceServerAlreadyExistsException.class,
+			ResourceServerScopeAlreadyExistsException.class,
 			SystemRoleProtectedException.class,
 			IllegalStateException.class
 	})

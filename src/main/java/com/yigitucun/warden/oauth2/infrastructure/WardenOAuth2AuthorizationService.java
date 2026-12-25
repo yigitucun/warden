@@ -305,7 +305,8 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	static JsonMapper createJsonMapper() {
 		ClassLoader classLoader = WardenOAuth2AuthorizationService.class.getClassLoader();
 		BasicPolymorphicTypeValidator.Builder typeValidatorBuilder = BasicPolymorphicTypeValidator.builder()
-				.allowIfSubType(WardenUserDetails.class);
+				.allowIfSubType(WardenUserDetails.class)
+				.allowIfSubType(String[].class);
 		return JsonMapper.builder()
 				.addModules(SecurityJacksonModules.getModules(classLoader, typeValidatorBuilder))
 				.addMixIn(WardenUserDetails.class, WardenUserDetailsMixin.class)

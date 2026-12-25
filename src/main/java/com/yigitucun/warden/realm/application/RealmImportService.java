@@ -1,5 +1,6 @@
 package com.yigitucun.warden.realm.application;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,6 +28,10 @@ import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.resourceserver.application.ResourceServerService;
+import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
+import com.yigitucun.warden.resourceserver.domain.ResourceServer;
+import com.yigitucun.warden.resourceserver.domain.ResourceServerScope;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +52,7 @@ public class RealmImportService {
 	private final OAuth2ClientService oauth2ClientService;
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
+	private final ResourceServerService resourceServerService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
 
@@ -60,6 +66,7 @@ public class RealmImportService {
 			OAuth2ClientService oauth2ClientService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -71,6 +78,7 @@ public class RealmImportService {
 				oauth2ClientService,
 				identityProviderService,
 				realmSmtpService,
+				resourceServerService,
 				codec,
 				System::getenv
 		);
@@ -85,6 +93,7 @@ public class RealmImportService {
 			OAuth2ClientService oauth2ClientService,
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
 			RealmConfigCodec codec,
 			Function<String, String> envResolver
 	) {
@@ -96,6 +105,7 @@ public class RealmImportService {
 		this.oauth2ClientService = oauth2ClientService;
 		this.identityProviderService = identityProviderService;
 		this.realmSmtpService = realmSmtpService;
+		this.resourceServerService = resourceServerService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
 	}
@@ -170,6 +180,7 @@ public class RealmImportService {
 		UUID realmId = realm.id();
 
 		validateGroupRoleReferences(realmId, cfg);
+		validateClientApiAccessReferences(realmId, cfg);
 
 		if (cfg.branding() != null) {
 			boolean brandingExists = this.realmBrandingService.findByRealmId(realmId).isPresent();
@@ -273,6 +284,48 @@ public class RealmImportService {
 			}
 		}
 
+		Map<String, ResourceServer> resourceServersByIdentifier = new LinkedHashMap<>();
+		for (RealmConfigDocument.ResourceServerConfig rsCfg : cfg.resourceServers()) {
+			String identifier = rsCfg.identifier().trim();
+			boolean enabled = rsCfg.enabled() == null || rsCfg.enabled();
+			Optional<ResourceServer> existingRs = this.resourceServerService.findByIdentifier(realmId, identifier);
+			ResourceServer targetRs;
+			if (existingRs.isEmpty()) {
+				targetRs = this.resourceServerService.create(
+						realmId,
+						identifier,
+						rsCfg.name(),
+						rsCfg.description(),
+						rsCfg.accessTokenTtlSeconds(),
+						enabled
+				);
+				for (RealmConfigDocument.ResourceServerScopeConfig scopeCfg : rsCfg.scopes()) {
+					this.resourceServerService.addScope(realmId, targetRs.id(), scopeCfg.name(), scopeCfg.description());
+				}
+				created++;
+			}
+			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
+				targetRs = existingRs.get();
+				skipped++;
+			}
+			else {
+				targetRs = this.resourceServerService.update(
+						realmId,
+						existingRs.get().id(),
+						rsCfg.name(),
+						rsCfg.description(),
+						rsCfg.accessTokenTtlSeconds(),
+						enabled
+				);
+				syncResourceServerScopes(realmId, targetRs.id(), rsCfg.scopes());
+				updated++;
+			}
+			resourceServersByIdentifier.put(targetRs.identifier(), targetRs);
+		}
+		for (ResourceServer existing : this.resourceServerService.findAllByRealm(realmId)) {
+			resourceServersByIdentifier.putIfAbsent(existing.identifier(), existing);
+		}
+
 		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
 			String clientId = clientCfg.clientId().trim();
 			String resolvedSecret = resolveSecret(clientCfg.clientSecret(), activeEnvResolver);
@@ -306,6 +359,7 @@ public class RealmImportService {
 				if (Boolean.FALSE.equals(clientCfg.enabled())) {
 					this.oauth2ClientService.setEnabled(realmId, createdClient.id(), false);
 				}
+				applyClientApiAccess(realmId, createdClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
 				created++;
 			}
 			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
@@ -317,6 +371,7 @@ public class RealmImportService {
 				if (clientCfg.enabled() != null) {
 					this.oauth2ClientService.setEnabled(realmId, updatedClient.id(), clientCfg.enabled());
 				}
+				applyClientApiAccess(realmId, updatedClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
 				updated++;
 			}
 		}
@@ -478,6 +533,109 @@ public class RealmImportService {
 		}
 	}
 
+	private void syncResourceServerScopes(
+			UUID realmId,
+			UUID resourceServerId,
+			List<RealmConfigDocument.ResourceServerScopeConfig> desiredScopes
+	) {
+		Set<String> desiredNames = new LinkedHashSet<>();
+		for (RealmConfigDocument.ResourceServerScopeConfig scopeCfg : desiredScopes) {
+			desiredNames.add(scopeCfg.name().trim());
+		}
+		List<ResourceServerScope> currentScopes = this.resourceServerService.findScopes(realmId, resourceServerId);
+		Set<String> currentNames = new HashSet<>();
+		for (ResourceServerScope current : currentScopes) {
+			currentNames.add(current.name());
+			if (!desiredNames.contains(current.name())) {
+				this.resourceServerService.deleteScope(realmId, resourceServerId, current.id());
+			}
+		}
+		for (RealmConfigDocument.ResourceServerScopeConfig scopeCfg : desiredScopes) {
+			String name = scopeCfg.name().trim();
+			if (!currentNames.contains(name)) {
+				this.resourceServerService.addScope(realmId, resourceServerId, name, scopeCfg.description());
+			}
+		}
+	}
+
+	private void applyClientApiAccess(
+			UUID realmId,
+			UUID clientId,
+			List<RealmConfigDocument.ClientApiAccessConfig> grants,
+			Map<String, ResourceServer> resourceServersByIdentifier
+	) {
+		if (grants == null || grants.isEmpty()) {
+			return;
+		}
+		for (RealmConfigDocument.ClientApiAccessConfig grant : grants) {
+			String identifier = grant.resourceIdentifier().trim();
+			ResourceServer server = resourceServersByIdentifier.get(identifier);
+			if (server == null) {
+				throw new RealmConfigException(
+						"Client API access references unknown resource server: " + identifier);
+			}
+			ApiAccessChannel channel = ApiAccessChannel.parse(grant.channel());
+			this.resourceServerService.updateClientChannelAccess(
+					realmId,
+					clientId,
+					server.id(),
+					channel,
+					grant.enabled(),
+					grant.allowedScopes()
+			);
+		}
+	}
+
+	private void validateClientApiAccessReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
+		Map<String, Set<String>> knownScopesByIdentifier = new HashMap<>();
+		for (ResourceServer existing : this.resourceServerService.findAllByRealm(realmId)) {
+			Set<String> scopeNames = new HashSet<>();
+			for (ResourceServerScope scope : this.resourceServerService.findScopes(realmId, existing.id())) {
+				scopeNames.add(scope.name());
+			}
+			knownScopesByIdentifier.put(existing.identifier(), scopeNames);
+		}
+		for (RealmConfigDocument.ResourceServerConfig rsCfg : cfg.resourceServers()) {
+			String identifier = rsCfg.identifier().trim();
+			Set<String> scopeNames = new HashSet<>();
+			for (RealmConfigDocument.ResourceServerScopeConfig scopeCfg : rsCfg.scopes()) {
+				scopeNames.add(scopeCfg.name().trim());
+			}
+			knownScopesByIdentifier.put(identifier, scopeNames);
+		}
+
+		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
+			for (RealmConfigDocument.ClientApiAccessConfig accessCfg : clientCfg.apiAccess()) {
+				if (accessCfg == null || accessCfg.resourceIdentifier() == null || accessCfg.resourceIdentifier().isBlank()) {
+					throw new RealmConfigException(
+							"Client '" + clientCfg.clientId() + "' contains a blank API access resource reference");
+				}
+				String identifier = accessCfg.resourceIdentifier().trim();
+				Set<String> knownScopes = knownScopesByIdentifier.get(identifier);
+				if (knownScopes == null) {
+					throw new RealmConfigException(
+							"Client '" + clientCfg.clientId() + "' references unknown resource server: " + identifier);
+				}
+				try {
+					ApiAccessChannel.parse(accessCfg.channel());
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Client '" + clientCfg.clientId() + "' contains invalid API access channel: " + accessCfg.channel());
+				}
+				if (accessCfg.enabled()) {
+					for (String scope : accessCfg.allowedScopes()) {
+						if (scope == null || scope.isBlank() || !knownScopes.contains(scope.trim())) {
+							throw new RealmConfigException(
+									"Client '" + clientCfg.clientId() + "' references unknown scope '" + scope
+											+ "' on resource server: " + identifier);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	private void validateGroupRoleReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
 		Set<String> knownRoleNames = new HashSet<>();
 		for (Role existingRole : this.roleService.findAllByRealm(realmId)) {
@@ -545,6 +703,30 @@ public class RealmImportService {
 			}
 			if (!clientIds.add(client.clientId().trim())) {
 				throw new RealmConfigException("Duplicate clientId in configuration: " + client.clientId().trim());
+			}
+		}
+
+		Set<String> resourceIdentifiers = new HashSet<>();
+		for (RealmConfigDocument.ResourceServerConfig rs : cfg.resourceServers()) {
+			if (rs == null || rs.identifier() == null || rs.identifier().isBlank()) {
+				throw new RealmConfigException("Resource server identifier must not be blank");
+			}
+			String identifier = rs.identifier().trim();
+			if (!resourceIdentifiers.add(identifier)) {
+				throw new RealmConfigException("Duplicate resource server identifier in configuration: " + identifier);
+			}
+			if (rs.name() == null || rs.name().isBlank()) {
+				throw new RealmConfigException("Resource server name must not be blank for: " + identifier);
+			}
+			Set<String> scopeNames = new HashSet<>();
+			for (RealmConfigDocument.ResourceServerScopeConfig scope : rs.scopes()) {
+				if (scope == null || scope.name() == null || scope.name().isBlank()) {
+					throw new RealmConfigException("Scope name must not be blank for resource server: " + identifier);
+				}
+				if (!scopeNames.add(scope.name().trim())) {
+					throw new RealmConfigException(
+							"Duplicate scope name '" + scope.name().trim() + "' on resource server: " + identifier);
+				}
 			}
 		}
 

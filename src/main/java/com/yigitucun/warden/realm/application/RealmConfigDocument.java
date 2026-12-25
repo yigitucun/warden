@@ -27,7 +27,8 @@ public record RealmConfigDocument(
 			List<GroupConfig> groups,
 			List<ClientConfig> clients,
 			List<IdentityProviderConfig> identityProviders,
-			SmtpConfig smtp
+			SmtpConfig smtp,
+			List<ResourceServerConfig> resourceServers
 	) {
 
 		public RealmConfig {
@@ -35,6 +36,38 @@ public record RealmConfigDocument(
 			groups = groups == null ? List.of() : List.copyOf(groups);
 			clients = clients == null ? List.of() : List.copyOf(clients);
 			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
+			resourceServers = resourceServers == null ? List.of() : List.copyOf(resourceServers);
+		}
+
+		public RealmConfig(
+				String slug,
+				String displayName,
+				Boolean enabled,
+				SecurityPolicyConfig securityPolicy,
+				SelfServiceConfig selfService,
+				BrandingConfig branding,
+				ForwardAuthConfig forwardAuth,
+				List<RoleConfig> roles,
+				List<GroupConfig> groups,
+				List<ClientConfig> clients,
+				List<IdentityProviderConfig> identityProviders,
+				SmtpConfig smtp
+		) {
+			this(
+					slug,
+					displayName,
+					enabled,
+					securityPolicy,
+					selfService,
+					branding,
+					forwardAuth,
+					roles,
+					groups,
+					clients,
+					identityProviders,
+					smtp,
+					List.of()
+			);
 		}
 
 	}
@@ -193,7 +226,8 @@ public record RealmConfigDocument(
 			Boolean nonVerifiableCallbackOverride,
 			String jwkSetUrl,
 			String tokenEndpointAuthSigningAlg,
-			String x509CertificateSubjectDn
+			String x509CertificateSubjectDn,
+			List<ClientApiAccessConfig> apiAccess
 	) {
 
 		public ClientConfig {
@@ -203,6 +237,60 @@ public record RealmConfigDocument(
 			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
 			allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
+			apiAccess = apiAccess == null ? List.of() : List.copyOf(apiAccess);
+		}
+
+		public ClientConfig(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				boolean requirePkce,
+				boolean requireConsent,
+				boolean includeGroupsClaim,
+				int accessTokenTtlSeconds,
+				int refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					List.of()
+			);
 		}
 
 		public ClientConfig(
@@ -286,6 +374,43 @@ public record RealmConfigDocument(
 					+ ", clientId=" + this.clientId
 					+ ", clientSecret=" + (this.clientSecret != null ? "[REDACTED]" : "null")
 					+ "]";
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ResourceServerConfig(
+			String identifier,
+			String name,
+			String description,
+			Integer accessTokenTtlSeconds,
+			Boolean enabled,
+			List<ResourceServerScopeConfig> scopes
+	) {
+
+		public ResourceServerConfig {
+			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ResourceServerScopeConfig(
+			String name,
+			String description
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClientApiAccessConfig(
+			String resourceIdentifier,
+			String channel,
+			boolean enabled,
+			List<String> allowedScopes
+	) {
+
+		public ClientApiAccessConfig {
+			allowedScopes = allowedScopes == null ? List.of() : List.copyOf(allowedScopes);
 		}
 
 	}

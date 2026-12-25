@@ -121,6 +121,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/apis"
+                           aria-current="${"apis".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "server")
+                            <span>${localizer.localize("admin.nav.apis")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/identity-providers"
                            aria-current="${"identity-providers".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "link-2")

@@ -622,15 +622,15 @@ class ClientCredentialsAndAuthIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Maximum of 4 active")))
 				.andExpect(content().string(containsString("data-auto-open-dialog=\"true\"")));
 
-		// Check all 3 tabs: zero dead tabs, hx-boost preserved, strict CSP (no inline script/on*=)
-		for (String tab : List.of("settings", "urls", "credentials")) {
+		// Check all 4 tabs: zero dead tabs, hx-boost preserved, strict CSP (no inline script/on*=)
+		for (String tab : List.of("settings", "urls", "credentials", "api-access")) {
 			MvcResult result = this.mockMvc.perform(get("/admin/realms/acme/clients/" + client.id())
 							.cookie(adminSession)
 							.param("tab", tab))
 					.andExpect(status().isOk())
 					.andExpect(content().string(containsString("data-variant=\"line\"")))
 					.andExpect(content().string(containsString("hx-boost=\"true\"")))
-					.andExpect(content().string(not(containsString("API Access"))))
+					.andExpect(content().string(containsString("?tab=api-access")))
 					.andExpect(content().string(not(containsString("?tab=connections"))))
 					.andReturn();
 			String html = result.getResponse().getContentAsString();
