@@ -302,6 +302,17 @@ public class AdminWebhookController {
 		};
 	}
 
+	public static String statusBadgeTone(WebhookDeliveryStatus status) {
+		if (status == null) {
+			return "neutral";
+		}
+		return switch (status) {
+			case SUCCEEDED -> "success";
+			case PENDING -> "info";
+			case FAILED, DEAD -> "danger";
+		};
+	}
+
 	private Realm getRealmOrNotFound(String realmName) {
 		return this.realmService.findByName(realmName)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Realm not found: " + realmName));

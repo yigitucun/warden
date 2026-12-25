@@ -78,9 +78,9 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <h1 class="text-2xl font-semibold tracking-tight break-words">${user.username()}</h1>
                                 @if(user.enabled())
-                                    <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+                                    @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
                                 @else
-                                    <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                 @endif
                             </div>
                             @if(user.email() != null && !user.email().isBlank())
@@ -228,9 +228,9 @@
                                 <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.users.detail.emailVerification")}</dt>
                                 <dd>
                                     @if(user.emailVerified())
-                                        <span class="badge" data-variant="outline">${localizer.localize("admin.users.status.emailVerified")}</span>
+                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.users.status.emailVerified")}`)
                                     @else
-                                        <span class="badge" data-variant="secondary">${localizer.localize("admin.users.status.emailUnverified")}</span>
+                                        @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.users.status.emailUnverified")}`)
                                     @endif
                                 </dd>
                             </div>

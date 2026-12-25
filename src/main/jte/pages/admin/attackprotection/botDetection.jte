@@ -47,14 +47,13 @@
                     <div class="space-y-1 min-w-0">
                         <div class="flex flex-wrap items-center gap-2.5">
                             <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.attackProtection.botDetection.title")}</h1>
-                            <span data-status-pill="turnstile-status"
-                                  data-enabled-label="${localizer.text("common.enabled")}"
-                                  data-disabled-label="${localizer.text("common.disabled")}"
-                                  class="badge gap-1.5 bg-muted/40"
-                                  data-variant="outline">
-                                <span data-status-dot class="size-2 rounded-full ${turnstileEnabled ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
-                                <span data-status-label>${turnstileEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                            </span>
+                            @template.tag.statusBadge(
+                                variant = turnstileEnabled ? "success" : "neutral",
+                                label = @`${turnstileEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
+                                statusPillKey = "turnstile-status",
+                                enabledLabel = localizer.text("common.enabled"),
+                                disabledLabel = localizer.text("common.disabled")
+                            )
                         </div>
                         <p class="text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.turnstile.description")}</p>
                     </div>
@@ -137,7 +136,7 @@
                                 <div class="flex items-center justify-between gap-2">
                                     <label for="turnstile-secret-key" class="label">${localizer.localize("admin.attackProtection.turnstile.field.secretKey")}</label>
                                     @if(turnstileSecretConfigured)
-                                        <span class="badge" data-variant="secondary">${localizer.localize("admin.attackProtection.turnstile.configured")}</span>
+                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.attackProtection.turnstile.configured")}`)
                                     @endif
                                 </div>
                                 <input id="turnstile-secret-key"

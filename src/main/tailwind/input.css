@@ -197,6 +197,27 @@
         display: none;
     }
 
+    /* Semantic status badges (tinted pills, no dots) */
+    .badge[data-variant="status"][data-status="success"] {
+        @apply bg-green-50 text-green-700 border-green-200/70 dark:bg-green-950 dark:text-green-300 dark:border-green-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="neutral"] {
+        @apply bg-muted text-muted-foreground border-border;
+    }
+
+    .badge[data-variant="status"][data-status="danger"] {
+        @apply bg-red-50 text-red-700 border-red-200/70 dark:bg-red-950 dark:text-red-300 dark:border-red-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="info"] {
+        @apply bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800/60;
+    }
+
+    .badge[data-variant="status"][data-status="warning"] {
+        @apply bg-amber-50 text-amber-800 border-amber-200/70 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800/60;
+    }
+
     /* Compact grouped sidebar */
     .sidebar > nav > section.sidebar-compact {
         @apply gap-0.5 py-1.5;

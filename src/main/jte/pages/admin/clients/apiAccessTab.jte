@@ -62,7 +62,7 @@
                                                 ${rs.name()}
                                             </a>
                                             @if(!rs.enabled())
-                                                <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+                                                @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                             @endif
                                         </div>
                                         <div class="inline-flex items-center gap-1 min-w-0 max-w-full">
@@ -84,9 +84,9 @@
                                     @if(!view.userDelegatedSupported())
                                         <span class="text-xs text-muted-foreground">${localizer.localize("admin.clients.apiAccess.channel.requiresAuthCode")}</span>
                                     @elseif(!view.userDelegatedEnabled())
-                                        <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
+                                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                     @elseif(totalScopes == 0)
-                                        <span class="badge" data-variant="outline">${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}</span>
+                                        @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}`)
                                     @else
                                         <div class="space-y-1.5 min-w-[9rem]">
                                             <div class="progress w-28"
@@ -107,9 +107,9 @@
                                     @if(!view.clientM2mSupported())
                                         <span class="text-xs text-muted-foreground">${localizer.localize("admin.clients.apiAccess.channel.requiresClientCredentials")}</span>
                                     @elseif(!view.clientM2mEnabled())
-                                        <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
+                                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                     @elseif(totalScopes == 0)
-                                        <span class="badge" data-variant="outline">${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}</span>
+                                        @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}`)
                                     @else
                                         <div class="space-y-1.5 min-w-[9rem]">
                                             <div class="progress w-28"

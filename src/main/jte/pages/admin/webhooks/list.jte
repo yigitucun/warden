@@ -210,9 +210,9 @@
                                         </td>
                                         <td class="text-left align-middle whitespace-nowrap">
                                             @if(webhook.enabled())
-                                                <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+                                                @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
                                             @else
-                                                <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
+                                                @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                             @endif
                                         </td>
                                         <td class="text-right align-middle whitespace-nowrap">
@@ -307,9 +307,7 @@
                                             ${delivery.eventType()}
                                         </td>
                                         <td class="text-left whitespace-nowrap align-middle">
-                                            <span class="badge font-mono" data-variant="${AdminWebhookController.statusBadgeVariant(delivery.status())}">
-                                                ${delivery.status().name()}
-                                            </span>
+                                            @template.tag.statusBadge(variant = AdminWebhookController.statusBadgeTone(delivery.status()), extraClass = "font-mono", text = delivery.status().name())
                                         </td>
                                         <td class="text-right font-mono text-xs text-muted-foreground tabular-nums align-middle hidden md:table-cell">
                                             ${delivery.lastHttpStatus() != null ? delivery.lastHttpStatus().toString() : "—"}

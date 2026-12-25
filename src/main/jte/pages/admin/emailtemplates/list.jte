@@ -67,9 +67,9 @@
                                     </td>
                                     <td class="align-middle text-right">
                                         @if(template.enabled())
-                                            <span class="badge" data-variant="primary">${localizer.localize("common.enabled")}</span>
+                                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
                                         @else
-                                            <span class="badge" data-variant="secondary">${localizer.localize("common.disabled")}</span>
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
                                         @endif
                                     </td>
                                 </tr>

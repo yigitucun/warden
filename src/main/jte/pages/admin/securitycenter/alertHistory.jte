@@ -127,11 +127,11 @@
                                     <tr>
                                         <td class="text-left whitespace-nowrap">
                                             @if(alert.severity() == SecurityAlertSeverity.CRITICAL || alert.severity() == SecurityAlertSeverity.HIGH)
-                                                <span class="badge" data-variant="destructive">${alert.severity().name()}</span>
+                                                @template.tag.statusBadge(variant = "danger", text = alert.severity().name())
                                             @elseif(alert.severity() == SecurityAlertSeverity.MEDIUM)
-                                                <span class="badge" data-variant="secondary">${alert.severity().name()}</span>
+                                                @template.tag.statusBadge(variant = "warning", text = alert.severity().name())
                                             @else
-                                                <span class="badge" data-variant="outline">${alert.severity().name()}</span>
+                                                @template.tag.statusBadge(variant = "info", text = alert.severity().name())
                                             @endif
                                         </td>
                                         <td class="text-left max-w-[20rem]">
@@ -163,11 +163,11 @@
                                         </td>
                                         <td class="text-left whitespace-nowrap">
                                             @if(alert.status() == SecurityAlertStatus.OPEN)
-                                                <span class="badge" data-variant="destructive">${localizer.localize("admin.securityCenter.alerts.status.open")}</span>
+                                                @template.tag.statusBadge(variant = "danger", label = @`${localizer.localize("admin.securityCenter.alerts.status.open")}`)
                                             @elseif(alert.status() == SecurityAlertStatus.ACKNOWLEDGED)
-                                                <span class="badge" data-variant="secondary">${localizer.localize("admin.securityCenter.alerts.status.acknowledged")}</span>
+                                                @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.securityCenter.alerts.status.acknowledged")}`)
                                             @else
-                                                <span class="badge" data-variant="outline">${localizer.localize("admin.securityCenter.alerts.status.resolved")}</span>
+                                                @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.securityCenter.alerts.status.resolved")}`)
                                             @endif
                                         </td>
                                         <td class="text-right whitespace-nowrap">

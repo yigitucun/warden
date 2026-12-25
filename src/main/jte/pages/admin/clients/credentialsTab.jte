@@ -194,11 +194,11 @@
                                     </td>
                                     <td class="text-left align-middle whitespace-nowrap">
                                         @if(secret.isRevoked())
-                                            <span class="badge" data-variant="destructive">${localizer.localize("admin.clients.credentials.status.revoked")}</span>
+                                            @template.tag.statusBadge(variant = "danger", label = @`${localizer.localize("admin.clients.credentials.status.revoked")}`)
                                         @elseif(secret.isExpired(nowInstant))
-                                            <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.credentials.status.expired")}</span>
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.credentials.status.expired")}`)
                                         @else
-                                            <span class="badge" data-variant="outline">${localizer.localize("admin.clients.credentials.status.active")}</span>
+                                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.clients.credentials.status.active")}`)
                                         @endif
                                     </td>
                                     <td class="text-right text-xs text-muted-foreground tabular-nums whitespace-nowrap align-middle hidden md:table-cell">
@@ -311,11 +311,11 @@
                                     </td>
                                     <td class="text-left align-middle whitespace-nowrap">
                                         @if(cred.isRevoked())
-                                            <span class="badge" data-variant="destructive">${localizer.localize("admin.clients.credentials.status.revoked")}</span>
+                                            @template.tag.statusBadge(variant = "danger", label = @`${localizer.localize("admin.clients.credentials.status.revoked")}`)
                                         @elseif(cred.isExpired(nowInstant))
-                                            <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.credentials.status.expired")}</span>
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.credentials.status.expired")}`)
                                         @else
-                                            <span class="badge" data-variant="outline">${localizer.localize("admin.clients.credentials.status.active")}</span>
+                                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.clients.credentials.status.active")}`)
                                         @endif
                                     </td>
                                     <td class="text-right text-xs text-muted-foreground tabular-nums whitespace-nowrap align-middle">

@@ -43,9 +43,9 @@
     </td>
     <td class="text-left align-middle whitespace-nowrap">
         @if(resourceServer.enabled())
-            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
         @else
-            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
         @endif
     </td>
     <td class="text-right align-middle whitespace-nowrap">

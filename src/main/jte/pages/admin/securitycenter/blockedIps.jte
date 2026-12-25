@@ -139,17 +139,15 @@
                                             <div class="flex items-center gap-2">
                                                 <span class="font-mono text-xs font-medium text-foreground">${block.ipAddress()}</span>
                                                 @if(allowlisted)
-                                                    <span class="badge" data-variant="secondary" title="${localizer.text("admin.securityCenter.blockedIps.allowlistedHint")}">
-                                                        ${localizer.localize("admin.securityCenter.blockedIps.badge.allowlisted")}
-                                                    </span>
+                                                    @template.tag.statusBadge(variant = "info", title = localizer.text("admin.securityCenter.blockedIps.allowlistedHint"), label = @`${localizer.localize("admin.securityCenter.blockedIps.badge.allowlisted")}`)
                                                 @endif
                                             </div>
                                         </td>
                                         <td class="text-left whitespace-nowrap">
                                             @if(active)
-                                                <span class="badge" data-variant="destructive">${localizer.localize("admin.securityCenter.blockedIps.status.active")}</span>
+                                                @template.tag.statusBadge(variant = "danger", label = @`${localizer.localize("admin.securityCenter.blockedIps.status.active")}`)
                                             @else
-                                                <span class="badge" data-variant="outline">${localizer.localize("admin.securityCenter.blockedIps.status.expired")}</span>
+                                                @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.securityCenter.blockedIps.status.expired")}`)
                                             @endif
                                         </td>
                                         <td class="text-left whitespace-nowrap">

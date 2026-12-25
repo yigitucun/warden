@@ -47,9 +47,9 @@
                 <label for="account-email" class="label">${localizer.localize("admin.users.field.email")}</label>
                 @if(user.email() != null && !user.email().isBlank())
                     @if(user.emailVerified())
-                        <span class="badge" data-variant="outline">${localizer.localize("account.profile.badge.verified")}</span>
+                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("account.profile.badge.verified")}`)
                     @else
-                        <span class="badge" data-variant="secondary">${localizer.localize("account.profile.badge.unverified")}</span>
+                        @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("account.profile.badge.unverified")}`)
                     @endif
                 @endif
             </div>

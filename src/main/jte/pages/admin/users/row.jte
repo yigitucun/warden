@@ -45,9 +45,9 @@
     </td>
     <td class="text-left whitespace-nowrap">
         @if(user.enabled())
-            <span class="badge" data-variant="outline">${localizer.localize("common.enabled")}</span>
+            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
         @else
-            <span class="badge" data-variant="destructive">${localizer.localize("common.disabled")}</span>
+            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
         @endif
     </td>
     <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">

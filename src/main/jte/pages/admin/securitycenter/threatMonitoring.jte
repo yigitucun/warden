@@ -52,10 +52,10 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.bots.title")}</h2>
-                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
-                                <span class="size-2 rounded-full ${report.botDetectionStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
-                                <span>${report.botDetectionStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                            </span>
+                            @template.tag.statusBadge(
+                                variant = report.botDetectionStatus() == MonitorStatus.ENABLED ? "success" : "neutral",
+                                label = @`${report.botDetectionStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`
+                            )
                         </div>
                         <a href="${apBase}/bot-detection" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
                             ${localizer.localize("admin.securityCenter.action.configure")}
@@ -78,18 +78,13 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.ipThrottle.title")}</h2>
-                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
-                                @if(report.ipThrottleStatus() == MonitorStatus.ENABLED)
-                                    <span class="size-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
-                                    <span>${localizer.localize("common.enabled")}</span>
-                                @elseif(report.ipThrottleStatus() == MonitorStatus.MONITORING)
-                                    <span class="size-2 rounded-full bg-amber-500" aria-hidden="true"></span>
-                                    <span>${localizer.localize("admin.securityCenter.status.monitoring")}</span>
-                                @else
-                                    <span class="size-2 rounded-full bg-muted-foreground/40" aria-hidden="true"></span>
-                                    <span>${localizer.localize("common.disabled")}</span>
-                                @endif
-                            </span>
+                            @if(report.ipThrottleStatus() == MonitorStatus.ENABLED)
+                                @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
+                            @elseif(report.ipThrottleStatus() == MonitorStatus.MONITORING)
+                                @template.tag.statusBadge(variant = "info", label = @`${localizer.localize("admin.securityCenter.status.monitoring")}`)
+                            @else
+                                @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+                            @endif
                         </div>
                         <div class="flex items-center gap-2 shrink-0 flex-wrap">
                             <a href="${baseUrl}/blocked-ips" class="btn" data-variant="outline">
@@ -119,10 +114,10 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.bruteForce.title")}</h2>
-                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
-                                <span class="size-2 rounded-full ${report.bruteForceStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
-                                <span>${report.bruteForceStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                            </span>
+                            @template.tag.statusBadge(
+                                variant = report.bruteForceStatus() == MonitorStatus.ENABLED ? "success" : "neutral",
+                                label = @`${report.bruteForceStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`
+                            )
                         </div>
                         <a href="${apBase}/brute-force" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
                             ${localizer.localize("admin.securityCenter.action.configure")}
@@ -145,10 +140,10 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.breached.title")}</h2>
-                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
-                                <span class="size-2 rounded-full ${report.hibpStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
-                                <span>${report.hibpStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
-                            </span>
+                            @template.tag.statusBadge(
+                                variant = report.hibpStatus() == MonitorStatus.ENABLED ? "success" : "neutral",
+                                label = @`${report.hibpStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`
+                            )
                         </div>
                         <a href="${apBase}/breached-passwords" class="btn shrink-0 self-start sm:self-auto" data-variant="outline">
                             ${localizer.localize("admin.securityCenter.action.configure")}

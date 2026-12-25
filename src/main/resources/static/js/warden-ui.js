@@ -745,12 +745,9 @@
         const pill = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
         if (!pill) return;
         const enabled = Boolean(toggle.checked);
-        const dot = pill.querySelector('[data-status-dot]');
+        pill.setAttribute('data-variant', 'status');
+        pill.dataset.status = enabled ? 'success' : 'neutral';
         const label = pill.querySelector('[data-status-label]');
-        if (dot) {
-            dot.classList.toggle('bg-emerald-500', enabled);
-            dot.classList.toggle('bg-muted-foreground/40', !enabled);
-        }
         if (label) {
             label.textContent = enabled
                 ? (pill.dataset.enabledLabel || 'Enabled')
@@ -856,7 +853,8 @@
         const badge = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
         if (!badge) return;
         const enabled = Boolean(toggle.checked);
-        badge.setAttribute('data-variant', enabled ? 'primary' : 'secondary');
+        badge.setAttribute('data-variant', 'status');
+        badge.dataset.status = enabled ? 'success' : 'neutral';
         const label = badge.querySelector('[data-status-label]');
         if (label) {
             label.textContent = enabled

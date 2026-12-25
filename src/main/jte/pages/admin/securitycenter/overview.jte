@@ -162,7 +162,7 @@
                                                 ${row.ipAddress()}
                                             </a>
                                             @if(row.activelyBlocked())
-                                                <span class="badge shrink-0" data-variant="destructive">${localizer.localize("admin.securityCenter.badge.blocked")}</span>
+                                                @template.tag.statusBadge(variant = "danger", extraClass = "shrink-0", label = @`${localizer.localize("admin.securityCenter.badge.blocked")}`)
                                             @endif
                                         </div>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
