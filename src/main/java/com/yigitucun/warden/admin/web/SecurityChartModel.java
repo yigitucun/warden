@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 
 public record SecurityChartModel(
 		String ariaLabel,
@@ -19,7 +20,8 @@ public record SecurityChartModel(
 		List<String> axisLabels,
 		List<String> tooltipLabels,
 		List<SecurityChartSeries> series,
-		boolean showLegend
+		boolean showLegend,
+		List<HitBand> hitBands
 ) {
 
 	private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
@@ -50,6 +52,19 @@ public record SecurityChartModel(
 			}
 		}
 		long yMax = computeNiceYMax(maxVal);
+		List<String> immutableAxisLabels = List.copyOf(axisLabels);
+		List<String> immutableTooltipLabels = List.copyOf(tooltipLabels);
+		List<SecurityChartSeries> immutableSeries = List.copyOf(series);
+		List<HitBand> hitBands = computeHitBands(
+				padLeft,
+				width - padLeft - padRight,
+				padTop,
+				height - padTop - padBottom,
+				yMax,
+				immutableAxisLabels,
+				immutableTooltipLabels,
+				immutableSeries
+		);
 		return new SecurityChartModel(
 				ariaLabel,
 				srSummary,
@@ -60,10 +75,11 @@ public record SecurityChartModel(
 				padTop,
 				padBottom,
 				yMax,
-				List.copyOf(axisLabels),
-				List.copyOf(tooltipLabels),
-				List.copyOf(series),
-				showLegend
+				immutableAxisLabels,
+				immutableTooltipLabels,
+				immutableSeries,
+				showLegend,
+				hitBands
 		);
 	}
 
@@ -113,27 +129,42 @@ public record SecurityChartModel(
 	}
 
 	public int pointCount() {
-		if (!this.tooltipLabels.isEmpty()) {
-			return this.tooltipLabels.size();
-		}
-		if (!this.axisLabels.isEmpty()) {
-			return this.axisLabels.size();
-		}
-		return this.series.isEmpty() ? 0 : this.series.getFirst().values().size();
+		return computePointCount(this.axisLabels, this.tooltipLabels, this.series);
 	}
 
 	public double xForIndex(int index) {
-		int n = pointCount();
-		if (n <= 1) {
-			return this.padLeft + plotWidth() / 2.0;
-		}
-		return this.padLeft + ((double) index / (n - 1)) * plotWidth();
+		return computeXForIndex(index, pointCount(), this.padLeft, plotWidth());
 	}
 
 	public double yForValue(long value) {
-		double clamped = Math.max(0.0, Math.min(value, this.yMax));
-		double ratio = this.yMax <= 0L ? 0.0 : clamped / this.yMax;
-		return this.padTop + plotHeight() - ratio * plotHeight();
+		return computeYForValue(value, this.yMax, this.padTop, plotHeight());
+	}
+
+	private static int computePointCount(
+			List<String> axisLabels,
+			List<String> tooltipLabels,
+			List<SecurityChartSeries> series
+	) {
+		if (!tooltipLabels.isEmpty()) {
+			return tooltipLabels.size();
+		}
+		if (!axisLabels.isEmpty()) {
+			return axisLabels.size();
+		}
+		return series.isEmpty() ? 0 : series.getFirst().values().size();
+	}
+
+	private static double computeXForIndex(int index, int pointCount, int padLeft, int plotWidth) {
+		if (pointCount <= 1) {
+			return padLeft + plotWidth / 2.0;
+		}
+		return padLeft + ((double) index / (pointCount - 1)) * plotWidth;
+	}
+
+	private static double computeYForValue(long value, long yMax, int padTop, int plotHeight) {
+		double clamped = Math.max(0.0, Math.min(value, yMax));
+		double ratio = yMax <= 0L ? 0.0 : clamped / yMax;
+		return padTop + plotHeight - ratio * plotHeight;
 	}
 
 	public List<YTick> yTicks() {
@@ -160,30 +191,38 @@ public record SecurityChartModel(
 		return sb.toString();
 	}
 
-	public List<HitBand> hitBands() {
-		int n = pointCount();
+	private static List<HitBand> computeHitBands(
+			int padLeft,
+			int plotWidth,
+			int padTop,
+			int plotHeight,
+			long yMax,
+			List<String> axisLabels,
+			List<String> tooltipLabels,
+			List<SecurityChartSeries> series
+	) {
+		int n = computePointCount(axisLabels, tooltipLabels, series);
 		if (n <= 0) {
 			return List.of();
 		}
-		double step = n <= 1 ? plotWidth() : (double) plotWidth() / (n - 1);
+		double step = n <= 1 ? plotWidth : (double) plotWidth / (n - 1);
 		List<HitBand> bands = new ArrayList<>(n);
 		for (int i = 0; i < n; i++) {
-			double cx = xForIndex(i);
-			double xStart = i == 0 ? this.padLeft : cx - step / 2.0;
-			double xEnd = i == n - 1 ? this.padLeft + plotWidth() : cx + step / 2.0;
+			double cx = computeXForIndex(i, n, padLeft, plotWidth);
+			double xStart = i == 0 ? padLeft : cx - step / 2.0;
+			double xEnd = i == n - 1 ? padLeft + plotWidth : cx + step / 2.0;
 			double bandWidth = Math.max(1.0, xEnd - xStart);
-			String label = i < this.tooltipLabels.size() ? this.tooltipLabels.get(i) : "";
-			List<TooltipItem> items = new ArrayList<>(this.series.size());
-			for (SecurityChartSeries s : this.series) {
+			String label = i < tooltipLabels.size() ? tooltipLabels.get(i) : "";
+			ArrayNode itemsNode = JSON_MAPPER.createArrayNode();
+			for (SecurityChartSeries s : series) {
 				long val = i < s.values().size() ? s.values().get(i) : 0L;
-				items.add(new TooltipItem(
-						s.label(),
-						val,
-						s.colorVar(),
-						formatCoord(yForValue(val))
-				));
+				itemsNode.addObject()
+						.put("label", s.label())
+						.put("value", val)
+						.put("color", s.colorVar())
+						.put("y", formatCoord(computeYForValue(val, yMax, padTop, plotHeight)));
 			}
-			String json = JSON_MAPPER.writeValueAsString(items);
+			String json = JSON_MAPPER.writeValueAsString(itemsNode);
 			bands.add(new HitBand(
 					i,
 					formatCoord(xStart),
@@ -236,9 +275,6 @@ public record SecurityChartModel(
 	}
 
 	public record YTick(long value, String y, boolean baseline) {
-	}
-
-	public record TooltipItem(String label, long value, String color, String y) {
 	}
 
 	public record HitBand(int index, String x, String width, String cx, String tooltipLabel, String tooltipJson) {

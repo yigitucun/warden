@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.snakeyaml.engine.v2.api.LoadSettings;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadConstraints;
@@ -16,6 +17,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 @Component
+@RegisterReflectionForBinding(RealmConfigDocument.class)
 public class RealmConfigCodec {
 
 	public static final int MAX_PAYLOAD_BYTES = 1_048_576; // 1 MiB

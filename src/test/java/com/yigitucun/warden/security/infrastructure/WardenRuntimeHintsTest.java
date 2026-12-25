@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.realm.application.RealmConfigDocument;
 import org.junit.jupiter.api.Test;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
@@ -61,6 +62,9 @@ class WardenRuntimeHintsTest {
 				.maximumSize(16)
 				.expireAfterWrite(Duration.ofMinutes(1))
 				.build();
+		Cache<Object, Object> boundedCache = Caffeine.newBuilder()
+				.maximumSize(16)
+				.build();
 
 		assertThat(RuntimeHintsPredicates.reflection()
 				.onType(TypeReference.of(expireAfterAccessCache.asMap().getClass().getName())))
@@ -68,6 +72,40 @@ class WardenRuntimeHintsTest {
 		assertThat(RuntimeHintsPredicates.reflection()
 				.onType(TypeReference.of(expireAfterWriteCache.asMap().getClass().getName())))
 				.accepts(hints);
+		assertThat(RuntimeHintsPredicates.reflection()
+				.onType(TypeReference.of(boundedCache.asMap().getClass().getName())))
+				.accepts(hints);
+	}
+
+	@Test
+	void registersRealmConfigDocumentHierarchyReflectionHints() {
+		RuntimeHints hints = new RuntimeHints();
+		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+
+		List<Class<?>> configTypes = List.of(
+				RealmConfigDocument.class,
+				RealmConfigDocument.RealmConfig.class,
+				RealmConfigDocument.SecurityPolicyConfig.class,
+				RealmConfigDocument.SelfServiceConfig.class,
+				RealmConfigDocument.BrandingConfig.class,
+				RealmConfigDocument.ForwardAuthConfig.class,
+				RealmConfigDocument.RoleConfig.class,
+				RealmConfigDocument.GroupConfig.class,
+				RealmConfigDocument.ClientConfig.class,
+				RealmConfigDocument.IdentityProviderConfig.class,
+				RealmConfigDocument.SmtpConfig.class
+		);
+
+		for (Class<?> configType : configTypes) {
+			assertThat(RuntimeHintsPredicates.reflection()
+					.onType(configType)
+					.withMemberCategories(
+							MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+							MemberCategory.ACCESS_DECLARED_FIELDS
+					))
+					.as("Reflection binding hint must be registered for %s", configType.getName())
+					.accepts(hints);
+		}
 	}
 
 }

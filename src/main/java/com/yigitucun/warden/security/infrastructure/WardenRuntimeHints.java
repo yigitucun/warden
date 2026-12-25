@@ -62,9 +62,11 @@ import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
+import com.yigitucun.warden.realm.application.RealmConfigDocument;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
@@ -232,6 +234,11 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		);
 
 		registerPrecompiledJteHints(hints, classLoader);
+
+		new BindingReflectionHintsRegistrar().registerReflectionHints(
+				hints.reflection(),
+				RealmConfigDocument.class
+		);
 
 		hints.resources().registerPattern("messages*.properties");
 		hints.resources().registerPattern("gg/jte/generated/precompiled/**/*.bin");
