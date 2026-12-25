@@ -181,6 +181,23 @@ public record AdminClientForm(
 		return this.grantTypes.contains(grantType);
 	}
 
+	public String primaryAuthMethod() {
+		return this.authenticationMethods.isEmpty()
+				? OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC
+				: this.authenticationMethods.getFirst();
+	}
+
+	public boolean hasAdvancedValues() {
+		return (this.postLogoutRedirectUrisText != null && !this.postLogoutRedirectUrisText.isBlank())
+				|| !this.allowedWebOriginsText.isBlank()
+				|| !this.applicationLoginUri.isBlank()
+				|| !"inherit".equalsIgnoreCase(this.nonVerifiableCallbackOverride)
+				|| this.requireConsent
+				|| this.includeGroupsClaim
+				|| !String.valueOf(OAuth2Client.DEFAULT_ACCESS_TOKEN_TTL_SECONDS).equals(this.accessTokenTtlSeconds)
+				|| !String.valueOf(OAuth2Client.DEFAULT_REFRESH_TOKEN_TTL_SECONDS).equals(this.refreshTokenTtlSeconds);
+	}
+
 	public Boolean parseNonVerifiableCallbackOverride() {
 		if ("true".equalsIgnoreCase(this.nonVerifiableCallbackOverride)) {
 			return Boolean.TRUE;

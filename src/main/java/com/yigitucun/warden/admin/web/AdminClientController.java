@@ -134,11 +134,21 @@ public class AdminClientController {
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "clientId", defaultValue = "") String clientId,
 			@RequestParam(name = "clientName", defaultValue = "") String clientName,
+			@RequestParam(name = "applicationType", defaultValue = "GENERIC") String applicationType,
+			@RequestParam(name = "description", defaultValue = "") String description,
+			@RequestParam(name = "firstParty", defaultValue = "true") boolean firstParty,
 			@RequestParam(name = "clientType", defaultValue = "") String clientType,
+			@RequestParam(name = "authenticationMethod", required = false) String authenticationMethod,
 			@RequestParam(name = "authenticationMethods", required = false) List<String> authenticationMethods,
+			@RequestParam(name = "jwkSetUrl", defaultValue = "") String jwkSetUrl,
+			@RequestParam(name = "tokenEndpointAuthSigningAlg", defaultValue = "") String tokenEndpointAuthSigningAlg,
+			@RequestParam(name = "x509CertificateSubjectDn", defaultValue = "") String x509CertificateSubjectDn,
 			@RequestParam(name = "grantTypes", required = false) List<String> grantTypes,
 			@RequestParam(name = "redirectUris", defaultValue = "") String redirectUrisText,
 			@RequestParam(name = "postLogoutRedirectUris", defaultValue = "") String postLogoutRedirectUrisText,
+			@RequestParam(name = "allowedWebOrigins", defaultValue = "") String allowedWebOriginsText,
+			@RequestParam(name = "applicationLoginUri", defaultValue = "") String applicationLoginUri,
+			@RequestParam(name = "nonVerifiableCallbackOverride", defaultValue = "inherit") String nonVerifiableCallbackOverride,
 			@RequestParam(name = "scopes", defaultValue = "") String scopesText,
 			@RequestParam(name = "requirePkce", defaultValue = "false") boolean requirePkce,
 			@RequestParam(name = "requireConsent", defaultValue = "false") boolean requireConsent,
@@ -156,9 +166,10 @@ public class AdminClientController {
 		Realm realm = getRealmOrNotFound(realmName);
 		String trimmedClientId = clientId.trim();
 		String trimmedClientName = clientName.trim();
-		List<String> resolvedAuthMethods = resolveCreateAuthMethods(clientType, authenticationMethods);
+		List<String> resolvedAuthMethods = resolveCreateAuthMethods(clientType, authenticationMethod, authenticationMethods);
 		boolean isPublic = resolvedAuthMethods.contains(OAuth2ClientService.AUTH_METHOD_NONE);
 		List<String> safeGrantTypes = grantTypes != null ? grantTypes : List.of();
+		boolean effectiveRequireConsent = !firstParty || requireConsent;
 
 		AdminClientForm submittedForm = new AdminClientForm(
 				trimmedClientId,
@@ -170,10 +181,19 @@ public class AdminClientController {
 				postLogoutRedirectUrisText,
 				scopesText,
 				requirePkce,
-				requireConsent,
+				effectiveRequireConsent,
 				includeGroupsClaim,
 				accessTokenTtlSeconds,
-				refreshTokenTtlSeconds
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOriginsText,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn
 		);
 
 		try {
@@ -1225,7 +1245,14 @@ public class AdminClientController {
 		return authentication != null ? authentication.getName() : "admin";
 	}
 
-	private static List<String> resolveCreateAuthMethods(String clientType, List<String> authenticationMethods) {
+	private static List<String> resolveCreateAuthMethods(
+			String clientType,
+			String authenticationMethod,
+			List<String> authenticationMethods
+	) {
+		if (authenticationMethod != null && !authenticationMethod.isBlank()) {
+			return List.of(authenticationMethod.trim());
+		}
 		if ("public".equalsIgnoreCase(clientType)) {
 			return List.of(OAuth2ClientService.AUTH_METHOD_NONE);
 		}
@@ -1238,6 +1265,8 @@ public class AdminClientController {
 	private static OAuth2ClientSettings buildSettings(AdminClientForm form) {
 		int accessTtl = parsePositiveInt(form.accessTokenTtlSeconds(), "Access token TTL");
 		int refreshTtl = parsePositiveInt(form.refreshTokenTtlSeconds(), "Refresh token TTL");
+		boolean usesPrivateKeyJwt = form.authenticationMethods().contains(OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT);
+		boolean usesTlsClientAuth = form.authenticationMethods().contains(OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH);
 		return new OAuth2ClientSettings(
 				form.clientName(),
 				form.authenticationMethods(),
@@ -1256,9 +1285,9 @@ public class AdminClientController {
 				parseLines(form.allowedWebOriginsText()),
 				form.applicationLoginUri(),
 				form.parseNonVerifiableCallbackOverride(),
-				form.jwkSetUrl(),
-				form.tokenEndpointAuthSigningAlg(),
-				form.x509CertificateSubjectDn()
+				usesPrivateKeyJwt ? form.jwkSetUrl() : null,
+				usesPrivateKeyJwt ? form.tokenEndpointAuthSigningAlg() : null,
+				usesTlsClientAuth ? form.x509CertificateSubjectDn() : null
 		);
 	}
 
@@ -1309,6 +1338,9 @@ public class AdminClientController {
 		}
 		if (lower.contains("client name")) {
 			return this.localizer.text("admin.clients.error.clientNameRequired");
+		}
+		if (lower.contains("unsupported application type")) {
+			return this.localizer.text("admin.clients.error.applicationTypeInvalid");
 		}
 		if (lower.contains("description")) {
 			return this.localizer.text("admin.clients.error.descriptionTooLong");
