@@ -116,4 +116,37 @@ class WardenRegisteredClientRepositoryTest {
 				.containsExactly(AuthorizationGrantType.CLIENT_CREDENTIALS);
 	}
 
+	@Test
+	void keepsClientCredentialsAndDeviceCodeActiveWhenAuthorizationCodeLacksRedirectUris() {
+		OAuth2Client mixed = new OAuth2Client(
+				CLIENT_UUID, REALM_ID, "mixed-client", "{sha256}hash", "Mixed Client",
+				List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+				List.of(
+						OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE,
+						OAuth2ClientService.GRANT_TYPE_REFRESH_TOKEN,
+						OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS,
+						OAuth2ClientService.GRANT_TYPE_DEVICE_CODE
+				),
+				List.of(),
+				List.of(),
+				List.of("openid", "profile"),
+				true, false, false, 900, 3600, true,
+				OAuth2ApplicationType.GENERIC, true, null, List.of(), null, null, null, null, null,
+				null, null, null, null,
+				NOW, NOW
+		);
+		when(this.clientService.findByClientId(REALM_ID, "mixed-client")).thenReturn(Optional.of(mixed));
+
+		RegisteredClient registered = RealmContext.callWith(
+				this.realm, () -> this.repository.findByClientId("mixed-client"));
+		assertThat(registered).isNotNull();
+		assertThat(registered.getAuthorizationGrantTypes())
+				.contains(
+						AuthorizationGrantType.CLIENT_CREDENTIALS,
+						AuthorizationGrantType.DEVICE_CODE,
+						AuthorizationGrantType.REFRESH_TOKEN
+				)
+				.doesNotContain(AuthorizationGrantType.AUTHORIZATION_CODE);
+	}
+
 }

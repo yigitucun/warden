@@ -219,6 +219,20 @@
             if (form) {
                 if (dialog.dataset.resetFormOnClose === 'true') {
                     form.reset();
+                    if (form.dataset.createClientModalForm === 'true') {
+                        const nameInput = form.querySelector('#modal-client-name');
+                        if (nameInput) nameInput.value = '';
+                        const idInput = form.querySelector('#modal-client-id');
+                        if (idInput) {
+                            idInput.value = '';
+                            delete idInput.dataset.slugManual;
+                        }
+                        const thirdPartyInput = form.querySelector('#modal-third-party');
+                        if (thirdPartyInput) thirdPartyInput.checked = false;
+                        form.querySelectorAll('input[type="radio"][name="applicationType"]').forEach((radio) => {
+                            radio.checked = radio.value === 'REGULAR_WEB';
+                        });
+                    }
                     form.querySelectorAll('[data-api-channel-toggle]').forEach((toggle) => {
                         syncApiChannelPanel(toggle);
                     });

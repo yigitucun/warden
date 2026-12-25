@@ -17,6 +17,7 @@
 }
 
 <form id="create-client-modal-form"
+      data-create-client-modal-form="true"
       method="post"
       action="/admin/realms/${realm.name()}/clients"
       hx-post="/admin/realms/${realm.name()}/clients"

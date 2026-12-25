@@ -685,6 +685,76 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken))
 				.andExpect(status().isNoContent());
 
+		// --- OAuth2 Clients Application IDs (POST normalization, GET, partial PATCH preservation, validation) ---
+		String fpLower = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99";
+		String fpUpper = fpLower.toUpperCase(java.util.Locale.ROOT);
+		this.mockMvc.perform(post("/api/v1/realms/acme/clients")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "clientId": "mobile-app",
+								  "clientName": "Acme Mobile",
+								  "applicationType": "NATIVE",
+								  "authenticationMethods": ["none"],
+								  "grantTypes": ["authorization_code", "refresh_token"],
+								  "scopes": ["openid", "profile"],
+								  "requirePkce": true,
+								  "iosTeamId": "AB12CD34EF",
+								  "iosBundleId": "com.acme.mobile",
+								  "androidPackageName": "com.acme.mobile",
+								  "androidSha256Fingerprints": ["%s", "%s"]
+								}
+								""".formatted(fpLower, fpUpper)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.clientId").value("mobile-app"));
+
+		this.mockMvc.perform(get("/api/v1/realms/acme/clients/mobile-app")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.iosTeamId").value("AB12CD34EF"))
+				.andExpect(jsonPath("$.iosBundleId").value("com.acme.mobile"))
+				.andExpect(jsonPath("$.androidPackageName").value("com.acme.mobile"))
+				.andExpect(jsonPath("$.androidSha256Fingerprints.length()").value(1))
+				.andExpect(jsonPath("$.androidSha256Fingerprints[0]").value(fpUpper));
+
+		// Partial PATCH without Application IDs must preserve them
+		this.mockMvc.perform(patch("/api/v1/realms/acme/clients/mobile-app")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"clientName": "Acme Mobile v2"}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.clientName").value("Acme Mobile v2"))
+				.andExpect(jsonPath("$.iosTeamId").value("AB12CD34EF"))
+				.andExpect(jsonPath("$.iosBundleId").value("com.acme.mobile"))
+				.andExpect(jsonPath("$.androidPackageName").value("com.acme.mobile"))
+				.andExpect(jsonPath("$.androidSha256Fingerprints[0]").value(fpUpper));
+
+		// Invalid Team ID and SHA-256 fingerprint rejected with 400 ProblemDetail
+		this.mockMvc.perform(patch("/api/v1/realms/acme/clients/mobile-app")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"iosTeamId": "bad-id"}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+		this.mockMvc.perform(patch("/api/v1/realms/acme/clients/mobile-app")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"androidSha256Fingerprints": ["not-a-fingerprint"]}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+		this.mockMvc.perform(delete("/api/v1/realms/acme/clients/mobile-app")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken))
+				.andExpect(status().isNoContent());
+
 		// --- 404 & 400 ProblemDetail checks ---
 		this.mockMvc.perform(get("/api/v1/realms/unknown-realm")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken))

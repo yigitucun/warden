@@ -817,6 +817,7 @@ public class AdminClientController {
 					return "pages/admin/clients/row";
 				}
 				model.addAttribute("statusUpdateMessage", statusMessage);
+				model.addAttribute("oobHeaderStatus", true);
 				return "pages/admin/clients/statusSection";
 			}
 			if ("row".equals(view)) {

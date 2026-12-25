@@ -8,6 +8,7 @@
 @param Realm realm
 @param OAuth2Client client
 @param String statusUpdateMessage = null
+@param boolean oobHeaderStatus = false
 
 <section id="client-status-section" class="rounded-xl border border-destructive/35 bg-destructive/[0.03] dark:bg-destructive/[0.06] p-5 sm:p-6 space-y-4">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -58,3 +59,12 @@
     </div>
 
 </section>
+@if(oobHeaderStatus)
+    <span id="client-header-status-badge" class="inline-flex" hx-swap-oob="outerHTML">
+        @if(client.enabled())
+            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
+        @else
+            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+        @endif
+    </span>
+@endif

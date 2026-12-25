@@ -80,11 +80,13 @@
                                 @else
                                     <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.ownership.thirdPartyBadge")}</span>
                                 @endif
-                                @if(client.enabled())
-                                    @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
-                                @else
-                                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
-                                @endif
+                                <span id="client-header-status-badge" class="inline-flex">
+                                    @if(client.enabled())
+                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
+                                    @else
+                                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+                                    @endif
+                                </span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground min-w-0">
                                 <span>${localizer.localize("admin.clients.field.clientId")}</span>

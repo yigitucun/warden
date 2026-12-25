@@ -9,6 +9,7 @@ import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -372,7 +373,10 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 						.param("enabled", "false")
 						.param("view", "detail"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("HX-Trigger", containsString("Client disabled.")));
+				.andExpect(header().string("HX-Trigger", containsString("Client disabled.")))
+				.andExpect(content().string(containsString("id=\"client-header-status-badge\"")))
+				.andExpect(content().string(containsString("hx-swap-oob=\"outerHTML\"")))
+				.andExpect(content().string(containsString("Disabled")));
 		assertThat(clientService.getById(acmeRealm.id(), acmeConfidentialClient.id()).enabled()).isFalse();
 
 		mockMvc.perform(delete("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
@@ -600,6 +604,67 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		String urlsHtml = urlsResult.getResponse().getContentAsString();
 		assertThat(urlsHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
 		assertThat(urlsHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
+	}
+
+	@Test
+	void draftClientAuthorizeFailsClosedAndQuickstartEscapesUntrustedContent() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		// Modal form carries reset marker for clean close/reopen after HTMX errors
+		mockMvc.perform(get("/admin/realms/acme/clients")
+						.param("create", "1")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-create-client-modal-form=\"true\"")));
+
+		// Create draft REGULAR_WEB client (empty redirectUris)
+		mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("quickCreate", "true")
+						.param("clientName", "Draft Web App")
+						.param("clientId", "draft-web-auth-check")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().is3xxRedirection());
+
+		// /oauth2/authorize with draft client (no redirect_uri configured) must fail closed with HTTP 400, never 500
+		MvcResult draftAuthorize = mockMvc.perform(get("/realms/acme/oauth2/authorize")
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "draft-web-auth-check")
+						.queryParam("redirect_uri", "https://evil.example/cb")
+						.queryParam("scope", "openid"))
+				.andExpect(status().isBadRequest())
+				.andReturn();
+		assertThat(draftAuthorize.getResponse().getErrorMessage())
+				.isEqualTo("[invalid_request] OAuth 2.0 Parameter: client_id");
+
+		// Client with HTML/script/quote characters must be safely escaped in detail header and quickstart
+		String xssName = "Acme \"Quote\" <script>alert(1)</script>";
+		OAuth2Client xssClient = clientService.create(
+				acmeRealm.id(),
+				"xss-quickstart-check",
+				new OAuth2ClientSettings(
+						xssName,
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://acme.example.com/cb?a='b'"),
+						List.of(),
+						List.of("openid"),
+						true, false, false, 900, 3600,
+						OAuth2ApplicationType.REGULAR_WEB, true, null,
+						List.of(), null, null, null, null, null
+				)
+		).client();
+
+		MvcResult xssDetail = mockMvc.perform(get("/admin/realms/acme/clients/" + xssClient.id())
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("<script>alert(1)</script>"))))
+				.andExpect(content().string(containsString("&lt;script&gt;alert(1)&lt;/script&gt;")))
+				.andReturn();
+		String xssHtml = xssDetail.getResponse().getContentAsString();
+		assertThat(xssHtml).doesNotMatch("(?i)<script(?![^>]*\\bsrc=)[^>]*>");
+		assertThat(xssHtml).doesNotMatch("(?i)\\son[a-z]+\\s*=");
 	}
 
 	private Cookie loginAsAlice() throws Exception {
