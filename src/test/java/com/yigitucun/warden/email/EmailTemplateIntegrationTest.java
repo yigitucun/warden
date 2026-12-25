@@ -200,6 +200,7 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 
 		MvcResult listResult = this.mockMvc.perform(get("/admin/realms/et-alpha/email-templates").cookie(adminSession))
 				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("hx-boost=\"true\"")))
 				.andExpect(content().string(containsString("SMTP is not enabled")))
 				.andExpect(content().string(containsString("Verification Email")))
 				.andExpect(content().string(containsString("Password Reset")))
@@ -207,15 +208,25 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Blocked Account Alert")))
 				.andExpect(content().string(containsString("Password Breach Alert")))
 				.andReturn();
-		assertNoInlineScriptOrHandlers(listResult.getResponse().getContentAsString());
+		String listHtml = listResult.getResponse().getContentAsString();
+		assertNoInlineScriptOrHandlers(listHtml);
+		assertMainContentInheritsHtmxBoost(listHtml);
 
 		for (EmailTemplateKey key : EmailTemplateKey.values()) {
 			MvcResult detailResult = this.mockMvc.perform(
 					get("/admin/realms/et-alpha/email-templates/" + key.name()).cookie(adminSession))
 					.andExpect(status().isOk())
+					.andExpect(content().string(containsString("hx-boost=\"true\"")))
 					.andExpect(content().string(containsString("sandbox=\"\"")))
+					.andExpect(content().string(containsString("data-email-preview-frame")))
+					.andExpect(content().string(containsString("data-email-preview-source")))
 					.andReturn();
-			assertNoInlineScriptOrHandlers(detailResult.getResponse().getContentAsString());
+			String detailHtml = detailResult.getResponse().getContentAsString();
+			assertNoInlineScriptOrHandlers(detailHtml);
+			assertMainContentInheritsHtmxBoost(detailHtml);
+			if (key == EmailTemplateKey.VERIFICATION_EMAIL) {
+				assertThat(detailHtml).contains("Verify your email address");
+			}
 		}
 
 		// SMTP presets render on existing SMTP page
@@ -343,7 +354,7 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 	void previewRendersSandboxedIframeAndSendTestRespectsSmtpState() throws Exception {
 		Cookie adminSession = loginMasterAdmin();
 
-		// Preview strips SSTI and renders inside sandbox="" iframe srcdoc
+		// Preview strips SSTI, safely escapes </textarea><script> breakouts, and hydrates sandbox="" iframe from hidden textarea
 		MvcResult previewResult = this.mockMvc.perform(
 				post("/admin/realms/et-alpha/email-templates/WELCOME_EMAIL/preview")
 						.cookie(adminSession)
@@ -351,14 +362,37 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 						.header("HX-Request", "true")
 						.param("fromAddress", "Team <hello@alpha.test>\r\nBcc: bad@evil.test")
 						.param("subject", "Welcome {{ 7*7 }} {{ realm.name }}\r\nX-Test: 1")
-						.param("bodyHtml", "<p>Hi {{ user.name }} {{ 7*7 }} ${T(java.lang.Runtime)}</p>")
+						.param("bodyHtml", "<p>Hi {{ user.name }} {{ 7*7 }} ${T(java.lang.Runtime)}</p></textarea><script>alert(1)</script>")
 						.param("bodyText", "Hi {{ user.name }}"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("sandbox=\"\"")))
-				.andExpect(content().string(containsString("srcdoc=")))
+				.andExpect(content().string(containsString("data-email-preview-frame")))
+				.andExpect(content().string(containsString("data-email-preview-source")))
+				.andExpect(content().string(containsString("&lt;p&gt;Hi Jane Doe ")))
+				.andExpect(content().string(containsString("&lt;/textarea&gt;&lt;script&gt;alert(1)&lt;/script&gt;")))
 				.andExpect(content().string(not(containsString("49"))))
 				.andReturn();
 		assertNoInlineScriptOrHandlers(previewResult.getResponse().getContentAsString());
+
+		// Preview with default VERIFICATION_EMAIL HTML carries the full escaped email body
+		RealmEmailTemplate verificationDefault = DefaultEmailTemplates.defaultFor(
+				this.realmA.id(), EmailTemplateKey.VERIFICATION_EMAIL, null);
+		MvcResult verifyPreview = this.mockMvc.perform(
+				post("/admin/realms/et-alpha/email-templates/VERIFICATION_EMAIL/preview")
+						.cookie(adminSession)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("fromAddress", verificationDefault.fromAddress())
+						.param("subject", verificationDefault.subject())
+						.param("bodyHtml", verificationDefault.bodyHtml())
+						.param("bodyText", verificationDefault.bodyText())
+						.param("urlLifetimeSeconds", "86400"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-email-preview-source")))
+				.andExpect(content().string(containsString("data-email-preview-frame")))
+				.andExpect(content().string(containsString("Verify your email address")))
+				.andReturn();
+		assertNoInlineScriptOrHandlers(verifyPreview.getResponse().getContentAsString());
 
 		// Send Test fails gracefully when SMTP is disabled
 		this.mockMvc.perform(post("/admin/realms/et-alpha/email-templates/WELCOME_EMAIL/test")
@@ -545,6 +579,16 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 		assertThat(INLINE_HANDLER_PATTERN.matcher(html).find())
 				.as("Expected no inline on*= event handler attributes")
 				.isFalse();
+	}
+
+	private static void assertMainContentInheritsHtmxBoost(String html) {
+		int mainStart = html.indexOf("<main");
+		int mainEnd = html.indexOf("</main>", mainStart);
+		assertThat(mainStart).as("Expected <main> element").isGreaterThanOrEqualTo(0);
+		assertThat(mainEnd).as("Expected </main> element").isGreaterThan(mainStart);
+		String mainHtml = html.substring(mainStart, mainEnd);
+		assertThat(mainHtml).contains("hx-boost=\"true\"");
+		assertThat(mainHtml).doesNotContain("hx-boost=\"false\"");
 	}
 
 }

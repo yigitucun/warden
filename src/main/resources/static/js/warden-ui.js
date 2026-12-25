@@ -755,6 +755,18 @@
         }
     }
 
+    function hydrateEmailPreviews() {
+        document.querySelectorAll('[data-email-preview-root]').forEach((root) => {
+            const source = root.querySelector('textarea[data-email-preview-source]');
+            const frame = root.querySelector('iframe[data-email-preview-frame]');
+            if (!source || !frame) return;
+            const html = source.value || '';
+            if (frame.getAttribute('srcdoc') !== html) {
+                frame.srcdoc = html;
+            }
+        });
+    }
+
     window.wardenCopy = wardenCopy;
     window.wardenOpenConfirmDialog = wardenOpenConfirmDialog;
     window.wardenEnsureScript = wardenEnsureScript;
@@ -766,6 +778,7 @@
         syncAttackProtectionControls();
         initLineNumberedEditors();
         initDurationHints();
+        hydrateEmailPreviews();
         openAutoDialogs();
     });
 
@@ -810,6 +823,10 @@
         closeActiveTableDropdown(false);
         closeActiveScPopover(false);
         resetAllLoadingButtons();
+        syncAttackProtectionControls();
+        initLineNumberedEditors();
+        initDurationHints();
+        hydrateEmailPreviews();
     });
 
     document.addEventListener('warden:toast', (e) => {
@@ -937,26 +954,6 @@
     });
 
     document.addEventListener('click', function (e) {
-        const dialogOpenBtn = e.target?.closest?.('[data-dialog-open]');
-        if (dialogOpenBtn) {
-            const dialog = document.getElementById(dialogOpenBtn.dataset.dialogOpen);
-            if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
-                dialog.showModal();
-            }
-            return;
-        }
-        const dialogCloseBtn = e.target?.closest?.('[data-dialog-close]');
-        if (dialogCloseBtn) {
-            const dialog = document.getElementById(dialogCloseBtn.dataset.dialogClose);
-            if (dialog && typeof dialog.close === 'function' && dialog.open) {
-                dialog.close();
-            }
-            return;
-        }
-        if (e.target instanceof HTMLDialogElement && e.target.open && e.target.matches('.dialog, .alert-dialog')) {
-            e.target.close();
-            return;
-        }
         const smtpPresetBtn = e.target?.closest?.('[data-smtp-preset]');
         if (smtpPresetBtn) {
             const hostInput = document.getElementById('smtp-host');
@@ -988,6 +985,9 @@
             const previewPanel = document.getElementById('email-panel-preview');
             if (editorPanel) editorPanel.classList.toggle('hidden', mode !== 'editor');
             if (previewPanel) previewPanel.classList.toggle('hidden', mode !== 'preview');
+            if (mode === 'preview') {
+                hydrateEmailPreviews();
+            }
             return;
         }
         const emailBodyModeBtn = e.target?.closest?.('[data-email-body-mode]');
@@ -1006,6 +1006,11 @@
         }
         const rowHref = e.target?.closest?.('tr[data-row-href]');
         if (rowHref && !e.target?.closest?.('a, button, input, label, select, textarea, summary')) {
+            const link = rowHref.querySelector('a[href]');
+            if (link) {
+                link.click();
+                return;
+            }
             const href = rowHref.dataset.rowHref;
             if (href) {
                 window.location.assign(href);
@@ -1165,6 +1170,7 @@
         syncAttackProtectionControls();
         initLineNumberedEditors();
         initDurationHints();
+        hydrateEmailPreviews();
         openAutoDialogs();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');

@@ -76,7 +76,9 @@ document.addEventListener('click', function (e) {
         }
         return;
     }
-    if (e.target && e.target.tagName === 'DIALOG' && e.target.classList.contains('dialog') && e.target.open) {
+    if (e.target && e.target.tagName === 'DIALOG'
+            && (e.target.classList.contains('dialog') || e.target.classList.contains('alert-dialog'))
+            && e.target.open) {
         e.target.close();
         return;
     }
@@ -222,7 +224,9 @@ function openWardenDialog(dialog) {
     if (modal) {
         resetMultiselectModal(modal);
     }
-    dialog.showModal();
+    if (!dialog.open) {
+        dialog.showModal();
+    }
     const searchInput = dialog.querySelector('[data-multiselect-search]');
     if (searchInput) {
         searchInput.focus();
@@ -239,7 +243,7 @@ document.addEventListener('DOMContentLoaded', function () {
 document.addEventListener('htmx:beforeSwap', function (e) {
     const target = e.detail && e.detail.target;
     if (!target || typeof target.querySelectorAll !== 'function') return;
-    target.querySelectorAll('dialog.dialog[open]').forEach(dialog => {
+    target.querySelectorAll('dialog.dialog[open], dialog.alert-dialog[open]').forEach(dialog => {
         dialog.close();
     });
 });

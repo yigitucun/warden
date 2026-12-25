@@ -37,7 +37,6 @@
             <form id="email-template-form"
                   method="post"
                   action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}"
-                  hx-boost="false"
                   class="space-y-6">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
@@ -420,7 +419,6 @@
                 </button>
                 <form method="post"
                       action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/test"
-                      hx-boost="false"
                       class="space-y-4">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
@@ -472,8 +470,7 @@
                         ${localizer.localize("common.cancel")}
                     </button>
                     <form method="post"
-                          action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/reset"
-                          hx-boost="false">
+                          action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/reset">
                         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                         <button type="submit" class="btn" data-variant="destructive">
                             ${localizer.localize("admin.emailTemplates.action.resetConfirm")}
