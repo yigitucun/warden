@@ -66,7 +66,7 @@
                             <input type="hidden" name="q" value="${searchQuery}">
                             <input type="hidden" name="page" value="${page}">
                             <input type="hidden" name="size" value="${pageSize}">
-                            <button type="submit" role="menuitem" class="w-full text-left text-destructive">
+                            <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
                                 <span>${localizer.localize("common.delete")}</span>
                             </button>
                         </form>

@@ -64,8 +64,10 @@
                 <form method="get" action="${pageUrl}" class="flex flex-wrap items-center gap-2 min-w-0">
                     <input type="hidden" name="size" value="${blockPage.pageSize()}">
                     <label for="sc-ip-search" class="sr-only">${localizer.localize("admin.securityCenter.blockedIps.searchPlaceholder")}</label>
-                    <div class="input-group input h-8 w-full sm:w-64 px-2 gap-1.5">
-                        @template.tag.icon(name = "search", className = "size-3.5 shrink-0 text-muted-foreground")
+                    <div class="input-group h-8 w-full sm:w-64">
+                        <span data-align="inline-start" aria-hidden="true">
+                            @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
+                        </span>
                         <input id="sc-ip-search"
                                type="search"
                                name="q"
@@ -74,7 +76,7 @@
                                class="text-sm">
                     </div>
                     <label for="sc-ip-source" class="sr-only">${localizer.localize("admin.securityCenter.blockedIps.sourceFilter")}</label>
-                    <select id="sc-ip-source" name="source" class="select h-8 w-auto text-sm" data-auto-submit="true">
+                    <select id="sc-ip-source" name="source" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
                         <option value="ALL" selected="${"ALL".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.all")}</option>
                         <option value="AUTO" selected="${"AUTO".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.auto")}</option>
                         <option value="MANUAL" selected="${"MANUAL".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.manual")}</option>
@@ -249,8 +251,8 @@
                             </div>
                         @endif
 
-                        <div class="space-y-2">
-                            <label for="block-ip-address" class="text-sm font-medium text-foreground">
+                        <div class="field gap-2">
+                            <label for="block-ip-address" class="label">
                                 ${localizer.localize("admin.securityCenter.blockedIps.field.ip")}
                             </label>
                             <input id="block-ip-address"
@@ -263,8 +265,8 @@
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.securityCenter.blockedIps.field.ipHelp")}</p>
                         </div>
 
-                        <div class="space-y-2">
-                            <label for="block-ip-duration" class="text-sm font-medium text-foreground">
+                        <div class="field gap-2">
+                            <label for="block-ip-duration" class="label">
                                 ${localizer.localize("admin.securityCenter.blockedIps.field.duration")}
                             </label>
                             <select id="block-ip-duration" name="duration" class="select w-full" data-default-value="24h">
@@ -276,8 +278,8 @@
                             </select>
                         </div>
 
-                        <div class="space-y-2">
-                            <label for="block-ip-reason" class="text-sm font-medium text-foreground">
+                        <div class="field gap-2">
+                            <label for="block-ip-reason" class="label">
                                 ${localizer.localize("admin.securityCenter.blockedIps.field.reason")}
                             </label>
                             <textarea id="block-ip-reason"

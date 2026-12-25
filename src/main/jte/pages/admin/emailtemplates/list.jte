@@ -35,8 +35,8 @@
                 </div>
             @endif
 
-            <div class="card overflow-hidden">
-                <div class="table-container">
+            <div class="card py-0 gap-0 overflow-hidden">
+                <div class="table-container px-0!">
                     <table class="table">
                         <thead>
                             <tr>

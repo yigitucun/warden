@@ -116,8 +116,8 @@
                                         <span class="truncate font-medium text-foreground" title="${row.key()}">${row.label()}</span>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="warden-sc-bar-track">
-                                        <div class="warden-sc-bar-fill" style="width: ${row.sharePercent()}%;"></div>
+                                    <div class="progress" role="presentation">
+                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: var(--warden-chart-1);"></span>
                                     </div>
                                 </li>
                             @endfor
@@ -137,8 +137,8 @@
                                         <span class="truncate font-medium text-foreground" title="${row.key()}">${row.label()}</span>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="warden-sc-bar-track">
-                                        <div class="warden-sc-bar-fill" style="width: ${row.sharePercent()}%;"></div>
+                                    <div class="progress" role="presentation">
+                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: var(--warden-chart-1);"></span>
                                     </div>
                                 </li>
                             @endfor
@@ -167,8 +167,8 @@
                                         </div>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="warden-sc-bar-track">
-                                        <div class="warden-sc-bar-fill ${row.activelyBlocked() ? "warden-sc-bar-fill-danger" : ""}" style="width: ${row.sharePercent()}%;"></div>
+                                    <div class="progress" role="presentation">
+                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: ${row.activelyBlocked() ? "var(--warden-chart-danger)" : "var(--warden-chart-1)"};"></span>
                                     </div>
                                 </li>
                             @endfor

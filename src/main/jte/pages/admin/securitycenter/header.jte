@@ -57,21 +57,21 @@
         </div>
     </div>
 
-    <nav aria-label="${localizer.text("admin.securityCenter.tabs.aria")}" class="border-b border-border overflow-x-auto">
-        <div class="flex items-center gap-6 min-w-max">
+    <div class="border-b border-border overflow-x-auto">
+        <nav aria-label="${localizer.text("admin.securityCenter.tabs.aria")}" class="tabs h-auto pb-1.5 min-w-max gap-4" data-variant="line">
             <a href="${baseUrl}"
                aria-current="${"overview".equals(activeTab) ? "page" : null}"
-               class="inline-flex items-center gap-2 pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"overview".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+               class="px-1 py-2">
                 <span>${localizer.localize("admin.securityCenter.tab.overview")}</span>
             </a>
             <a href="${baseUrl}/threat-monitoring"
                aria-current="${"threat-monitoring".equals(activeTab) ? "page" : null}"
-               class="inline-flex items-center gap-2 pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"threat-monitoring".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+               class="px-1 py-2">
                 <span>${localizer.localize("admin.securityCenter.tab.threatMonitoring")}</span>
             </a>
             <a href="${baseUrl}/blocked-ips"
                aria-current="${"blocked-ips".equals(activeTab) ? "page" : null}"
-               class="inline-flex items-center gap-2 pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"blocked-ips".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+               class="px-1 py-2">
                 <span>${localizer.localize("admin.securityCenter.tab.blockedIps")}</span>
                 @if(badgeCounts.activeBlockedIps() > 0)
                     <span class="badge tabular-nums" data-variant="secondary">${badgeCounts.activeBlockedIps()}</span>
@@ -79,12 +79,12 @@
             </a>
             <a href="${baseUrl}/alert-history"
                aria-current="${"alert-history".equals(activeTab) ? "page" : null}"
-               class="inline-flex items-center gap-2 pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${"alert-history".equals(activeTab) ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}">
+               class="px-1 py-2">
                 <span>${localizer.localize("admin.securityCenter.tab.alertHistory")}</span>
                 @if(badgeCounts.openAlerts() > 0)
                     <span class="badge tabular-nums" data-variant="destructive">${badgeCounts.openAlerts()}</span>
                 @endif
             </a>
-        </div>
-    </nav>
+        </nav>
+    </div>
 </div>

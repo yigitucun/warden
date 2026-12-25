@@ -25,8 +25,10 @@
 
     <div data-passkey-feedback class="hidden"></div>
 
-    <div data-passkey-empty class="rounded-lg border border-dashed p-5 text-center space-y-1 ${passkeys.isEmpty() ? "" : "hidden"}">
-        <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.passkeys.empty")}</p>
+    <div data-passkey-empty class="empty border border-dashed p-5 ${passkeys.isEmpty() ? "" : "hidden"}">
+        <header>
+            <p>${localizer.localize("admin.users.detail.passkeys.empty")}</p>
+        </header>
     </div>
 
     @if(!passkeys.isEmpty())

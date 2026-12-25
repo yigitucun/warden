@@ -52,7 +52,7 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.bots.title")}</h2>
-                            <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                                 <span class="size-2 rounded-full ${report.botDetectionStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                                 <span>${report.botDetectionStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                             </span>
@@ -78,7 +78,7 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.ipThrottle.title")}</h2>
-                            <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                                 @if(report.ipThrottleStatus() == MonitorStatus.ENABLED)
                                     <span class="size-2 rounded-full bg-emerald-500" aria-hidden="true"></span>
                                     <span>${localizer.localize("common.enabled")}</span>
@@ -119,7 +119,7 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.bruteForce.title")}</h2>
-                            <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                                 <span class="size-2 rounded-full ${report.bruteForceStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                                 <span>${report.bruteForceStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                             </span>
@@ -145,7 +145,7 @@
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-center gap-2.5 flex-wrap">
                             <h2 class="text-base font-semibold text-foreground">${localizer.localize("admin.securityCenter.monitor.breached.title")}</h2>
-                            <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                            <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                                 <span class="size-2 rounded-full ${report.hibpStatus() == MonitorStatus.ENABLED ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                                 <span>${report.hibpStatus() == MonitorStatus.ENABLED ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                             </span>

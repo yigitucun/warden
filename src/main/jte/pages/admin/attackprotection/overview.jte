@@ -30,7 +30,7 @@
                         <span class="block text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.overview.botDetection.summary")}</span>
                     </span>
                     <span class="flex shrink-0 items-center gap-3">
-                        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                             <span class="size-2 rounded-full ${settings.turnstileEnabled() ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                             <span>${settings.turnstileEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                         </span>
@@ -48,7 +48,7 @@
                         <span class="block text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.overview.ipThrottle.summary")}</span>
                     </span>
                     <span class="flex shrink-0 items-center gap-3">
-                        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                             <span class="size-2 rounded-full ${settings.ipThrottleEnabled() ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                             <span>${settings.ipThrottleEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                         </span>
@@ -66,7 +66,7 @@
                         <span class="block text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.overview.bruteForce.summary")}</span>
                     </span>
                     <span class="flex shrink-0 items-center gap-3">
-                        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                             <span class="size-2 rounded-full ${settings.bruteForceEnabled() ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                             <span>${settings.bruteForceEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                         </span>
@@ -84,7 +84,7 @@
                         <span class="block text-sm text-muted-foreground">${localizer.localize("admin.attackProtection.overview.hibp.summary")}</span>
                     </span>
                     <span class="flex shrink-0 items-center gap-3">
-                        <span class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                        <span class="badge gap-1.5 bg-muted/40" data-variant="outline">
                             <span class="size-2 rounded-full ${settings.hibpEnabled() ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                             <span>${settings.hibpEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                         </span>

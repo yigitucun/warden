@@ -61,7 +61,7 @@
               class="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input type="hidden" name="size" value="${rolePage.pageSize()}">
             <label for="group-roles-search" class="sr-only">${localizer.localize("admin.groups.detail.roles.filterPlaceholder")}</label>
-            <div class="input-group input w-full sm:max-w-xs gap-1.5">
+            <div class="input-group w-full sm:max-w-xs">
                 <input id="group-roles-search"
                        type="search"
                        name="q"
@@ -212,28 +212,31 @@
                     class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
                 @template.tag.icon(name = "close")
             </button>
-            <div class="input-group flex items-center gap-2.5 border-b px-4">
-                @template.tag.icon(name = "search", className = "size-4 shrink-0 text-muted-foreground")
+            <div class="border-b px-5 py-3">
                 <label for="group-role-candidate-search" class="sr-only">${localizer.localize("admin.groups.detail.roles.candidatePlaceholder")}</label>
-                <input id="group-role-candidate-search"
-                       type="search"
-                       name="q"
-                       autocomplete="off"
-                       data-multiselect-search
-                       placeholder="${localizer.text("admin.groups.detail.roles.candidatePlaceholder")}"
-                       hx-get="${groupBaseUrl}/roles/candidates?rolePage=${rolePage.page()}&roleSize=${rolePage.pageSize()}${detailRoleQueryParam}"
-                       hx-trigger="input changed delay:250ms, search, warden:load"
-                       hx-target="#group-role-candidates"
-                       hx-indicator="#group-role-candidate-spinner, #group-role-candidates"
-                       hx-swap="innerHTML"
-                       hx-disinherit="hx-target hx-swap"
-                       class="h-11 w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none">
-                <span id="group-role-candidate-spinner"
-                      data-align="inline-end"
-                      class="warden-search-spinner text-muted-foreground"
-                      aria-hidden="true">
-                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
-                </span>
+                <div class="input-group">
+                    <span data-align="inline-start" aria-hidden="true">
+                        @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                    </span>
+                    <input id="group-role-candidate-search"
+                           type="search"
+                           name="q"
+                           autocomplete="off"
+                           data-multiselect-search
+                           placeholder="${localizer.text("admin.groups.detail.roles.candidatePlaceholder")}"
+                           hx-get="${groupBaseUrl}/roles/candidates?rolePage=${rolePage.page()}&roleSize=${rolePage.pageSize()}${detailRoleQueryParam}"
+                           hx-trigger="input changed delay:250ms, search, warden:load"
+                           hx-target="#group-role-candidates"
+                           hx-indicator="#group-role-candidate-spinner, #group-role-candidates"
+                           hx-swap="innerHTML"
+                           hx-disinherit="hx-target hx-swap">
+                    <span id="group-role-candidate-spinner"
+                          data-align="inline-end"
+                          class="warden-search-spinner text-muted-foreground"
+                          aria-hidden="true">
+                        @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                    </span>
+                </div>
             </div>
             <section id="group-role-candidates"
                      class="max-h-72 sm:max-h-80 overflow-y-auto p-1.5 warden-search-target"

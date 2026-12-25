@@ -55,9 +55,11 @@
         <p class="text-sm text-muted-foreground">${localizer.localize("account.passkeys.disabled")}</p>
     @endif
 
-    <div data-passkey-empty class="rounded-lg border border-dashed p-6 text-center space-y-1 ${passkeys.isEmpty() ? "" : "hidden"}">
-        <p class="text-sm font-medium text-foreground">${localizer.localize("account.passkeys.empty.title")}</p>
-        <p class="text-xs text-muted-foreground">${localizer.localize("account.passkeys.empty.description")}</p>
+    <div data-passkey-empty class="empty border border-dashed p-6 ${passkeys.isEmpty() ? "" : "hidden"}">
+        <header>
+            <h3 class="text-sm font-medium">${localizer.localize("account.passkeys.empty.title")}</h3>
+            <p class="text-xs">${localizer.localize("account.passkeys.empty.description")}</p>
+        </header>
     </div>
 
     @if(!passkeys.isEmpty())

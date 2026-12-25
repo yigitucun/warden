@@ -46,17 +46,19 @@
     <div class="space-y-4">
         <div class="space-y-2">
             <label for="account-current-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
-            <div class="relative">
+            <div class="input-group">
                 <input id="account-current-password"
                        name="currentPassword"
                        type="password"
                        value=""
-                       class="input w-full pr-10"
                        placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
                        required
                        autocomplete="current-password">
                 <button type="button"
-                        class="group absolute inset-y-0 right-1.5 my-auto inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="group btn text-muted-foreground hover:text-foreground"
+                        data-variant="ghost"
+                        data-size="icon-xs"
+                        data-align="inline-end"
                         data-password-toggle="account-current-password"
                         data-show-label="${showPasswordLabel}"
                         data-hide-label="${hidePasswordLabel}"
@@ -77,12 +79,11 @@
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="space-y-2">
                 <label for="account-new-password" class="label">${localizer.localize("admin.users.field.newPassword")}</label>
-                <div class="relative">
+                <div class="input-group">
                     <input id="account-new-password"
                            name="newPassword"
                            type="password"
                            value=""
-                           class="input w-full pr-10"
                            placeholder="${localizer.text("admin.users.field.passwordPlaceholder")}"
                            aria-describedby="account-new-password-help"
                            required
@@ -90,7 +91,10 @@
                            maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                            autocomplete="new-password">
                     <button type="button"
-                            class="group absolute inset-y-0 right-1.5 my-auto inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="group btn text-muted-foreground hover:text-foreground"
+                            data-variant="ghost"
+                            data-size="icon-xs"
+                            data-align="inline-end"
                             data-password-toggle="account-new-password"
                             data-show-label="${showPasswordLabel}"
                             data-hide-label="${hidePasswordLabel}"
@@ -113,19 +117,21 @@
 
             <div class="space-y-2">
                 <label for="account-confirm-password" class="label">${localizer.localize("admin.users.field.confirmPassword")}</label>
-                <div class="relative">
+                <div class="input-group">
                     <input id="account-confirm-password"
                            name="confirmPassword"
                            type="password"
                            value=""
-                           class="input w-full pr-10"
                            placeholder="${localizer.text("admin.users.field.confirmPasswordPlaceholder")}"
                            required
                            minlength="${realm.passwordMinLength()}"
                            maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                            autocomplete="new-password">
                     <button type="button"
-                            class="group absolute inset-y-0 right-1.5 my-auto inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            class="group btn text-muted-foreground hover:text-foreground"
+                            data-variant="ghost"
+                            data-size="icon-xs"
+                            data-align="inline-end"
                             data-password-toggle="account-confirm-password"
                             data-show-label="${showPasswordLabel}"
                             data-hide-label="${hidePasswordLabel}"

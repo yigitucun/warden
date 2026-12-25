@@ -506,20 +506,6 @@
     .warden-sc-dot-danger { background-color: var(--warden-chart-danger); }
     .warden-sc-dot-warn { background-color: var(--warden-chart-warn); }
 
-    .warden-sc-bar-track {
-        @apply h-1.5 w-full overflow-hidden rounded-full bg-muted;
-    }
-
-    .warden-sc-bar-fill {
-        height: 100%;
-        border-radius: 9999px;
-        background-color: var(--warden-chart-1);
-    }
-
-    .warden-sc-bar-fill-danger {
-        background-color: var(--warden-chart-danger);
-    }
-
     /* Email template HTML editor with synchronized line-number gutter */
     .email-code-editor {
         @apply flex w-full overflow-hidden rounded-lg border border-input bg-background focus-within:ring-2 focus-within:ring-ring/50 focus-within:border-ring;

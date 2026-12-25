@@ -143,13 +143,8 @@
 
             @if(passkeysEnabled || !identityProviders.isEmpty())
                 <div class="space-y-4">
-                    <div class="relative">
-                        <div class="absolute inset-0 flex items-center" aria-hidden="true">
-                            <span class="w-full border-t"></span>
-                        </div>
-                        <div class="relative flex justify-center text-xs">
-                            <span class="bg-card px-2 text-muted-foreground">${localizer.localize("login.divider.orContinueWith")}</span>
-                        </div>
+                    <div class="marker text-xs" data-variant="separator">
+                        <span>${localizer.localize("login.divider.orContinueWith")}</span>
                     </div>
 
                     <div class="space-y-2">

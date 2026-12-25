@@ -52,7 +52,7 @@
             <form method="get" action="${pageUrl}" class="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="size" value="${alertPage.pageSize()}">
                 <label for="sc-alert-status" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.status")}</label>
-                <select id="sc-alert-status" name="status" class="select h-8 w-auto text-sm" data-auto-submit="true">
+                <select id="sc-alert-status" name="status" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
                     <option value="ALL" selected="${"ALL".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.all")}</option>
                     <option value="OPEN" selected="${"OPEN".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.open")}</option>
                     <option value="ACKNOWLEDGED" selected="${"ACKNOWLEDGED".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.acknowledged")}</option>
@@ -60,7 +60,7 @@
                 </select>
 
                 <label for="sc-alert-severity" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.severity")}</label>
-                <select id="sc-alert-severity" name="severity" class="select h-8 w-auto text-sm" data-auto-submit="true">
+                <select id="sc-alert-severity" name="severity" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
                     <option value="ALL" selected="${"ALL".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.all")}</option>
                     <option value="CRITICAL" selected="${"CRITICAL".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.critical")}</option>
                     <option value="HIGH" selected="${"HIGH".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.high")}</option>
@@ -70,7 +70,7 @@
 
                 @if(!availableAlertTypes.isEmpty())
                     <label for="sc-alert-type" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.type")}</label>
-                    <select id="sc-alert-type" name="alertType" class="select h-8 w-auto text-sm" data-auto-submit="true">
+                    <select id="sc-alert-type" name="alertType" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
                         <option value="" selected="${selectedAlertType.isEmpty()}">${localizer.localize("admin.securityCenter.alerts.type.all")}</option>
                         @for(String t : availableAlertTypes)
                             <option value="${t}" selected="${t.equals(selectedAlertType)}">${t}</option>
@@ -79,8 +79,10 @@
                 @endif
 
                 <label for="sc-alert-search" class="sr-only">${localizer.localize("admin.securityCenter.alerts.searchPlaceholder")}</label>
-                <div class="input-group input h-8 w-full sm:w-64 px-2 gap-1.5">
-                    @template.tag.icon(name = "search", className = "size-3.5 shrink-0 text-muted-foreground")
+                <div class="input-group h-8 w-full sm:w-64">
+                    <span data-align="inline-start" aria-hidden="true">
+                        @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
+                    </span>
                     <input id="sc-alert-search"
                            type="search"
                            name="q"
@@ -246,7 +248,7 @@
                 <dialog id="${dialogId}"
                         class="dialog"
                         aria-labelledby="${dialogId}-title">
-                    <div class="sm:max-w-lg space-y-4">
+                    <div class="sm:max-w-lg gap-4">
                         <header>
                             <h2 id="${dialogId}-title">${alert.title()}</h2>
                             <p class="font-mono text-xs text-muted-foreground">${alert.alertType()}</p>

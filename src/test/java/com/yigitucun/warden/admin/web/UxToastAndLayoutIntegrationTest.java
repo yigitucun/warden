@@ -306,7 +306,8 @@ class UxToastAndLayoutIntegrationTest extends AbstractIntegrationTest {
 		// Compiled CSS keeps table-container scrollable and supports fixed floating dropdowns
 		mockMvc.perform(get("/css/main.css"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("data-warden-floating=true")))
+				.andExpect(content().string(containsString(".table-container .dropdown-menu>[data-popover]")))
+				.andExpect(content().string(containsString("var(--warden-popover-top,0px)")))
 				.andExpect(content().string(not(containsString(".table-container{overflow:visible}"))));
 
 		// Centralized table dropdown positioning in warden-ui.js

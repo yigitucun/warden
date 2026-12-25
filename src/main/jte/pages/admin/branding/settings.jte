@@ -41,33 +41,31 @@
                        data-realm-name="${realm.name()}"
                        data-realm-display-name="${realm.displayName() != null ? realm.displayName() : realm.name()}">
                     <div class="flex flex-wrap items-center justify-between gap-3">
-                        <div class="inline-flex items-center rounded-lg bg-muted p-1 gap-0.5"
-                             role="tablist"
-                             aria-label="${localizer.text("admin.branding.preview.screenLabel")}">
-                            <button type="button"
-                                    role="tab"
-                                    class="segmented-pill"
-                                    data-preview-screen="login"
-                                    data-active="true"
-                                    aria-selected="true">
-                                ${localizer.localize("admin.branding.preview.screen.login")}
-                            </button>
-                            <button type="button"
-                                    role="tab"
-                                    class="segmented-pill"
-                                    data-preview-screen="consent"
-                                    data-active="false"
-                                    aria-selected="false">
-                                ${localizer.localize("admin.branding.preview.screen.consent")}
-                            </button>
-                            <button type="button"
-                                    role="tab"
-                                    class="segmented-pill"
-                                    data-preview-screen="device"
-                                    data-active="false"
-                                    aria-selected="false">
-                                ${localizer.localize("admin.branding.preview.screen.device")}
-                            </button>
+                        <div class="tabs">
+                            <div role="tablist"
+                                 aria-label="${localizer.text("admin.branding.preview.screenLabel")}">
+                                <button type="button"
+                                        role="tab"
+                                        data-preview-screen="login"
+                                        data-active="true"
+                                        aria-selected="true">
+                                    ${localizer.localize("admin.branding.preview.screen.login")}
+                                </button>
+                                <button type="button"
+                                        role="tab"
+                                        data-preview-screen="consent"
+                                        data-active="false"
+                                        aria-selected="false">
+                                    ${localizer.localize("admin.branding.preview.screen.consent")}
+                                </button>
+                                <button type="button"
+                                        role="tab"
+                                        data-preview-screen="device"
+                                        data-active="false"
+                                        aria-selected="false">
+                                    ${localizer.localize("admin.branding.preview.screen.device")}
+                                </button>
+                            </div>
                         </div>
 
                         <div class="inline-flex items-center rounded-lg bg-muted p-1 gap-0.5"

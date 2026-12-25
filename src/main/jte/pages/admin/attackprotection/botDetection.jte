@@ -50,7 +50,8 @@
                             <span data-status-pill="turnstile-status"
                                   data-enabled-label="${localizer.text("common.enabled")}"
                                   data-disabled-label="${localizer.text("common.disabled")}"
-                                  class="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground">
+                                  class="badge gap-1.5 bg-muted/40"
+                                  data-variant="outline">
                                 <span data-status-dot class="size-2 rounded-full ${turnstileEnabled ? "bg-emerald-500" : "bg-muted-foreground/40"}" aria-hidden="true"></span>
                                 <span data-status-label>${turnstileEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}</span>
                             </span>

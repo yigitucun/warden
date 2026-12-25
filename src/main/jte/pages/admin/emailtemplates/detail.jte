@@ -135,7 +135,7 @@
                                 <p>${localizer.localize("admin.emailTemplates.section.config.description")}</p>
                             </header>
                             <section class="space-y-4">
-                                <div class="field space-y-2">
+                                <div class="field gap-2">
                                     <label for="template-from" class="label">${localizer.localize("admin.emailTemplates.field.from")}</label>
                                     <input id="template-from"
                                            name="fromAddress"
@@ -148,7 +148,7 @@
                                     <p class="text-xs text-muted-foreground">${localizer.text("admin.emailTemplates.field.fromHelp")}</p>
                                 </div>
 
-                                <div class="field space-y-2">
+                                <div class="field gap-2">
                                     <label for="template-subject" class="label">${localizer.localize("admin.emailTemplates.field.subject")}</label>
                                     <input id="template-subject"
                                            name="subject"
@@ -163,7 +163,7 @@
 
                                 @if(templateKey.supportsLinkSettings())
                                     <div class="border-t border-border pt-4 space-y-4">
-                                        <div class="field space-y-2">
+                                        <div class="field gap-2">
                                             <label for="template-redirect-url" class="label">${localizer.localize("admin.emailTemplates.field.redirectUrl")}</label>
                                             <input id="template-redirect-url"
                                                    name="redirectUrl"
@@ -176,7 +176,7 @@
                                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.emailTemplates.field.redirectUrlHelp")}</p>
                                         </div>
 
-                                        <div class="field space-y-2">
+                                        <div class="field gap-2">
                                             <label for="template-url-lifetime" class="label">${localizer.localize("admin.emailTemplates.field.urlLifetime")}</label>
                                             <input id="template-url-lifetime"
                                                    name="urlLifetimeSeconds"
@@ -188,7 +188,7 @@
                                                    data-duration-seconds-input="template-url-lifetime-human"
                                                    aria-describedby="template-url-lifetime-human">
                                             @if(fieldErrors.containsKey("urlLifetimeSeconds"))
-                                                <p class="text-xs text-destructive">${fieldErrors.get("urlLifetimeSeconds")}</p>
+                                                <p role="alert" class="text-xs text-destructive">${fieldErrors.get("urlLifetimeSeconds")}</p>
                                             @else
                                                 <p id="template-url-lifetime-human" class="text-xs text-muted-foreground tabular-nums">
                                                     ${localizer.localize("admin.emailTemplates.field.urlLifetimeHelp", RealmEmailTemplate.MIN_URL_LIFETIME_SECONDS, RealmEmailTemplate.MAX_URL_LIFETIME_SECONDS)}
@@ -310,7 +310,7 @@
         <dialog id="email-variables-dialog"
                 class="dialog"
                 aria-labelledby="email-variables-dialog-title">
-            <div class="max-w-xl rounded-xl border border-border bg-card text-card-foreground shadow-sm p-6 gap-4">
+            <div class="sm:max-w-xl gap-4">
                 <header class="space-y-1 pe-8">
                     <h2 id="email-variables-dialog-title">${localizer.localize("admin.emailTemplates.variables.title")}</h2>
                     <p>${localizer.localize("admin.emailTemplates.variables.description")}</p>
@@ -321,17 +321,20 @@
                         aria-label="${localizer.text("common.cancel")}">
                     @template.tag.icon(name = "close", className = "size-4 shrink-0")
                 </button>
-                <section class="space-y-4 overflow-y-auto max-h-[60vh]">
-                    <div class="field">
-                        <label for="email-var-search" class="sr-only">${localizer.localize("admin.emailTemplates.variables.searchPlaceholder")}</label>
+                <div>
+                    <label for="email-var-search" class="sr-only">${localizer.localize("admin.emailTemplates.variables.searchPlaceholder")}</label>
+                    <div class="input-group">
+                        <span data-align="inline-start" aria-hidden="true">
+                            @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                        </span>
                         <input id="email-var-search"
                                type="search"
-                               class="input w-full"
                                placeholder="${localizer.text("admin.emailTemplates.variables.searchPlaceholder")}"
                                data-var-search-input="email-variables-list"
                                autocomplete="off">
                     </div>
-
+                </div>
+                <section class="overflow-y-auto max-h-[55vh] pe-0.5">
                     <div id="email-variables-list" class="space-y-4">
                         <div class="space-y-2" data-var-group>
                             <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -407,7 +410,7 @@
                 aria-labelledby="email-test-dialog-title"
                 data-auto-open-dialog="${openTestDialog ? "true" : null}"
                 data-reset-on-close="true">
-            <div class="max-w-md rounded-xl border border-border bg-card text-card-foreground shadow-sm p-6 gap-4">
+            <div class="sm:max-w-md gap-4">
                 <header class="space-y-1 pe-8">
                     <h2 id="email-test-dialog-title">${localizer.localize("admin.emailTemplates.testDialog.title")}</h2>
                     <p>${localizer.localize("admin.emailTemplates.testDialog.description")}</p>
@@ -431,7 +434,7 @@
                         </div>
                     @endif
 
-                    <div class="field space-y-2">
+                    <div class="field gap-2">
                         <label for="template-test-recipient" class="label">${localizer.localize("admin.email.field.testRecipient")}</label>
                         <input id="template-test-recipient"
                                name="recipient"
@@ -461,7 +464,7 @@
                 role="alertdialog"
                 aria-labelledby="email-reset-dialog-title"
                 aria-describedby="email-reset-dialog-description">
-            <div class="max-w-md rounded-xl border border-border bg-card text-card-foreground shadow-sm p-6 gap-4">
+            <div class="sm:max-w-md gap-4">
                 <header class="space-y-1.5">
                     <h2 id="email-reset-dialog-title">${localizer.localize("admin.emailTemplates.resetDialog.title")}</h2>
                     <p id="email-reset-dialog-description">${localizer.localize("admin.emailTemplates.resetDialog.description")}</p>

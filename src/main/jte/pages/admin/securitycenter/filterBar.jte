@@ -16,7 +16,8 @@
     <label for="sc-range-select" class="sr-only">${localizer.localize("admin.securityCenter.filter.range.label")}</label>
     <select id="sc-range-select"
             name="range"
-            class="select h-8 w-auto min-w-[9.5rem] text-sm"
+            class="select w-auto min-w-[9.5rem] text-sm"
+            data-size="sm"
             data-auto-submit="true">
         <option value="${SecurityTimeRange.LAST_24H.paramValue()}" selected="${selectedRange == SecurityTimeRange.LAST_24H}">
             ${localizer.localize("admin.securityCenter.range.24h")}
@@ -52,8 +53,10 @@
              hidden>
             <div class="border-b border-border p-2">
                 <label for="sc-app-filter-search" class="sr-only">${localizer.localize("admin.securityCenter.filter.searchPlaceholder")}</label>
-                <div class="input-group input h-8 w-full px-2 gap-1.5">
-                    @template.tag.icon(name = "search", className = "size-3.5 shrink-0 text-muted-foreground")
+                <div class="input-group h-8 w-full">
+                    <span data-align="inline-start" aria-hidden="true">
+                        @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
+                    </span>
                     <input id="sc-app-filter-search"
                            type="search"
                            autocomplete="off"
@@ -120,8 +123,10 @@
              hidden>
             <div class="border-b border-border p-2">
                 <label for="sc-conn-filter-search" class="sr-only">${localizer.localize("admin.securityCenter.filter.searchPlaceholder")}</label>
-                <div class="input-group input h-8 w-full px-2 gap-1.5">
-                    @template.tag.icon(name = "search", className = "size-3.5 shrink-0 text-muted-foreground")
+                <div class="input-group h-8 w-full">
+                    <span data-align="inline-start" aria-hidden="true">
+                        @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
+                    </span>
                     <input id="sc-conn-filter-search"
                            type="search"
                            autocomplete="off"

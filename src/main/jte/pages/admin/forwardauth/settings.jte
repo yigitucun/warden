@@ -89,39 +89,37 @@
                     </div>
 
                     <div class="space-y-3 border-t pt-4">
-                        <div class="inline-flex items-center rounded-lg bg-muted p-1 gap-0.5"
-                             role="tablist"
-                             aria-label="${localizer.text("admin.forwardAuth.integration.title")}">
-                            <button type="button"
-                                    role="tab"
-                                    id="proxy-tab-traefik"
-                                    aria-controls="proxy-panel-traefik"
-                                    aria-selected="true"
-                                    data-proxy-tab="traefik"
-                                    data-active="true"
-                                    class="segmented-pill">
-                                Traefik
-                            </button>
-                            <button type="button"
-                                    role="tab"
-                                    id="proxy-tab-caddy"
-                                    aria-controls="proxy-panel-caddy"
-                                    aria-selected="false"
-                                    data-proxy-tab="caddy"
-                                    data-active="false"
-                                    class="segmented-pill">
-                                Caddy
-                            </button>
-                            <button type="button"
-                                    role="tab"
-                                    id="proxy-tab-nginx"
-                                    aria-controls="proxy-panel-nginx"
-                                    aria-selected="false"
-                                    data-proxy-tab="nginx"
-                                    data-active="false"
-                                    class="segmented-pill">
-                                Nginx
-                            </button>
+                        <div class="tabs">
+                            <div role="tablist"
+                                 aria-label="${localizer.text("admin.forwardAuth.integration.title")}">
+                                <button type="button"
+                                        role="tab"
+                                        id="proxy-tab-traefik"
+                                        aria-controls="proxy-panel-traefik"
+                                        aria-selected="true"
+                                        data-proxy-tab="traefik"
+                                        data-active="true">
+                                    Traefik
+                                </button>
+                                <button type="button"
+                                        role="tab"
+                                        id="proxy-tab-caddy"
+                                        aria-controls="proxy-panel-caddy"
+                                        aria-selected="false"
+                                        data-proxy-tab="caddy"
+                                        data-active="false">
+                                    Caddy
+                                </button>
+                                <button type="button"
+                                        role="tab"
+                                        id="proxy-tab-nginx"
+                                        aria-controls="proxy-panel-nginx"
+                                        aria-selected="false"
+                                        data-proxy-tab="nginx"
+                                        data-active="false">
+                                    Nginx
+                                </button>
+                            </div>
                         </div>
 
                         <div class="proxy-code-container relative rounded-lg border overflow-hidden">
