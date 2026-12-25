@@ -5,6 +5,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.mfa.application.MfaChallengeOutcome;
@@ -35,6 +38,8 @@ public class MfaLoginController {
 	private final UserService userService;
 	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
+	private final AttackProtectionPolicyService attackProtectionPolicyService;
+	private final SecurityEventRecorder securityEventRecorder;
 	private final Clock clock;
 
 	@Autowired
@@ -42,9 +47,19 @@ public class MfaLoginController {
 			TotpMfaService totpMfaService,
 			UserService userService,
 			LoginCompletionService loginCompletionService,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder
 	) {
-		this(totpMfaService, userService, loginCompletionService, auditLogService, Clock.systemUTC());
+		this(
+				totpMfaService,
+				userService,
+				loginCompletionService,
+				auditLogService,
+				attackProtectionPolicyService,
+				securityEventRecorder,
+				Clock.systemUTC()
+		);
 	}
 
 	MfaLoginController(
@@ -54,10 +69,24 @@ public class MfaLoginController {
 			AuditLogService auditLogService,
 			Clock clock
 	) {
+		this(totpMfaService, userService, loginCompletionService, auditLogService, null, null, clock);
+	}
+
+	MfaLoginController(
+			TotpMfaService totpMfaService,
+			UserService userService,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			Clock clock
+	) {
 		this.totpMfaService = totpMfaService;
 		this.userService = userService;
 		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.securityEventRecorder = securityEventRecorder;
 		this.clock = clock;
 	}
 
@@ -118,7 +147,9 @@ public class MfaLoginController {
 
 		User user = userOpt.get();
 		boolean enabled = user.enabled() && (!realm.emailVerificationRequired() || user.emailVerified());
-		boolean locked = realm.bruteForceEnabled() && user.isLocked(now);
+		boolean locked = this.attackProtectionPolicyService != null
+				? this.attackProtectionPolicyService.isAccountLocked(realm.id(), user)
+				: (realm.bruteForceEnabled() && user.isLocked(now));
 		if (!enabled || locked) {
 			session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
 			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
@@ -127,40 +158,31 @@ public class MfaLoginController {
 
 		MfaChallengeOutcome outcome = this.totpMfaService.verifyChallenge(realm.id(), user.id(), code);
 		if (outcome == MfaChallengeOutcome.FAILURE) {
-			this.auditLogService.record(
-					realm.id(),
-					user.id(),
-					user.username(),
-					AuditAction.MFA_CHALLENGE_FAILURE,
-					"USER",
-					user.id().toString(),
-					request.getRemoteAddr(),
-					request.getHeader("User-Agent"),
-					null
-			);
-			if (realm.bruteForceEnabled()) {
-				User updated = this.userService.recordFailedLogin(
+			if (this.attackProtectionPolicyService != null) {
+				boolean lockedNow = this.attackProtectionPolicyService.recordMfaFailure(
 						realm.id(),
-						user.id(),
-						realm.maxLoginFailures(),
-						realm.lockoutDurationSeconds()
+						user,
+						request.getRemoteAddr(),
+						request.getHeader("User-Agent")
 				);
-				if (updated.isLocked(now)) {
-					this.auditLogService.record(
-							realm.id(),
-							null,
-							updated.username(),
-							AuditAction.LOGIN_LOCKED,
-							"USER",
-							updated.id().toString(),
-							request.getRemoteAddr(),
-							request.getHeader("User-Agent"),
-							"Account locked after " + updated.failedLoginAttempts() + " failed login attempts"
-					);
+				if (lockedNow) {
 					session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
 					response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
 					return;
 				}
+			}
+			else {
+				this.auditLogService.record(
+						realm.id(),
+						user.id(),
+						user.username(),
+						AuditAction.MFA_CHALLENGE_FAILURE,
+						"USER",
+						user.id().toString(),
+						request.getRemoteAddr(),
+						request.getHeader("User-Agent"),
+						null
+				);
 			}
 			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa?error");
 			return;
@@ -195,6 +217,9 @@ public class MfaLoginController {
 				request.getHeader("User-Agent"),
 				null
 		);
+		if (this.securityEventRecorder != null) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", "mfa");
+		}
 
 		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
 				result.targetUrl(),

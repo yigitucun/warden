@@ -16,8 +16,13 @@ public record AdminLayoutModel(
 		String logoutRealmName,
 		String csrfHeaderName,
 		String csrfParameterName,
-		String csrfToken
+		String csrfToken,
+		List<AdminBreadcrumbItem> breadcrumbs
 ) {
+
+	public AdminLayoutModel {
+		breadcrumbs = breadcrumbs != null ? List.copyOf(breadcrumbs) : List.of();
+	}
 
 	public AdminLayoutModel(
 			String activeNav,
@@ -29,7 +34,21 @@ public record AdminLayoutModel(
 			String csrfParameterName,
 			String csrfToken
 	) {
-		this(activeNav, activeRealm, realms, false, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken);
+		this(activeNav, activeRealm, realms, false, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken, List.of());
+	}
+
+	public AdminLayoutModel(
+			String activeNav,
+			Realm activeRealm,
+			List<Realm> realms,
+			boolean hasMoreRealms,
+			String username,
+			String logoutRealmName,
+			String csrfHeaderName,
+			String csrfParameterName,
+			String csrfToken
+	) {
+		this(activeNav, activeRealm, realms, hasMoreRealms, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken, List.of());
 	}
 
 	private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -47,7 +66,11 @@ public record AdminLayoutModel(
 			case "clients" -> "admin.nav.clients";
 			case "identity-providers" -> "admin.nav.identityProviders";
 			case "keys" -> "admin.nav.keys";
+			case "attack-protection" -> "admin.nav.attackProtection";
 			case "email" -> "admin.nav.email";
+			case "branding" -> "admin.nav.branding";
+			case "forward-auth" -> "admin.nav.forwardAuth";
+			case "webhooks" -> "admin.nav.webhooks";
 			case "sessions" -> "admin.nav.sessions";
 			case "audit-logs" -> "admin.nav.auditLogs";
 			default -> "admin.nav.overview";

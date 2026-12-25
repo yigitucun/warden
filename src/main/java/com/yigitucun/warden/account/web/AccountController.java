@@ -9,6 +9,9 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
+import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
@@ -91,6 +94,7 @@ public class AccountController {
 	private final TransactionalEmailTemplateService emailTemplateService;
 	private final WardenOAuth2AuthorizationConsentService authorizationConsentService;
 	private final AuditLogService auditLogService;
+	private final BreachedPasswordService breachedPasswordService;
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
@@ -110,6 +114,7 @@ public class AccountController {
 			TransactionalEmailTemplateService emailTemplateService,
 			WardenOAuth2AuthorizationConsentService authorizationConsentService,
 			AuditLogService auditLogService,
+			BreachedPasswordService breachedPasswordService,
 			LocaleResolver localeResolver,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
@@ -128,6 +133,7 @@ public class AccountController {
 		this.emailTemplateService = emailTemplateService;
 		this.authorizationConsentService = authorizationConsentService;
 		this.auditLogService = auditLogService;
+		this.breachedPasswordService = breachedPasswordService;
 		this.localeResolver = localeResolver;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
@@ -274,6 +280,9 @@ public class AccountController {
 		}
 		if (!model.containsAttribute("passwordStatusMessage")) {
 			model.addAttribute("passwordStatusMessage", null);
+		}
+		if (!model.containsAttribute("passwordWarningMessage")) {
+			model.addAttribute("passwordWarningMessage", null);
 		}
 		return "pages/account/security";
 	}
@@ -476,6 +485,20 @@ public class AccountController {
 		}
 
 		try {
+			this.credentialService.validatePassword(realm.id(), newPassword);
+			BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
+					realm.id(), newPassword, HibpFlow.PASSWORD_CHANGE);
+			if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderPasswordError(realm, user,
+						this.localizer.text("attackProtection.hibp.blocked"), hxRequest, csrfToken, model);
+			}
+			if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
+				response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+				return renderPasswordError(realm, user,
+						this.localizer.text("attackProtection.hibp.unavailable"), hxRequest, csrfToken, model);
+			}
+
 			this.credentialService.setPassword(realm.id(), user.id(), newPassword);
 			HttpSession session = request.getSession(false);
 			this.userSessionService.revokeOtherUserSessions(
@@ -494,13 +517,20 @@ public class AccountController {
 			);
 
 			String statusMessage = this.localizer.text("account.security.status.passwordChanged");
+			String warningMessage = hibpResult == BreachedPasswordEvaluation.WARN
+					? this.localizer.text("attackProtection.hibp.warning")
+					: null;
 			if (isHtmxRequest(hxRequest)) {
 				populateCommon(model, realm, user, "security", csrfToken);
 				model.addAttribute("passwordErrorMessage", null);
 				model.addAttribute("passwordStatusMessage", statusMessage);
+				model.addAttribute("passwordWarningMessage", warningMessage);
 				return "pages/account/passwordForm";
 			}
 			redirectAttributes.addFlashAttribute("passwordStatusMessage", statusMessage);
+			if (warningMessage != null) {
+				redirectAttributes.addFlashAttribute("passwordWarningMessage", warningMessage);
+			}
 			return "redirect:/realms/" + realm.name() + "/account/security";
 		}
 		catch (PasswordPolicyViolationException ex) {
@@ -748,6 +778,7 @@ public class AccountController {
 		populateCommon(model, realm, user, "security", csrfToken);
 		model.addAttribute("passwordErrorMessage", errorMessage);
 		model.addAttribute("passwordStatusMessage", null);
+		model.addAttribute("passwordWarningMessage", null);
 		if (isHtmxRequest(hxRequest)) {
 			return "pages/account/passwordForm";
 		}

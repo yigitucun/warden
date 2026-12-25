@@ -1,5 +1,8 @@
 package com.yigitucun.warden;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
+import com.yigitucun.warden.attackprotection.application.SecurityIpBlockService;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
@@ -8,6 +11,7 @@ import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
+import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.webhook.application.RealmWebhookCache;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +63,18 @@ public abstract class AbstractIntegrationTest {
 	@Autowired(required = false)
 	private RateLimiter rateLimiter;
 
+	@Autowired(required = false)
+	private SuspiciousIpTracker suspiciousIpTracker;
+
+	@Autowired(required = false)
+	private AttackProtectionSettingsService cachedAttackProtectionSettingsService;
+
+	@Autowired(required = false)
+	private SecurityIpBlockService cachedSecurityIpBlockService;
+
+	@Autowired(required = false)
+	private BreachedPasswordService cachedBreachedPasswordService;
+
 	@BeforeEach
 	@AfterEach
 	void clearApplicationCaches() {
@@ -91,6 +107,18 @@ public abstract class AbstractIntegrationTest {
 		}
 		if (this.rateLimiter != null) {
 			this.rateLimiter.clear();
+		}
+		if (this.suspiciousIpTracker != null) {
+			this.suspiciousIpTracker.clearAll();
+		}
+		if (this.cachedAttackProtectionSettingsService != null) {
+			this.cachedAttackProtectionSettingsService.clearCache();
+		}
+		if (this.cachedSecurityIpBlockService != null) {
+			this.cachedSecurityIpBlockService.clearCache();
+		}
+		if (this.cachedBreachedPasswordService != null) {
+			this.cachedBreachedPasswordService.clearCache();
 		}
 	}
 

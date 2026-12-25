@@ -12,6 +12,7 @@
 @param String csrfToken = null
 @param boolean includePasskeys = false
 @param boolean includeMfaOtp = false
+@param boolean includeTurnstile = false
 @param Content content
 
 !{
@@ -47,6 +48,9 @@
         @if(includeMfaOtp)
             <script src="${WardenAssets.url("/js/input-otp.min.js")}" defer></script>
             <script src="${WardenAssets.url("/js/mfa-login.js")}" defer></script>
+        @endif
+        @if(includeTurnstile)
+            <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
         @endif
     `,
     content = @`

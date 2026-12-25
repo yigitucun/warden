@@ -154,24 +154,39 @@ public class UserService {
 
 	@Transactional
 	public User recordFailedLogin(UUID realmId, UUID userId, int maxLoginFailures, int lockoutDurationSeconds) {
+		return recordFailedLogin(realmId, userId, maxLoginFailures, lockoutDurationSeconds, lockoutDurationSeconds);
+	}
+
+	@Transactional
+	public User recordFailedLogin(
+			UUID realmId,
+			UUID userId,
+			int maxLoginFailures,
+			int failureWindowSeconds,
+			int lockoutDurationSeconds
+	) {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		if (maxLoginFailures < 1) {
 			throw new IllegalArgumentException("Max login failures must be at least 1");
+		}
+		if (failureWindowSeconds < 1) {
+			throw new IllegalArgumentException("Failure window must be positive");
 		}
 		if (lockoutDurationSeconds < 1) {
 			throw new IllegalArgumentException("Lockout duration must be positive");
 		}
 		User existing = getById(realmId, userId);
 		Instant now = now();
-		int baseAttempts = existing.lockedUntil() != null && !existing.lockedUntil().isAfter(now)
-				? 0
-				: existing.failedLoginAttempts();
+		boolean lockoutExpired = existing.lockedUntil() != null && !existing.lockedUntil().isAfter(now);
+		boolean windowExpired = existing.lastFailedLoginAt() != null
+				&& existing.lastFailedLoginAt().plusSeconds(failureWindowSeconds).isBefore(now);
+		int baseAttempts = (lockoutExpired || windowExpired) ? 0 : existing.failedLoginAttempts();
 		int nextAttempts = baseAttempts + 1;
 		Instant lockedUntil = nextAttempts >= maxLoginFailures
 				? now.plusSeconds(lockoutDurationSeconds)
 				: null;
-		return userRepository.save(existing.withLoginFailure(nextAttempts, lockedUntil, now));
+		return userRepository.save(existing.withLoginFailure(nextAttempts, lockedUntil, now, now));
 	}
 
 	@Transactional
@@ -183,7 +198,7 @@ public class UserService {
 			return;
 		}
 		User existing = getById(realmId, userId);
-		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null) {
+		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null && existing.lastFailedLoginAt() == null) {
 			return;
 		}
 		userRepository.save(existing.withLoginReset(now()));
@@ -194,7 +209,7 @@ public class UserService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User existing = getById(realmId, userId);
-		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null) {
+		if (existing.failedLoginAttempts() == 0 && existing.lockedUntil() == null && existing.lastFailedLoginAt() == null) {
 			return existing;
 		}
 		return userRepository.save(existing.withLoginReset(now()));

@@ -33,6 +33,16 @@ class AdminLayoutSupport {
 			Authentication authentication,
 			CsrfToken csrfToken
 	) {
+		return createLayout(activeNav, requestedRealmName, authentication, csrfToken, List.of());
+	}
+
+	AdminLayoutModel createLayout(
+			String activeNav,
+			String requestedRealmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			List<AdminBreadcrumbItem> breadcrumbs
+	) {
 		Realm userRealm = resolveUserRealm(authentication);
 		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm);
 		List<Realm> fetched = this.realmService.search(null, REALM_SWITCHER_LIMIT + 1);
@@ -48,8 +58,14 @@ class AdminLayoutSupport {
 				userRealm.name(),
 				csrfToken.getHeaderName(),
 				csrfToken.getParameterName(),
-				csrfToken.getToken()
+				csrfToken.getToken(),
+				breadcrumbs
 		);
+	}
+
+	String resolveActiveRealmName(Authentication authentication) {
+		Realm userRealm = resolveUserRealm(authentication);
+		return resolveActiveRealm(null, userRealm).name();
 	}
 
 	private List<Realm> buildSwitcherRealms(List<Realm> fetched, Realm activeRealm) {

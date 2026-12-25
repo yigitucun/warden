@@ -19,6 +19,7 @@ public record User(
 		boolean emailVerified,
 		int failedLoginAttempts,
 		Instant lockedUntil,
+		Instant lastFailedLoginAt,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -36,10 +37,27 @@ public record User(
 			String lastName,
 			boolean enabled,
 			boolean emailVerified,
+			int failedLoginAttempts,
+			Instant lockedUntil,
 			Instant createdAt,
 			Instant updatedAt
 	) {
-		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, 0, null, createdAt, updatedAt);
+		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, failedLoginAttempts, lockedUntil, null, createdAt, updatedAt);
+	}
+
+	public User(
+			UUID id,
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, 0, null, null, createdAt, updatedAt);
 	}
 
 	public static User create(
@@ -50,7 +68,7 @@ public record User(
 			String lastName,
 			Instant now
 	) {
-		return new User(null, realmId, username, email, firstName, lastName, true, false, 0, null, now, now);
+		return new User(null, realmId, username, email, firstName, lastName, true, false, 0, null, null, now, now);
 	}
 
 	public boolean isLocked(Instant now) {
@@ -73,6 +91,7 @@ public record User(
 				emailVerified,
 				this.failedLoginAttempts,
 				this.lockedUntil,
+				this.lastFailedLoginAt,
 				this.createdAt,
 				now
 		);
@@ -90,6 +109,7 @@ public record User(
 				this.emailVerified,
 				this.failedLoginAttempts,
 				this.lockedUntil,
+				this.lastFailedLoginAt,
 				this.createdAt,
 				now
 		);
@@ -107,12 +127,17 @@ public record User(
 				emailVerified,
 				this.failedLoginAttempts,
 				this.lockedUntil,
+				this.lastFailedLoginAt,
 				this.createdAt,
 				now
 		);
 	}
 
 	public User withLoginFailure(int failedLoginAttempts, Instant lockedUntil, Instant now) {
+		return withLoginFailure(failedLoginAttempts, lockedUntil, now, now);
+	}
+
+	public User withLoginFailure(int failedLoginAttempts, Instant lockedUntil, Instant lastFailedLoginAt, Instant now) {
 		return new User(
 				this.id,
 				this.realmId,
@@ -124,6 +149,7 @@ public record User(
 				this.emailVerified,
 				failedLoginAttempts,
 				lockedUntil,
+				lastFailedLoginAt,
 				this.createdAt,
 				now
 		);
@@ -140,6 +166,7 @@ public record User(
 				this.enabled,
 				this.emailVerified,
 				0,
+				null,
 				null,
 				this.createdAt,
 				now

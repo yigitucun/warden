@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class WardenRateLimitProperties {
 
 	public static final long DEFAULT_MAX_ENTRIES = 100_000L;
+	public static final long DEFAULT_SUSPICIOUS_IP_MAX_ENTRIES = 50_000L;
 	public static final long DEFAULT_AUTH_CAPACITY = 10L;
 	public static final long DEFAULT_TOKEN_CAPACITY = 60L;
 	public static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);
@@ -18,6 +19,7 @@ public class WardenRateLimitProperties {
 	 * bounded cache, so the total worst-case memory budget is {@code 2 * maxEntries}).
 	 */
 	private long maxEntries = DEFAULT_MAX_ENTRIES;
+	private long suspiciousIpMaxEntries = DEFAULT_SUSPICIOUS_IP_MAX_ENTRIES;
 	private final Bucket auth = new Bucket(DEFAULT_AUTH_CAPACITY, DEFAULT_WINDOW);
 	private final Bucket token = new Bucket(DEFAULT_TOKEN_CAPACITY, DEFAULT_WINDOW);
 
@@ -38,6 +40,17 @@ public class WardenRateLimitProperties {
 			throw new IllegalArgumentException("warden.rate-limit.max-entries must be positive");
 		}
 		this.maxEntries = maxEntries;
+	}
+
+	public long getSuspiciousIpMaxEntries() {
+		return this.suspiciousIpMaxEntries;
+	}
+
+	public void setSuspiciousIpMaxEntries(long suspiciousIpMaxEntries) {
+		if (suspiciousIpMaxEntries <= 0) {
+			throw new IllegalArgumentException("warden.rate-limit.suspicious-ip-max-entries must be positive");
+		}
+		this.suspiciousIpMaxEntries = suspiciousIpMaxEntries;
 	}
 
 	public Bucket getAuth() {

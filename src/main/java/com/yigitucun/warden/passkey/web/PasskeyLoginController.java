@@ -1,5 +1,7 @@
 package com.yigitucun.warden.passkey.web;
 
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
@@ -36,6 +38,7 @@ public class PasskeyLoginController {
 	private final UserService userService;
 	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
+	private final SecurityEventRecorder securityEventRecorder;
 	private final JsonMapper jsonMapper;
 
 	public PasskeyLoginController(
@@ -43,12 +46,14 @@ public class PasskeyLoginController {
 			UserService userService,
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
 			JsonMapper jsonMapper
 	) {
 		this.passkeyService = passkeyService;
 		this.userService = userService;
 		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
+		this.securityEventRecorder = securityEventRecorder;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -158,6 +163,7 @@ public class PasskeyLoginController {
 				request.getHeader("User-Agent"),
 				"uv=" + uvVerified + ", status=" + completion.status().name()
 		);
+		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", "passkey");
 
 		return ResponseEntity.ok(new PasskeyWebDtos.PasskeyLoginVerifyResponse(
 				completion.status().name(),
@@ -218,6 +224,7 @@ public class PasskeyLoginController {
 				request.getHeader("User-Agent"),
 				safeDetails
 		);
+		this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_FAILURE, "", "passkey");
 	}
 
 	private static HttpServletRequest withRedirectParamIfMissing(HttpServletRequest request, String bodyRd) {

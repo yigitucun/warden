@@ -19,6 +19,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -40,6 +41,7 @@ public class RealmService {
 	private final RealmQueryRepository realmQueryRepository;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final ApplicationEventPublisher eventPublisher;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
 	private final AtomicLong cacheVersion = new AtomicLong();
@@ -57,25 +59,26 @@ public class RealmService {
 			RealmRepository realmRepository,
 			RealmQueryRepository realmQueryRepository,
 			CacheInvalidationService cacheInvalidationService,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			ApplicationEventPublisher eventPublisher
 	) {
-		this(realmRepository, realmQueryRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+		this(realmRepository, realmQueryRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager, eventPublisher);
 	}
 
 	public RealmService(RealmRepository realmRepository, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null);
+		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null, null);
 	}
 
 	public RealmService(RealmRepository realmRepository) {
-		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null);
+		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null, null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock) {
-		this(realmRepository, null, clock, CacheInvalidationService.noop(), null);
+		this(realmRepository, null, clock, CacheInvalidationService.noop(), null, null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, null, clock, cacheInvalidationService, null);
+		this(realmRepository, null, clock, cacheInvalidationService, null, null);
 	}
 
 	RealmService(
@@ -84,7 +87,7 @@ public class RealmService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(realmRepository, null, clock, cacheInvalidationService, transactionManager);
+		this(realmRepository, null, clock, cacheInvalidationService, transactionManager, null);
 	}
 
 	RealmService(
@@ -92,7 +95,8 @@ public class RealmService {
 			RealmQueryRepository realmQueryRepository,
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			ApplicationEventPublisher eventPublisher
 	) {
 		this.realmRepository = realmRepository;
 		this.realmQueryRepository = realmQueryRepository;
@@ -100,6 +104,7 @@ public class RealmService {
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.eventPublisher = eventPublisher;
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
@@ -116,6 +121,14 @@ public class RealmService {
 
 			try {
 				Realm saved = realmRepository.save(Realm.create(name, normalizedDisplayName, Instant.now(clock)));
+				if (this.eventPublisher != null) {
+					this.eventPublisher.publishEvent(new RealmCreatedEvent(
+							saved.id(),
+							saved.bruteForceEnabled(),
+							saved.maxLoginFailures(),
+							saved.lockoutDurationSeconds()
+					));
+				}
 				evict(saved);
 				return saved;
 			}
@@ -236,6 +249,44 @@ public class RealmService {
 					lockoutDurationSeconds,
 					mfaRequired,
 					passkeysEnabled,
+					Instant.now(clock)
+			));
+			if (this.eventPublisher != null) {
+				this.eventPublisher.publishEvent(new RealmSecurityPolicyUpdatedEvent(
+						saved.id(),
+						saved.bruteForceEnabled(),
+						saved.maxLoginFailures(),
+						saved.lockoutDurationSeconds()
+				));
+			}
+			evict(saved);
+			return saved;
+		});
+	}
+
+	/**
+	 * Keeps legacy brute-force columns on {@code realms} synchronized when updated from
+	 * Attack Protection settings without re-emitting {@link RealmSecurityPolicyUpdatedEvent}.
+	 */
+	public Realm syncBruteForceFromAttackProtection(
+			UUID id,
+			boolean bruteForceEnabled,
+			int maxFailedAttempts,
+			int lockoutDurationSeconds
+	) {
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withSecurityPolicy(
+					existing.passwordMinLength(),
+					existing.passwordRequireUppercase(),
+					existing.passwordRequireLowercase(),
+					existing.passwordRequireDigit(),
+					existing.passwordRequireSpecial(),
+					bruteForceEnabled,
+					maxFailedAttempts,
+					lockoutDurationSeconds,
+					existing.mfaRequired(),
+					existing.passkeysEnabled(),
 					Instant.now(clock)
 			));
 			evict(saved);

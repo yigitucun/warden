@@ -9,6 +9,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
@@ -54,6 +57,8 @@ public class BrokerLoginController {
 	private final AuditLogService auditLogService;
 	private final RateLimiter rateLimiter;
 	private final WardenRateLimitProperties rateLimitProperties;
+	private final AttackProtectionPolicyService attackProtectionPolicyService;
+	private final SecurityEventRecorder securityEventRecorder;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -65,7 +70,9 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties
+			WardenRateLimitProperties rateLimitProperties,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder
 	) {
 		this(
 				identityProviderService,
@@ -75,6 +82,8 @@ public class BrokerLoginController {
 				auditLogService,
 				rateLimiter,
 				rateLimitProperties,
+				attackProtectionPolicyService,
+				securityEventRecorder,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -97,6 +106,8 @@ public class BrokerLoginController {
 				auditLogService,
 				null,
 				null,
+				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -113,6 +124,34 @@ public class BrokerLoginController {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				rateLimiter,
+				rateLimitProperties,
+				null,
+				null,
+				secureRandom,
+				clock
+		);
+	}
+
+	BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			WardenRateLimitProperties rateLimitProperties,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
@@ -120,6 +159,8 @@ public class BrokerLoginController {
 		this.auditLogService = auditLogService;
 		this.rateLimiter = rateLimiter;
 		this.rateLimitProperties = rateLimitProperties;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.securityEventRecorder = securityEventRecorder;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -240,7 +281,10 @@ public class BrokerLoginController {
 			redirectToLoginError(realm, request, response);
 			return;
 		}
-		if (realm.bruteForceEnabled() && user.isLocked(now)) {
+		boolean accountLocked = this.attackProtectionPolicyService != null
+				? this.attackProtectionPolicyService.isAccountLocked(realm.id(), user)
+				: (realm.bruteForceEnabled() && user.isLocked(now));
+		if (accountLocked) {
 			recordFailure(realm, provider, provider.alias(), "account_locked", request);
 			redirectToLoginError(realm, request, response);
 			return;
@@ -263,6 +307,9 @@ public class BrokerLoginController {
 				request.getHeader("User-Agent"),
 				details
 		);
+		if (this.securityEventRecorder != null) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_SUCCESS, "", provider.alias());
+		}
 
 		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
 				result.targetUrl(),
@@ -388,6 +435,9 @@ public class BrokerLoginController {
 				request.getHeader("User-Agent"),
 				"provider=" + providerAlias + ", reason=" + reason
 		);
+		if (this.securityEventRecorder != null) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.LOGIN_FAILURE, "", providerAlias);
+		}
 	}
 
 	private static void redirectToLoginError(

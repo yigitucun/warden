@@ -9,6 +9,7 @@
 @param String csrfToken
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
+@param String passwordWarningMessage = null
 
 !{
     String showPasswordLabel = localizer.text("account.password.toggle.show");
@@ -31,6 +32,13 @@
             @template.tag.icon(name = "alert-circle")
             <h2>${localizer.localize("common.alert.errorTitle")}</h2>
             <section>${passwordErrorMessage}</section>
+        </div>
+    @endif
+    @if(passwordWarningMessage != null)
+        <div role="alert" class="alert">
+            @template.tag.icon(name = "alert-triangle")
+            <h2>${localizer.localize("attackProtection.hibp.warningTitle")}</h2>
+            <section>${passwordWarningMessage}</section>
         </div>
     @endif
 

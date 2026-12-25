@@ -4,6 +4,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.HibpFlow;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
+import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
+import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
+import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
@@ -24,31 +36,47 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class RegistrationController {
 
 	private final RegistrationService registrationService;
 	private final IdentityProviderService identityProviderService;
+	private final AttackProtectionSettingsService attackProtectionSettingsService;
+	private final AttackProtectionPolicyService attackProtectionPolicyService;
+	private final TurnstileService turnstileService;
+	private final BreachedPasswordService breachedPasswordService;
+	private final SecurityEventRecorder securityEventRecorder;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 
 	public RegistrationController(
 			RegistrationService registrationService,
 			IdentityProviderService identityProviderService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			TurnstileService turnstileService,
+			BreachedPasswordService breachedPasswordService,
+			SecurityEventRecorder securityEventRecorder,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
 		this.registrationService = registrationService;
 		this.identityProviderService = identityProviderService;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.turnstileService = turnstileService;
+		this.breachedPasswordService = breachedPasswordService;
+		this.securityEventRecorder = securityEventRecorder;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping("/realms/{realm}/register")
-	public String registerForm(CsrfToken csrfToken, Model model) {
+	public String registerForm(CsrfToken csrfToken, HttpServletRequest request, Model model) {
 		Realm realm = requireRegistrationEnabled();
-		populateRegisterModel(model, realm, csrfToken, "", "", "", "", null);
+		populateRegisterModel(model, realm, csrfToken, request, "", "", "", "", null);
 		return "pages/register";
 	}
 
@@ -60,9 +88,11 @@ public class RegistrationController {
 			@RequestParam(name = "lastName", defaultValue = "") String lastName,
 			@RequestParam(name = "password", defaultValue = "") String password,
 			@RequestParam(name = "confirmPassword", defaultValue = "") String confirmPassword,
+			@RequestParam(name = TurnstileService.RESPONSE_PARAM, required = false) String turnstileToken,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
 			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
 			Model model
 	) {
 		Realm realm = requireRegistrationEnabled();
@@ -71,11 +101,42 @@ public class RegistrationController {
 		String trimmedFirstName = firstName.trim();
 		String trimmedLastName = lastName.trim();
 
+		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
+				realm.id(), TurnstileFlow.SIGNUP, turnstileToken, ClientIpResolver.resolve(request), trimmedUsername);
+		if (!botCheck.allowed()) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateRegisterModel(model, realm, csrfToken, request,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
+					this.localizer.text("attackProtection.botCheck.failed"));
+			return "pages/register";
+		}
+
 		String preValidationError = validatePasswordInput(realm, password, confirmPassword);
 		if (preValidationError != null) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateRegisterModel(model, realm, csrfToken,
+			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, preValidationError);
+			return "pages/register";
+		}
+
+		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
+				realm.id(), password, HibpFlow.SIGNUP);
+		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateRegisterModel(model, realm, csrfToken, request,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
+					this.localizer.text("attackProtection.hibp.blocked"));
+			return "pages/register";
+		}
+		if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
+			response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+			populateRegisterModel(model, realm, csrfToken, request,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
+					this.localizer.text("attackProtection.hibp.unavailable"));
 			return "pages/register";
 		}
 
@@ -92,27 +153,37 @@ public class RegistrationController {
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent")
 			);
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, "", "signup");
+			if (hibpResult == BreachedPasswordEvaluation.WARN) {
+				redirectAttributes.addFlashAttribute(
+						"breachedPasswordWarning",
+						this.localizer.text("attackProtection.hibp.warning")
+				);
+			}
 			String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
 			return "redirect:/realms/" + realm.name() + "/login" + query;
 		}
 		catch (UserAlreadyExistsException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("register.error.alreadyExists");
-			populateRegisterModel(model, realm, csrfToken,
+			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
 			return "pages/register";
 		}
 		catch (PasswordPolicyViolationException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolvePasswordPolicyError(ex);
-			populateRegisterModel(model, realm, csrfToken,
+			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
 			return "pages/register";
 		}
 		catch (IllegalArgumentException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, "", "signup");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = resolveValidationError(trimmedUsername, trimmedEmail, ex);
-			populateRegisterModel(model, realm, csrfToken,
+			populateRegisterModel(model, realm, csrfToken, request,
 					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName, errorMessage);
 			return "pages/register";
 		}
@@ -156,12 +227,18 @@ public class RegistrationController {
 			Model model,
 			Realm realm,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			String username,
 			String email,
 			String firstName,
 			String lastName,
 			String errorMessage
 	) {
+		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
+		boolean turnstileRequired = this.attackProtectionPolicyService.isTurnstileRequired(
+				realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), username);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+
 		model.addAttribute("realm", realm);
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
@@ -173,6 +250,9 @@ public class RegistrationController {
 		model.addAttribute("lastName", lastName);
 		model.addAttribute("errorMessage", errorMessage);
 		model.addAttribute("identityProviders", this.identityProviderService.findEnabledByRealm(realm.id()));
+		model.addAttribute("turnstileRequired", turnstileRequired);
+		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileAction", TurnstileFlow.SIGNUP.actionName());
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {

@@ -87,6 +87,9 @@ public class DataRetentionService {
 				int actionTokens = purgeActionTokens(now, batchSize, deadline);
 				int userSessions = purgeUserSessions(now, batchSize, deadline);
 				int springSessions = purgeSpringSessions(now, batchSize, deadline);
+				int securityIpBlocks = purgeExpiredSecurityIpBlocks(now, batchSize, deadline);
+				int securityMetricBuckets = purgeSecurityMetricBuckets(now, batchSize, deadline);
+				int securityAlerts = purgeResolvedSecurityAlerts(now, batchSize, deadline);
 
 				result = new DataRetentionResult(
 						auditLogs,
@@ -95,6 +98,9 @@ public class DataRetentionService {
 						actionTokens,
 						userSessions,
 						springSessions,
+						securityIpBlocks,
+						securityMetricBuckets,
+						securityAlerts,
 						true
 				);
 			}
@@ -112,6 +118,9 @@ public class DataRetentionService {
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
 		recordDeletedMetric("user_sessions", result.userSessionsDeleted());
 		recordDeletedMetric("spring_session", result.springSessionsDeleted());
+		recordDeletedMetric("security_ip_blocks", result.securityIpBlocksDeleted());
+		recordDeletedMetric("security_metric_buckets", result.securityMetricBucketsDeleted());
+		recordDeletedMetric("security_alerts", result.securityAlertsDeleted());
 
 		if (isBudgetExhausted(deadline)) {
 			log.info(
@@ -122,14 +131,18 @@ public class DataRetentionService {
 		if (result.totalDeleted() > 0) {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
-							+ "oauth2_authorizations={}, user_action_tokens={}, user_sessions={}, spring_session={})",
+							+ "oauth2_authorizations={}, user_action_tokens={}, user_sessions={}, spring_session={}, "
+							+ "security_ip_blocks={}, security_metric_buckets={}, security_alerts={})",
 					result.totalDeleted(),
 					result.auditLogsDeleted(),
 					result.webhookDeliveriesDeleted(),
 					result.oauth2AuthorizationsDeleted(),
 					result.actionTokensDeleted(),
 					result.userSessionsDeleted(),
-					result.springSessionsDeleted()
+					result.springSessionsDeleted(),
+					result.securityIpBlocksDeleted(),
+					result.securityMetricBucketsDeleted(),
+					result.securityAlertsDeleted()
 			);
 		}
 		return result;
@@ -306,6 +319,65 @@ public class DataRetentionService {
 				)
 				""")
 				.param("cutoffEpochMillis", cutoffEpochMillis)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeExpiredSecurityIpBlocks(Instant now, int batchSize, Instant deadline) {
+		if (!this.properties.isSecurityIpBlockCleanupEnabled()) {
+			return 0;
+		}
+		Timestamp cutoff = Timestamp.from(now);
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM security_ip_blocks
+				WHERE id IN (
+					SELECT id FROM security_ip_blocks
+					WHERE expires_at IS NOT NULL
+					  AND expires_at < :cutoff
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoff", cutoff)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeSecurityMetricBuckets(Instant now, int batchSize, Instant deadline) {
+		Duration maxAge = this.properties.getSecurityMetricBucketMaxAge();
+		if (!isRetentionActive(maxAge)) {
+			return 0;
+		}
+		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM security_metric_buckets
+				WHERE ctid IN (
+					SELECT ctid FROM security_metric_buckets
+					WHERE bucket_hour < :cutoff
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoff", cutoff)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeResolvedSecurityAlerts(Instant now, int batchSize, Instant deadline) {
+		Duration maxAge = this.properties.getSecurityResolvedAlertMaxAge();
+		if (!isRetentionActive(maxAge)) {
+			return 0;
+		}
+		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM security_alerts
+				WHERE id IN (
+					SELECT id FROM security_alerts
+					WHERE status = 'RESOLVED'
+					  AND resolved_at IS NOT NULL
+					  AND resolved_at < :cutoff
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
 				.update());
 	}

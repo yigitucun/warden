@@ -2,6 +2,7 @@ package com.yigitucun.warden.ratelimit.infrastructure;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
+import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -19,6 +20,11 @@ public class RateLimitConfiguration {
 	@Bean
 	public RateLimiter rateLimiter(WardenRateLimitProperties properties) {
 		return new CaffeineRateLimiter(properties);
+	}
+
+	@Bean
+	public SuspiciousIpTracker suspiciousIpTracker(WardenRateLimitProperties properties) {
+		return new CaffeineSuspiciousIpTracker(properties.getSuspiciousIpMaxEntries());
 	}
 
 	@Bean

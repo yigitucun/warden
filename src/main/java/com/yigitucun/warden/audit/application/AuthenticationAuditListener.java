@@ -2,6 +2,8 @@ package com.yigitucun.warden.audit.application;
 
 import java.util.UUID;
 
+import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
+import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -30,10 +32,16 @@ public class AuthenticationAuditListener {
 
 	private final AuditLogService auditLogService;
 	private final TotpMfaService totpMfaService;
+	private final SecurityEventRecorder securityEventRecorder;
 
-	public AuthenticationAuditListener(AuditLogService auditLogService, TotpMfaService totpMfaService) {
+	public AuthenticationAuditListener(
+			AuditLogService auditLogService,
+			TotpMfaService totpMfaService,
+			SecurityEventRecorder securityEventRecorder
+	) {
 		this.auditLogService = auditLogService;
 		this.totpMfaService = totpMfaService;
+		this.securityEventRecorder = securityEventRecorder;
 	}
 
 	@EventListener
@@ -56,6 +64,12 @@ public class AuthenticationAuditListener {
 				request != null ? request.getRemoteAddr() : null,
 				request != null ? request.getHeader("User-Agent") : null,
 				null
+		);
+		this.securityEventRecorder.recordEvent(
+				userDetails.getRealmId(),
+				SecurityEventType.LOGIN_SUCCESS,
+				"",
+				"local"
 		);
 	}
 
@@ -80,6 +94,9 @@ public class AuthenticationAuditListener {
 				request != null ? request.getHeader("User-Agent") : null,
 				reason
 		);
+		if (realmId != null) {
+			this.securityEventRecorder.recordEvent(realmId, SecurityEventType.LOGIN_FAILURE, "", "local");
+		}
 	}
 
 	private static String resolveFailureReason(AuthenticationException exception) {

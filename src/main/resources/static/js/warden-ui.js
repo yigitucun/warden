@@ -383,6 +383,88 @@
         document.head.appendChild(script);
     }
 
+    function syncTurnstileWidgets(resetWidgets) {
+        const widgets = document.querySelectorAll('[data-warden-turnstile="true"]');
+        if (!widgets.length) return;
+        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+        widgets.forEach((widget) => {
+            widget.setAttribute('data-theme', theme);
+            if (resetWidgets && window.turnstile && typeof window.turnstile.reset === 'function') {
+                try {
+                    window.turnstile.reset(widget);
+                } catch (_) {
+                    // Widget may not be initialized yet
+                }
+            }
+        });
+    }
+
+    function syncAttackProtectionControls() {
+        document.querySelectorAll('[data-radio-card-group]').forEach((group) => {
+            group.querySelectorAll('[data-radio-card]').forEach((card) => {
+                const radio = card.querySelector('input[type="radio"]');
+                if (radio) {
+                    card.dataset.checked = radio.checked ? 'true' : 'false';
+                }
+            });
+        });
+
+        document.querySelectorAll('[data-reveal-for-radio]').forEach((section) => {
+            const radioName = section.dataset.revealForRadio;
+            const targetValue = section.dataset.revealValue;
+            if (!radioName || targetValue === undefined) return;
+            const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(radioName)}"]:checked`);
+            const visible = Boolean(checked && checked.value === targetValue);
+            setSectionVisibility(section, visible);
+        });
+
+        document.querySelectorAll('[data-reveal-any-radio]').forEach((section) => {
+            const names = (section.dataset.revealAnyRadio || '')
+                .split(',')
+                .map((n) => n.trim())
+                .filter(Boolean);
+            const targetValue = section.dataset.revealValue;
+            if (!names.length || targetValue === undefined) return;
+            const visible = names.some((name) => {
+                const checked = document.querySelector(`input[type="radio"][name="${CSS.escape(name)}"]:checked`);
+                return Boolean(checked && checked.value === targetValue);
+            });
+            setSectionVisibility(section, visible);
+        });
+
+        document.querySelectorAll('[data-master-toggle]').forEach((toggle) => {
+            syncMasterTogglePill(toggle);
+        });
+    }
+
+    function setSectionVisibility(section, visible) {
+        section.classList.toggle('hidden', !visible);
+        if (section.dataset.disableWhenHidden === 'true') {
+            section.querySelectorAll('input, select, textarea').forEach((field) => {
+                field.disabled = !visible;
+            });
+        }
+    }
+
+    function syncMasterTogglePill(toggle) {
+        const pillKey = toggle.dataset.masterToggle;
+        if (!pillKey) return;
+        const pill = document.querySelector(`[data-status-pill="${CSS.escape(pillKey)}"]`);
+        if (!pill) return;
+        const enabled = Boolean(toggle.checked);
+        const dot = pill.querySelector('[data-status-dot]');
+        const label = pill.querySelector('[data-status-label]');
+        if (dot) {
+            dot.classList.toggle('bg-emerald-500', enabled);
+            dot.classList.toggle('bg-muted-foreground/40', !enabled);
+        }
+        if (label) {
+            label.textContent = enabled
+                ? (pill.dataset.enabledLabel || 'Enabled')
+                : (pill.dataset.disabledLabel || 'Disabled');
+        }
+    }
+
     window.wardenCopy = wardenCopy;
     window.wardenOpenConfirmDialog = wardenOpenConfirmDialog;
     window.wardenEnsureScript = wardenEnsureScript;
@@ -390,10 +472,17 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         drainFlashToasts();
+        syncTurnstileWidgets(false);
+        syncAttackProtectionControls();
+    });
+
+    document.addEventListener('basecoat:theme', () => {
+        syncTurnstileWidgets(false);
     });
 
     window.addEventListener('pageshow', () => {
         resetAllLoadingButtons();
+        syncTurnstileWidgets(true);
     });
 
     document.addEventListener('basecoat:popover', (e) => {
@@ -573,6 +662,14 @@
     });
 
     document.addEventListener('change', function (e) {
+        const masterToggle = e.target?.closest?.('[data-master-toggle]');
+        if (masterToggle) {
+            syncMasterTogglePill(masterToggle);
+        }
+        const radioInput = e.target?.closest?.('input[type="radio"]');
+        if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {
+            syncAttackProtectionControls();
+        }
         const autoSubmit = e.target?.closest?.('[data-auto-submit="true"]');
         if (!autoSubmit) return;
         const form = autoSubmit.closest('form');
@@ -589,6 +686,8 @@
             window.basecoat.initAll();
         }
         drainFlashToasts();
+        syncTurnstileWidgets(true);
+        syncAttackProtectionControls();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');
         }

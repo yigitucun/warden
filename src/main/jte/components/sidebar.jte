@@ -140,6 +140,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/attack-protection"
+                           aria-current="${"attack-protection".equals(layout.activeNav()) ? "page" : null}">
+                            @template.tag.icon(name = "shield-alert")
+                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/email"
                            aria-current="${"email".equals(layout.activeNav()) ? "page" : null}">
                             @template.tag.icon(name = "mail")

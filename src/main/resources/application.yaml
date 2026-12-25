@@ -109,6 +109,9 @@ warden:
     action-token-grace-period: ${WARDEN_RETENTION_ACTION_TOKEN_GRACE_PERIOD:7d}
     user-session-max-age: ${WARDEN_RETENTION_USER_SESSION_MAX_AGE:30d}
     spring-session-enabled: ${WARDEN_RETENTION_SPRING_SESSION_ENABLED:true}
+    security-metric-bucket-max-age: ${WARDEN_RETENTION_SECURITY_METRIC_BUCKET_MAX_AGE:90d}
+    security-resolved-alert-max-age: ${WARDEN_RETENTION_SECURITY_RESOLVED_ALERT_MAX_AGE:90d}
+    security-ip-block-cleanup-enabled: ${WARDEN_RETENTION_SECURITY_IP_BLOCK_CLEANUP_ENABLED:true}
   import:
     locations: ${WARDEN_IMPORT_LOCATIONS:}
     mode: ${WARDEN_IMPORT_MODE:skip-existing}
@@ -117,6 +120,7 @@ warden:
     # Applied per bucket (auth + token), so total worst-case budget is 2 * max-entries per node.
     # For multi-replica deployments, also enforce rate limiting at your reverse proxy / ingress.
     max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}
+    suspicious-ip-max-entries: ${WARDEN_RATE_LIMIT_SUSPICIOUS_IP_MAX_ENTRIES:50000}
     auth:
       capacity: ${WARDEN_RATE_LIMIT_AUTH_CAPACITY:10}
       window: ${WARDEN_RATE_LIMIT_AUTH_WINDOW:60s}

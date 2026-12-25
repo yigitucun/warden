@@ -18,6 +18,7 @@
 @param String adminConsoleUrl = "/admin"
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
+@param String passwordWarningMessage = null
 @param boolean mfaEnabled = false
 @param boolean mfaSetupRequired = false
 @param TotpSetupData mfaSetupData = null
@@ -94,7 +95,8 @@
                         csrfParameterName = csrfParameterName,
                         csrfToken = csrfToken,
                         passwordErrorMessage = passwordErrorMessage,
-                        passwordStatusMessage = passwordStatusMessage
+                        passwordStatusMessage = passwordStatusMessage,
+                        passwordWarningMessage = passwordWarningMessage
                     )
                 </div>
             </section>

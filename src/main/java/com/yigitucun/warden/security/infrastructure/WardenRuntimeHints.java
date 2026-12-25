@@ -56,6 +56,7 @@ import com.webauthn4j.data.client.TokenBinding;
 import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
+import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
@@ -168,6 +169,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		);
 
 		registerReflection(hints,
+				TurnstileService.TurnstileVerifyResponse.class,
 				WardenUserDetailsMixin.class,
 				WardenUserDetailsDeserializer.class,
 				PasskeyWebDtos.PasskeyLoginOptionsRequest.class,

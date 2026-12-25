@@ -18,6 +18,9 @@
 @param String lastName = ""
 @param String errorMessage = null
 @param List<IdentityProvider> identityProviders = List.of()
+@param boolean turnstileRequired = false
+@param String turnstileSiteKey = null
+@param String turnstileAction = "signup"
 
 @template.layout.auth(
     localizer = localizer,
@@ -25,6 +28,7 @@
     realmName = realmName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
+    includeTurnstile = turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
@@ -124,6 +128,16 @@
                            maxlength="${CredentialService.MAX_PASSWORD_LENGTH}"
                            autocomplete="new-password">
                 </div>
+
+                @if(turnstileRequired && turnstileSiteKey != null && !turnstileSiteKey.isBlank())
+                    <div class="flex justify-center pt-1">
+                        <div class="cf-turnstile"
+                             data-sitekey="${turnstileSiteKey}"
+                             data-action="${turnstileAction}"
+                             data-theme="auto"
+                             data-warden-turnstile="true"></div>
+                    </div>
+                @endif
 
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                     ${localizer.localize("register.action.submit")}

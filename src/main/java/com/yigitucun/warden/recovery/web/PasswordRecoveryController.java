@@ -3,6 +3,16 @@ package com.yigitucun.warden.recovery.web;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
+import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
+import com.yigitucun.warden.attackprotection.application.TurnstileService;
+import com.yigitucun.warden.attackprotection.domain.HibpFlow;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
+import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
+import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -21,20 +31,33 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 public class PasswordRecoveryController {
 
 	private final PasswordRecoveryService passwordRecoveryService;
+	private final AttackProtectionSettingsService attackProtectionSettingsService;
+	private final AttackProtectionPolicyService attackProtectionPolicyService;
+	private final TurnstileService turnstileService;
+	private final BreachedPasswordService breachedPasswordService;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 
 	public PasswordRecoveryController(
 			PasswordRecoveryService passwordRecoveryService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			TurnstileService turnstileService,
+			BreachedPasswordService breachedPasswordService,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
 		this.passwordRecoveryService = passwordRecoveryService;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.turnstileService = turnstileService;
+		this.breachedPasswordService = breachedPasswordService;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 	}
@@ -43,23 +66,33 @@ public class PasswordRecoveryController {
 	public String forgotPasswordForm(
 			@RequestParam(name = "sent", required = false) String sent,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			Model model
 	) {
 		Realm realm = requirePasswordResetEnabled();
-		model.addAttribute("realmName", realm.name());
-		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
-		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
-		model.addAttribute("csrfToken", csrfToken.getToken());
-		model.addAttribute("sent", sent != null);
+		populateForgotModel(model, realm, csrfToken, request, sent != null, null);
 		return "pages/forgot_password";
 	}
 
 	@PostMapping("/realms/{realm}/forgot-password")
 	public String requestPasswordReset(
 			@RequestParam(name = "email", defaultValue = "") String email,
-			HttpServletRequest request
+			@RequestParam(name = TurnstileService.RESPONSE_PARAM, required = false) String turnstileToken,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Model model
 	) {
 		Realm realm = requirePasswordResetEnabled();
+		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
+				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), email);
+		if (!botCheck.allowed()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateForgotModel(model, realm, csrfToken, request, false,
+					this.localizer.text("attackProtection.botCheck.failed"));
+			return "pages/forgot_password";
+		}
+
 		String baseUrl = this.publicUrl.baseUrl();
 		this.passwordRecoveryService.requestPasswordReset(
 				realm,
@@ -75,17 +108,18 @@ public class PasswordRecoveryController {
 	public String resetPasswordForm(
 			@RequestParam(name = "token", defaultValue = "") String token,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
 		Realm realm = requirePasswordResetEnabled();
 		try {
 			this.passwordRecoveryService.verifyResetToken(realm, token);
-			populateResetModel(model, realm, csrfToken, token.trim(), true, null);
+			populateResetModel(model, realm, csrfToken, request, token.trim(), true, null);
 		}
 		catch (InvalidActionTokenException ex) {
 			response.setStatus(HttpStatus.BAD_REQUEST.value());
-			populateResetModel(model, realm, csrfToken, "", false, null);
+			populateResetModel(model, realm, csrfToken, request, "", false, null);
 		}
 		return "pages/reset_password";
 	}
@@ -95,9 +129,11 @@ public class PasswordRecoveryController {
 			@RequestParam(name = "token", defaultValue = "") String token,
 			@RequestParam(name = "password", defaultValue = "") String password,
 			@RequestParam(name = "confirmPassword", defaultValue = "") String confirmPassword,
+			@RequestParam(name = TurnstileService.RESPONSE_PARAM, required = false) String turnstileToken,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
 			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
 			Model model
 	) {
 		Realm realm = requirePasswordResetEnabled();
@@ -108,14 +144,38 @@ public class PasswordRecoveryController {
 		}
 		catch (InvalidActionTokenException ex) {
 			response.setStatus(HttpStatus.BAD_REQUEST.value());
-			populateResetModel(model, realm, csrfToken, "", false, null);
+			populateResetModel(model, realm, csrfToken, request, "", false, null);
+			return "pages/reset_password";
+		}
+
+		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
+				realm.id(), TurnstileFlow.PASSWORD_RESET, turnstileToken, ClientIpResolver.resolve(request), null);
+		if (!botCheck.allowed()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
+					this.localizer.text("attackProtection.botCheck.failed"));
 			return "pages/reset_password";
 		}
 
 		String validationError = validatePasswordInput(realm, password, confirmPassword);
 		if (validationError != null) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateResetModel(model, realm, csrfToken, trimmedToken, true, validationError);
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true, validationError);
+			return "pages/reset_password";
+		}
+
+		BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
+				realm.id(), password, HibpFlow.PASSWORD_RESET);
+		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
+					this.localizer.text("attackProtection.hibp.blocked"));
+			return "pages/reset_password";
+		}
+		if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
+			response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
+					this.localizer.text("attackProtection.hibp.unavailable"));
 			return "pages/reset_password";
 		}
 
@@ -127,16 +187,22 @@ public class PasswordRecoveryController {
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent")
 			);
+			if (hibpResult == BreachedPasswordEvaluation.WARN) {
+				redirectAttributes.addFlashAttribute(
+						"breachedPasswordWarning",
+						this.localizer.text("attackProtection.hibp.warning")
+				);
+			}
 			return "redirect:/realms/" + realm.name() + "/login?reset";
 		}
 		catch (PasswordPolicyViolationException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateResetModel(model, realm, csrfToken, trimmedToken, true, resolvePasswordPolicyError(ex));
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true, resolvePasswordPolicyError(ex));
 			return "pages/reset_password";
 		}
 		catch (InvalidActionTokenException ex) {
 			response.setStatus(HttpStatus.BAD_REQUEST.value());
-			populateResetModel(model, realm, csrfToken, "", false, null);
+			populateResetModel(model, realm, csrfToken, request, "", false, null);
 			return "pages/reset_password";
 		}
 	}
@@ -149,14 +215,44 @@ public class PasswordRecoveryController {
 		return realm;
 	}
 
-	private static void populateResetModel(
+	private void populateForgotModel(
 			Model model,
 			Realm realm,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
+			boolean sent,
+			String errorMessage
+	) {
+		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
+		boolean turnstileRequired = this.attackProtectionPolicyService.isTurnstileRequired(
+				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+		model.addAttribute("csrfToken", csrfToken.getToken());
+		model.addAttribute("sent", sent);
+		model.addAttribute("errorMessage", errorMessage);
+		model.addAttribute("turnstileRequired", turnstileRequired);
+		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileAction", TurnstileFlow.PASSWORD_RESET.actionName());
+	}
+
+	private void populateResetModel(
+			Model model,
+			Realm realm,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
 			String token,
 			boolean tokenValid,
 			String errorMessage
 	) {
+		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
+		boolean turnstileRequired = tokenValid && this.attackProtectionPolicyService.isTurnstileRequired(
+				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, turnstileRequired);
+
 		model.addAttribute("realm", realm);
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
@@ -165,6 +261,9 @@ public class PasswordRecoveryController {
 		model.addAttribute("token", token);
 		model.addAttribute("tokenValid", tokenValid);
 		model.addAttribute("errorMessage", errorMessage);
+		model.addAttribute("turnstileRequired", turnstileRequired);
+		model.addAttribute("turnstileSiteKey", turnstileRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileAction", TurnstileFlow.PASSWORD_RESET.actionName());
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {

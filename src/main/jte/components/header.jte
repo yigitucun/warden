@@ -1,3 +1,4 @@
+@import com.yigitucun.warden.admin.web.AdminBreadcrumbItem
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -20,10 +21,32 @@
         <span class="text-muted-foreground truncate">
             ${layout.activeRealm().displayName() != null ? layout.activeRealm().displayName() : layout.activeRealm().name()}
         </span>
-        <span class="text-muted-foreground/60 shrink-0" aria-hidden="true">/</span>
-        <span class="font-medium text-foreground truncate" aria-current="page">
-            ${localizer.localize(layout.activeNavLabelKey())}
-        </span>
+        @if(layout.breadcrumbs() != null && !layout.breadcrumbs().isEmpty())
+            @for(int i = 0; i < layout.breadcrumbs().size(); i++)
+                !{AdminBreadcrumbItem crumb = layout.breadcrumbs().get(i);}
+                !{boolean isLast = (i == layout.breadcrumbs().size() - 1);}
+                <span class="text-muted-foreground/60 shrink-0" aria-hidden="true">/</span>
+                @if(isLast)
+                    <span class="font-medium text-foreground truncate" aria-current="page">
+                        ${localizer.localize(crumb.labelKey())}
+                    </span>
+                @elseif(crumb.href() != null && !crumb.href().isBlank())
+                    <a href="${crumb.href()}"
+                       class="text-muted-foreground hover:text-foreground transition-colors truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm">
+                        ${localizer.localize(crumb.labelKey())}
+                    </a>
+                @else
+                    <span class="text-muted-foreground truncate">
+                        ${localizer.localize(crumb.labelKey())}
+                    </span>
+                @endif
+            @endfor
+        @else
+            <span class="text-muted-foreground/60 shrink-0" aria-hidden="true">/</span>
+            <span class="font-medium text-foreground truncate" aria-current="page">
+                ${localizer.localize(layout.activeNavLabelKey())}
+            </span>
+        @endif
     </nav>
     <button type="button"
             class="btn ml-auto shrink-0"
