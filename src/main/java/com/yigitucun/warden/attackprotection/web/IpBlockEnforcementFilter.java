@@ -335,10 +335,10 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		if (normalizedPath.endsWith("/login/passkey/options") || normalizedPath.endsWith("/login/passkey/verify")) {
 			return "passkey";
 		}
-		if (normalizedPath.endsWith("/login/mfa")) {
+		if (normalizedPath.endsWith("/login/mfa") || normalizedPath.endsWith("/login/mfa/email/send")) {
 			return "mfa";
 		}
-		if (normalizedPath.endsWith("/register")) {
+		if (normalizedPath.endsWith("/register") || normalizedPath.endsWith("/invitations/accept")) {
 			return "signup";
 		}
 		if (normalizedPath.endsWith("/forgot-password") || normalizedPath.endsWith("/reset-password")) {
@@ -359,8 +359,8 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		String realmSlug = remainder.substring(0, slashIndex);
 		String subPath = remainder.substring(slashIndex);
 		return switch (subPath) {
-			case "/login", "/login/mfa", "/login/passkey/options", "/login/passkey/verify",
-					"/register", "/forgot-password", "/reset-password" -> realmSlug;
+			case "/login", "/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
+					"/register", "/invitations/accept", "/forgot-password", "/reset-password" -> realmSlug;
 			default -> null;
 		};
 	}

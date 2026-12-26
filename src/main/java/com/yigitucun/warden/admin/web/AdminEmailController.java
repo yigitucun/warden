@@ -14,6 +14,8 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -32,6 +34,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequestMapping("/admin/realms/{realm}/email")
 public class AdminEmailController {
 
+	private static final Logger log = LoggerFactory.getLogger(AdminEmailController.class);
 	private static final String HX_REQUEST_HEADER = "HX-Request";
 
 	private final RealmService realmService;
@@ -276,6 +279,30 @@ public class AdminEmailController {
 			return "redirect:/admin/realms/" + realm.name() + "/email";
 		}
 		catch (EmailDeliveryException ex) {
+			RealmSmtpSettings settings = this.realmSmtpService.getOrDefaults(realm.id());
+			if (settings.providerType().isSmtp()) {
+				log.warn(
+						"Test email failed for realm {} (provider={}, enabled={}, host={}, port={}): {} - {}",
+						realm.name(),
+						settings.providerType().name(),
+						settings.enabled(),
+						settings.effectiveSmtpHost(),
+						settings.port(),
+						ex.getClass().getSimpleName(),
+						ex.getMessage()
+				);
+			}
+			else {
+				log.warn(
+						"Test email failed for realm {} (provider={}, enabled={}, region={}): {} - {}",
+						realm.name(),
+						settings.providerType().name(),
+						settings.enabled(),
+						settings.providerRegion(),
+						ex.getClass().getSimpleName(),
+						ex.getMessage()
+				);
+			}
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = this.localizer.text("admin.email.error.sendFailed");
 			return renderTestResult(realm, trimmedRecipient, errorMessage, null, hxRequest, authentication, csrfToken, model);

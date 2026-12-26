@@ -108,4 +108,55 @@ class WardenRuntimeHintsTest {
 		}
 	}
 
+	@Test
+	void registersJakartaMailAndActivationNativeHints() {
+		RuntimeHints hints = new RuntimeHints();
+		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+
+		List<String> requiredResources = List.of(
+				"META-INF/services/jakarta.mail.Provider",
+				"META-INF/services/jakarta.mail.util.StreamProvider",
+				"META-INF/services/jakarta.activation.spi.MailcapRegistryProvider",
+				"META-INF/services/jakarta.activation.spi.MimeTypeRegistryProvider",
+				"META-INF/jakarta.default.providers",
+				"META-INF/javamail.default.providers",
+				"META-INF/jakarta.mailcap",
+				"META-INF/mailcap"
+		);
+		for (String resource : requiredResources) {
+			assertThat(RuntimeHintsPredicates.resource().forResource(resource))
+					.as("Resource hint must be registered for %s", resource)
+					.accepts(hints);
+		}
+
+		List<String> requiredMailTypes = List.of(
+				"org.eclipse.angus.mail.util.MailStreamProvider",
+				"org.eclipse.angus.mail.smtp.SMTPProvider",
+				"org.eclipse.angus.mail.smtp.SMTPSSLProvider",
+				"org.eclipse.angus.mail.smtp.SMTPTransport",
+				"org.eclipse.angus.mail.smtp.SMTPSSLTransport",
+				"org.eclipse.angus.mail.handlers.text_plain",
+				"org.eclipse.angus.mail.handlers.text_html",
+				"org.eclipse.angus.mail.handlers.multipart_mixed",
+				"org.eclipse.angus.activation.MailcapRegistryProviderImpl",
+				"org.eclipse.angus.activation.MimeTypeRegistryProviderImpl",
+				"jakarta.mail.internet.MimeMessage"
+		);
+		for (String className : requiredMailTypes) {
+			assertThatCode(() -> Class.forName(className, false, getClass().getClassLoader()))
+					.as("Mail/Activation class %s must exist on classpath", className)
+					.doesNotThrowAnyException();
+
+			assertThat(RuntimeHintsPredicates.reflection()
+					.onType(TypeReference.of(className))
+					.withMemberCategories(
+							MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+							MemberCategory.INVOKE_DECLARED_METHODS,
+							MemberCategory.ACCESS_DECLARED_FIELDS
+					))
+					.as("Reflection hint must be registered for %s", className)
+					.accepts(hints);
+		}
+	}
+
 }

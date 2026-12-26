@@ -10,7 +10,9 @@ import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -151,11 +153,28 @@ public class SecurityConfiguration {
 	}
 
 	@Bean
+	@Order(Ordered.HIGHEST_PRECEDENCE + 5)
+	SecurityFilterChain wellKnownAppLinksSecurityFilterChain(HttpSecurity http) throws Exception {
+		http
+				.securityMatcher("/.well-known/apple-app-site-association", "/.well-known/assetlinks.json")
+				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
+				.csrf(AbstractHttpConfigurer::disable)
+				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.headers(headers -> headers
+						.cacheControl(HeadersConfigurer.CacheControlConfig::disable)
+						.contentTypeOptions(Customizer.withDefaults())
+				);
+		return http.build();
+	}
+
+	@Bean
 	SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
 			RealmService realmService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
 			LoginCompletionService loginCompletionService,
 			RateLimitingFilter rateLimitingFilter,
 			IpBlockEnforcementFilter ipBlockEnforcementFilter,
@@ -179,12 +198,14 @@ public class SecurityConfiguration {
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
 								"/realms/{realm}/login/mfa",
+								"/realms/{realm}/login/mfa/email/send",
 								"/realms/{realm}/login/passkey/options",
 								"/realms/{realm}/login/passkey/verify",
 								"/realms/{realm}/bot-challenge",
 								"/realms/{realm}/broker/{alias}/login",
 								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",
+								"/realms/{realm}/invitations/accept",
 								"/realms/{realm}/verify-email",
 								"/realms/{realm}/forgot-password",
 								"/realms/{realm}/reset-password"
@@ -257,7 +278,7 @@ public class SecurityConfiguration {
 						TurnstileLoginFilter.class
 				)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
-				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService), UserSessionRevocationFilter.class)
+				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
 							String realmName = currentRealmNameOrMaster();

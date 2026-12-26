@@ -3,9 +3,11 @@ package com.yigitucun.warden.security.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -34,7 +36,7 @@ import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.stereotype.Service;
 
 /**
- * Centralizes post-authentication login completion across form login, TOTP MFA verification,
+ * Centralizes post-authentication login completion across form login, TOTP/Email MFA verification,
  * federated IdP broker callbacks, and future authentication flows (such as Passkeys/WebAuthn).
  *
  * <p>Returns a {@link LoginCompletionResult} containing the resolved post-login target URL so
@@ -52,6 +54,7 @@ public class LoginCompletionService {
 	private final GroupService groupService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
 	private final RealmForwardAuthService realmForwardAuthService;
 	private final SecurityContextRepository securityContextRepository;
 	private final RequestCache requestCache;
@@ -64,6 +67,7 @@ public class LoginCompletionService {
 			GroupService groupService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
 			RealmForwardAuthService realmForwardAuthService,
 			RequestCache requestCache
 	) {
@@ -73,6 +77,7 @@ public class LoginCompletionService {
 				groupService,
 				userSessionService,
 				totpMfaService,
+				emailMfaService,
 				realmForwardAuthService,
 				new DelegatingSecurityContextRepository(
 						new RequestAttributeSecurityContextRepository(),
@@ -94,11 +99,38 @@ public class LoginCompletionService {
 			RequestCache requestCache,
 			Clock clock
 	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				null,
+				realmForwardAuthService,
+				securityContextRepository,
+				requestCache,
+				clock
+		);
+	}
+
+	LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			SecurityContextRepository securityContextRepository,
+			RequestCache requestCache,
+			Clock clock
+	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.groupService = groupService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
 		this.realmForwardAuthService = realmForwardAuthService;
 		this.securityContextRepository = securityContextRepository;
 		this.requestCache = requestCache;
@@ -107,13 +139,13 @@ public class LoginCompletionService {
 
 	/**
 	 * Completes login for flows that have already authenticated a {@link User} outside Spring
-	 * Security's form-login filter (such as TOTP MFA verification, federated IdP broker callbacks,
+	 * Security's form-login filter (such as TOTP/Email MFA verification, federated IdP broker callbacks,
 	 * or Passkey verification).
 	 *
 	 * @param realm the validated current realm
 	 * @param user the authenticated user within {@code realm}
-	 * @param mfaSatisfied {@code true} if MFA has already been satisfied by this flow (e.g. TOTP or UV passkey)
-	 * @param checkMfaEnrollment {@code true} to redirect to MFA enrollment when {@code realm.mfaRequired()} is enabled
+	 * @param mfaSatisfied {@code true} if MFA has already been satisfied by this flow (e.g. TOTP, Email OTP, or UV passkey)
+	 * @param checkMfaEnrollment {@code true} to redirect to MFA enrollment when {@code realm.isMfaAlwaysRequired()} is enabled
 	 */
 	public LoginCompletionResult completeUserLogin(
 			Realm realm,
@@ -124,7 +156,7 @@ public class LoginCompletionService {
 			HttpServletResponse response
 	) {
 		Instant now = Instant.now(this.clock);
-		if (!mfaSatisfied && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+		if (!mfaSatisfied && isInteractiveMfaAvailable(realm, user)) {
 			clearSecurityContext(request, response);
 			request.getSession(true);
 			request.changeSessionId();
@@ -183,7 +215,7 @@ public class LoginCompletionService {
 				request.getHeader("User-Agent")
 		);
 
-		if (checkMfaEnrollment && realm.mfaRequired()) {
+		if (checkMfaEnrollment && realm.isMfaAlwaysRequired()) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired",
@@ -222,9 +254,16 @@ public class LoginCompletionService {
 				? realm.name()
 				: RealmContext.currentOptional().map(Realm::name).orElse(Realm.MASTER_NAME);
 
-		boolean mfaEnabled = userDetails.getMfaEnabled() != null
-				? userDetails.getMfaEnabled()
-				: this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId());
+		boolean mfaEnabled;
+		if (userDetails.getMfaEnabled() != null) {
+			mfaEnabled = userDetails.getMfaEnabled();
+		}
+		else {
+			mfaEnabled = this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())
+					|| (realm != null
+							&& this.emailMfaService != null
+							&& this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId()));
+		}
 		if (mfaEnabled) {
 			clearSecurityContext(request, response);
 			HttpSession session = request.getSession(true);
@@ -258,7 +297,7 @@ public class LoginCompletionService {
 			);
 		}
 
-		if (realm != null && realm.mfaRequired()) {
+		if (realm != null && realm.isMfaAlwaysRequired()) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired",
@@ -285,6 +324,27 @@ public class LoginCompletionService {
 			return null;
 		}
 		return SafeRedirectValidator.sanitizeRelativePath("/realms/" + realmSlug + "/account", null);
+	}
+
+	private boolean isInteractiveMfaAvailable(Realm realm, User user) {
+		if (this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+			return true;
+		}
+		return this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user);
+	}
+
+	private boolean hasAnyEnrolledMfaFactor(Realm realm, User user) {
+		if (this.emailMfaService != null) {
+			return this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
+		}
+		return this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+	}
+
+	private boolean hasAnyEnrolledMfaFactor(Realm realm, UUID userId) {
+		if (this.emailMfaService != null) {
+			return this.emailMfaService.hasAnyEnrolledMfaFactor(realm, userId);
+		}
+		return this.totpMfaService.isMfaEnabled(realm.id(), userId);
 	}
 
 	private boolean isMasterAdmin(Authentication authentication, Realm resolvedRealm) {
@@ -334,7 +394,7 @@ public class LoginCompletionService {
 			HttpServletRequest request,
 			HttpServletResponse response
 	) {
-		java.util.UUID realmId = realm != null
+		UUID realmId = realm != null
 				? realm.id()
 				: (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails
 						? userDetails.getRealmId()

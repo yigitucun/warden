@@ -32,9 +32,11 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
+import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -92,6 +94,7 @@ public class AccountController {
 	private final UserSessionService userSessionService;
 	private final ActionTokenService actionTokenService;
 	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
 	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
@@ -114,6 +117,7 @@ public class AccountController {
 			UserSessionService userSessionService,
 			ActionTokenService actionTokenService,
 			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
 			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
@@ -135,6 +139,7 @@ public class AccountController {
 		this.userSessionService = userSessionService;
 		this.actionTokenService = actionTokenService;
 		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
 		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
@@ -381,6 +386,9 @@ public class AccountController {
 				populateCommon(model, realm, user, "security", csrfToken);
 				model.addAttribute("mfaEnabled", true);
 				model.addAttribute("mfaSetupRequired", false);
+				model.addAttribute("canDisableTotp",
+						!realm.isMfaAlwaysRequired()
+								|| this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
 				model.addAttribute("mfaSetupData", null);
 				model.addAttribute("unusedRecoveryCodes", (long) recoveryCodes.size());
 				model.addAttribute("oneTimeRecoveryCodes", recoveryCodes);
@@ -445,6 +453,21 @@ public class AccountController {
 			return "pages/account/security";
 		}
 
+		if (realm.isMfaAlwaysRequired()
+				&& !this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP)) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("mfaErrorMessage", this.localizer.text("account.mfa.error.lastFactorRequired"));
+			model.addAttribute("mfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/mfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
+
 		this.totpMfaService.disableMfa(realm.id(), user.id());
 		this.auditLogService.record(
 				realm.id(),
@@ -467,6 +490,116 @@ public class AccountController {
 		}
 		redirectAttributes.addFlashAttribute("mfaStatusMessage", statusMessage);
 		return "redirect:/realms/" + realm.name() + "/account/security";
+	}
+
+	@PostMapping("/mfa/email/enable")
+	public String enableEmailMfa(
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		try {
+			User updated = this.emailMfaService.enableForUser(
+					realm, user, request.getRemoteAddr(), request.getHeader("User-Agent"));
+			String statusMessage = this.localizer.text("account.emailMfa.status.enabled");
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, updated, "security", csrfToken);
+				populateMfaAttributes(model, realm, updated);
+				model.addAttribute("emailMfaStatusMessage", statusMessage);
+				return "pages/account/emailMfaSection";
+			}
+			redirectAttributes.addFlashAttribute("emailMfaStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account/security";
+		}
+		catch (IllegalStateException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = !realm.emailMfaEnabled()
+					? this.localizer.text("account.emailMfa.error.realmDisabled")
+					: this.localizer.text("account.emailMfa.error.verifiedEmailRequired");
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("emailMfaErrorMessage", errorMessage);
+			model.addAttribute("emailMfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/emailMfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
+	}
+
+	@PostMapping("/mfa/email/disable")
+	public String disableEmailMfa(
+			@RequestParam(name = "currentPassword", defaultValue = "") String currentPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		String passwordError = null;
+		if (currentPassword.isEmpty()) {
+			passwordError = this.localizer.text("account.security.error.currentPasswordRequired");
+		}
+		else if (!this.credentialService.verifyPassword(realm.id(), user.id(), currentPassword)) {
+			passwordError = this.localizer.text("account.security.error.currentPasswordInvalid");
+		}
+
+		if (passwordError != null) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("emailMfaErrorMessage", passwordError);
+			model.addAttribute("emailMfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/emailMfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
+
+		try {
+			User updated = this.emailMfaService.disableForUser(
+					realm, user, request.getRemoteAddr(), request.getHeader("User-Agent"));
+			String statusMessage = this.localizer.text("account.emailMfa.status.disabled");
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, updated, "security", csrfToken);
+				populateMfaAttributes(model, realm, updated);
+				model.addAttribute("emailMfaStatusMessage", statusMessage);
+				return "pages/account/emailMfaSection";
+			}
+			redirectAttributes.addFlashAttribute("emailMfaStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account/security";
+		}
+		catch (IllegalStateException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateCommon(model, realm, user, "security", csrfToken);
+			populateMfaAttributes(model, realm, user);
+			model.addAttribute("emailMfaErrorMessage", this.localizer.text("account.mfa.error.lastFactorRequired"));
+			model.addAttribute("emailMfaStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/emailMfaSection";
+			}
+			model.addAttribute("passwordErrorMessage", null);
+			model.addAttribute("passwordStatusMessage", null);
+			return "pages/account/security";
+		}
 	}
 
 	@PostMapping("/password")
@@ -750,7 +883,7 @@ public class AccountController {
 			String sessionQuery,
 			HttpSession httpSession
 	) {
-		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		boolean mfaEnabled = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
 		List<UserSession> allActive = this.userSessionService.findActiveByUser(realm.id(), user.id());
 		List<UserSession> filteredSessions = filterSessions(allActive, sessionQuery);
 		String currentLang = LocaleContextHolder.getLocale().getLanguage();
@@ -811,8 +944,24 @@ public class AccountController {
 
 	private void populateMfaAttributes(Model model, Realm realm, User user) {
 		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		boolean emailMfaEnabled = this.emailMfaService.isEmailMfaUsable(realm, user);
+		boolean hasEmail = user.email() != null && !user.email().isBlank();
+		boolean emailMfaEligible = hasEmail && user.emailVerified();
+		boolean hasAnyEnrolledFactor = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
+		boolean mfaAlwaysRequired = realm.isMfaAlwaysRequired();
 		model.addAttribute("mfaEnabled", mfaEnabled);
-		model.addAttribute("mfaSetupRequired", realm.mfaRequired() && !mfaEnabled);
+		model.addAttribute("mfaSetupRequired", mfaAlwaysRequired && !hasAnyEnrolledFactor);
+		model.addAttribute("canDisableTotp",
+				!mfaAlwaysRequired || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
+		model.addAttribute("emailMfaRealmEnabled", realm.emailMfaEnabled());
+		model.addAttribute("emailMfaEnabled", emailMfaEnabled);
+		model.addAttribute("emailMfaHasEmail", hasEmail);
+		model.addAttribute("emailMfaEligible", emailMfaEligible);
+		model.addAttribute("emailMfaMaskedEmail", hasEmail ? EmailMfaService.maskEmail(user.email()) : "");
+		model.addAttribute("emailMfaCodeLength", realm.emailMfaCodeLength());
+		model.addAttribute("emailMfaCodeLifetimeMinutes", realm.emailMfaCodeLifetimeMinutes());
+		model.addAttribute("canDisableEmailMfa",
+				!mfaAlwaysRequired || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.EMAIL));
 		model.addAttribute("passkeysEnabled", realm.passkeysEnabled());
 		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("unusedRecoveryCodes",
@@ -829,6 +978,12 @@ public class AccountController {
 		}
 		if (!model.containsAttribute("mfaStatusMessage")) {
 			model.addAttribute("mfaStatusMessage", null);
+		}
+		if (!model.containsAttribute("emailMfaErrorMessage")) {
+			model.addAttribute("emailMfaErrorMessage", null);
+		}
+		if (!model.containsAttribute("emailMfaStatusMessage")) {
+			model.addAttribute("emailMfaStatusMessage", null);
 		}
 	}
 

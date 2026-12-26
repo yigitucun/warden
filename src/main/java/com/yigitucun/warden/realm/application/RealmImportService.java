@@ -36,6 +36,7 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
@@ -620,6 +621,17 @@ public class RealmImportService {
 					passkeysEnabled,
 					requireCallbackConfirm
 			);
+			if (sp.emailMfaEnabled() != null || sp.emailMfaCodeLength() != null || sp.emailMfaCodeLifetimeMinutes() != null) {
+				boolean emailMfaEnabled = sp.emailMfaEnabled() != null ? sp.emailMfaEnabled() : current.emailMfaEnabled();
+				int codeLength = sp.emailMfaCodeLength() != null ? sp.emailMfaCodeLength() : current.emailMfaCodeLength();
+				int codeLifetime = sp.emailMfaCodeLifetimeMinutes() != null
+						? sp.emailMfaCodeLifetimeMinutes()
+						: current.emailMfaCodeLifetimeMinutes();
+				current = this.realmService.updateEmailMfaConfig(current.id(), emailMfaEnabled, codeLength, codeLifetime);
+			}
+			if (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank()) {
+				current = this.realmService.updateMfaPolicy(current.id(), MfaPolicy.parse(sp.mfaPolicy()));
+			}
 		}
 		if (cfg.selfService() != null) {
 			RealmConfigDocument.SelfServiceConfig ss = cfg.selfService();

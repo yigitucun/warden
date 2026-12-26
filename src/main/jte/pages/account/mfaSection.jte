@@ -7,6 +7,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean mfaEnabled = false
+@param boolean canDisableTotp = true
 @param TotpSetupData mfaSetupData = null
 @param long unusedRecoveryCodes = 0
 @param List<String> oneTimeRecoveryCodes = List.of()
@@ -164,6 +165,14 @@
                 ${localizer.localize("account.mfa.recovery.remaining", unusedRecoveryCodes)}
             </p>
 
+            @if(!canDisableTotp)
+                <div role="status" class="alert">
+                    @template.tag.icon(name = "info")
+                    <h2>${localizer.localize("account.mfa.lastFactor.title")}</h2>
+                    <section>${localizer.localize("account.mfa.lastFactor.description")}</section>
+                </div>
+            @endif
+
             <form method="post"
                   action="/realms/${realmName}/account/mfa/disable"
                   hx-post="/realms/${realmName}/account/mfa/disable"
@@ -183,9 +192,10 @@
                                class="input w-full"
                                placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
                                required
+                               disabled="${!canDisableTotp}"
                                autocomplete="current-password">
                     </div>
-                    <button type="submit" class="btn shrink-0" data-variant="outline">
+                    <button type="submit" class="btn shrink-0" data-variant="outline" disabled="${!canDisableTotp}">
                         ${localizer.localize("account.mfa.action.disable")}
                     </button>
                 </div>

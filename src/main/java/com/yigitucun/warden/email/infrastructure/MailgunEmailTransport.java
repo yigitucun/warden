@@ -66,6 +66,7 @@ public class MailgunEmailTransport implements EmailTransport {
 	) {
 		Optional<String> apiKeyOpt = this.realmSmtpService.decryptApiKey(settings);
 		if (apiKeyOpt.isEmpty()) {
+			log.warn("Mailgun email delivery skipped for realm {}: API key is not configured", settings.realmId());
 			throw new EmailDeliveryException("Mailgun API key is not configured for this realm");
 		}
 
@@ -74,14 +75,16 @@ public class MailgunEmailTransport implements EmailTransport {
 			validatedDomain = RealmSmtpService.validateMailgunDomain(settings.providerDomain());
 		}
 		catch (IllegalArgumentException ex) {
+			log.warn("Mailgun email delivery skipped for realm {}: invalid sending domain", settings.realmId());
 			throw new EmailDeliveryException("Mailgun sending domain is invalid", ex);
 		}
 
 		String baseUrl = "eu".equalsIgnoreCase(settings.providerRegion()) ? EU_BASE_URL : US_BASE_URL;
 		String endpoint = baseUrl + validatedDomain + "/messages";
+		String apiKey = apiKeyOpt.get();
 
 		String basicCredentials = Base64.getEncoder().encodeToString(
-				("api:" + apiKeyOpt.get()).getBytes(StandardCharsets.UTF_8));
+				("api:" + apiKey).getBytes(StandardCharsets.UTF_8));
 
 		MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
 		formData.add("from", formatFrom(fromEmail, fromName));
@@ -109,10 +112,25 @@ public class MailgunEmailTransport implements EmailTransport {
 			throw new EmailDeliveryException("Email provider rejected request with HTTP " + status);
 		}
 		catch (RuntimeException ex) {
-			log.warn("Mailgun email delivery failed for realm {}: {}",
-					settings.realmId(), ex.getClass().getSimpleName());
+			log.warn("Mailgun email delivery failed for realm {} (region={}, domain={}): {} - {}",
+					settings.realmId(),
+					settings.providerRegion(),
+					validatedDomain,
+					ex.getClass().getSimpleName(),
+					sanitizeErrorMessage(ex.getMessage(), apiKey));
 			throw new EmailDeliveryException("Failed to deliver email via Mailgun HTTP API", ex);
 		}
+	}
+
+	private static String sanitizeErrorMessage(String raw, String secretToRedact) {
+		if (raw == null || raw.isBlank()) {
+			return "no detail";
+		}
+		String sanitized = secretToRedact != null && !secretToRedact.isEmpty()
+				? raw.replace(secretToRedact, "[REDACTED]")
+				: raw;
+		String singleLine = sanitized.replaceAll("[\\r\\n]+", " ").trim();
+		return singleLine.length() > 300 ? singleLine.substring(0, 300) + "..." : singleLine;
 	}
 
 	private static String formatFrom(String email, String name) {

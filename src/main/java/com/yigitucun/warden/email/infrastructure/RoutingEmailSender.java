@@ -54,11 +54,15 @@ public class RoutingEmailSender implements EmailSender {
 
 		RealmSmtpSettings settings = this.realmSmtpService.getOrDefaults(realmId);
 		if (!settings.enabled()) {
+			log.warn("Email delivery rejected for realm {}: email provider is disabled (provider={})",
+					realmId, settings.providerType().name());
 			throw new EmailDeliveryException("Email provider is not enabled for this realm");
 		}
 
 		EmailTemplateRenderer.ParsedFromAddress resolvedFrom = resolveFrom(realmId, settings, fromAddressOverride);
 		if (resolvedFrom == null || !RealmSmtpService.isValidEmail(resolvedFrom.address())) {
+			log.warn("Email delivery rejected for realm {}: invalid or missing From address (provider={})",
+					realmId, settings.providerType().name());
 			throw new EmailDeliveryException("A valid From address is required for email delivery");
 		}
 
@@ -66,7 +70,11 @@ public class RoutingEmailSender implements EmailSender {
 		EmailTransport transport = this.transports.stream()
 				.filter(t -> t.supports(providerType))
 				.findFirst()
-				.orElseThrow(() -> new EmailDeliveryException("Unsupported email provider: " + providerType));
+				.orElseThrow(() -> {
+					log.warn("Email delivery rejected for realm {}: unsupported email provider {}",
+							realmId, providerType);
+					return new EmailDeliveryException("Unsupported email provider: " + providerType);
+				});
 
 		String safeSubject = EmailTemplateRenderer.sanitizeHeaderValue(subject != null ? subject : "");
 		transport.send(
@@ -100,7 +108,7 @@ public class RoutingEmailSender implements EmailSender {
 			String name = settings.fromName() != null && !settings.fromName().isBlank()
 					? EmailTemplateRenderer.sanitizeHeaderValue(settings.fromName())
 					: null;
-			return new EmailTemplateRenderer.ParsedFromAddress(name, configured.trim());
+			return new EmailTemplateRenderer.ParsedFromAddress(configured.trim(), name);
 		}
 		return EmailTemplateRenderer.parseFromHeader(configured);
 	}

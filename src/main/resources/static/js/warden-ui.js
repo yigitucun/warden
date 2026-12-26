@@ -924,6 +924,75 @@
         });
     }
 
+    function syncInviteRowState(container) {
+        if (!container) return;
+        const rows = Array.from(container.querySelectorAll('[data-invite-row]'));
+        const maxRows = Number.parseInt(container.dataset.maxRows || '5', 10) || 5;
+        rows.forEach((row, idx) => {
+            row.querySelectorAll('label[for], input[id], select[id]').forEach((el) => {
+                if (el.tagName === 'LABEL') {
+                    const base = el.dataset.baseFor || el.getAttribute('for');
+                    if (base) {
+                        const cleanBase = el.dataset.baseFor || base.replace(/-\d+$/, '');
+                        el.dataset.baseFor = cleanBase;
+                        el.setAttribute('for', `${cleanBase}-${idx}`);
+                    }
+                } else {
+                    const base = el.dataset.baseId || el.id;
+                    if (base) {
+                        const cleanBase = el.dataset.baseId || base.replace(/-\d+$/, '');
+                        el.dataset.baseId = cleanBase;
+                        el.id = `${cleanBase}-${idx}`;
+                    }
+                }
+            });
+            const removeBtn = row.querySelector('[data-invite-remove-row]');
+            if (removeBtn) {
+                removeBtn.disabled = rows.length <= 1;
+                removeBtn.classList.toggle('opacity-50', rows.length <= 1);
+            }
+        });
+        document.querySelectorAll('[data-invite-add-row]').forEach((addBtn) => {
+            const btnMax = Number.parseInt(addBtn.dataset.maxRows || String(maxRows), 10) || maxRows;
+            addBtn.disabled = rows.length >= btnMax;
+        });
+    }
+
+    function initInviteRows() {
+        document.querySelectorAll('[data-invite-rows]').forEach((container) => {
+            syncInviteRowState(container);
+        });
+    }
+
+    function initResendCooldownButtons() {
+        document.querySelectorAll('[data-resend-cooldown]').forEach((btn) => {
+            if (btn.dataset.cooldownBound === 'true') return;
+            let remaining = Number.parseInt(btn.dataset.resendCooldown || '0', 10);
+            if (!Number.isFinite(remaining) || remaining <= 0) return;
+            btn.dataset.cooldownBound = 'true';
+            const readyLabel = btn.dataset.resendLabel || btn.textContent || 'Resend code';
+            const waitTpl = btn.dataset.resendWaitLabel || 'Resend code in {0}s';
+            btn.disabled = true;
+            btn.textContent = waitTpl.replace('{0}', String(remaining));
+            const timer = setInterval(() => {
+                if (!btn.isConnected) {
+                    clearInterval(timer);
+                    return;
+                }
+                remaining -= 1;
+                if (remaining <= 0) {
+                    clearInterval(timer);
+                    btn.dataset.resendCooldown = '0';
+                    btn.textContent = readyLabel;
+                    btn.disabled = false;
+                } else {
+                    btn.dataset.resendCooldown = String(remaining);
+                    btn.textContent = waitTpl.replace('{0}', String(remaining));
+                }
+            }, 1000);
+        });
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
         drainFlashToasts();
         initSidebarGroups();
@@ -932,6 +1001,8 @@
         initLineNumberedEditors();
         initDurationHints();
         hydrateEmailPreviews();
+        initInviteRows();
+        initResendCooldownButtons();
         openAutoDialogs();
     });
 
@@ -1238,6 +1309,42 @@
             }
             return;
         }
+        const inviteAddBtn = e.target?.closest?.('[data-invite-add-row]');
+        if (inviteAddBtn) {
+            const container = document.querySelector('[data-invite-rows]');
+            if (container) {
+                const rows = container.querySelectorAll('[data-invite-row]');
+                const maxRows = Number.parseInt(inviteAddBtn.dataset.maxRows || container.dataset.maxRows || '5', 10) || 5;
+                if (rows.length < maxRows && rows.length > 0) {
+                    const clone = rows[rows.length - 1].cloneNode(true);
+                    clone.querySelectorAll('input').forEach((input) => {
+                        input.value = '';
+                        input.removeAttribute('aria-invalid');
+                    });
+                    clone.querySelectorAll('select').forEach((select) => {
+                        select.selectedIndex = 0;
+                    });
+                    container.appendChild(clone);
+                    syncInviteRowState(container);
+                    const firstInput = clone.querySelector('input[type="email"], input[type="text"]');
+                    if (firstInput) firstInput.focus();
+                }
+            }
+            return;
+        }
+        const inviteRemoveBtn = e.target?.closest?.('[data-invite-remove-row]');
+        if (inviteRemoveBtn) {
+            const row = inviteRemoveBtn.closest('[data-invite-row]');
+            const container = row ? row.closest('[data-invite-rows]') : null;
+            if (row && container) {
+                const rows = container.querySelectorAll('[data-invite-row]');
+                if (rows.length > 1) {
+                    row.remove();
+                    syncInviteRowState(container);
+                }
+            }
+            return;
+        }
         const copyBtn = e.target?.closest?.('[data-copy-value]');
         if (copyBtn) {
             wardenCopy(copyBtn);
@@ -1369,6 +1476,8 @@
         initLineNumberedEditors();
         initDurationHints();
         hydrateEmailPreviews();
+        initInviteRows();
+        initResendCooldownButtons();
         openAutoDialogs();
         if (document.querySelector('[data-admin-passkeys], [data-passkey-account]')) {
             wardenEnsureScript('/js/passkeys.js');

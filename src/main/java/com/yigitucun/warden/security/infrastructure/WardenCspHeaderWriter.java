@@ -128,7 +128,7 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 		String subPath = remainder.substring(slashIndex);
 		return switch (subPath) {
 			case "/login" -> TurnstileFlow.LOGIN;
-			case "/register" -> TurnstileFlow.SIGNUP;
+			case "/register", "/invitations/accept" -> TurnstileFlow.SIGNUP;
 			case "/forgot-password", "/reset-password" -> TurnstileFlow.PASSWORD_RESET;
 			default -> null;
 		};

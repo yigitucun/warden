@@ -6,10 +6,15 @@ import com.yigitucun.warden.client.application.ClientConnectionValidationExcepti
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
+import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsException;
 import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
+import com.yigitucun.warden.invitation.application.InvalidInvitationTokenException;
+import com.yigitucun.warden.invitation.application.InvitationResendCooldownException;
+import com.yigitucun.warden.invitation.application.UserInvitationConflictException;
+import com.yigitucun.warden.invitation.application.UserInvitationNotFoundException;
 import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
@@ -94,7 +99,8 @@ public class AdminApiExceptionHandler {
 	@ExceptionHandler({
 			IllegalArgumentException.class,
 			RealmConfigException.class,
-			WebhookValidationException.class
+			WebhookValidationException.class,
+			InvalidInvitationTokenException.class
 	})
 	public ResponseEntity<ProblemDetail> handleIllegalArgument(
 			RuntimeException ex,
@@ -115,7 +121,8 @@ public class AdminApiExceptionHandler {
 			WebhookNotFoundException.class,
 			JwkKeyNotFoundException.class,
 			ResourceServerNotFoundException.class,
-			ResourceServerScopeNotFoundException.class
+			ResourceServerScopeNotFoundException.class,
+			UserInvitationNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -139,6 +146,7 @@ public class AdminApiExceptionHandler {
 			IdentityProviderAlreadyExistsException.class,
 			ResourceServerAlreadyExistsException.class,
 			ResourceServerScopeAlreadyExistsException.class,
+			UserInvitationConflictException.class,
 			SystemRoleProtectedException.class,
 			IllegalStateException.class
 	})
@@ -174,6 +182,32 @@ public class AdminApiExceptionHandler {
 			HttpServletRequest request
 	) {
 		return problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported Media Type", "Unsupported Content-Type for this endpoint.", request);
+	}
+
+	@ExceptionHandler(InvitationResendCooldownException.class)
+	public ResponseEntity<ProblemDetail> handleInvitationResendCooldown(
+			InvitationResendCooldownException ex,
+			HttpServletRequest request
+	) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.TOO_MANY_REQUESTS,
+				safeDetail(ex.getMessage(), "Please wait before resending this invitation.")
+		);
+		problem.setTitle("Too Many Requests");
+		problem.setInstance(URI.create(request.getRequestURI()));
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+				.header(HttpHeaders.RETRY_AFTER, Long.toString(Math.max(1L, ex.getRetryAfterSeconds())))
+				.contentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.body(problem);
+	}
+
+	@ExceptionHandler(EmailDeliveryException.class)
+	public ResponseEntity<ProblemDetail> handleEmailDelivery(
+			EmailDeliveryException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Email delivery failed or email provider is not enabled.");
+		return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", detail, request);
 	}
 
 	@ExceptionHandler(PasswordHashingOverloadedException.class)

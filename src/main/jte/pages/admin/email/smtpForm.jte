@@ -43,16 +43,7 @@
     <label for="email-provider-enabled" class="flex">
         <span class="field" data-orientation="horizontal">
             <span class="min-w-0">
-                <strong id="email-provider-enabled-label" class="flex flex-wrap items-center gap-2">
-                    <span>${localizer.localize("admin.email.field.useCustomProvider")}</span>
-                    @template.tag.statusBadge(
-                        variant = settings.enabled() ? "success" : "neutral",
-                        label = @`${settings.enabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
-                        statusPillKey = "email-provider-status",
-                        enabledLabel = localizer.text("common.enabled"),
-                        disabledLabel = localizer.text("common.disabled")
-                    )
-                </strong>
+                <strong id="email-provider-enabled-label">${localizer.localize("admin.email.field.useCustomProvider")}</strong>
                 <span id="email-provider-enabled-description">${localizer.localize("admin.email.field.enabledHelp")}</span>
             </span>
             <input id="email-provider-enabled"
@@ -62,7 +53,6 @@
                    name="enabled"
                    value="true"
                    checked="${settings.enabled()}"
-                   data-master-toggle="email-provider-status"
                    aria-labelledby="email-provider-enabled-label"
                    aria-describedby="email-provider-enabled-description" />
         </span>
@@ -151,43 +141,27 @@
     <hr class="border-border">
 
     <div class="grid gap-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
-        <div class="space-y-2.5 min-w-0">
-            <div class="space-y-1.5 ${provider == EmailProviderType.RESEND ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="RESEND">
-                <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-semibold text-foreground">Resend</h3>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
-                </div>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.provider.resend.hint")}</p>
+        <div class="space-y-1.5 min-w-0">
+            <div class="${provider == EmailProviderType.RESEND ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="RESEND">
+                <h3 class="text-sm font-medium text-foreground">Resend</h3>
+                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.email.provider.resend.hint")}</p>
             </div>
-            <div class="space-y-1.5 ${provider == EmailProviderType.SENDGRID ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="SENDGRID">
-                <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-semibold text-foreground">SendGrid</h3>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
-                </div>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.provider.sendgrid.hint")}</p>
+            <div class="${provider == EmailProviderType.SENDGRID ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="SENDGRID">
+                <h3 class="text-sm font-medium text-foreground">SendGrid</h3>
+                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.email.provider.sendgrid.hint")}</p>
             </div>
-            <div class="space-y-1.5 ${provider == EmailProviderType.MAILGUN ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="MAILGUN">
-                <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-semibold text-foreground">Mailgun</h3>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
-                </div>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.provider.mailgun.hint")}</p>
+            <div class="${provider == EmailProviderType.MAILGUN ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="MAILGUN">
+                <h3 class="text-sm font-medium text-foreground">Mailgun</h3>
+                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.email.provider.mailgun.hint")}</p>
             </div>
-            <div class="space-y-1.5 ${provider == EmailProviderType.AMAZON_SES ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="AMAZON_SES">
-                <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-semibold text-foreground">Amazon SES</h3>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
-                </div>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.provider.ses.hint")}</p>
+            <div class="${provider == EmailProviderType.AMAZON_SES ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="AMAZON_SES">
+                <h3 class="text-sm font-medium text-foreground">Amazon SES</h3>
+                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.email.provider.ses.hint")}</p>
             </div>
-            <div class="space-y-1.5 ${provider == EmailProviderType.SMTP ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="SMTP">
-                <div class="flex items-center gap-2">
-                    <h3 class="text-sm font-semibold text-foreground">${localizer.localize("admin.email.provider.smtp.title")}</h3>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
-                </div>
-                <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.provider.smtp.hint")}</p>
+            <div class="${provider == EmailProviderType.SMTP ? "" : "hidden"}" data-reveal-for-radio="providerType" data-reveal-value="SMTP">
+                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.email.provider.smtp.title")}</h3>
+                <p class="text-xs text-muted-foreground mt-1">${localizer.localize("admin.email.provider.smtp.hint")}</p>
             </div>
-            <p class="text-xs text-muted-foreground pt-1">${localizer.localize("admin.email.section.smtp.description")}</p>
         </div>
 
         <div class="space-y-4 min-w-0">
@@ -412,10 +386,6 @@
     </div>
 
     <div class="flex items-center justify-end gap-2 border-t border-border pt-4">
-        <a href="#realm-test-email-section" class="btn" data-variant="outline">
-            @template.tag.icon(name = "send", dataIcon = "inline-start")
-            <span>${localizer.localize("admin.email.action.sendTest")}</span>
-        </a>
         <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
     </div>
 </form>

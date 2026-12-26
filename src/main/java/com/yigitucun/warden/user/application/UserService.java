@@ -146,10 +146,26 @@ public class UserService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User existing = getById(realmId, userId);
-		if (existing.emailVerified() == emailVerified) {
+		if (existing.emailVerified() == emailVerified && (emailVerified || !existing.emailMfaEnabled())) {
 			return existing;
 		}
 		return userRepository.save(existing.withEmailVerified(emailVerified, now()));
+	}
+
+	@Transactional
+	public User setEmailMfaEnabled(UUID realmId, UUID userId, boolean emailMfaEnabled) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		if (emailMfaEnabled) {
+			if (existing.email() == null || existing.email().isBlank() || !existing.emailVerified()) {
+				throw new IllegalStateException("Verified email address is required for Email MFA");
+			}
+		}
+		if (existing.emailMfaEnabled() == emailMfaEnabled) {
+			return existing;
+		}
+		return userRepository.save(existing.withEmailMfaEnabled(emailMfaEnabled, now()));
 	}
 
 	@Transactional

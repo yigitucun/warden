@@ -7,9 +7,9 @@
 
 !{
     String nav = layout.activeNav() != null ? layout.activeNav() : "";
-    boolean isIdentityActive = "users".equals(nav) || "groups".equals(nav) || "roles".equals(nav)
+    boolean isIdentityActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "roles".equals(nav)
             || "clients".equals(nav) || "apis".equals(nav) || "identity-providers".equals(nav);
-    boolean isSecurityActive = "security-center".equals(nav) || "attack-protection".equals(nav);
+    boolean isSecurityActive = "mfa".equals(nav) || "security-center".equals(nav) || "attack-protection".equals(nav);
     boolean isConfigurationActive = "keys".equals(nav) || "email".equals(nav) || "email-templates".equals(nav)
             || "branding".equals(nav) || "forward-auth".equals(nav) || "webhooks".equals(nav);
     boolean isMonitoringActive = "sessions".equals(nav) || "audit-logs".equals(nav);
@@ -128,6 +128,13 @@
                         </a>
                     </li>
                     <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/invitations"
+                           aria-current="${"invitations".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "send")
+                            <span>${localizer.localize("admin.nav.invitations")}</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/groups"
                            aria-current="${"groups".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "groups")
@@ -178,6 +185,13 @@
                     @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
                 </button>
                 <ul id="admin-nav-list-security">
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/mfa"
+                           aria-current="${"mfa".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "shield")
+                            <span>${localizer.localize("admin.nav.mfa")}</span>
+                        </a>
+                    </li>
                     <li>
                         <a href="/admin/realms/${layout.activeRealm().name()}/security-center"
                            aria-current="${"security-center".equals(nav) ? "page" : null}">

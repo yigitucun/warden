@@ -178,7 +178,11 @@ public class RealmExportService {
 				realm.lockoutDurationSeconds(),
 				realm.mfaRequired(),
 				realm.passkeysEnabled(),
-				realm.requireNonVerifiableCallbackConfirmation()
+				realm.requireNonVerifiableCallbackConfirmation(),
+				realm.emailMfaEnabled(),
+				realm.emailMfaCodeLength(),
+				realm.emailMfaCodeLifetimeMinutes(),
+				realm.mfaPolicy() != null ? realm.mfaPolicy().name() : null
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(
