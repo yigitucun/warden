@@ -36,163 +36,157 @@
         </div>
     @endif
 
-    <div class="grid gap-4 sm:grid-cols-2 min-w-0">
-        <div class="space-y-2 min-w-0">
-            <label for="modal-client-name" class="label">
-                <span>${localizer.localize("admin.clients.field.clientName")}</span>
-                <span class="text-destructive" aria-hidden="true">*</span>
-            </label>
-            <input id="modal-client-name"
-                   name="clientName"
-                   type="text"
-                   value="${form.clientName()}"
-                   class="input w-full"
-                   placeholder="${localizer.text("admin.clients.field.clientNamePlaceholder")}"
-                   data-client-name-slug-source="modal-client-id"
-                   required
-                   maxlength="255"
-                   autocomplete="off"
-                   autofocus>
-        </div>
-
-        <div class="space-y-2 min-w-0">
-            <label for="modal-client-id" class="label">${localizer.localize("admin.clients.field.clientId")}</label>
-            <input id="modal-client-id"
-                   name="clientId"
-                   type="text"
-                   value="${form.clientId()}"
-                   class="input w-full font-mono text-xs"
-                   placeholder="${localizer.text("admin.clients.field.clientIdPlaceholder")}"
-                   aria-describedby="modal-client-id-help"
-                   data-client-id-slug-target="true"
-                   data-slug-manual="${!form.clientId().isEmpty() ? "true" : null}"
-                   required
-                   maxlength="128"
-                   autocomplete="off">
-            <p id="modal-client-id-help" class="text-xs text-muted-foreground break-words">
-                ${localizer.localize("admin.clients.createModal.clientIdHelp")}
-            </p>
-        </div>
+    <div class="field">
+        <label for="modal-client-name" class="label">
+            <span>${localizer.localize("admin.clients.field.clientName")}</span>
+            <span class="text-destructive" aria-hidden="true">*</span>
+        </label>
+        <input id="modal-client-name"
+               name="clientName"
+               type="text"
+               value="${form.clientName()}"
+               class="input w-full"
+               placeholder="${localizer.text("admin.clients.field.clientNamePlaceholder")}"
+               required
+               maxlength="255"
+               autocomplete="off"
+               autofocus>
     </div>
 
-    <div class="flex items-start justify-between gap-4 rounded-lg bg-muted/40 px-3.5 py-3 min-w-0">
-        <div class="space-y-0.5 min-w-0">
-            <label for="modal-third-party" class="text-sm font-medium text-foreground cursor-pointer">
-                ${localizer.localize("admin.clients.createModal.thirdParty.label")}
-            </label>
-            <p class="text-xs text-muted-foreground break-words">
-                ${localizer.localize("admin.clients.createModal.thirdParty.help")}
-            </p>
-        </div>
-        <label for="modal-third-party" class="inline-flex items-center shrink-0 pt-0.5 cursor-pointer">
+    <label for="modal-third-party" class="flex">
+        <span class="field" data-orientation="horizontal">
+            <span class="min-w-0">
+                <strong id="modal-third-party-label">${localizer.localize("admin.clients.createModal.thirdParty.label")}</strong>
+                <span id="modal-third-party-description">${localizer.localize("admin.clients.createModal.thirdParty.help")}</span>
+            </span>
             <input id="modal-third-party"
                    type="checkbox"
                    role="switch"
-                   class="input shrink-0"
+                   class="input"
                    name="thirdParty"
                    value="true"
                    checked="${!form.firstParty()}"
-                   aria-label="${localizer.text("admin.clients.createModal.thirdParty.label")}">
-        </label>
-    </div>
+                   aria-labelledby="modal-third-party-label"
+                   aria-describedby="modal-third-party-description" />
+        </span>
+    </label>
 
-    <fieldset class="space-y-2.5 min-w-0">
-        <legend class="label">${localizer.localize("admin.clients.createModal.chooseType")}</legend>
+    <fieldset class="fieldset min-w-0">
+        <legend data-variant="label" class="mb-1">${localizer.localize("admin.clients.createModal.chooseType")}</legend>
+        <p>${localizer.localize("admin.clients.createModal.chooseTypeHelp")}</p>
 
-        <div class="grid gap-2.5 sm:grid-cols-2 min-w-0" data-radio-card-group="applicationType">
-            <label class="warden-radio-card gap-2" data-radio-card data-checked="${OAuth2ApplicationType.NATIVE.name().equals(selectedType) ? "true" : "false"}">
-                <input type="radio"
-                       class="sr-only"
-                       name="applicationType"
-                       value="${OAuth2ApplicationType.NATIVE.name()}"
-                       checked="${OAuth2ApplicationType.NATIVE.name().equals(selectedType)}">
-                <span class="flex items-center gap-2 text-sm font-medium text-foreground">
-                    @template.tag.icon(name = "smartphone", className = "size-4 shrink-0 text-muted-foreground")
-                    <span class="break-words">${localizer.localize("admin.clients.createModal.type.NATIVE.title")}</span>
-                </span>
-                <span class="block text-xs text-muted-foreground break-words">
-                    ${localizer.localize("admin.clients.createModal.type.NATIVE.desc")}
-                </span>
-                <span class="block font-mono text-[11px] text-muted-foreground/80 break-words">
-                    ${localizer.localize("admin.clients.createModal.type.NATIVE.examples")}
+        <div role="radiogroup" class="grid gap-2.5 sm:grid-cols-2 min-w-0">
+            <label for="modal-app-type-NATIVE" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="modal-app-type-NATIVE-label" class="flex items-center gap-2">
+                            @template.tag.icon(name = "smartphone", className = "size-4 shrink-0 text-muted-foreground")
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.NATIVE.title")}</span>
+                        </strong>
+                        <span id="modal-app-type-NATIVE-description" class="flex flex-col gap-1">
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.NATIVE.desc")}</span>
+                            <span class="font-mono text-[11px] text-muted-foreground/80 break-words">${localizer.localize("admin.clients.createModal.type.NATIVE.examples")}</span>
+                        </span>
+                    </span>
+                    <input type="radio"
+                           class="input"
+                           id="modal-app-type-NATIVE"
+                           name="applicationType"
+                           value="${OAuth2ApplicationType.NATIVE.name()}"
+                           checked="${OAuth2ApplicationType.NATIVE.name().equals(selectedType)}"
+                           aria-labelledby="modal-app-type-NATIVE-label"
+                           aria-describedby="modal-app-type-NATIVE-description" />
                 </span>
             </label>
 
-            <label class="warden-radio-card gap-2" data-radio-card data-checked="${OAuth2ApplicationType.SPA.name().equals(selectedType) ? "true" : "false"}">
-                <input type="radio"
-                       class="sr-only"
-                       name="applicationType"
-                       value="${OAuth2ApplicationType.SPA.name()}"
-                       checked="${OAuth2ApplicationType.SPA.name().equals(selectedType)}">
-                <span class="flex items-center gap-2 text-sm font-medium text-foreground">
-                    @template.tag.icon(name = "app-window", className = "size-4 shrink-0 text-muted-foreground")
-                    <span class="break-words">${localizer.localize("admin.clients.createModal.type.SPA.title")}</span>
-                </span>
-                <span class="block text-xs text-muted-foreground break-words">
-                    ${localizer.localize("admin.clients.createModal.type.SPA.desc")}
-                </span>
-                <span class="block font-mono text-[11px] text-muted-foreground/80 break-words">
-                    ${localizer.localize("admin.clients.createModal.type.SPA.examples")}
-                </span>
-            </label>
-
-            <label class="warden-radio-card gap-2" data-radio-card data-checked="${OAuth2ApplicationType.REGULAR_WEB.name().equals(selectedType) ? "true" : "false"}">
-                <input type="radio"
-                       class="sr-only"
-                       name="applicationType"
-                       value="${OAuth2ApplicationType.REGULAR_WEB.name()}"
-                       checked="${OAuth2ApplicationType.REGULAR_WEB.name().equals(selectedType)}">
-                <span class="flex items-center gap-2 text-sm font-medium text-foreground">
-                    @template.tag.icon(name = "globe", className = "size-4 shrink-0 text-muted-foreground")
-                    <span class="break-words">${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.title")}</span>
-                </span>
-                <span class="block text-xs text-muted-foreground break-words">
-                    ${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.desc")}
-                </span>
-                <span class="block font-mono text-[11px] text-muted-foreground/80 break-words">
-                    ${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.examples")}
+            <label for="modal-app-type-SPA" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="modal-app-type-SPA-label" class="flex items-center gap-2">
+                            @template.tag.icon(name = "app-window", className = "size-4 shrink-0 text-muted-foreground")
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.SPA.title")}</span>
+                        </strong>
+                        <span id="modal-app-type-SPA-description" class="flex flex-col gap-1">
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.SPA.desc")}</span>
+                            <span class="font-mono text-[11px] text-muted-foreground/80 break-words">${localizer.localize("admin.clients.createModal.type.SPA.examples")}</span>
+                        </span>
+                    </span>
+                    <input type="radio"
+                           class="input"
+                           id="modal-app-type-SPA"
+                           name="applicationType"
+                           value="${OAuth2ApplicationType.SPA.name()}"
+                           checked="${OAuth2ApplicationType.SPA.name().equals(selectedType)}"
+                           aria-labelledby="modal-app-type-SPA-label"
+                           aria-describedby="modal-app-type-SPA-description" />
                 </span>
             </label>
 
-            <label class="warden-radio-card gap-2" data-radio-card data-checked="${OAuth2ApplicationType.M2M.name().equals(selectedType) ? "true" : "false"}">
-                <input type="radio"
-                       class="sr-only"
-                       name="applicationType"
-                       value="${OAuth2ApplicationType.M2M.name()}"
-                       checked="${OAuth2ApplicationType.M2M.name().equals(selectedType)}">
-                <span class="flex items-center gap-2 text-sm font-medium text-foreground">
-                    @template.tag.icon(name = "cpu", className = "size-4 shrink-0 text-muted-foreground")
-                    <span class="break-words">${localizer.localize("admin.clients.createModal.type.M2M.title")}</span>
-                </span>
-                <span class="block text-xs text-muted-foreground break-words">
-                    ${localizer.localize("admin.clients.createModal.type.M2M.desc")}
-                </span>
-                <span class="block font-mono text-[11px] text-muted-foreground/80 break-words">
-                    ${localizer.localize("admin.clients.createModal.type.M2M.examples")}
+            <label for="modal-app-type-REGULAR_WEB" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="modal-app-type-REGULAR_WEB-label" class="flex items-center gap-2">
+                            @template.tag.icon(name = "globe", className = "size-4 shrink-0 text-muted-foreground")
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.title")}</span>
+                        </strong>
+                        <span id="modal-app-type-REGULAR_WEB-description" class="flex flex-col gap-1">
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.desc")}</span>
+                            <span class="font-mono text-[11px] text-muted-foreground/80 break-words">${localizer.localize("admin.clients.createModal.type.REGULAR_WEB.examples")}</span>
+                        </span>
+                    </span>
+                    <input type="radio"
+                           class="input"
+                           id="modal-app-type-REGULAR_WEB"
+                           name="applicationType"
+                           value="${OAuth2ApplicationType.REGULAR_WEB.name()}"
+                           checked="${OAuth2ApplicationType.REGULAR_WEB.name().equals(selectedType)}"
+                           aria-labelledby="modal-app-type-REGULAR_WEB-label"
+                           aria-describedby="modal-app-type-REGULAR_WEB-description" />
                 </span>
             </label>
-        </div>
 
-        <div data-radio-card-group="applicationType">
-            <label class="warden-radio-card flex-row items-start sm:items-center gap-3 py-2.5 px-3.5"
-                   data-radio-card
-                   data-checked="${OAuth2ApplicationType.GENERIC.name().equals(selectedType) ? "true" : "false"}">
-                <input type="radio"
-                       class="sr-only"
-                       name="applicationType"
-                       value="${OAuth2ApplicationType.GENERIC.name()}"
-                       checked="${OAuth2ApplicationType.GENERIC.name().equals(selectedType)}">
-                @template.tag.icon(name = "sliders-horizontal", className = "size-4 shrink-0 mt-0.5 sm:mt-0 text-muted-foreground")
-                <span class="min-w-0 space-y-0.5">
-                    <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.createModal.type.GENERIC.title")}</span>
-                    <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.createModal.type.GENERIC.desc")}</span>
+            <label for="modal-app-type-M2M" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="modal-app-type-M2M-label" class="flex items-center gap-2">
+                            @template.tag.icon(name = "cpu", className = "size-4 shrink-0 text-muted-foreground")
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.M2M.title")}</span>
+                        </strong>
+                        <span id="modal-app-type-M2M-description" class="flex flex-col gap-1">
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.M2M.desc")}</span>
+                            <span class="font-mono text-[11px] text-muted-foreground/80 break-words">${localizer.localize("admin.clients.createModal.type.M2M.examples")}</span>
+                        </span>
+                    </span>
+                    <input type="radio"
+                           class="input"
+                           id="modal-app-type-M2M"
+                           name="applicationType"
+                           value="${OAuth2ApplicationType.M2M.name()}"
+                           checked="${OAuth2ApplicationType.M2M.name().equals(selectedType)}"
+                           aria-labelledby="modal-app-type-M2M-label"
+                           aria-describedby="modal-app-type-M2M-description" />
+                </span>
+            </label>
+
+            <label for="modal-app-type-GENERIC" class="flex sm:col-span-2">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="modal-app-type-GENERIC-label" class="flex items-center gap-2">
+                            @template.tag.icon(name = "sliders-horizontal", className = "size-4 shrink-0 text-muted-foreground")
+                            <span class="break-words">${localizer.localize("admin.clients.createModal.type.GENERIC.title")}</span>
+                        </strong>
+                        <span id="modal-app-type-GENERIC-description" class="break-words">${localizer.localize("admin.clients.createModal.type.GENERIC.desc")}</span>
+                    </span>
+                    <input type="radio"
+                           class="input"
+                           id="modal-app-type-GENERIC"
+                           name="applicationType"
+                           value="${OAuth2ApplicationType.GENERIC.name()}"
+                           checked="${OAuth2ApplicationType.GENERIC.name().equals(selectedType)}"
+                           aria-labelledby="modal-app-type-GENERIC-label"
+                           aria-describedby="modal-app-type-GENERIC-description" />
                 </span>
             </label>
         </div>
     </fieldset>
-
-    <footer class="flex items-center justify-end gap-2 pt-2">
-        <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-        <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.create")}</button>
-    </footer>
 </form>

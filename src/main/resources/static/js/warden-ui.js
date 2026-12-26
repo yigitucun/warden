@@ -222,11 +222,6 @@
                     if (form.dataset.createClientModalForm === 'true') {
                         const nameInput = form.querySelector('#modal-client-name');
                         if (nameInput) nameInput.value = '';
-                        const idInput = form.querySelector('#modal-client-id');
-                        if (idInput) {
-                            idInput.value = '';
-                            delete idInput.dataset.slugManual;
-                        }
                         const thirdPartyInput = form.querySelector('#modal-third-party');
                         if (thirdPartyInput) thirdPartyInput.checked = false;
                         form.querySelectorAll('input[type="radio"][name="applicationType"]').forEach((radio) => {
@@ -248,9 +243,6 @@
                         select.value = select.dataset.defaultValue || '';
                     });
                 }
-                form.querySelectorAll('[data-client-id-slug-target]').forEach((field) => {
-                    delete field.dataset.slugManual;
-                });
                 syncAttackProtectionControls();
             }
         }
@@ -468,7 +460,7 @@
         btn.removeAttribute('aria-busy');
         btn.disabled = false;
 
-        const form = btn.closest('form');
+        const form = btn.form || btn.closest('form');
         if (form && form.dataset.submitting === 'true') {
             delete form.dataset.submitting;
         }
@@ -508,7 +500,8 @@
             return submitter;
         }
         if (!form) return null;
-        return form.querySelector('button[type="submit"], button:not([type])');
+        return form.querySelector('button[type="submit"], button:not([type])')
+            || (form.id ? document.querySelector(`button[type="submit"][form="${CSS.escape(form.id)}"]`) : null);
     }
 
     function startProgressBar() {
@@ -648,7 +641,6 @@
             confirmBtn?.removeEventListener('click', handleConfirm);
             cancelBtn?.removeEventListener('click', handleCancel);
             dialog.removeEventListener('cancel', handleCancel);
-            dialog.removeEventListener('click', handleBackdropClick);
             if (titleEl) titleEl.textContent = origTitle;
             if (confirmBtn) confirmBtn.textContent = origConfirmLabel;
         };
@@ -661,16 +653,10 @@
             cleanup();
             if (dialog.open) dialog.close();
         };
-        const handleBackdropClick = (event) => {
-            if (event.target === dialog) {
-                handleCancel();
-            }
-        };
 
         confirmBtn?.addEventListener('click', handleConfirm);
         cancelBtn?.addEventListener('click', handleCancel);
         dialog.addEventListener('cancel', handleCancel);
-        dialog.addEventListener('click', handleBackdropClick);
         dialog.showModal();
     }
 
@@ -711,15 +697,6 @@
     }
 
     function syncAttackProtectionControls() {
-        document.querySelectorAll('[data-radio-card-group]').forEach((group) => {
-            group.querySelectorAll('[data-radio-card]').forEach((card) => {
-                const radio = card.querySelector('input[type="radio"]');
-                if (radio) {
-                    card.dataset.checked = radio.checked ? 'true' : 'false';
-                }
-            });
-        });
-
         document.querySelectorAll('[data-reveal-any-radio]').forEach((section) => {
             const names = (section.dataset.revealAnyRadio || '')
                 .split(',')
@@ -1266,31 +1243,6 @@
             wardenCopy(copyBtn);
             return;
         }
-        const quickstartTab = e.target?.closest?.('[data-quickstart-tab]');
-        if (quickstartTab) {
-            const container = quickstartTab.closest('[data-quickstart-tabs]');
-            if (container) {
-                const target = quickstartTab.dataset.quickstartTab;
-                container.querySelectorAll('[data-quickstart-tab]').forEach((btn) => {
-                    const active = btn.dataset.quickstartTab === target;
-                    btn.dataset.active = active ? 'true' : 'false';
-                    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-                });
-                let activeCode = '';
-                container.querySelectorAll('[data-quickstart-panel]').forEach((panel) => {
-                    const active = panel.dataset.quickstartPanel === target;
-                    panel.classList.toggle('hidden', !active);
-                    if (active) {
-                        activeCode = panel.querySelector('code')?.textContent || panel.textContent || '';
-                    }
-                });
-                const qsCopyBtn = container.querySelector('[data-quickstart-copy]');
-                if (qsCopyBtn && activeCode) {
-                    qsCopyBtn.dataset.copyValue = activeCode;
-                }
-            }
-            return;
-        }
         const appIdsTab = e.target?.closest?.('[data-app-ids-tab]');
         if (appIdsTab) {
             const container = appIdsTab.closest('[data-app-ids-root]');
@@ -1314,48 +1266,7 @@
         }
     });
 
-    function slugifyClientId(value) {
-        if (!value) return '';
-        const trMap = {
-            '\u0131': 'i', '\u0130': 'i',
-            '\u011f': 'g', '\u011e': 'g',
-            '\u015f': 's', '\u015e': 's',
-            '\u00fc': 'u', '\u00dc': 'u',
-            '\u00f6': 'o', '\u00d6': 'o',
-            '\u00e7': 'c', '\u00c7': 'c'
-        };
-        let mapped = String(value).replace(/[\u0131\u0130\u011f\u011e\u015f\u015e\u00fc\u00dc\u00f6\u00d6\u00e7\u00c7]/g, (ch) => trMap[ch] || ch);
-        if (typeof mapped.normalize === 'function') {
-            mapped = mapped.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-        }
-        return mapped
-            .toLowerCase()
-            .replace(/[^a-z0-9._-]+/g, '-')
-            .replace(/-{2,}/g, '-')
-            .replace(/^[._-]+|[._-]+$/g, '')
-            .slice(0, 128)
-            .replace(/[._-]+$/g, '');
-    }
-
     document.addEventListener('input', function (e) {
-        const slugSource = e.target?.closest?.('[data-client-name-slug-source]');
-        if (slugSource) {
-            const targetId = slugSource.dataset.clientNameSlugSource;
-            const target = targetId ? document.getElementById(targetId) : null;
-            if (target && target.dataset.slugManual !== 'true') {
-                target.value = slugifyClientId(slugSource.value);
-            }
-            return;
-        }
-        const slugTarget = e.target?.closest?.('[data-client-id-slug-target]');
-        if (slugTarget) {
-            if ((slugTarget.value || '').trim().length > 0) {
-                slugTarget.dataset.slugManual = 'true';
-            } else {
-                delete slugTarget.dataset.slugManual;
-            }
-            return;
-        }
         const lineEditor = e.target?.closest?.('textarea[data-line-numbered-editor]');
         if (lineEditor) {
             updateLineNumberGutter(lineEditor);
@@ -1433,7 +1344,7 @@
             syncApiChannelPanel(apiChannelToggle);
         }
         const radioInput = e.target?.closest?.('input[type="radio"]');
-        if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {
+        if (radioInput && document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]')) {
             syncAttackProtectionControls();
         }
         const autoSubmit = e.target?.closest?.('[data-auto-submit="true"]');

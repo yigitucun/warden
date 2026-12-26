@@ -82,6 +82,10 @@ public class OAuth2ClientService {
 	);
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
+	public static final int GENERATED_CLIENT_ID_LENGTH = 32;
+	private static final char[] BASE62_ALPHABET =
+			"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toCharArray();
+	private static final int MAX_CLIENT_ID_GENERATION_ATTEMPTS = 8;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CLIENT_ID_LENGTH = 128;
 	private static final int MAX_CLIENT_NAME_LENGTH = 255;
@@ -225,19 +229,11 @@ public class OAuth2ClientService {
 			String rawClientSecret
 	) {
 		requireRealmId(realmId);
-		String normalizedClientId = normalizeClientId(clientId);
 		ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
 		if (!validated.usesClientSecret() && hasExplicitSecret) {
 			throw new IllegalArgumentException("Clients without client_secret authentication must not specify a client secret");
-		}
-
-		boolean alreadyExists = CacheInvalidationService.isInWriteTransaction()
-				? clientRepository.existsByRealmIdAndClientId(realmId, normalizedClientId)
-				: executeRead(() -> clientRepository.existsByRealmIdAndClientId(realmId, normalizedClientId));
-		if (alreadyExists) {
-			throw new OAuth2ClientAlreadyExistsException("OAuth2 client already exists with clientId: " + normalizedClientId);
 		}
 
 		String rawSecret;
@@ -256,11 +252,49 @@ public class OAuth2ClientService {
 		}
 
 		Instant timestamp = now();
+		if (clientId != null && !clientId.isBlank()) {
+			String normalizedClientId = normalizeClientId(clientId);
+			if (clientIdExists(realmId, normalizedClientId)) {
+				throw new OAuth2ClientAlreadyExistsException("OAuth2 client already exists with clientId: " + normalizedClientId);
+			}
+			return saveCreatedClient(realmId, normalizedClientId, validated, rawSecret, secretHash, timestamp);
+		}
+
+		for (int attempt = 0; attempt < MAX_CLIENT_ID_GENERATION_ATTEMPTS; attempt++) {
+			String candidate = generateClientId();
+			if (clientIdExists(realmId, candidate)) {
+				continue;
+			}
+			try {
+				return saveCreatedClient(realmId, candidate, validated, rawSecret, secretHash, timestamp);
+			}
+			catch (OAuth2ClientAlreadyExistsException ignored) {
+				// Retry on concurrent collision for auto-generated client ID
+			}
+		}
+		throw new IllegalStateException(
+				"Failed to generate a unique client ID after " + MAX_CLIENT_ID_GENERATION_ATTEMPTS + " attempts");
+	}
+
+	private boolean clientIdExists(UUID realmId, String clientId) {
+		return CacheInvalidationService.isInWriteTransaction()
+				? clientRepository.existsByRealmIdAndClientId(realmId, clientId)
+				: executeRead(() -> clientRepository.existsByRealmIdAndClientId(realmId, clientId));
+	}
+
+	private OAuth2ClientWithSecret saveCreatedClient(
+			UUID realmId,
+			String clientId,
+			ValidatedSettings validated,
+			String rawSecret,
+			String secretHash,
+			Instant timestamp
+	) {
 		return executeWrite(() -> {
 			try {
 				OAuth2Client saved = clientRepository.save(OAuth2Client.create(
 						realmId,
-						normalizedClientId,
+						clientId,
 						secretHash,
 						validated.clientName(),
 						validated.authenticationMethods(),
@@ -305,7 +339,7 @@ public class OAuth2ClientService {
 			}
 			catch (DuplicateKeyException ex) {
 				throw new OAuth2ClientAlreadyExistsException(
-						"OAuth2 client already exists with clientId: " + normalizedClientId, ex);
+						"OAuth2 client already exists with clientId: " + clientId, ex);
 			}
 		});
 	}
@@ -850,6 +884,14 @@ public class OAuth2ClientService {
 	}
 
 	private record RealmClientIdKey(UUID realmId, String clientId) {
+	}
+
+	public String generateClientId() {
+		StringBuilder sb = new StringBuilder(GENERATED_CLIENT_ID_LENGTH);
+		for (int i = 0; i < GENERATED_CLIENT_ID_LENGTH; i++) {
+			sb.append(BASE62_ALPHABET[this.secureRandom.nextInt(BASE62_ALPHABET.length)]);
+		}
+		return sb.toString();
 	}
 
 	String generateClientSecret() {

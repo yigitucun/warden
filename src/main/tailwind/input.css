@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "basecoat-css/vega";
+@import "basecoat-css/nova";
 
 @source "../jte";
 
@@ -197,9 +197,9 @@
         display: none;
     }
 
-    /* Semantic status badges (tinted pills, no dots) */
+    /* Semantic status badges (translucent tinted pills, no dots) */
     .badge[data-variant="status"][data-status="success"] {
-        @apply bg-green-50 text-green-700 border-green-200/70 dark:bg-green-950 dark:text-green-300 dark:border-green-800/60;
+        @apply bg-emerald-500/10 text-emerald-700 border-emerald-500/25 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/20;
     }
 
     .badge[data-variant="status"][data-status="neutral"] {
@@ -207,15 +207,15 @@
     }
 
     .badge[data-variant="status"][data-status="danger"] {
-        @apply bg-red-50 text-red-700 border-red-200/70 dark:bg-red-950 dark:text-red-300 dark:border-red-800/60;
+        @apply bg-red-500/10 text-red-700 border-red-500/25 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/20;
     }
 
     .badge[data-variant="status"][data-status="info"] {
-        @apply bg-sky-50 text-sky-700 border-sky-200/70 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-800/60;
+        @apply bg-sky-500/10 text-sky-700 border-sky-500/25 dark:bg-sky-400/10 dark:text-sky-300 dark:border-sky-400/20;
     }
 
     .badge[data-variant="status"][data-status="warning"] {
-        @apply bg-amber-50 text-amber-800 border-amber-200/70 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800/60;
+        @apply bg-amber-500/10 text-amber-800 border-amber-500/25 dark:bg-amber-400/10 dark:text-amber-300 dark:border-amber-400/20;
     }
 
     /* Compact grouped sidebar */
@@ -288,15 +288,6 @@
 
     .radius-sample {
         @apply block size-7 border-2 border-current bg-muted/40;
-    }
-
-    /* Attack protection selectable radio cards (semantic tokens, light & dark native) */
-    .warden-radio-card {
-        @apply flex flex-col justify-start gap-1 min-w-0 break-words rounded-lg border border-border bg-background p-3.5 text-left transition-colors cursor-pointer hover:bg-muted/40 has-[:checked]:border-primary has-[:checked]:bg-accent/40 has-[:checked]:ring-1 has-[:checked]:ring-primary/30 has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring;
-    }
-
-    .warden-radio-card[data-checked="true"] {
-        @apply border-primary bg-accent/40 ring-1 ring-primary/30;
     }
 
     /* Isolated Branding Live Preview (immune to Admin Console html.dark) */

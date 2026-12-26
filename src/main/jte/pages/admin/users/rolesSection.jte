@@ -240,58 +240,57 @@
             aria-describedby="${dialogId}-description"
             data-multiselect-modal
             data-multiselect-param="roleIds">
-        <div class="p-0 gap-0 sm:max-w-lg overflow-hidden">
-            <header class="px-5 pt-5 pb-4 pe-12 border-b gap-1">
-                <h2 id="${dialogId}-title" class="text-base font-semibold">${localizer.localize("admin.users.detail.roles.modalTitle")}</h2>
+        <div class="sm:max-w-lg">
+            <header>
+                <h2 id="${dialogId}-title">${localizer.localize("admin.users.detail.roles.modalTitle")}</h2>
                 <p id="${dialogId}-description">${localizer.localize("admin.users.detail.roles.modalDescription")}</p>
             </header>
-            <button type="button"
-                    data-dialog-close
-                    aria-label="${localizer.text("common.close")}"
-                    class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                @template.tag.icon(name = "close")
-            </button>
-            <div class="px-5 py-3">
-                <label for="user-role-candidate-search" class="sr-only">${localizer.localize("admin.users.detail.roles.candidatePlaceholder")}</label>
-                <div class="input-group">
-                    <span data-align="inline-start" aria-hidden="true">
-                        @template.tag.icon(name = "search", className = "size-4 shrink-0")
-                    </span>
-                    <input id="user-role-candidate-search"
-                           type="search"
-                           name="q"
-                           autocomplete="off"
-                           data-multiselect-search
-                           placeholder="${localizer.text("admin.users.detail.roles.candidatePlaceholder")}"
-                           hx-get="${userBaseUrl}/roles/candidates?rolePage=${rolePage.page()}&roleSize=${rolePage.pageSize()}${detailRoleQueryParam}"
-                           hx-trigger="input changed delay:250ms, search, warden:load"
-                           hx-target="#user-role-candidates"
-                           hx-indicator="#user-role-candidate-spinner, #user-role-candidates"
-                           hx-swap="innerHTML"
-                           hx-disinherit="hx-target hx-swap">
-                    <span id="user-role-candidate-spinner"
-                          data-align="inline-end"
-                          class="warden-search-spinner text-muted-foreground"
-                          aria-hidden="true">
-                        @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
-                    </span>
+            <section class="space-y-3 min-w-0">
+                <div>
+                    <label for="user-role-candidate-search" class="sr-only">${localizer.localize("admin.users.detail.roles.candidatePlaceholder")}</label>
+                    <div class="input-group">
+                        <span data-align="inline-start" aria-hidden="true">
+                            @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                        </span>
+                        <input id="user-role-candidate-search"
+                               type="search"
+                               name="q"
+                               autocomplete="off"
+                               data-multiselect-search
+                               placeholder="${localizer.text("admin.users.detail.roles.candidatePlaceholder")}"
+                               hx-get="${userBaseUrl}/roles/candidates?rolePage=${rolePage.page()}&roleSize=${rolePage.pageSize()}${detailRoleQueryParam}"
+                               hx-trigger="input changed delay:250ms, search, warden:load"
+                               hx-target="#user-role-candidates"
+                               hx-indicator="#user-role-candidate-spinner, #user-role-candidates"
+                               hx-swap="innerHTML"
+                               hx-disinherit="hx-target hx-swap">
+                        <span id="user-role-candidate-spinner"
+                              data-align="inline-end"
+                              class="warden-search-spinner text-muted-foreground"
+                              aria-hidden="true">
+                            @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                        </span>
+                    </div>
                 </div>
-            </div>
-            <section id="user-role-candidates"
-                     class="max-h-72 sm:max-h-80 overflow-y-auto px-2 pt-0.5 pb-2 empty:hidden warden-search-target"
-                     aria-live="polite"></section>
-            <form method="post"
-                  action="${userBaseUrl}/roles"
-                  hx-post="${userBaseUrl}/roles"
-                  hx-target="#user-roles-section"
-                  hx-swap="outerHTML"
-                  hx-disinherit="hx-target hx-swap"
-                  class="border-t bg-muted/30 px-5 py-3.5 flex items-center justify-between gap-3">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                <input type="hidden" name="roleQ" value="${roleSearchQuery}">
-                <input type="hidden" name="rolePage" value="${rolePage.page()}">
-                <input type="hidden" name="roleSize" value="${rolePage.pageSize()}">
-                <div data-multiselect-inputs class="hidden"></div>
+                <div id="user-role-candidates"
+                     class="max-h-72 sm:max-h-80 overflow-y-auto empty:hidden warden-search-target"
+                     aria-live="polite"></div>
+                <form id="${dialogId}-form"
+                      method="post"
+                      action="${userBaseUrl}/roles"
+                      hx-post="${userBaseUrl}/roles"
+                      hx-target="#user-roles-section"
+                      hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
+                      class="hidden">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                    <input type="hidden" name="roleQ" value="${roleSearchQuery}">
+                    <input type="hidden" name="rolePage" value="${rolePage.page()}">
+                    <input type="hidden" name="roleSize" value="${rolePage.pageSize()}">
+                    <div data-multiselect-inputs class="hidden"></div>
+                </form>
+            </section>
+            <footer class="sm:justify-between items-center">
                 <div class="flex items-center gap-2 min-w-0">
                     <span data-multiselect-count
                           data-empty-label="${localizer.text("admin.multiselect.noneSelected")}"
@@ -312,6 +311,7 @@
                         ${localizer.localize("common.cancel")}
                     </button>
                     <button type="submit"
+                            form="${dialogId}-form"
                             class="btn"
                             data-variant="primary"
                             data-multiselect-submit
@@ -321,7 +321,15 @@
                         ${localizer.localize("admin.multiselect.assign")}
                     </button>
                 </div>
-            </form>
+            </footer>
+            <button type="button"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-label="${localizer.text("common.close")}"
+                    data-dialog-close>
+                @template.tag.icon(name = "close")
+            </button>
         </div>
     </dialog>
 </section>

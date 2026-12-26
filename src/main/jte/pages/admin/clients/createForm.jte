@@ -103,64 +103,132 @@
         </div>
     </div>
 
-    <fieldset class="space-y-2 border-t pt-5">
-        <legend class="label">${localizer.localize("admin.clients.field.ownership")}</legend>
-        <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.ownershipHelp")}</p>
-        <div class="grid gap-3 sm:grid-cols-2 pt-1" data-radio-card-group="firstParty">
-            <label class="warden-radio-card" data-radio-card data-checked="${form.firstParty() ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="firstParty" value="true" checked="${form.firstParty()}">
-                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.clients.ownership.firstParty")}</span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.ownership.firstPartyHelp")}</span>
+    <div class="field-separator"><hr role="separator" /></div>
+
+    <fieldset class="fieldset">
+        <legend data-variant="label">${localizer.localize("admin.clients.field.ownership")}</legend>
+        <p>${localizer.localize("admin.clients.field.ownershipHelp")}</p>
+        <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+            <label for="create-ownership-first-party" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-ownership-first-party-label">${localizer.localize("admin.clients.ownership.firstParty")}</strong>
+                        <span id="create-ownership-first-party-description">${localizer.localize("admin.clients.ownership.firstPartyHelp")}</span>
+                    </span>
+                    <input type="radio" class="input" id="create-ownership-first-party" name="firstParty" value="true"
+                           checked="${form.firstParty()}"
+                           aria-labelledby="create-ownership-first-party-label" aria-describedby="create-ownership-first-party-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${!form.firstParty() ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="firstParty" value="false" checked="${!form.firstParty()}">
-                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.clients.ownership.thirdParty")}</span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.ownership.thirdPartyHelp")}</span>
+            <label for="create-ownership-third-party" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-ownership-third-party-label">${localizer.localize("admin.clients.ownership.thirdParty")}</strong>
+                        <span id="create-ownership-third-party-description">${localizer.localize("admin.clients.ownership.thirdPartyHelp")}</span>
+                    </span>
+                    <input type="radio" class="input" id="create-ownership-third-party" name="firstParty" value="false"
+                           checked="${!form.firstParty()}"
+                           aria-labelledby="create-ownership-third-party-label" aria-describedby="create-ownership-third-party-description" />
+                </span>
             </label>
         </div>
     </fieldset>
 
-    <fieldset class="space-y-3 border-t pt-5">
-        <div class="space-y-1">
-            <legend class="label">${localizer.localize("admin.clients.credentials.authMethod.title")}</legend>
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.credentials.authMethod.description")}</p>
-        </div>
-        <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3" data-radio-card-group="authenticationMethod">
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC}" checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.basic.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">client_secret_basic</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.basic.desc")}</span>
+    <div class="field-separator"><hr role="separator" /></div>
+
+    <fieldset class="fieldset">
+        <legend data-variant="label">${localizer.localize("admin.clients.credentials.authMethod.title")}</legend>
+        <p>${localizer.localize("admin.clients.credentials.authMethod.description")}</p>
+        <div role="radiogroup" class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <label for="create-auth-basic" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-basic-label" class="break-words">${localizer.localize("admin.clients.authMethod.basic.title")}</strong>
+                        <span id="create-auth-basic-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">client_secret_basic</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.basic.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-basic" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-basic-label" aria-describedby="create-auth-basic-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST}" checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.post.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">client_secret_post</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.post.desc")}</span>
+            <label for="create-auth-post" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-post-label" class="break-words">${localizer.localize("admin.clients.authMethod.post.title")}</strong>
+                        <span id="create-auth-post-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">client_secret_post</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.post.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-post" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-post-label" aria-describedby="create-auth-post-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT}" checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">private_key_jwt</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.desc")}</span>
+            <label for="create-auth-private-key-jwt" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-private-key-jwt-label" class="break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.title")}</strong>
+                        <span id="create-auth-private-key-jwt-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">private_key_jwt</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-private-key-jwt" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-private-key-jwt-label" aria-describedby="create-auth-private-key-jwt-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH}" checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">tls_client_auth</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.desc")}</span>
+            <label for="create-auth-tls" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-tls-label" class="break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.title")}</strong>
+                        <span id="create-auth-tls-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">tls_client_auth</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-tls" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-tls-label" aria-describedby="create-auth-tls-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH}" checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">self_signed_tls_client_auth</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.desc")}</span>
+            <label for="create-auth-self-signed-mtls" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-self-signed-mtls-label" class="break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.title")}</strong>
+                        <span id="create-auth-self-signed-mtls-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">self_signed_tls_client_auth</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-self-signed-mtls" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-self-signed-mtls-label" aria-describedby="create-auth-self-signed-mtls-description" />
+                </span>
             </label>
-            <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod) ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_NONE}" checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod)}">
-                <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.none.title")}</span>
-                <span class="block font-mono text-[11px] text-muted-foreground break-all">none</span>
-                <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.none.desc")}</span>
+            <label for="create-auth-none" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="create-auth-none-label" class="break-words">${localizer.localize("admin.clients.authMethod.none.title")}</strong>
+                        <span id="create-auth-none-description" class="flex flex-col gap-0.5">
+                            <span class="font-mono text-[11px] break-all">none</span>
+                            <span class="break-words">${localizer.localize("admin.clients.authMethod.none.desc")}</span>
+                        </span>
+                    </span>
+                    <input type="radio" class="input" id="create-auth-none" name="authenticationMethod"
+                           value="${OAuth2ClientService.AUTH_METHOD_NONE}"
+                           checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod)}"
+                           aria-labelledby="create-auth-none-label" aria-describedby="create-auth-none-description" />
+                </span>
             </label>
         </div>
 

@@ -93,55 +93,57 @@
                 <h2 id="add-scope-dialog-title">${localizer.localize("admin.apis.scopes.addModal.title")}</h2>
                 <p id="add-scope-dialog-desc">${localizer.localize("admin.apis.scopes.addModal.description")}</p>
             </header>
-            <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+            <section>
+                <form id="add-scope-form"
+                      method="post"
+                      action="${baseUrl}/scopes"
+                      hx-post="${baseUrl}/scopes"
+                      hx-target="#api-scopes-section"
+                      hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
+                      class="space-y-4">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+                    @if(scopeErrorMessage != null)
+                        <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                            @template.tag.icon(name = "alert-circle")
+                            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                            <section>${scopeErrorMessage}</section>
+                        </div>
+                    @endif
+
+                    <div class="field gap-2">
+                        <label for="scope-name-input" class="label">${localizer.localize("admin.apis.scopes.field.name")}</label>
+                        <input id="scope-name-input"
+                               name="scopeName"
+                               type="text"
+                               maxlength="128"
+                               required
+                               value="${scopeFormName}"
+                               placeholder="${localizer.text("admin.apis.scopes.field.namePlaceholder")}"
+                               class="input w-full font-mono text-xs">
+                        <p class="text-xs text-muted-foreground">${localizer.localize("admin.apis.scopes.field.nameHelp")}</p>
+                    </div>
+
+                    <div class="field gap-2">
+                        <label for="scope-desc-input" class="label">${localizer.localize("admin.apis.scopes.field.description")}</label>
+                        <input id="scope-desc-input"
+                               name="scopeDescription"
+                               type="text"
+                               maxlength="255"
+                               value="${scopeFormDescription}"
+                               placeholder="${localizer.text("admin.apis.scopes.field.descriptionPlaceholder")}"
+                               class="input w-full">
+                    </div>
+                </form>
+            </section>
+            <footer>
+                <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                <button type="submit" form="add-scope-form" class="btn" data-variant="primary">${localizer.localize("admin.apis.scopes.action.add")}</button>
+            </footer>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
                 @template.tag.icon(name = "close")
             </button>
-            <form method="post"
-                  action="${baseUrl}/scopes"
-                  hx-post="${baseUrl}/scopes"
-                  hx-target="#api-scopes-section"
-                  hx-swap="outerHTML"
-                  hx-disinherit="hx-target hx-swap"
-                  class="space-y-4">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-
-                @if(scopeErrorMessage != null)
-                    <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                        @template.tag.icon(name = "alert-circle")
-                        <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                        <section>${scopeErrorMessage}</section>
-                    </div>
-                @endif
-
-                <div class="field gap-2">
-                    <label for="scope-name-input" class="label">${localizer.localize("admin.apis.scopes.field.name")}</label>
-                    <input id="scope-name-input"
-                           name="scopeName"
-                           type="text"
-                           maxlength="128"
-                           required
-                           value="${scopeFormName}"
-                           placeholder="${localizer.text("admin.apis.scopes.field.namePlaceholder")}"
-                           class="input w-full font-mono text-xs">
-                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.apis.scopes.field.nameHelp")}</p>
-                </div>
-
-                <div class="field gap-2">
-                    <label for="scope-desc-input" class="label">${localizer.localize("admin.apis.scopes.field.description")}</label>
-                    <input id="scope-desc-input"
-                           name="scopeDescription"
-                           type="text"
-                           maxlength="255"
-                           value="${scopeFormDescription}"
-                           placeholder="${localizer.text("admin.apis.scopes.field.descriptionPlaceholder")}"
-                           class="input w-full">
-                </div>
-
-                <footer class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                    <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.apis.scopes.action.add")}</button>
-                </footer>
-            </form>
         </div>
     </dialog>
 </section>

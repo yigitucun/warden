@@ -9,6 +9,7 @@
         aria-describedby="warden-confirm-dialog-description">
     <div>
         <header>
+            <figure>@template.tag.icon(name = "trash", className = "size-5 shrink-0 text-destructive")</figure>
             <h2 id="warden-confirm-dialog-title">${localizer.localize("common.confirm.title")}</h2>
             <p id="warden-confirm-dialog-description"></p>
         </header>

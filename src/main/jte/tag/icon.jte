@@ -145,6 +145,47 @@
     <path d="m7 9 5 3.5L17 9" stroke="#EA580C"></path>
     <path d="M12 12.5V22" stroke="#EA580C" stroke-opacity="0.6"></path>
 </svg>
+@elseif("cloudflare".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     aria-hidden="true">
+    <path fill="#F38020" d="M6.2 17.5h10.8a3 3 0 0 0 .58-5.94A5 5 0 0 0 7.9 9.7a4.2 4.2 0 0 0-1.7 7.8z"></path>
+    <path fill="#FAAE40" d="M18.3 11.75a3 3 0 0 1 3.7 2.9c0 1.58-1.26 2.85-2.85 2.85h-1.4a3.7 3.7 0 0 0 .55-5.75z"></path>
+</svg>
+@elseif("altcha".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     stroke="currentColor"
+     stroke-width="2"
+     stroke-linecap="round"
+     stroke-linejoin="round"
+     aria-hidden="true">
+    <path d="M12 2.5 20 7v10l-8 4.5L4 17V7z"></path>
+    <path d="m8.8 12.2 2.2 2.2 4.4-4.6"></path>
+</svg>
+@elseif("hcaptcha".equals(name))
+<svg xmlns="http://www.w3.org/2000/svg"
+     class="${className}"
+     data-icon="${dataIcon}"
+     viewBox="0 0 24 24"
+     fill="none"
+     aria-hidden="true">
+    <rect x="3" y="3" width="5.5" height="5.5" rx="1" fill="#00D4BF"></rect>
+    <rect x="9.25" y="3" width="5.5" height="5.5" rx="1" fill="#00B8D4"></rect>
+    <rect x="15.5" y="3" width="5.5" height="5.5" rx="1" fill="#0097A7"></rect>
+    <rect x="3" y="9.25" width="5.5" height="5.5" rx="1" fill="#00B8D4"></rect>
+    <rect x="9.25" y="9.25" width="5.5" height="5.5" rx="1" fill="#00838F"></rect>
+    <rect x="15.5" y="9.25" width="5.5" height="5.5" rx="1" fill="#0074BF"></rect>
+    <rect x="3" y="15.5" width="5.5" height="5.5" rx="1" fill="#0097A7"></rect>
+    <rect x="9.25" y="15.5" width="5.5" height="5.5" rx="1" fill="#0074BF"></rect>
+    <rect x="15.5" y="15.5" width="5.5" height="5.5" rx="1" fill="#005B9F"></rect>
+</svg>
 @else
 <svg xmlns="http://www.w3.org/2000/svg"
      class="${className}"

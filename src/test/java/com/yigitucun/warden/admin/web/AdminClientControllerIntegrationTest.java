@@ -260,9 +260,15 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		mockMvc.perform(get("/admin/realms/acme/clients/" + acmePublicClient.id()).cookie(sessionCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Acme SPA")))
-				.andExpect(content().string(containsString("Public")))
+				.andExpect(content().string(containsString("Generic OAuth2 Client")))
 				.andExpect(content().string(not(containsString("id=\"client-secret-section\""))))
 				.andExpect(content().string(not(containsString("Rotate secret"))));
+
+		mockMvc.perform(get("/admin/realms/acme/clients/" + acmePublicClient.id())
+						.param("tab", "credentials")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Public")));
 
 		mockMvc.perform(post("/admin/realms/acme/clients/" + acmePublicClient.id() + "/secret/rotate")
 						.cookie(sessionCookie)
@@ -441,7 +447,8 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"create-client-dialog\"")))
 				.andExpect(content().string(containsString("data-auto-open-dialog=\"true\"")))
-				.andExpect(content().string(containsString("data-client-name-slug-source=\"modal-client-id\"")))
+				.andExpect(content().string(not(containsString("id=\"modal-client-id\""))))
+				.andExpect(content().string(not(containsString("data-client-name-slug-source"))))
 				.andExpect(content().string(containsString("name=\"thirdParty\"")))
 				.andExpect(content().string(not(containsString("name=\"thirdParty\" value=\"false\""))))
 				.andReturn();
@@ -533,19 +540,56 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(content().string(containsString("id=\"create-client-modal-form\"")))
 				.andExpect(content().string(containsString("data-dialog-error=\"true\"")));
+
+		// 5. Omitting clientId auto-generates 32-char Base62 IDs, distinct even for identical names
+		MvcResult auto1 = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Same Name App")
+						.param("applicationType", "SPA")
+						.param("thirdParty", "true"))
+				.andExpect(status().isOk())
+				.andReturn();
+		MvcResult auto2 = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Same Name App")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		java.util.UUID id1 = java.util.UUID.fromString(
+				auto1.getResponse().getHeader("HX-Redirect").substring("/admin/realms/acme/clients/".length()));
+		java.util.UUID id2 = java.util.UUID.fromString(
+				auto2.getResponse().getHeader("HX-Redirect").substring("/admin/realms/acme/clients/".length()));
+		OAuth2Client autoClient1 = clientService.getById(acmeRealm.id(), id1);
+		OAuth2Client autoClient2 = clientService.getById(acmeRealm.id(), id2);
+		assertThat(autoClient1.clientId()).matches("^[0-9A-Za-z]{32}$");
+		assertThat(autoClient2.clientId()).matches("^[0-9A-Za-z]{32}$");
+		assertThat(autoClient1.clientId()).isNotEqualTo(autoClient2.clientId());
+		assertThat(autoClient1.firstParty()).isFalse();
+		assertThat(autoClient1.requireConsent()).isTrue();
 	}
 
 	@Test
-	void detailHeaderQuickstartDangerZoneAndUrlsApplicationIdsWork() throws Exception {
+	void detailHeaderDangerZoneAndUrlsApplicationIdsWork() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 
-		// Detail page shows monogram, copyable client ID pill, Quickstart dialog without secret leakage, and Danger Zone
+		// Detail page shows 2-line header (size-12 monogram, bare copy icon outside Client ID pill, single status badge), Danger Zone, and no Quickstart dialog
 		MvcResult detailResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
 						.cookie(sessionCookie))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("id=\"client-quickstart-dialog\"")))
-				.andExpect(content().string(containsString("data-quickstart-tabs")))
-				.andExpect(content().string(containsString("&lt;YOUR_CLIENT_SECRET&gt;")))
+				.andExpect(content().string(containsString("size-12 shrink-0 rounded-lg border border-border bg-muted/60")))
+				.andExpect(content().string(containsString("id=\"client-header-status-badge\" class=\"inline-flex shrink-0\"")))
+				.andExpect(content().string(containsString("data-copy-value=\"" + acmeConfidentialClient.clientId() + "\"")))
+				.andExpect(content().string(containsString("rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground/90")))
+				.andExpect(content().string(not(containsString("rounded-md border border-border bg-muted/40 px-2 py-0.5"))))
+				.andExpect(content().string(not(containsString("id=\"client-quickstart-dialog\""))))
+				.andExpect(content().string(not(containsString("data-quickstart-tabs"))))
 				.andExpect(content().string(containsString("id=\"client-status-section\"")))
 				.andExpect(content().string(containsString("id=\"client-danger-section\"")))
 				.andExpect(content().string(containsString("border-destructive/35")))
@@ -607,7 +651,7 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void draftClientAuthorizeFailsClosedAndQuickstartEscapesUntrustedContent() throws Exception {
+	void draftClientAuthorizeFailsClosedAndDetailEscapesUntrustedContent() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 
 		// Modal form carries reset marker for clean close/reopen after HTMX errors
@@ -638,11 +682,11 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		assertThat(draftAuthorize.getResponse().getErrorMessage())
 				.isEqualTo("[invalid_request] OAuth 2.0 Parameter: client_id");
 
-		// Client with HTML/script/quote characters must be safely escaped in detail header and quickstart
+		// Client with HTML/script/quote characters must be safely escaped in detail header
 		String xssName = "Acme \"Quote\" <script>alert(1)</script>";
 		OAuth2Client xssClient = clientService.create(
 				acmeRealm.id(),
-				"xss-quickstart-check",
+				"xss-detail-check",
 				new OAuth2ClientSettings(
 						xssName,
 						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),

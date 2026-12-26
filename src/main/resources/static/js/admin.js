@@ -77,7 +77,7 @@ document.addEventListener('click', function (e) {
         return;
     }
     if (e.target && e.target.tagName === 'DIALOG'
-            && (e.target.classList.contains('dialog') || e.target.classList.contains('alert-dialog'))
+            && e.target.classList.contains('dialog')
             && e.target.open) {
         e.target.close();
         return;

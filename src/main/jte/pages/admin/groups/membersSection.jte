@@ -204,58 +204,57 @@
             aria-describedby="${dialogId}-description"
             data-multiselect-modal
             data-multiselect-param="userIds">
-        <div class="p-0 gap-0 sm:max-w-lg overflow-hidden">
-            <header class="px-5 pt-5 pb-4 pe-12 border-b gap-1">
-                <h2 id="${dialogId}-title" class="text-base font-semibold">${localizer.localize("admin.groups.detail.members.modalTitle")}</h2>
+        <div class="sm:max-w-lg">
+            <header>
+                <h2 id="${dialogId}-title">${localizer.localize("admin.groups.detail.members.modalTitle")}</h2>
                 <p id="${dialogId}-description">${localizer.localize("admin.groups.detail.members.modalDescription")}</p>
             </header>
-            <button type="button"
-                    data-dialog-close
-                    aria-label="${localizer.text("common.close")}"
-                    class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                @template.tag.icon(name = "close")
-            </button>
-            <div class="px-5 py-3">
-                <label for="group-member-candidate-search" class="sr-only">${localizer.localize("admin.groups.detail.members.candidatePlaceholder")}</label>
-                <div class="input-group">
-                    <span data-align="inline-start" aria-hidden="true">
-                        @template.tag.icon(name = "search", className = "size-4 shrink-0")
-                    </span>
-                    <input id="group-member-candidate-search"
-                           type="search"
-                           name="q"
-                           autocomplete="off"
-                           data-multiselect-search
-                           placeholder="${localizer.text("admin.groups.detail.members.candidatePlaceholder")}"
-                           hx-get="${groupBaseUrl}/members/candidates?memberPage=${memberPage.page()}&memberSize=${memberPage.pageSize()}${detailMemberQueryParam}"
-                           hx-trigger="input changed delay:250ms, search, warden:load"
-                           hx-target="#group-member-candidates"
-                           hx-indicator="#group-member-candidate-spinner, #group-member-candidates"
-                           hx-swap="innerHTML"
-                           hx-disinherit="hx-target hx-swap">
-                    <span id="group-member-candidate-spinner"
-                          data-align="inline-end"
-                          class="warden-search-spinner text-muted-foreground"
-                          aria-hidden="true">
-                        @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
-                    </span>
+            <section class="space-y-3 min-w-0">
+                <div>
+                    <label for="group-member-candidate-search" class="sr-only">${localizer.localize("admin.groups.detail.members.candidatePlaceholder")}</label>
+                    <div class="input-group">
+                        <span data-align="inline-start" aria-hidden="true">
+                            @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                        </span>
+                        <input id="group-member-candidate-search"
+                               type="search"
+                               name="q"
+                               autocomplete="off"
+                               data-multiselect-search
+                               placeholder="${localizer.text("admin.groups.detail.members.candidatePlaceholder")}"
+                               hx-get="${groupBaseUrl}/members/candidates?memberPage=${memberPage.page()}&memberSize=${memberPage.pageSize()}${detailMemberQueryParam}"
+                               hx-trigger="input changed delay:250ms, search, warden:load"
+                               hx-target="#group-member-candidates"
+                               hx-indicator="#group-member-candidate-spinner, #group-member-candidates"
+                               hx-swap="innerHTML"
+                               hx-disinherit="hx-target hx-swap">
+                        <span id="group-member-candidate-spinner"
+                              data-align="inline-end"
+                              class="warden-search-spinner text-muted-foreground"
+                              aria-hidden="true">
+                            @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                        </span>
+                    </div>
                 </div>
-            </div>
-            <section id="group-member-candidates"
-                     class="max-h-72 sm:max-h-80 overflow-y-auto px-2 pt-0.5 pb-2 empty:hidden warden-search-target"
-                     aria-live="polite"></section>
-            <form method="post"
-                  action="${groupBaseUrl}/members"
-                  hx-post="${groupBaseUrl}/members"
-                  hx-target="#group-members-section"
-                  hx-swap="outerHTML"
-                  hx-disinherit="hx-target hx-swap"
-                  class="border-t bg-muted/30 px-5 py-3.5 flex items-center justify-between gap-3">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                <input type="hidden" name="memberQ" value="${memberSearchQuery}">
-                <input type="hidden" name="memberPage" value="${memberPage.page()}">
-                <input type="hidden" name="memberSize" value="${memberPage.pageSize()}">
-                <div data-multiselect-inputs class="hidden"></div>
+                <div id="group-member-candidates"
+                     class="max-h-72 sm:max-h-80 overflow-y-auto empty:hidden warden-search-target"
+                     aria-live="polite"></div>
+                <form id="${dialogId}-form"
+                      method="post"
+                      action="${groupBaseUrl}/members"
+                      hx-post="${groupBaseUrl}/members"
+                      hx-target="#group-members-section"
+                      hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
+                      class="hidden">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                    <input type="hidden" name="memberQ" value="${memberSearchQuery}">
+                    <input type="hidden" name="memberPage" value="${memberPage.page()}">
+                    <input type="hidden" name="memberSize" value="${memberPage.pageSize()}">
+                    <div data-multiselect-inputs class="hidden"></div>
+                </form>
+            </section>
+            <footer class="sm:justify-between items-center">
                 <div class="flex items-center gap-2 min-w-0">
                     <span data-multiselect-count
                           data-empty-label="${localizer.text("admin.multiselect.noneSelected")}"
@@ -276,6 +275,7 @@
                         ${localizer.localize("common.cancel")}
                     </button>
                     <button type="submit"
+                            form="${dialogId}-form"
                             class="btn"
                             data-variant="primary"
                             data-multiselect-submit
@@ -285,7 +285,15 @@
                         ${localizer.localize("admin.multiselect.add")}
                     </button>
                 </div>
-            </form>
+            </footer>
+            <button type="button"
+                    class="btn"
+                    data-variant="ghost"
+                    data-size="icon-sm"
+                    aria-label="${localizer.text("common.close")}"
+                    data-dialog-close>
+                @template.tag.icon(name = "close")
+            </button>
         </div>
     </dialog>
 </section>

@@ -118,27 +118,50 @@
                 <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.descriptionHelp", OAuth2Client.MAX_DESCRIPTION_LENGTH)}</p>
             </div>
 
-            <div class="border-t pt-4 space-y-3">
-                <fieldset class="space-y-2">
-                    <legend class="label">${localizer.localize("admin.clients.field.ownership")}</legend>
-                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.ownershipHelp")}</p>
-                    <div class="grid gap-3 md:grid-cols-2" data-radio-card-group="firstParty">
-                        <label class="warden-radio-card" data-radio-card data-checked="${form.firstParty() ? "true" : "false"}">
-                            <input type="radio" class="sr-only" name="firstParty" value="true" checked="${form.firstParty()}">
-                            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.clients.ownership.firstParty")}</span>
-                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.ownership.firstPartyHelp")}</span>
-                        </label>
-                        <label class="warden-radio-card" data-radio-card data-checked="${!form.firstParty() ? "true" : "false"}">
-                            <input type="radio" class="sr-only" name="firstParty" value="false" checked="${!form.firstParty()}">
-                            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.clients.ownership.thirdParty")}</span>
-                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.ownership.thirdPartyHelp")}</span>
-                        </label>
-                    </div>
-                </fieldset>
-            </div>
+            <div class="field-separator"><hr role="separator" /></div>
 
-            <div class="border-t pt-4">
-                <div class="max-w-md space-y-2">
+            <fieldset class="fieldset">
+                <legend data-variant="label">${localizer.localize("admin.clients.field.ownership")}</legend>
+                <p>${localizer.localize("admin.clients.field.ownershipHelp")}</p>
+                <div role="radiogroup" class="grid gap-3 md:grid-cols-2">
+                    <label for="settings-ownership-first-party" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="settings-ownership-first-party-label">${localizer.localize("admin.clients.ownership.firstParty")}</strong>
+                                <span id="settings-ownership-first-party-description">${localizer.localize("admin.clients.ownership.firstPartyHelp")}</span>
+                            </span>
+                            <input type="radio"
+                                   class="input"
+                                   id="settings-ownership-first-party"
+                                   name="firstParty"
+                                   value="true"
+                                   checked="${form.firstParty()}"
+                                   aria-labelledby="settings-ownership-first-party-label"
+                                   aria-describedby="settings-ownership-first-party-description" />
+                        </span>
+                    </label>
+                    <label for="settings-ownership-third-party" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="settings-ownership-third-party-label">${localizer.localize("admin.clients.ownership.thirdParty")}</strong>
+                                <span id="settings-ownership-third-party-description">${localizer.localize("admin.clients.ownership.thirdPartyHelp")}</span>
+                            </span>
+                            <input type="radio"
+                                   class="input"
+                                   id="settings-ownership-third-party"
+                                   name="firstParty"
+                                   value="false"
+                                   checked="${!form.firstParty()}"
+                                   aria-labelledby="settings-ownership-third-party-label"
+                                   aria-describedby="settings-ownership-third-party-description" />
+                        </span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div class="field-separator"><hr role="separator" /></div>
+
+            <div class="max-w-md space-y-2">
                     <label for="settings-callback-override" class="label">${localizer.localize("admin.clients.field.nonVerifiableCallback")}</label>
                     <select id="settings-callback-override" name="nonVerifiableCallbackOverride" class="select w-full">
                         <option value="inherit" selected="${"inherit".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.inherit", realm.requireNonVerifiableCallbackConfirmation() ? localizer.text("common.enabled") : localizer.text("common.disabled"))}</option>
@@ -146,10 +169,11 @@
                         <option value="false" selected="${"false".equals(form.nonVerifiableCallbackOverride())}">${localizer.localize("admin.clients.nonVerifiableCallback.skip")}</option>
                     </select>
                     <p class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.nonVerifiableCallbackHelp")}</p>
-                </div>
             </div>
 
-            <div class="border-t pt-4 grid gap-4 lg:grid-cols-2">
+            <div class="field-separator"><hr role="separator" /></div>
+
+            <div class="grid gap-4 lg:grid-cols-2">
                 <fieldset class="space-y-2">
                     <legend class="label">${localizer.localize("admin.clients.field.grantTypes")}</legend>
                     <div class="flex flex-col gap-2">

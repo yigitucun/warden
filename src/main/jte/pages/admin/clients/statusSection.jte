@@ -13,20 +13,13 @@
 <section id="client-status-section" class="rounded-xl border border-destructive/35 bg-destructive/[0.03] dark:bg-destructive/[0.06] p-5 sm:p-6 space-y-4">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="space-y-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-                <h3 class="text-sm font-semibold text-foreground">
-                    @if(client.enabled())
-                        ${localizer.localize("admin.clients.detail.danger.disableTitle")}
-                    @else
-                        ${localizer.localize("admin.clients.detail.danger.enableTitle")}
-                    @endif
-                </h3>
+            <h3 class="text-sm font-semibold text-foreground">
                 @if(client.enabled())
-                    @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
+                    ${localizer.localize("admin.clients.detail.danger.disableTitle")}
                 @else
-                    @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+                    ${localizer.localize("admin.clients.detail.danger.enableTitle")}
                 @endif
-            </div>
+            </h3>
             <p class="text-sm text-muted-foreground break-words">
                 @if(client.enabled())
                     ${localizer.localize("admin.clients.detail.status.enabledDescription")}
@@ -60,7 +53,7 @@
 
 </section>
 @if(oobHeaderStatus)
-    <span id="client-header-status-badge" class="inline-flex" hx-swap-oob="outerHTML">
+    <span id="client-header-status-badge" class="inline-flex shrink-0" hx-swap-oob="outerHTML">
         @if(client.enabled())
             @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
         @else

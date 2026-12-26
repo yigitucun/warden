@@ -47,44 +47,98 @@
                 </div>
             @endif
 
-            <fieldset class="space-y-2">
+            <fieldset class="fieldset">
                 <legend class="sr-only">${localizer.localize("admin.clients.credentials.authMethod.title")}</legend>
-                <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3" data-radio-card-group="authenticationMethod">
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC}" checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.basic.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">client_secret_basic</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.basic.desc")}</span>
+                <div role="radiogroup" class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                    <label for="cred-auth-basic" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-basic-label" class="break-words">${localizer.localize("admin.clients.authMethod.basic.title")}</strong>
+                                <span id="cred-auth-basic-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">client_secret_basic</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.basic.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-basic" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-basic-label" aria-describedby="cred-auth-basic-description" />
+                        </span>
                     </label>
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST}" checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.post.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">client_secret_post</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.post.desc")}</span>
+                    <label for="cred-auth-post" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-post-label" class="break-words">${localizer.localize("admin.clients.authMethod.post.title")}</strong>
+                                <span id="cred-auth-post-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">client_secret_post</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.post.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-post" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_POST.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-post-label" aria-describedby="cred-auth-post-description" />
+                        </span>
                     </label>
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT}" checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">private_key_jwt</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.desc")}</span>
+                    <label for="cred-auth-private-key-jwt" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-private-key-jwt-label" class="break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.title")}</strong>
+                                <span id="cred-auth-private-key-jwt-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">private_key_jwt</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.privateKeyJwt.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-private-key-jwt" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-private-key-jwt-label" aria-describedby="cred-auth-private-key-jwt-description" />
+                        </span>
                     </label>
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH}" checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">tls_client_auth</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.desc")}</span>
+                    <label for="cred-auth-tls" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-tls-label" class="break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.title")}</strong>
+                                <span id="cred-auth-tls-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">tls_client_auth</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.tlsClientAuth.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-tls" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_TLS_CLIENT_AUTH.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-tls-label" aria-describedby="cred-auth-tls-description" />
+                        </span>
                     </label>
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH}" checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">self_signed_tls_client_auth</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.desc")}</span>
+                    <label for="cred-auth-self-signed-mtls" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-self-signed-mtls-label" class="break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.title")}</strong>
+                                <span id="cred-auth-self-signed-mtls-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">self_signed_tls_client_auth</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.selfSignedMtls.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-self-signed-mtls" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_SELF_SIGNED_TLS_CLIENT_AUTH.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-self-signed-mtls-label" aria-describedby="cred-auth-self-signed-mtls-description" />
+                        </span>
                     </label>
-                    <label class="warden-radio-card" data-radio-card data-checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod) ? "true" : "false"}">
-                        <input type="radio" class="sr-only" name="authenticationMethod" value="${OAuth2ClientService.AUTH_METHOD_NONE}" checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod)}">
-                        <span class="block text-sm font-medium text-foreground break-words">${localizer.localize("admin.clients.authMethod.none.title")}</span>
-                        <span class="block font-mono text-[11px] text-muted-foreground break-all">none</span>
-                        <span class="block text-xs text-muted-foreground break-words">${localizer.localize("admin.clients.authMethod.none.desc")}</span>
+                    <label for="cred-auth-none" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="cred-auth-none-label" class="break-words">${localizer.localize("admin.clients.authMethod.none.title")}</strong>
+                                <span id="cred-auth-none-description" class="flex flex-col gap-0.5">
+                                    <span class="font-mono text-[11px] break-all">none</span>
+                                    <span class="break-words">${localizer.localize("admin.clients.authMethod.none.desc")}</span>
+                                </span>
+                            </span>
+                            <input type="radio" class="input" id="cred-auth-none" name="authenticationMethod"
+                                   value="${OAuth2ClientService.AUTH_METHOD_NONE}"
+                                   checked="${OAuth2ClientService.AUTH_METHOD_NONE.equals(selectedMethod)}"
+                                   aria-labelledby="cred-auth-none-label" aria-describedby="cred-auth-none-description" />
+                        </span>
                     </label>
                 </div>
             </fieldset>
@@ -360,51 +414,52 @@
                 <h2 id="rotate-secret-dialog-title">${localizer.localize("admin.clients.credentials.rotateModal.title")}</h2>
                 <p id="rotate-secret-dialog-desc">${localizer.localize("admin.clients.credentials.rotateModal.description")}</p>
             </header>
-            <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+            <section>
+                <form id="rotate-secret-form" method="post" action="${baseUrl}/credentials/secrets" class="space-y-4">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+                    @if(secretErrorMessage != null)
+                        <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                            @template.tag.icon(name = "alert-circle")
+                            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                            <section>${secretErrorMessage}</section>
+                        </div>
+                    @endif
+
+                    <div class="field gap-2">
+                        <label for="secret-label" class="label">${localizer.localize("admin.clients.credentials.field.label")}</label>
+                        <input id="secret-label" name="label" type="text" maxlength="100"
+                               placeholder="${localizer.text("admin.clients.credentials.field.secretLabelPlaceholder")}"
+                               class="input w-full">
+                    </div>
+
+                    <div class="field gap-2">
+                        <label for="secret-ttl" class="label">${localizer.localize("admin.clients.credentials.field.ttl")}</label>
+                        <select id="secret-ttl" name="ttlPreset" class="select w-full" data-default-value="90d">
+                            <option value="never">${localizer.localize("admin.clients.credentials.ttl.never")}</option>
+                            <option value="24h">${localizer.localize("admin.clients.credentials.ttl.24h")}</option>
+                            <option value="7d">${localizer.localize("admin.clients.credentials.ttl.7d")}</option>
+                            <option value="30d">${localizer.localize("admin.clients.credentials.ttl.30d")}</option>
+                            <option value="90d" selected>${localizer.localize("admin.clients.credentials.ttl.90d")}</option>
+                        </select>
+                    </div>
+
+                    <label class="flex items-start gap-2.5 text-sm text-foreground">
+                        <input type="checkbox" class="input shrink-0 mt-0.5" name="keepExisting" value="true" checked>
+                        <span>
+                            <span class="block font-medium">${localizer.localize("admin.clients.credentials.field.keepExisting")}</span>
+                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.credentials.field.keepExistingHelp")}</span>
+                        </span>
+                    </label>
+                </form>
+            </section>
+            <footer>
+                <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                <button type="submit" form="rotate-secret-form" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.generateSecret")}</button>
+            </footer>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
                 @template.tag.icon(name = "close")
             </button>
-            <form method="post" action="${baseUrl}/credentials/secrets" class="space-y-4">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-
-                @if(secretErrorMessage != null)
-                    <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                        @template.tag.icon(name = "alert-circle")
-                        <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                        <section>${secretErrorMessage}</section>
-                    </div>
-                @endif
-
-                <div class="field gap-2">
-                    <label for="secret-label" class="label">${localizer.localize("admin.clients.credentials.field.label")}</label>
-                    <input id="secret-label" name="label" type="text" maxlength="100"
-                           placeholder="${localizer.text("admin.clients.credentials.field.secretLabelPlaceholder")}"
-                           class="input w-full">
-                </div>
-
-                <div class="field gap-2">
-                    <label for="secret-ttl" class="label">${localizer.localize("admin.clients.credentials.field.ttl")}</label>
-                    <select id="secret-ttl" name="ttlPreset" class="select w-full" data-default-value="90d">
-                        <option value="never">${localizer.localize("admin.clients.credentials.ttl.never")}</option>
-                        <option value="24h">${localizer.localize("admin.clients.credentials.ttl.24h")}</option>
-                        <option value="7d">${localizer.localize("admin.clients.credentials.ttl.7d")}</option>
-                        <option value="30d">${localizer.localize("admin.clients.credentials.ttl.30d")}</option>
-                        <option value="90d" selected>${localizer.localize("admin.clients.credentials.ttl.90d")}</option>
-                    </select>
-                </div>
-
-                <label class="flex items-start gap-2.5 text-sm text-foreground">
-                    <input type="checkbox" class="input shrink-0 mt-0.5" name="keepExisting" value="true" checked>
-                    <span>
-                        <span class="block font-medium">${localizer.localize("admin.clients.credentials.field.keepExisting")}</span>
-                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.credentials.field.keepExistingHelp")}</span>
-                    </span>
-                </label>
-
-                <footer class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                    <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.generateSecret")}</button>
-                </footer>
-            </form>
         </div>
     </dialog>
 
@@ -419,10 +474,8 @@
                 <h2 id="add-credential-dialog-title">${localizer.localize("admin.clients.credentials.addModal.title")}</h2>
                 <p id="add-credential-dialog-desc">${localizer.localize("admin.clients.credentials.addModal.description")}</p>
             </header>
-            <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                @template.tag.icon(name = "close")
-            </button>
-            <form method="post" action="${baseUrl}/credentials/keys" class="space-y-4">
+            <section class="overflow-y-auto">
+                <form id="add-credential-form" method="post" action="${baseUrl}/credentials/keys" class="space-y-4">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
                 @if(credentialErrorMessage != null)
@@ -433,18 +486,30 @@
                     </div>
                 @endif
 
-                <fieldset class="space-y-2">
-                    <legend class="label">${localizer.localize("admin.clients.credentials.table.type")}</legend>
-                    <div class="grid gap-2.5 sm:grid-cols-2" data-radio-card-group="credentialType">
-                        <label class="warden-radio-card" data-radio-card data-checked="${!"X509_CERT".equals(credentialFormType) ? "true" : "false"}">
-                            <input type="radio" class="sr-only" name="credentialType" value="PUBLIC_KEY_JWK" checked="${!"X509_CERT".equals(credentialFormType)}">
-                            <span class="block text-sm font-medium text-foreground">Public Key JWK</span>
-                            <span class="block text-xs text-muted-foreground">RSA / EC (private_key_jwt)</span>
+                <fieldset class="fieldset">
+                    <legend data-variant="label">${localizer.localize("admin.clients.credentials.table.type")}</legend>
+                    <div role="radiogroup" class="grid gap-2.5 sm:grid-cols-2">
+                        <label for="cred-type-jwk" class="flex">
+                            <span class="field" data-orientation="horizontal">
+                                <span class="min-w-0">
+                                    <strong id="cred-type-jwk-label">Public Key JWK</strong>
+                                    <span id="cred-type-jwk-description">RSA / EC (private_key_jwt)</span>
+                                </span>
+                                <input type="radio" class="input" id="cred-type-jwk" name="credentialType" value="PUBLIC_KEY_JWK"
+                                       checked="${!"X509_CERT".equals(credentialFormType)}"
+                                       aria-labelledby="cred-type-jwk-label" aria-describedby="cred-type-jwk-description" />
+                            </span>
                         </label>
-                        <label class="warden-radio-card" data-radio-card data-checked="${"X509_CERT".equals(credentialFormType) ? "true" : "false"}">
-                            <input type="radio" class="sr-only" name="credentialType" value="X509_CERT" checked="${"X509_CERT".equals(credentialFormType)}">
-                            <span class="block text-sm font-medium text-foreground">X.509 Certificate</span>
-                            <span class="block text-xs text-muted-foreground">PEM (self_signed_tls_client_auth)</span>
+                        <label for="cred-type-x509" class="flex">
+                            <span class="field" data-orientation="horizontal">
+                                <span class="min-w-0">
+                                    <strong id="cred-type-x509-label">X.509 Certificate</strong>
+                                    <span id="cred-type-x509-description">PEM (self_signed_tls_client_auth)</span>
+                                </span>
+                                <input type="radio" class="input" id="cred-type-x509" name="credentialType" value="X509_CERT"
+                                       checked="${"X509_CERT".equals(credentialFormType)}"
+                                       aria-labelledby="cred-type-x509-label" aria-describedby="cred-type-x509-description" />
+                            </span>
                         </label>
                     </div>
                 </fieldset>
@@ -494,11 +559,15 @@
                     </div>
                 </div>
 
-                <footer class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                    <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.add")}</button>
-                </footer>
-            </form>
+                </form>
+            </section>
+            <footer>
+                <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                <button type="submit" form="add-credential-form" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.add")}</button>
+            </footer>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
+                @template.tag.icon(name = "close")
+            </button>
         </div>
     </dialog>
 </div>

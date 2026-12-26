@@ -165,19 +165,27 @@
                         <h2 id="create-client-dialog-title">${localizer.localize("admin.clients.createModal.title")}</h2>
                         <p id="create-client-dialog-desc">${localizer.localize("admin.clients.createModal.description", realm.name())}</p>
                     </header>
+                    <section class="overflow-y-auto min-w-0">
+                        @template.pages.admin.clients.createModalForm(
+                            localizer = localizer,
+                            layout = layout,
+                            realm = realm,
+                            form = createForm,
+                            createErrorMessage = createErrorMessage
+                        )
+                    </section>
+                    <footer>
+                        <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                        <button type="submit" form="create-client-modal-form" class="btn" data-variant="primary">${localizer.localize("common.create")}</button>
+                    </footer>
                     <button type="button"
-                            data-dialog-close
+                            class="btn"
+                            data-variant="ghost"
+                            data-size="icon-sm"
                             aria-label="${localizer.text("common.close")}"
-                            class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+                            data-dialog-close>
                         @template.tag.icon(name = "close")
                     </button>
-                    @template.pages.admin.clients.createModalForm(
-                        localizer = localizer,
-                        layout = layout,
-                        realm = realm,
-                        form = createForm,
-                        createErrorMessage = createErrorMessage
-                    )
                 </div>
             </dialog>
         </div>

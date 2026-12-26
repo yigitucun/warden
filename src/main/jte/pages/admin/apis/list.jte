@@ -163,82 +163,83 @@
                         <h2 id="create-api-dialog-title">${localizer.localize("admin.apis.createModal.title")}</h2>
                         <p id="create-api-dialog-desc">${localizer.localize("admin.apis.createModal.description")}</p>
                     </header>
-                    <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+                    <section class="overflow-y-auto">
+                        <form id="create-api-form" method="post" action="/admin/realms/${realm.name()}/apis" class="space-y-4">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+                            @if(createErrorMessage != null)
+                                <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                                    @template.tag.icon(name = "alert-circle")
+                                    <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                                    <section>${createErrorMessage}</section>
+                                </div>
+                            @endif
+
+                            <div class="field gap-2">
+                                <label for="api-create-name" class="label">${localizer.localize("admin.apis.field.name")}</label>
+                                <input id="api-create-name"
+                                       name="name"
+                                       type="text"
+                                       maxlength="120"
+                                       required
+                                       value="${formName}"
+                                       placeholder="${localizer.text("admin.apis.field.namePlaceholder")}"
+                                       class="input w-full">
+                            </div>
+
+                            <div class="field gap-2">
+                                <label for="api-create-identifier" class="label">${localizer.localize("admin.apis.field.identifier")}</label>
+                                <input id="api-create-identifier"
+                                       name="identifier"
+                                       type="text"
+                                       maxlength="255"
+                                       required
+                                       value="${formIdentifier}"
+                                       placeholder="${localizer.text("admin.apis.field.identifierPlaceholder")}"
+                                       class="input w-full font-mono text-xs">
+                                <p class="text-xs text-muted-foreground">${localizer.localize("admin.apis.field.identifierHelp")}</p>
+                            </div>
+
+                            <div class="field gap-2">
+                                <label for="api-create-description" class="label">${localizer.localize("admin.apis.field.description")}</label>
+                                <textarea id="api-create-description"
+                                          name="description"
+                                          rows="2"
+                                          maxlength="255"
+                                          placeholder="${localizer.text("admin.apis.field.descriptionPlaceholder")}"
+                                          class="textarea w-full">${formDescription}</textarea>
+                            </div>
+
+                            <div class="field gap-2">
+                                <label for="api-create-ttl" class="label">${localizer.localize("admin.apis.field.ttl")}</label>
+                                <input id="api-create-ttl"
+                                       name="accessTokenTtlSeconds"
+                                       type="number"
+                                       min="1"
+                                       max="2592000"
+                                       value="${formTtl}"
+                                       placeholder="900"
+                                       data-duration-seconds-input="api-create-ttl-help"
+                                       class="input w-full tabular-nums">
+                                <p id="api-create-ttl-help" class="text-xs text-muted-foreground">${localizer.localize("admin.apis.field.ttlHelp")}</p>
+                            </div>
+
+                            <label class="flex items-start gap-2.5 text-sm text-foreground">
+                                <input type="checkbox" class="input shrink-0 mt-0.5" name="enabled" value="true" checked>
+                                <span>
+                                    <span class="block font-medium">${localizer.localize("admin.apis.field.enabled")}</span>
+                                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.apis.field.enabledHelp")}</span>
+                                </span>
+                            </label>
+                        </form>
+                    </section>
+                    <footer>
+                        <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                        <button type="submit" form="create-api-form" class="btn" data-variant="primary">${localizer.localize("admin.apis.action.create")}</button>
+                    </footer>
+                    <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
                         @template.tag.icon(name = "close")
                     </button>
-                    <form method="post" action="/admin/realms/${realm.name()}/apis" class="space-y-4">
-                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-
-                        @if(createErrorMessage != null)
-                            <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                                @template.tag.icon(name = "alert-circle")
-                                <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                                <section>${createErrorMessage}</section>
-                            </div>
-                        @endif
-
-                        <div class="field gap-2">
-                            <label for="api-create-name" class="label">${localizer.localize("admin.apis.field.name")}</label>
-                            <input id="api-create-name"
-                                   name="name"
-                                   type="text"
-                                   maxlength="120"
-                                   required
-                                   value="${formName}"
-                                   placeholder="${localizer.text("admin.apis.field.namePlaceholder")}"
-                                   class="input w-full">
-                        </div>
-
-                        <div class="field gap-2">
-                            <label for="api-create-identifier" class="label">${localizer.localize("admin.apis.field.identifier")}</label>
-                            <input id="api-create-identifier"
-                                   name="identifier"
-                                   type="text"
-                                   maxlength="255"
-                                   required
-                                   value="${formIdentifier}"
-                                   placeholder="${localizer.text("admin.apis.field.identifierPlaceholder")}"
-                                   class="input w-full font-mono text-xs">
-                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.apis.field.identifierHelp")}</p>
-                        </div>
-
-                        <div class="field gap-2">
-                            <label for="api-create-description" class="label">${localizer.localize("admin.apis.field.description")}</label>
-                            <textarea id="api-create-description"
-                                      name="description"
-                                      rows="2"
-                                      maxlength="255"
-                                      placeholder="${localizer.text("admin.apis.field.descriptionPlaceholder")}"
-                                      class="textarea w-full">${formDescription}</textarea>
-                        </div>
-
-                        <div class="field gap-2">
-                            <label for="api-create-ttl" class="label">${localizer.localize("admin.apis.field.ttl")}</label>
-                            <input id="api-create-ttl"
-                                   name="accessTokenTtlSeconds"
-                                   type="number"
-                                   min="1"
-                                   max="2592000"
-                                   value="${formTtl}"
-                                   placeholder="900"
-                                   data-duration-seconds-input="api-create-ttl-help"
-                                   class="input w-full tabular-nums">
-                            <p id="api-create-ttl-help" class="text-xs text-muted-foreground">${localizer.localize("admin.apis.field.ttlHelp")}</p>
-                        </div>
-
-                        <label class="flex items-start gap-2.5 text-sm text-foreground">
-                            <input type="checkbox" class="input shrink-0 mt-0.5" name="enabled" value="true" checked>
-                            <span>
-                                <span class="block font-medium">${localizer.localize("admin.apis.field.enabled")}</span>
-                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.apis.field.enabledHelp")}</span>
-                            </span>
-                        </label>
-
-                        <footer class="flex items-center justify-end gap-2 pt-2">
-                            <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                            <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.apis.action.create")}</button>
-                        </footer>
-                    </form>
                 </div>
             </dialog>
         </div>

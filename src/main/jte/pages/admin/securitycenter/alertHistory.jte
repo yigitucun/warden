@@ -248,18 +248,13 @@
                 <dialog id="${dialogId}"
                         class="dialog"
                         aria-labelledby="${dialogId}-title">
-                    <div class="sm:max-w-lg gap-4">
+                    <div class="sm:max-w-lg">
                         <header>
                             <h2 id="${dialogId}-title">${alert.title()}</h2>
                             <p class="font-mono text-xs text-muted-foreground">${alert.alertType()}</p>
                         </header>
-                        <button type="button"
-                                data-dialog-close
-                                aria-label="${localizer.text("common.close")}"
-                                class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                            @template.tag.icon(name = "close")
-                        </button>
-                        <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                        <section class="overflow-y-auto space-y-4">
+                            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                             <div>
                                 <dt class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.securityCenter.alerts.detail.firstSeen")}</dt>
                                 <dd class="tabular-nums text-foreground">${AdminLayoutModel.formatTimestamp(alert.firstSeenAt())}</dd>
@@ -311,11 +306,20 @@
                                 <pre class="rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs text-foreground overflow-x-auto max-h-56 whitespace-pre-wrap break-words"><code>${prettyMeta}</code></pre>
                             </div>
                         @endif
-                        <footer class="flex justify-end pt-2">
+                        </section>
+                        <footer>
                             <button type="button" class="btn" data-variant="outline" data-dialog-close>
                                 ${localizer.localize("common.close")}
                             </button>
                         </footer>
+                        <button type="button"
+                                class="btn"
+                                data-variant="ghost"
+                                data-size="icon-sm"
+                                aria-label="${localizer.text("common.close")}"
+                                data-dialog-close>
+                            @template.tag.icon(name = "close")
+                        </button>
                     </div>
                 </dialog>
             @endfor
