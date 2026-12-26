@@ -16,6 +16,14 @@ import com.yigitucun.warden.invitation.application.InvitationResendCooldownExcep
 import com.yigitucun.warden.invitation.application.UserInvitationConflictException;
 import com.yigitucun.warden.invitation.application.UserInvitationNotFoundException;
 import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
+import com.yigitucun.warden.organization.application.OrganizationAccessDeniedException;
+import com.yigitucun.warden.organization.application.OrganizationAlreadyExistsException;
+import com.yigitucun.warden.organization.application.OrganizationDomainConflictException;
+import com.yigitucun.warden.organization.application.OrganizationDomainNotFoundException;
+import com.yigitucun.warden.organization.application.OrganizationNotFoundException;
+import com.yigitucun.warden.organization.application.OrganizationRoleAlreadyExistsException;
+import com.yigitucun.warden.organization.application.OrganizationRoleNotFoundException;
+import com.yigitucun.warden.organization.application.OrganizationValidationException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
@@ -87,13 +95,25 @@ public class AdminApiExceptionHandler {
 		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameter.", request);
 	}
 
-	@ExceptionHandler(ClientConnectionValidationException.class)
+	@ExceptionHandler({
+			ClientConnectionValidationException.class,
+			OrganizationValidationException.class
+	})
 	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
-			ClientConnectionValidationException ex,
+			RuntimeException ex,
 			HttpServletRequest request
 	) {
-		String detail = safeDetail(ex.getMessage(), "Invalid client connection configuration.");
+		String detail = safeDetail(ex.getMessage(), "Invalid request configuration.");
 		return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Unprocessable Content", detail, request);
+	}
+
+	@ExceptionHandler(OrganizationAccessDeniedException.class)
+	public ResponseEntity<ProblemDetail> handleOrganizationAccessDenied(
+			OrganizationAccessDeniedException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Access to the requested organization is denied.");
+		return problem(HttpStatus.FORBIDDEN, "Forbidden", detail, request);
 	}
 
 	@ExceptionHandler({
@@ -122,7 +142,10 @@ public class AdminApiExceptionHandler {
 			JwkKeyNotFoundException.class,
 			ResourceServerNotFoundException.class,
 			ResourceServerScopeNotFoundException.class,
-			UserInvitationNotFoundException.class
+			UserInvitationNotFoundException.class,
+			OrganizationNotFoundException.class,
+			OrganizationRoleNotFoundException.class,
+			OrganizationDomainNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -147,6 +170,9 @@ public class AdminApiExceptionHandler {
 			ResourceServerAlreadyExistsException.class,
 			ResourceServerScopeAlreadyExistsException.class,
 			UserInvitationConflictException.class,
+			OrganizationAlreadyExistsException.class,
+			OrganizationRoleAlreadyExistsException.class,
+			OrganizationDomainConflictException.class,
 			SystemRoleProtectedException.class,
 			IllegalStateException.class
 	})

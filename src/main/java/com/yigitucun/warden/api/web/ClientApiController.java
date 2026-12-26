@@ -25,6 +25,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
@@ -128,7 +129,10 @@ public class ClientApiController {
 				body.iosTeamId(),
 				body.iosBundleId(),
 				body.androidPackageName(),
-				normalizedFingerprints
+				normalizedFingerprints,
+				ClientLoginExperience.parse(body.loginExperience()),
+				Boolean.TRUE.equals(body.allowAnyOrgM2m()),
+				Boolean.TRUE.equals(body.showOrgPrompt())
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
@@ -202,7 +206,10 @@ public class ClientApiController {
 				|| body.iosTeamId() != null
 				|| body.iosBundleId() != null
 				|| body.androidPackageName() != null
-				|| body.androidSha256Fingerprints() != null;
+				|| body.androidSha256Fingerprints() != null
+				|| body.loginExperience() != null
+				|| body.allowAnyOrgM2m() != null
+				|| body.showOrgPrompt() != null;
 
 		OAuth2Client updated = existing;
 		if (settingsModified) {
@@ -247,7 +254,12 @@ public class ClientApiController {
 					body.iosTeamId() != null ? body.iosTeamId() : existing.iosTeamId(),
 					body.iosBundleId() != null ? body.iosBundleId() : existing.iosBundleId(),
 					body.androidPackageName() != null ? body.androidPackageName() : existing.androidPackageName(),
-					patchedFingerprints
+					patchedFingerprints,
+					body.loginExperience() != null
+							? ClientLoginExperience.parse(body.loginExperience())
+							: existing.loginExperience(),
+					body.allowAnyOrgM2m() != null ? body.allowAnyOrgM2m() : existing.allowAnyOrgM2m(),
+					body.showOrgPrompt() != null ? body.showOrgPrompt() : existing.showOrgPrompt()
 			);
 			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
 		}

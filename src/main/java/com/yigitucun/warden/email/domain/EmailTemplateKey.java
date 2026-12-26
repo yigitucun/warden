@@ -166,6 +166,30 @@ public enum EmailTemplateKey {
 							"admin.emailTemplates.var.roles.name",
 							"member",
 							true
+					),
+					new EmailTemplateVariable(
+							"organization.id",
+							"admin.emailTemplates.var.organization.id",
+							"org_aBcDeFgHiJkLmNoP",
+							true
+					),
+					new EmailTemplateVariable(
+							"organization.name",
+							"admin.emailTemplates.var.organization.name",
+							"acme-corp",
+							true
+					),
+					new EmailTemplateVariable(
+							"organization.display_name",
+							"admin.emailTemplates.var.organization.display_name",
+							"Acme Corp",
+							true
+					),
+					new EmailTemplateVariable(
+							"organization.branding.logo_url",
+							"admin.emailTemplates.var.organization.branding.logo_url",
+							"https://example.com/logo.png",
+							true
 					)
 			)
 	),
