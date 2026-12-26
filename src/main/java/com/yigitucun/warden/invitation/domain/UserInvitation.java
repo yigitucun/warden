@@ -21,11 +21,47 @@ public record UserInvitation(
 		Instant revokedAt,
 		Instant lastSentAt,
 		Instant createdAt,
-		Instant updatedAt
+		Instant updatedAt,
+		UUID organizationId,
+		String connectionKey
 ) {
 
 	@PersistenceCreator
 	public UserInvitation {
+	}
+
+	public UserInvitation(
+			UUID id,
+			UUID realmId,
+			String email,
+			String tokenHash,
+			String clientId,
+			UUID inviterUserId,
+			String inviterName,
+			Instant expiresAt,
+			Instant acceptedAt,
+			Instant revokedAt,
+			Instant lastSentAt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				realmId,
+				email,
+				tokenHash,
+				clientId,
+				inviterUserId,
+				inviterName,
+				expiresAt,
+				acceptedAt,
+				revokedAt,
+				lastSentAt,
+				createdAt,
+				updatedAt,
+				null,
+				null
+		);
 	}
 
 	public static UserInvitation create(
@@ -51,8 +87,45 @@ public record UserInvitation(
 				null,
 				now,
 				now,
-				now
+				now,
+				null,
+				null
 		);
+	}
+
+	public static UserInvitation createForOrganization(
+			UUID realmId,
+			UUID organizationId,
+			String email,
+			String tokenHash,
+			String clientId,
+			String connectionKey,
+			UUID inviterUserId,
+			String inviterName,
+			Instant expiresAt,
+			Instant now
+	) {
+		return new UserInvitation(
+				null,
+				realmId,
+				email,
+				tokenHash,
+				clientId,
+				inviterUserId,
+				inviterName,
+				expiresAt,
+				null,
+				null,
+				now,
+				now,
+				now,
+				organizationId,
+				connectionKey
+		);
+	}
+
+	public boolean isOrganizationInvitation() {
+		return this.organizationId != null;
 	}
 
 	public boolean isAccepted() {
@@ -88,6 +161,8 @@ public record UserInvitation(
 	public String toString() {
 		return "UserInvitation[id=" + id
 				+ ", realmId=" + realmId
+				+ ", organizationId=" + organizationId
+				+ ", connectionKey=" + connectionKey
 				+ ", email=" + email
 				+ ", tokenHash=[REDACTED]"
 				+ ", clientId=" + clientId

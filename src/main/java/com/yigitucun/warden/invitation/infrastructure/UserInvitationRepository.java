@@ -26,32 +26,7 @@ public class UserInvitationRepository {
 	}
 
 	public UserInvitation insert(UserInvitation invitation, Collection<UUID> roleIds) {
-		UUID id = invitation.id() != null ? invitation.id() : UUID.randomUUID();
-		this.jdbcClient.sql("""
-				INSERT INTO user_invitations (
-				    id, realm_id, email, token_hash, client_id, inviter_user_id, inviter_name,
-				    expires_at, accepted_at, revoked_at, last_sent_at, created_at, updated_at
-				)
-				VALUES (
-				    :id, :realmId, :email, :tokenHash, :clientId, :inviterUserId, :inviterName,
-				    :expiresAt, :acceptedAt, :revokedAt, :lastSentAt, :createdAt, :updatedAt
-				)
-				""")
-				.param("id", id)
-				.param("realmId", invitation.realmId())
-				.param("email", invitation.email())
-				.param("tokenHash", invitation.tokenHash())
-				.param("clientId", invitation.clientId())
-				.param("inviterUserId", invitation.inviterUserId())
-				.param("inviterName", invitation.inviterName())
-				.param("expiresAt", Timestamp.from(invitation.expiresAt()))
-				.param("acceptedAt", toTimestamp(invitation.acceptedAt()))
-				.param("revokedAt", toTimestamp(invitation.revokedAt()))
-				.param("lastSentAt", Timestamp.from(invitation.lastSentAt()))
-				.param("createdAt", Timestamp.from(invitation.createdAt()))
-				.param("updatedAt", Timestamp.from(invitation.updatedAt()))
-				.update();
-
+		UUID id = insertRow(invitation);
 		if (roleIds != null && !roleIds.isEmpty()) {
 			for (UUID roleId : roleIds) {
 				this.jdbcClient.sql("""
@@ -65,28 +40,36 @@ public class UserInvitationRepository {
 						.update();
 			}
 		}
+		return withId(invitation, id);
+	}
 
-		return new UserInvitation(
-				id,
-				invitation.realmId(),
-				invitation.email(),
-				invitation.tokenHash(),
-				invitation.clientId(),
-				invitation.inviterUserId(),
-				invitation.inviterName(),
-				invitation.expiresAt(),
-				invitation.acceptedAt(),
-				invitation.revokedAt(),
-				invitation.lastSentAt(),
-				invitation.createdAt(),
-				invitation.updatedAt()
-		);
+	public UserInvitation insertForOrganization(UserInvitation invitation, Collection<UUID> orgRoleIds) {
+		if (invitation.organizationId() == null) {
+			throw new IllegalArgumentException("Organization ID must not be null for organization invitations");
+		}
+		UUID id = insertRow(invitation);
+		if (orgRoleIds != null && !orgRoleIds.isEmpty()) {
+			for (UUID roleId : orgRoleIds) {
+				this.jdbcClient.sql("""
+						INSERT INTO user_invitation_org_roles (invitation_id, organization_id, role_id, realm_id)
+						VALUES (:invitationId, :organizationId, :roleId, :realmId)
+						ON CONFLICT (invitation_id, role_id) DO NOTHING
+						""")
+						.param("invitationId", id)
+						.param("organizationId", invitation.organizationId())
+						.param("roleId", roleId)
+						.param("realmId", invitation.realmId())
+						.update();
+			}
+		}
+		return withId(invitation, id);
 	}
 
 	public Optional<UserInvitation> findByRealmIdAndId(UUID realmId, UUID id) {
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, email, token_hash, client_id, inviter_user_id, inviter_name,
-				       expires_at, accepted_at, revoked_at, last_sent_at, created_at, updated_at
+				SELECT id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				       inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				       created_at, updated_at
 				FROM user_invitations
 				WHERE realm_id = :realmId AND id = :id
 				""")
@@ -96,10 +79,32 @@ public class UserInvitationRepository {
 				.optional();
 	}
 
+	public Optional<UserInvitation> findByRealmIdAndOrganizationIdAndId(
+			UUID realmId,
+			UUID organizationId,
+			UUID id
+	) {
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				       inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				       created_at, updated_at
+				FROM user_invitations
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				  AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
+				.param("id", id)
+				.query(this::mapRow)
+				.optional();
+	}
+
 	public Optional<UserInvitation> findByRealmIdAndTokenHash(UUID realmId, String tokenHash) {
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, email, token_hash, client_id, inviter_user_id, inviter_name,
-				       expires_at, accepted_at, revoked_at, last_sent_at, created_at, updated_at
+				SELECT id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				       inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				       created_at, updated_at
 				FROM user_invitations
 				WHERE realm_id = :realmId AND token_hash = :tokenHash
 				""")
@@ -114,6 +119,7 @@ public class UserInvitationRepository {
 				SELECT COUNT(*)
 				FROM user_invitations
 				WHERE realm_id = :realmId
+				  AND organization_id IS NULL
 				  AND email = :email
 				  AND accepted_at IS NULL
 				  AND revoked_at IS NULL
@@ -127,11 +133,37 @@ public class UserInvitationRepository {
 		return count != null && count > 0;
 	}
 
+	public boolean existsActivePendingByOrganizationAndEmail(
+			UUID realmId,
+			UUID organizationId,
+			String email,
+			Instant now
+	) {
+		Integer count = this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM user_invitations
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				  AND email = :email
+				  AND accepted_at IS NULL
+				  AND revoked_at IS NULL
+				  AND expires_at > :now
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
+				.param("email", email)
+				.param("now", Timestamp.from(now))
+				.query(Integer.class)
+				.single();
+		return count != null && count > 0;
+	}
+
 	public long countByRealm(UUID realmId) {
 		Long count = this.jdbcClient.sql("""
 				SELECT COUNT(*)
 				FROM user_invitations
 				WHERE realm_id = :realmId
+				  AND organization_id IS NULL
 				""")
 				.param("realmId", realmId)
 				.query(Long.class)
@@ -141,14 +173,54 @@ public class UserInvitationRepository {
 
 	public List<UserInvitation> findPageByRealm(UUID realmId, int limit, int offset) {
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, email, token_hash, client_id, inviter_user_id, inviter_name,
-				       expires_at, accepted_at, revoked_at, last_sent_at, created_at, updated_at
+				SELECT id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				       inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				       created_at, updated_at
 				FROM user_invitations
 				WHERE realm_id = :realmId
+				  AND organization_id IS NULL
 				ORDER BY created_at DESC, id DESC
 				LIMIT :limit OFFSET :offset
 				""")
 				.param("realmId", realmId)
+				.param("limit", limit)
+				.param("offset", offset)
+				.query(this::mapRow)
+				.list();
+	}
+
+	public long countByOrganization(UUID realmId, UUID organizationId) {
+		Long count = this.jdbcClient.sql("""
+				SELECT COUNT(*)
+				FROM user_invitations
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
+				.query(Long.class)
+				.single();
+		return count != null ? count : 0L;
+	}
+
+	public List<UserInvitation> findPageByOrganization(
+			UUID realmId,
+			UUID organizationId,
+			int limit,
+			int offset
+	) {
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				       inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				       created_at, updated_at
+				FROM user_invitations
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				ORDER BY created_at DESC, id DESC
+				LIMIT :limit OFFSET :offset
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
 				.param("limit", limit)
 				.param("offset", offset)
 				.query(this::mapRow)
@@ -182,6 +254,36 @@ public class UserInvitationRepository {
 		return result;
 	}
 
+	public Map<UUID, List<InvitationRoleRef>> findOrgRolesByInvitationIds(UUID realmId, Collection<UUID> invitationIds) {
+		if (invitationIds == null || invitationIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, List<InvitationRoleRef>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT uior.invitation_id, r.id AS role_id, r.name AS role_name
+				FROM user_invitation_org_roles uior
+				JOIN organization_roles r
+				  ON r.realm_id = uior.realm_id
+				 AND r.organization_id = uior.organization_id
+				 AND r.id = uior.role_id
+				WHERE uior.realm_id = :realmId
+				  AND uior.invitation_id IN (:invitationIds)
+				ORDER BY r.name ASC
+				""")
+				.param("realmId", realmId)
+				.param("invitationIds", invitationIds)
+				.query((rs, rowNum) -> new InvitationRoleRow(
+						rs.getObject("invitation_id", UUID.class),
+						rs.getObject("role_id", UUID.class),
+						rs.getString("role_name")
+				))
+				.list()
+				.forEach(row -> result
+						.computeIfAbsent(row.invitationId(), ignored -> new ArrayList<>())
+						.add(new InvitationRoleRef(row.roleId(), row.roleName())));
+		return result;
+	}
+
 	public boolean updateForResend(UUID realmId, UUID id, String newTokenHash, Instant newExpiresAt, Instant sentAt) {
 		int updated = this.jdbcClient.sql("""
 				UPDATE user_invitations
@@ -190,11 +292,42 @@ public class UserInvitationRepository {
 				    last_sent_at = :sentAt,
 				    updated_at = :sentAt
 				WHERE realm_id = :realmId
+				  AND organization_id IS NULL
 				  AND id = :id
 				  AND accepted_at IS NULL
 				  AND revoked_at IS NULL
 				""")
 				.param("realmId", realmId)
+				.param("id", id)
+				.param("tokenHash", newTokenHash)
+				.param("expiresAt", Timestamp.from(newExpiresAt))
+				.param("sentAt", Timestamp.from(sentAt))
+				.update();
+		return updated == 1;
+	}
+
+	public boolean updateForResendInOrganization(
+			UUID realmId,
+			UUID organizationId,
+			UUID id,
+			String newTokenHash,
+			Instant newExpiresAt,
+			Instant sentAt
+	) {
+		int updated = this.jdbcClient.sql("""
+				UPDATE user_invitations
+				SET token_hash = :tokenHash,
+				    expires_at = :expiresAt,
+				    last_sent_at = :sentAt,
+				    updated_at = :sentAt
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				  AND id = :id
+				  AND accepted_at IS NULL
+				  AND revoked_at IS NULL
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
 				.param("id", id)
 				.param("tokenHash", newTokenHash)
 				.param("expiresAt", Timestamp.from(newExpiresAt))
@@ -209,11 +342,31 @@ public class UserInvitationRepository {
 				SET revoked_at = :now,
 				    updated_at = :now
 				WHERE realm_id = :realmId
+				  AND organization_id IS NULL
 				  AND id = :id
 				  AND accepted_at IS NULL
 				  AND revoked_at IS NULL
 				""")
 				.param("realmId", realmId)
+				.param("id", id)
+				.param("now", Timestamp.from(now))
+				.update();
+		return updated == 1;
+	}
+
+	public boolean markRevokedInOrganization(UUID realmId, UUID organizationId, UUID id, Instant now) {
+		int updated = this.jdbcClient.sql("""
+				UPDATE user_invitations
+				SET revoked_at = :now,
+				    updated_at = :now
+				WHERE realm_id = :realmId
+				  AND organization_id = :organizationId
+				  AND id = :id
+				  AND accepted_at IS NULL
+				  AND revoked_at IS NULL
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
 				.param("id", id)
 				.param("now", Timestamp.from(now))
 				.update();
@@ -237,6 +390,59 @@ public class UserInvitationRepository {
 				.update();
 	}
 
+	private UUID insertRow(UserInvitation invitation) {
+		UUID id = invitation.id() != null ? invitation.id() : UUID.randomUUID();
+		this.jdbcClient.sql("""
+				INSERT INTO user_invitations (
+				    id, realm_id, organization_id, connection_key, email, token_hash, client_id,
+				    inviter_user_id, inviter_name, expires_at, accepted_at, revoked_at, last_sent_at,
+				    created_at, updated_at
+				)
+				VALUES (
+				    :id, :realmId, :organizationId, :connectionKey, :email, :tokenHash, :clientId,
+				    :inviterUserId, :inviterName, :expiresAt, :acceptedAt, :revokedAt, :lastSentAt,
+				    :createdAt, :updatedAt
+				)
+				""")
+				.param("id", id)
+				.param("realmId", invitation.realmId())
+				.param("organizationId", invitation.organizationId())
+				.param("connectionKey", invitation.connectionKey())
+				.param("email", invitation.email())
+				.param("tokenHash", invitation.tokenHash())
+				.param("clientId", invitation.clientId())
+				.param("inviterUserId", invitation.inviterUserId())
+				.param("inviterName", invitation.inviterName())
+				.param("expiresAt", Timestamp.from(invitation.expiresAt()))
+				.param("acceptedAt", toTimestamp(invitation.acceptedAt()))
+				.param("revokedAt", toTimestamp(invitation.revokedAt()))
+				.param("lastSentAt", Timestamp.from(invitation.lastSentAt()))
+				.param("createdAt", Timestamp.from(invitation.createdAt()))
+				.param("updatedAt", Timestamp.from(invitation.updatedAt()))
+				.update();
+		return id;
+	}
+
+	private static UserInvitation withId(UserInvitation invitation, UUID id) {
+		return new UserInvitation(
+				id,
+				invitation.realmId(),
+				invitation.email(),
+				invitation.tokenHash(),
+				invitation.clientId(),
+				invitation.inviterUserId(),
+				invitation.inviterName(),
+				invitation.expiresAt(),
+				invitation.acceptedAt(),
+				invitation.revokedAt(),
+				invitation.lastSentAt(),
+				invitation.createdAt(),
+				invitation.updatedAt(),
+				invitation.organizationId(),
+				invitation.connectionKey()
+		);
+	}
+
 	private UserInvitation mapRow(ResultSet rs, int rowNum) throws SQLException {
 		Timestamp acceptedAt = rs.getTimestamp("accepted_at");
 		Timestamp revokedAt = rs.getTimestamp("revoked_at");
@@ -253,7 +459,9 @@ public class UserInvitationRepository {
 				revokedAt != null ? revokedAt.toInstant() : null,
 				rs.getTimestamp("last_sent_at").toInstant(),
 				rs.getTimestamp("created_at").toInstant(),
-				rs.getTimestamp("updated_at").toInstant()
+				rs.getTimestamp("updated_at").toInstant(),
+				rs.getObject("organization_id", UUID.class),
+				rs.getString("connection_key")
 		);
 	}
 
