@@ -21,6 +21,17 @@
 @param String passwordWarningMessage = null
 @param boolean mfaEnabled = false
 @param boolean mfaSetupRequired = false
+@param boolean canDisableTotp = true
+@param boolean emailMfaRealmEnabled = false
+@param boolean emailMfaEnabled = false
+@param boolean emailMfaHasEmail = false
+@param boolean emailMfaEligible = false
+@param String emailMfaMaskedEmail = ""
+@param int emailMfaCodeLength = 6
+@param int emailMfaCodeLifetimeMinutes = 5
+@param boolean canDisableEmailMfa = true
+@param String emailMfaErrorMessage = null
+@param String emailMfaStatusMessage = null
 @param TotpSetupData mfaSetupData = null
 @param long unusedRecoveryCodes = 0
 @param List<String> oneTimeRecoveryCodes = List.of()
@@ -68,12 +79,31 @@
                 csrfParameterName = csrfParameterName,
                 csrfToken = csrfToken,
                 mfaEnabled = mfaEnabled,
+                canDisableTotp = canDisableTotp,
                 mfaSetupData = mfaSetupData,
                 unusedRecoveryCodes = unusedRecoveryCodes,
                 oneTimeRecoveryCodes = oneTimeRecoveryCodes,
                 mfaErrorMessage = mfaErrorMessage,
                 mfaStatusMessage = mfaStatusMessage
             )
+
+            @if(emailMfaRealmEnabled)
+                @template.pages.account.emailMfaSection(
+                    localizer = localizer,
+                    realmName = realmName,
+                    csrfParameterName = csrfParameterName,
+                    csrfToken = csrfToken,
+                    emailMfaEnabled = emailMfaEnabled,
+                    emailMfaHasEmail = emailMfaHasEmail,
+                    emailMfaEligible = emailMfaEligible,
+                    emailMfaMaskedEmail = emailMfaMaskedEmail,
+                    emailMfaCodeLength = emailMfaCodeLength,
+                    emailMfaCodeLifetimeMinutes = emailMfaCodeLifetimeMinutes,
+                    canDisableEmailMfa = canDisableEmailMfa,
+                    emailMfaErrorMessage = emailMfaErrorMessage,
+                    emailMfaStatusMessage = emailMfaStatusMessage
+                )
+            @endif
 
             @template.pages.account.passkeysSection(
                 localizer = localizer,

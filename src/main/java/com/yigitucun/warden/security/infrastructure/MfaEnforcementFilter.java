@@ -3,7 +3,9 @@ package com.yigitucun.warden.security.infrastructure;
 import java.io.IOException;
 import java.util.Optional;
 
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -22,10 +24,23 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 
 	private final RealmService realmService;
 	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
+	private final PasskeyService passkeyService;
 
 	public MfaEnforcementFilter(RealmService realmService, TotpMfaService totpMfaService) {
+		this(realmService, totpMfaService, null, null);
+	}
+
+	public MfaEnforcementFilter(
+			RealmService realmService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService
+	) {
 		this.realmService = realmService;
 		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
+		this.passkeyService = passkeyService;
 	}
 
 	@Override
@@ -43,14 +58,14 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 				Optional<Realm> realmOpt = RealmContext.currentOptional()
 						.filter(realm -> realm.id().equals(userDetails.getRealmId()))
 						.or(() -> this.realmService.findById(userDetails.getRealmId()));
-				if (realmOpt.isPresent() && realmOpt.get().mfaRequired()) {
+				if (realmOpt.isPresent() && realmOpt.get().isMfaAlwaysRequired()) {
 					Realm userRealm = realmOpt.get();
 					HttpSession session = request.getSession(false);
 					boolean mfaSatisfiedInSession = session != null
 							&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));
 					if (!mfaSatisfiedInSession
 							&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
-							&& !this.totpMfaService.isMfaEnabled(userRealm.id(), userDetails.getUserId())) {
+							&& !hasAnyEnrolledFactor(userRealm, userDetails)) {
 						response.sendRedirect(
 								request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
 						return;
@@ -59,6 +74,18 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 			}
 		}
 		filterChain.doFilter(request, response);
+	}
+
+	private boolean hasAnyEnrolledFactor(Realm realm, WardenUserDetails userDetails) {
+		if (this.totpMfaService.isMfaEnabled(realm.id(), userDetails.getUserId())) {
+			return true;
+		}
+		if (this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId())) {
+			return true;
+		}
+		return realm.passkeysEnabled()
+				&& this.passkeyService != null
+				&& this.passkeyService.hasPasskeys(realm.id(), userDetails.getUserId());
 	}
 
 	private static boolean isStaticOrHealthPath(String path) {
@@ -73,6 +100,8 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 		String prefix = "/realms/" + realmName;
 		return path.equals(prefix + "/account/security")
 				|| path.startsWith(prefix + "/account/mfa/")
+				|| path.equals(prefix + "/account/passkeys")
+				|| path.startsWith(prefix + "/account/passkeys/")
 				|| path.equals(prefix + "/logout");
 	}
 
