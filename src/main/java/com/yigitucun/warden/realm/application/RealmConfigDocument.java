@@ -118,8 +118,44 @@ public record RealmConfigDocument(
 			int lockoutDurationSeconds,
 			boolean mfaRequired,
 			Boolean passkeysEnabled,
-			Boolean requireNonVerifiableCallbackConfirmation
+			Boolean requireNonVerifiableCallbackConfirmation,
+			Boolean emailMfaEnabled,
+			Integer emailMfaCodeLength,
+			Integer emailMfaCodeLifetimeMinutes,
+			String mfaPolicy
 	) {
+
+		public SecurityPolicyConfig(
+				int passwordMinLength,
+				boolean passwordRequireUppercase,
+				boolean passwordRequireLowercase,
+				boolean passwordRequireDigit,
+				boolean passwordRequireSpecial,
+				boolean bruteForceEnabled,
+				int maxLoginFailures,
+				int lockoutDurationSeconds,
+				boolean mfaRequired,
+				Boolean passkeysEnabled,
+				Boolean requireNonVerifiableCallbackConfirmation
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		public SecurityPolicyConfig(
 				int passwordMinLength,
@@ -142,6 +178,10 @@ public record RealmConfigDocument(
 					maxLoginFailures,
 					lockoutDurationSeconds,
 					mfaRequired,
+					null,
+					null,
+					null,
+					null,
 					null,
 					null
 			);
@@ -170,6 +210,10 @@ public record RealmConfigDocument(
 					lockoutDurationSeconds,
 					mfaRequired,
 					passkeysEnabled,
+					null,
+					null,
+					null,
+					null,
 					null
 			);
 		}

@@ -59,6 +59,7 @@ import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutput
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
+import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
@@ -66,6 +67,7 @@ import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
+import com.yigitucun.warden.invitation.domain.InvitationStatus;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.oauth2.web.ApprovedCallbackConfirmation;
@@ -73,10 +75,12 @@ import com.yigitucun.warden.oauth2.web.PendingCallbackConfirmation;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.wellknown.application.WellKnownAppLinksDtos;
 import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
@@ -125,6 +129,8 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,
 				ApiAccessChannel.class,
+				MfaPolicy.class,
+				InvitationStatus.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
@@ -276,7 +282,17 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ClientApiDtos.ClientIdentityProviderConnectionInput.class,
 				ClientApiDtos.UpdateClientConnectionsRequest.class,
 				RealmIntegrationApiDtos.SmtpSettingsResponse.class,
-				RealmIntegrationApiDtos.PutSmtpSettingsRequest.class
+				RealmIntegrationApiDtos.PutSmtpSettingsRequest.class,
+				UserInvitationApiDtos.InvitationResponse.class,
+				UserInvitationApiDtos.InvitationPageResponse.class,
+				UserInvitationApiDtos.CreateInvitationRequest.class,
+				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
+				WellKnownAppLinksDtos.AppleAppLinks.class,
+				WellKnownAppLinksDtos.AppleAppLinkDetail.class,
+				WellKnownAppLinksDtos.AppleAppLinkComponent.class,
+				WellKnownAppLinksDtos.AppleWebCredentials.class,
+				WellKnownAppLinksDtos.AndroidAssetLink.class,
+				WellKnownAppLinksDtos.AndroidAssetLinkTarget.class
 		);
 
 		hints.resources().registerPattern("messages*.properties");

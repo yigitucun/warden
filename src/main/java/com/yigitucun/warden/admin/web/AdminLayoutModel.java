@@ -64,12 +64,14 @@ public record AdminLayoutModel(
 		return switch (this.activeNav) {
 			case "realms" -> "admin.nav.realms";
 			case "users" -> "admin.nav.users";
+			case "invitations" -> "admin.nav.invitations";
 			case "groups" -> "admin.nav.groups";
 			case "roles" -> "admin.nav.roles";
 			case "clients" -> "admin.nav.clients";
 			case "apis" -> "admin.nav.apis";
 			case "identity-providers" -> "admin.nav.identityProviders";
 			case "keys" -> "admin.nav.keys";
+			case "mfa" -> "admin.nav.mfa";
 			case "security-center" -> "admin.nav.securityCenter";
 			case "attack-protection" -> "admin.nav.attackProtection";
 			case "email" -> "admin.nav.email";
