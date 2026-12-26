@@ -127,6 +127,9 @@ warden:
     token:
       capacity: ${WARDEN_RATE_LIMIT_TOKEN_CAPACITY:60}
       window: ${WARDEN_RATE_LIMIT_TOKEN_WINDOW:60s}
+  dns:
+    nameservers: ${WARDEN_DNS_NAMESERVERS:}
+    timeout-ms: ${WARDEN_DNS_TIMEOUT_MS:3000}
 
 springdoc:
   paths-to-match: /api/v1/**

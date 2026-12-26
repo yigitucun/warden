@@ -27,7 +27,7 @@ public final class EmailTemplateRenderer {
 	private static final Pattern MAILTO_ADDRESS_PATTERN = Pattern.compile("^[^\\s@?]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
 
 	private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
-	private static final Set<String> URL_VARIABLES = Set.of("url", "login_url");
+	private static final Set<String> URL_VARIABLES = Set.of("url", "login_url", "organization.branding.logo_url");
 	private static final Set<String> SUPPORT_URL_VARIABLES = Set.of("support_url");
 
 	private EmailTemplateRenderer() {

@@ -195,8 +195,11 @@ public class SecurityConfiguration {
 						.requestMatchers("/css/**", "/js/**", "/fonts/**", "/images/**").permitAll()
 						.requestMatchers(
 								"/realms/{realm}/branding.css",
+								"/realms/{realm}/organizations/{orgId}/branding.css",
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
+								"/realms/{realm}/login/organization",
+								"/realms/{realm}/login/organization/clear",
 								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/login/mfa/email/send",
 								"/realms/{realm}/login/passkey/options",

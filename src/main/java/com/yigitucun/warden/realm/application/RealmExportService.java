@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
@@ -17,6 +18,8 @@ import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.ClientConnectionType;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientConnection;
 import com.yigitucun.warden.email.application.RealmSmtpService;
@@ -27,6 +30,13 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.organization.application.OrganizationApplicationsView;
+import com.yigitucun.warden.organization.application.OrganizationGroupView;
+import com.yigitucun.warden.organization.application.OrganizationM2mView;
+import com.yigitucun.warden.organization.application.OrganizationService;
+import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ClientApiAccess;
@@ -53,6 +63,7 @@ public class RealmExportService {
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
+	private final OrganizationService organizationService;
 	private final RealmConfigCodec codec;
 	private final Clock clock;
 
@@ -69,6 +80,7 @@ public class RealmExportService {
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
 			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -83,6 +95,7 @@ public class RealmExportService {
 				realmSmtpService,
 				resourceServerService,
 				attackProtectionSettingsService,
+				organizationService,
 				codec,
 				Clock.systemUTC()
 		);
@@ -114,6 +127,7 @@ public class RealmExportService {
 				realmSmtpService,
 				resourceServerService,
 				null,
+				null,
 				codec,
 				clock
 		);
@@ -134,6 +148,40 @@ public class RealmExportService {
 			RealmConfigCodec codec,
 			Clock clock
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				null,
+				codec,
+				clock
+		);
+	}
+
+	RealmExportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			RealmConfigCodec codec,
+			Clock clock
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -145,6 +193,7 @@ public class RealmExportService {
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
+		this.organizationService = organizationService;
 		this.codec = codec;
 		this.clock = clock;
 	}
@@ -312,6 +361,8 @@ public class RealmExportService {
 			}
 		}
 
+		List<RealmConfigDocument.OrganizationConfig> organizations = exportOrganizations(realmId, idpAliasById);
+
 		RealmConfigDocument.RealmConfig realmConfig = new RealmConfigDocument.RealmConfig(
 				realm.name(),
 				realm.displayName(),
@@ -326,7 +377,8 @@ public class RealmExportService {
 				identityProviders,
 				smtp,
 				resourceServers.isEmpty() ? null : resourceServers,
-				botDetection
+				botDetection,
+				organizations.isEmpty() ? null : organizations
 		);
 
 		return new RealmConfigDocument(
@@ -404,7 +456,12 @@ public class RealmExportService {
 				client.iosTeamId(),
 				client.iosBundleId(),
 				client.androidPackageName(),
-				fingerprints.isEmpty() ? null : sortedCopy(fingerprints)
+				fingerprints.isEmpty() ? null : sortedCopy(fingerprints),
+				client.loginExperience() != null && client.loginExperience() != ClientLoginExperience.INDIVIDUALS
+						? client.loginExperience().name()
+						: null,
+				client.allowAnyOrgM2m() ? Boolean.TRUE : null,
+				client.showOrgPrompt() ? Boolean.TRUE : null
 		);
 	}
 
@@ -476,6 +533,80 @@ public class RealmExportService {
 				smtp.starttlsEnabled(),
 				smtp.sslEnabled()
 		);
+	}
+
+	private List<RealmConfigDocument.OrganizationConfig> exportOrganizations(UUID realmId, Map<UUID, String> idpAliasById) {
+		if (this.organizationService == null) {
+			return List.of();
+		}
+		List<Organization> orgs = this.organizationService.findAllByRealm(realmId);
+		if (orgs.isEmpty()) {
+			return List.of();
+		}
+		return orgs.stream()
+				.sorted(Comparator.comparing(Organization::name))
+				.map(org -> {
+					Map<String, String> metadata = new TreeMap<>(this.organizationService.findMetadataMap(realmId, org.id()));
+					List<RealmConfigDocument.OrganizationRoleConfig> orgRoles = this.organizationService
+							.findRoles(realmId, org.id()).stream()
+							.sorted(Comparator.comparing(OrganizationRole::name))
+							.map(r -> new RealmConfigDocument.OrganizationRoleConfig(r.name(), r.description()))
+							.toList();
+					List<RealmConfigDocument.OrganizationGroupConfig> orgGroups = this.organizationService
+							.findLinkedGroups(realmId, org.id()).stream()
+							.sorted(Comparator.comparing(gv -> gv.group().name()))
+							.map(gv -> new RealmConfigDocument.OrganizationGroupConfig(
+									gv.group().name(),
+									gv.orgRoles().stream().map(OrganizationRole::name).sorted().toList()
+							))
+							.toList();
+					List<RealmConfigDocument.OrganizationConnectionConfig> orgConnections = this.organizationService
+							.findConnections(realmId, org.id()).stream()
+							.map(conn -> {
+								String alias = conn.connectionType() == ClientConnectionType.IDP && conn.idpId() != null
+										? idpAliasById.get(conn.idpId())
+										: null;
+								if (conn.connectionType() == ClientConnectionType.IDP && alias == null) {
+									return null;
+								}
+								return new RealmConfigDocument.OrganizationConnectionConfig(
+										conn.connectionType().name(),
+										alias,
+										conn.enabled()
+								);
+							})
+							.filter(java.util.Objects::nonNull)
+							.sorted(Comparator.comparing(RealmConfigDocument.OrganizationConnectionConfig::type)
+									.thenComparing(c -> c.alias() == null ? "" : c.alias()))
+							.toList();
+					OrganizationApplicationsView appsView = this.organizationService.getApplicationsView(realmId, org.id());
+					List<String> applications = appsView.assignedApplications().stream()
+							.map(item -> item.client().clientId())
+							.sorted()
+							.toList();
+					OrganizationM2mView m2mView = this.organizationService.findM2mClientsView(realmId, org.id());
+					List<String> m2mClients = m2mView.clients().stream()
+							.filter(OrganizationM2mView.OrganizationM2mClientItem::explicitGrant)
+							.map(item -> item.client().clientId())
+							.sorted()
+							.toList();
+					return new RealmConfigDocument.OrganizationConfig(
+							org.name(),
+							org.displayName(),
+							org.logoUrl(),
+							org.primaryColor(),
+							org.pageBackgroundColor(),
+							org.thirdPartyAccessPolicy() != null ? org.thirdPartyAccessPolicy().name() : null,
+							org.perAppAccessEnabled(),
+							metadata.isEmpty() ? null : metadata,
+							orgRoles,
+							orgGroups,
+							orgConnections,
+							applications,
+							m2mClients
+					);
+				})
+				.toList();
 	}
 
 	private static List<String> sortedCopy(List<String> values) {

@@ -63,9 +63,11 @@ public record AdminLayoutModel(
 		}
 		return switch (this.activeNav) {
 			case "realms" -> "admin.nav.realms";
+			case "realm-settings" -> "admin.nav.settings";
 			case "users" -> "admin.nav.users";
 			case "invitations" -> "admin.nav.invitations";
 			case "groups" -> "admin.nav.groups";
+			case "organizations" -> "admin.nav.organizations";
 			case "roles" -> "admin.nav.roles";
 			case "clients" -> "admin.nav.clients";
 			case "apis" -> "admin.nav.apis";

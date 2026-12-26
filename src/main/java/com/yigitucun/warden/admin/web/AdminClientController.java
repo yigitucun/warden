@@ -24,6 +24,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientPage;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
@@ -368,7 +369,10 @@ public class AdminClientController {
 				existingForm.iosTeamId(),
 				existingForm.iosBundleId(),
 				existingForm.androidPackageName(),
-				existingForm.androidSha256FingerprintsText()
+				existingForm.androidSha256FingerprintsText(),
+				existingForm.loginExperience(),
+				existingForm.allowAnyOrgM2m(),
+				existingForm.showOrgPrompt()
 		);
 
 		try {
@@ -420,6 +424,8 @@ public class AdminClientController {
 			@RequestParam(name = "description", defaultValue = "") String description,
 			@RequestParam(name = "applicationType", defaultValue = "GENERIC") String applicationTypeRaw,
 			@RequestParam(name = "firstParty", defaultValue = "true") boolean firstParty,
+			@RequestParam(name = "loginExperience", defaultValue = "INDIVIDUALS") String loginExperienceRaw,
+			@RequestParam(name = "showOrgPrompt", defaultValue = "false") boolean showOrgPrompt,
 			@RequestParam(name = "nonVerifiableCallbackOverride", defaultValue = "inherit") String callbackOverrideRaw,
 			@RequestParam(name = "grantTypes", required = false) List<String> grantTypes,
 			@RequestParam(name = "scopes", defaultValue = "") String scopesText,
@@ -465,7 +471,10 @@ public class AdminClientController {
 				existing.iosTeamId(),
 				existing.iosBundleId(),
 				existing.androidPackageName(),
-				existing.androidSha256Fingerprints()
+				existing.androidSha256Fingerprints(),
+				loginExperienceRaw,
+				existing.allowAnyOrgM2m(),
+				showOrgPrompt
 		);
 
 		try {
@@ -538,7 +547,10 @@ public class AdminClientController {
 				iosTeamId,
 				iosBundleId,
 				androidPackageName,
-				androidSha256FingerprintsText
+				androidSha256FingerprintsText,
+				base.loginExperience(),
+				base.allowAnyOrgM2m(),
+				base.showOrgPrompt()
 		);
 
 		try {
@@ -633,7 +645,10 @@ public class AdminClientController {
 					existingForm.iosTeamId(),
 					existingForm.iosBundleId(),
 					existingForm.androidPackageName(),
-					existingForm.androidSha256FingerprintsText()
+					existingForm.androidSha256FingerprintsText(),
+					existingForm.loginExperience(),
+					existingForm.allowAnyOrgM2m(),
+					existingForm.showOrgPrompt()
 			);
 			populateDetailDefaults(model, layout, realm, existing, submittedForm, TAB_CREDENTIALS);
 			model.addAttribute("authMethodErrorMessage", resolveValidationError(ex));
@@ -1415,7 +1430,10 @@ public class AdminClientController {
 				form.iosTeamId(),
 				form.iosBundleId(),
 				form.androidPackageName(),
-				form.androidSha256FingerprintsText()
+				form.androidSha256FingerprintsText(),
+				ClientLoginExperience.parse(form.loginExperience()),
+				form.allowAnyOrgM2m(),
+				form.showOrgPrompt()
 		);
 	}
 

@@ -23,6 +23,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
@@ -320,6 +321,9 @@ public class OAuth2ClientService {
 						validated.iosBundleId(),
 						validated.androidPackageName(),
 						validated.androidSha256Fingerprints(),
+						validated.loginExperience(),
+						validated.allowAnyOrgM2m(),
+						validated.showOrgPrompt(),
 						timestamp
 				));
 				if (secretHash != null && this.credentialRepository != null) {
@@ -403,6 +407,9 @@ public class OAuth2ClientService {
 					validated.iosBundleId(),
 					validated.androidPackageName(),
 					validated.androidSha256Fingerprints(),
+					validated.loginExperience(),
+					validated.allowAnyOrgM2m(),
+					validated.showOrgPrompt(),
 					timestamp
 			));
 			if (explicitSecretHash != null && this.credentialRepository != null) {
@@ -464,7 +471,10 @@ public class OAuth2ClientService {
 					existing.iosTeamId(),
 					existing.iosBundleId(),
 					existing.androidPackageName(),
-					existing.androidSha256Fingerprints()
+					existing.androidSha256Fingerprints(),
+					existing.loginExperience(),
+					existing.allowAnyOrgM2m(),
+					existing.showOrgPrompt()
 			);
 			ValidatedSettings validated = validateSettings(settings, this.jwkSetUrlValidator);
 			Instant timestamp = now();
@@ -514,6 +524,9 @@ public class OAuth2ClientService {
 					validated.iosBundleId(),
 					validated.androidPackageName(),
 					validated.androidSha256Fingerprints(),
+					validated.loginExperience(),
+					validated.allowAnyOrgM2m(),
+					validated.showOrgPrompt(),
 					timestamp
 			));
 			evict(updated);
@@ -629,6 +642,31 @@ public class OAuth2ClientService {
 			evict(updated);
 			return updated;
 		});
+	}
+
+	public OAuth2Client updateAnyOrgM2m(UUID realmId, UUID id, boolean allowAnyOrgM2m) {
+		requireRealmId(realmId);
+		requireId(id);
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			if (allowAnyOrgM2m && !existing.supportsClientCredentials()) {
+				throw new IllegalArgumentException(
+						"Client must support client_credentials grant to enable Any Organization M2M access");
+			}
+			if (existing.allowAnyOrgM2m() == allowAnyOrgM2m) {
+				return existing;
+			}
+			OAuth2Client updated = clientRepository.save(existing.withAllowAnyOrgM2m(allowAnyOrgM2m, now()));
+			evict(updated);
+			return updated;
+		});
+	}
+
+	public List<OAuth2Client> findM2mClientsByRealm(UUID realmId) {
+		requireRealmId(realmId);
+		return findAllByRealm(realmId).stream()
+				.filter(OAuth2Client::supportsClientCredentials)
+				.toList();
 	}
 
 	public void delete(UUID realmId, UUID id) {
@@ -987,6 +1025,16 @@ public class OAuth2ClientService {
 			throw new IllegalArgumentException("Refresh token TTL must be positive");
 		}
 
+		ClientLoginExperience loginExperience = settings.loginExperience() != null
+				? settings.loginExperience()
+				: ClientLoginExperience.INDIVIDUALS;
+		boolean allowAnyOrgM2m = settings.allowAnyOrgM2m() && grantTypes.contains(GRANT_TYPE_CLIENT_CREDENTIALS);
+		if (settings.allowAnyOrgM2m() && !grantTypes.contains(GRANT_TYPE_CLIENT_CREDENTIALS)) {
+			throw new IllegalArgumentException(
+					"Client must support client_credentials grant to enable Any Organization M2M access");
+		}
+		boolean showOrgPrompt = loginExperience != ClientLoginExperience.INDIVIDUALS && settings.showOrgPrompt();
+
 		return new ValidatedSettings(
 				clientName,
 				authMethods,
@@ -1012,6 +1060,9 @@ public class OAuth2ClientService {
 				appIds.iosBundleId(),
 				appIds.androidPackageName(),
 				appIds.androidSha256Fingerprints(),
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
 				isPublic,
 				usesClientSecret
 		);
@@ -1310,6 +1361,9 @@ public class OAuth2ClientService {
 			String iosBundleId,
 			String androidPackageName,
 			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
 			boolean isPublic,
 			boolean usesClientSecret
 	) {

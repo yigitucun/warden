@@ -8,6 +8,9 @@
 @param String title
 @param String realmName = null
 @param RealmBranding branding = null
+@param String orgBrandingCssUrl = null
+@param String orgDisplayName = null
+@param String orgLogoUrl = null
 @param String maxWidthClass = "max-w-sm"
 @param String csrfHeaderName = null
 @param String csrfToken = null
@@ -18,11 +21,16 @@
 @param Content content
 
 !{
-    String brandDisplayName = (branding != null && branding.displayName() != null && !branding.displayName().isBlank())
-            ? branding.displayName()
-            : localizer.text("app.name");
-    String lightLogo = branding != null ? branding.logoUrl() : null;
-    String darkLogo = branding != null ? branding.logoDarkUrl() : null;
+    boolean hasOrgDisplayName = orgDisplayName != null && !orgDisplayName.isBlank();
+    boolean hasOrgLogo = orgLogoUrl != null && !orgLogoUrl.isBlank()
+            && (orgLogoUrl.startsWith("https://") || (orgLogoUrl.startsWith("/") && !orgLogoUrl.startsWith("//")));
+    String brandDisplayName = hasOrgDisplayName
+            ? orgDisplayName
+            : ((branding != null && branding.displayName() != null && !branding.displayName().isBlank())
+                    ? branding.displayName()
+                    : localizer.text("app.name"));
+    String lightLogo = hasOrgLogo ? orgLogoUrl : (branding != null ? branding.logoUrl() : null);
+    String darkLogo = hasOrgLogo ? null : (branding != null ? branding.logoDarkUrl() : null);
     String customFavicon = branding != null ? branding.faviconUrl() : null;
     boolean hasFooter = branding != null && (
             branding.footerText() != null
@@ -43,6 +51,9 @@
         @endif
         @if(realmName != null && !realmName.isBlank())
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">
+        @endif
+        @if(orgBrandingCssUrl != null && !orgBrandingCssUrl.isBlank())
+            <link rel="stylesheet" href="${orgBrandingCssUrl}">
         @endif
         @if(includePasskeys)
             <script src="${WardenAssets.url("/js/passkeys.js")}" defer></script>

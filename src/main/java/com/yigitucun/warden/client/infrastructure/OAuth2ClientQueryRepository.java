@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -34,6 +35,7 @@ public class OAuth2ClientQueryRepository {
 					       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
 					       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
 					       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
+					       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
 					       c.created_at, c.updated_at
 					FROM oauth2_clients c
 					WHERE c.realm_id = :realmId
@@ -58,6 +60,7 @@ public class OAuth2ClientQueryRepository {
 				       c.allowed_web_origins, c.application_login_uri, c.non_verifiable_callback_override,
 				       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
 				       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
+				       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
 				       c.created_at, c.updated_at
 				FROM oauth2_clients c
 				WHERE c.realm_id = :realmId
@@ -154,6 +157,9 @@ public class OAuth2ClientQueryRepository {
 				rs.getString("ios_bundle_id"),
 				rs.getString("android_package_name"),
 				rs.getString("android_sha256_fingerprints"),
+				ClientLoginExperience.parse(rs.getString("login_experience")),
+				rs.getBoolean("allow_any_org_m2m"),
+				rs.getBoolean("show_org_prompt"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

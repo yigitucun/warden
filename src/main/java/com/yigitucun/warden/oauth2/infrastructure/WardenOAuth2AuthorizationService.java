@@ -10,13 +10,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.security.jackson.SecurityJacksonModules;
+import org.springframework.security.jackson.CoreJacksonModule;
+import org.springframework.security.jackson.SecurityJacksonModule;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2DeviceCode;
@@ -32,12 +34,16 @@ import org.springframework.security.oauth2.server.authorization.OAuth2Authorizat
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.jackson.OAuth2AuthorizationServerJacksonModule;
+import org.springframework.security.web.jackson.WebJacksonModule;
+import org.springframework.security.web.jackson.WebServletJacksonModule;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DefaultTyping;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 
@@ -303,12 +309,26 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	}
 
 	static JsonMapper createJsonMapper() {
-		ClassLoader classLoader = WardenOAuth2AuthorizationService.class.getClassLoader();
+		// Instantiate Spring Security 7 Jackson 3 modules statically so GraalVM Native Image
+		// does not drop mixins/PolymorphicTypeValidator entries via dynamic ClassUtils.forName.
+		List<SecurityJacksonModule> modules = List.of(
+				new CoreJacksonModule(),
+				new WebJacksonModule(),
+				new WebServletJacksonModule(),
+				new OAuth2AuthorizationServerJacksonModule()
+		);
 		BasicPolymorphicTypeValidator.Builder typeValidatorBuilder = BasicPolymorphicTypeValidator.builder()
 				.allowIfSubType(WardenUserDetails.class)
 				.allowIfSubType(String[].class);
-		return JsonMapper.builder()
-				.addModules(SecurityJacksonModules.getModules(classLoader, typeValidatorBuilder))
+		for (SecurityJacksonModule module : modules) {
+			module.configurePolymorphicTypeValidator(typeValidatorBuilder);
+		}
+		JsonMapper.Builder builder = JsonMapper.builder();
+		for (SecurityJacksonModule module : modules) {
+			builder.addModule(module);
+		}
+		return builder
+				.activateDefaultTyping(typeValidatorBuilder.build(), DefaultTyping.NON_FINAL, JsonTypeInfo.As.PROPERTY)
 				.addMixIn(WardenUserDetails.class, WardenUserDetailsMixin.class)
 				.build();
 	}

@@ -22,8 +22,8 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`1.207s` startup measured on the `warden:local-v0.9.0` native container, `0.489s` Flyway `V1`–`V38`) and a low memory footprint (`124.1 MiB` idle RSS measured on `warden:local-v0.9.0`, `452 MB` / `451,577,709` bytes image) compared to traditional JVM IAM stacks.
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs, attack protection settings, active IP blocks, email templates) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (`PgCacheInvalidationListener` holds 1 dedicated PostgreSQL connection outside the HikariCP pool when enabled, with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V38` (`V27` requires the PostgreSQL `pg_trgm` extension via `CREATE EXTENSION IF NOT EXISTS pg_trgm` for trigram search indexes).
+- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`0.882s` startup measured on the `warden:local-v1.0.0` native container, `0.044s` Flyway `V1`–`V40` validation) and a low memory footprint (`129.9 MiB` idle RSS measured on `warden:local-v1.0.0`, `463 MB` / `463,112,045` bytes image) compared to traditional JVM IAM stacks.
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs, attack protection settings, active IP blocks, email templates) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (`PgCacheInvalidationListener` holds 1 dedicated PostgreSQL connection outside the HikariCP pool when enabled, with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V40` (`V27` requires the PostgreSQL `pg_trgm` extension via `CREATE EXTENSION IF NOT EXISTS pg_trgm` for trigram search indexes; `V39` adds Full B2B Organizations and `V40` adds `text_pattern_ops` B-Tree prefix search indexes).
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` — zero SPA bundle, strict `script-src 'self'` CSP (zero inline `<script>` tags or `on*=` handlers; `WardenCspHeaderWriter` widens CSP strictly for the active remote bot detection provider — Cloudflare Turnstile, Google reCAPTCHA v2, or hCaptcha — only when required, with zero third-party widening when disabled or using self-hosted `ALTCHA`), server-rendered SVG charts in Security Center with zero JS charting libraries, full offline asset delivery, and deterministic content-hashed asset versioning (`?v=<hash>` via `WardenAssets` without classpath scanning) served with `Cache-Control: public, max-age=31536000, immutable` (`VersionedStaticAssetCacheFilter`).
 
 ## Getting Started (Docker Compose)
@@ -48,6 +48,13 @@ docker compose up -d
 
 ## Features
 
+- **Full B2B Organizations, Auth0-Style Admin Navigation & Native Hardening (`v1.0.0`, `V39`–`V40`):**
+  - **Full B2B Organizations (`/admin/realms/{realm}/organizations`):** Top-level `Organizations` and `Machine-To-Machine Access (Any Organization)` tabs, plus 9 org-detail tabs: `Overview` (`Basic Info`, Auth0-style `Branding` with live Mock UI Preview & monogram fallback, `Metadata` key/value up to 25 entries, `Danger Zone` alert-dialog deleting links without deleting realm users), `Members` (scalable `LIMIT 25` + `NOT EXISTS` prefix search backed by `V40` `text_pattern_ops` B-Tree indexes), `Groups` (linked flat realm groups inheriting org roles), `Roles` (org-scoped custom roles isolated from realm roles), `Invitations` (reusing `user_invitations` with nullable `organization_id`, required app, optional connection/org roles, new-user + existing-user proof-based accept, `organization.*` template variables), `Connections` (blocks adding/enabling realm-disabled connections with HTTP `422`), `Applications` (`Block`/`Allow Third-Party Access` + `Per-Application Access`), `Domains` (DNS TXT verification + verified-only `Organization Discovery`), and `Machine-To-Machine Access`.
+  - **OAuth2, Client `Login Experience` & JWT Claims:** Client settings for `INDIVIDUALS` (default), `BUSINESS_USERS`, and `BOTH` (+ `showOrgPrompt`), `/oauth2/authorize?organization=...`, branded `/realms/{realm}/login/organization` discovery flow, org-scoped M2M `client_credentials` (explicit or Any-Org grants), and JWT / ID Token claims: `org_id`, `org_name`, `org_roles` on org user tokens; `org_id`, `org_name` on org M2M tokens; omitted on non-org logins.
+  - **Auth0-Style Admin Navigation:** Reorganized sidebar into `Home`, `Applications` (`Applications`, `APIs`), `Authentication` (`Identity Providers`, `Forward Auth`), standalone `Organizations`, `User Management` (`Users`, `Invitations`, `Groups`, `Roles`), `Branding` (`Branding`, `Email Templates`, `Email Delivery`), `Security` (`Attack Protection`, `Multi-factor Auth`, `Security Center`, `Signing Keys`), standalone `Webhooks`, `Monitoring` (`Audit Logs`, `Sessions`), bottom `Settings` (`/admin/realms/{realm}`), and `Manage Realms` (`/admin/realms`) with distinct active states and persistent collapse state.
+  - **REST API, Export/Import & Audit:** `/api/v1/realms/{realm}/organizations/**`, backward-compatible `RealmConfigDocument` export/import for org definitions & client `loginExperience` / `allowAnyOrgM2m` (ephemeral invitations excluded), 27 new `AuditAction` events (`ORGANIZATION_*`, `ANY_ORGANIZATION_M2M_ACCESS_UPDATED`), and EN/TR i18n parity.
+  - **GraalVM Native Hardening:** Pure-Java RFC 1035 UDP + TCP-on-TC DNS TXT resolver (`NativeDnsTxtResolver`, configurable via `warden.dns.{nameservers,timeout-ms}`, zero JNDI), static Spring Security 7 Jackson 3 module registration in `WardenOAuth2AuthorizationService`, and unconditional reachability metadata for 11 OAuth2 core types in `reachability-metadata.json`.
+  - **UI & Verification:** Basecoat `1.5.2` `.input-group` search alignment, `CustomEvent` HTMX-2-safe member candidate loading, theme-scoped branding CSS (`:root:not(.dark)` / `.dark`), real Mailpit org-invite E2E (new + existing user), Auth Code + PKCE & M2M JWT verification, native DNS TXT handling, and Dark/Light Desktop/Mobile QA.
 - **User Invitations, Email MFA, Realm MFA Policy & `.well-known` App Links (`v0.9.0`, `V38`):**
   - **User Invitations (`USER_INVITATION`):** Admin UI (`/admin/realms/{realm}/invitations`, single + batch up to 5 rows, optional application redirect selection, `Resend` with token rotation & cooldown, `Revoke` via Basecoat `alert-dialog`), REST API (`/api/v1/realms/{realm}/invitations`), and public accept flow (`/realms/{realm}/invitations/accept` — `GET` never mutates state, `POST` atomically consumes single-use token, creates user with `email_verified=true`, and assigns pre-selected roles).
   - **Email MFA & Realm MFA Policy:** New `Email` MFA factor (`4–10` digit OTP, `5–60` min lifetime, `/admin/realms/{realm}/mfa/email` + Account Portal `Security` tab toggle), `Multi-factor Auth` overview (`/admin/realms/{realm}/mfa`) with `Never` / `Always` policy Choice cards, mandatory MFA enforcement (including non-UV passkeys and admin self-lockout guard), and two new `EmailTemplateKey` templates (`USER_INVITATION`, `EMAIL_MFA_CODE`) with EN/TR previews.
@@ -99,15 +106,18 @@ docker compose up -d
 | Endpoint | Purpose |
 | --- | --- |
 | `/admin` | Admin Console (requires `ADMIN` role in `master` realm) |
+| `/admin/realms/{realm}/organizations` | Realm-scoped B2B Organizations, roles, members, groups, invitations, connections, domains, and M2M access |
 | `/admin/realms/{realm}/apis` | Realm-scoped APIs (Resource Servers), scopes, and client access overview |
 | `/admin/realms/{realm}/attack-protection` | Per-realm Attack Protection settings (Bot Detection, IP Throttling, Brute-Force, Breached Passwords) |
 | `/admin/realms/{realm}/security-center` | Realm Security Center (Overview, Threat Monitoring, Blocked IPs, Alert History) |
 | `/admin/realms/{realm}/email` | Per-realm Email console (`Provider` and `Templates` tabs; `/admin/realms/{realm}/email-templates` remains backward-compatible) |
 | `/admin/realms/{realm}/email-templates` | Per-realm Email Templates editor, live preview, and test delivery (backward-compatible direct route) |
 | `/realms/{realm}/login` | Realm login page (local, passkeys, and enabled social/OIDC IdPs) |
+| `/realms/{realm}/login/organization` | Branded Organization Discovery and organization-scoped login flow |
 | `/realms/{realm}/account` | User Account Portal (profile, passkeys, MFA, theme, language, sessions) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
 | `/realms/{realm}/.well-known/jwks.json` | Realm-specific JSON Web Key Set (JWKS) |
+| `/api/v1/realms/{realm}/organizations/**` | Admin REST API for organizations, roles, members, groups, invitations, connections, applications, domains, and M2M access |
 | `/api/v1/realms/{realm}/resource-servers` | Admin REST API for resource servers and scopes |
 | `/api/v1/realms/{realm}/clients/{clientId}/api-access` and `/connections` | Admin REST API for per-client API access grants and connection controls |
 | `/api/v1/realms/{realm}/webhooks` | Admin REST API for realm webhooks, secret rotation, test pings, and delivery history/retry |
@@ -165,6 +175,8 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Enables multi-node Caffeine cache invalidation via PostgreSQL `LISTEN/NOTIFY` (`warden.cache.pg-notify.enabled`). Holds 1 dedicated PostgreSQL connection outside HikariCP; set to `false` for PgBouncer transaction pooling (short Caffeine TTLs serve as fallback). |
 | `WARDEN_WEBHOOKS_ENABLED` | No | `true` | Enables outbound HMAC-SHA256 signed webhooks and the PostgreSQL outbox delivery worker (`warden.webhooks.enabled`). |
 | `WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS` | No | `false` | Allows `http://` and loopback (`127.0.0.0/8`, `::1`) webhook target URLs for local dev/testing only. Never enable in production. |
+| `WARDEN_DNS_NAMESERVERS` | No | *(OS default)* | Optional comma-separated DNS nameserver IPs for pure-Java RFC 1035 DNS TXT organization domain verification (`warden.dns.nameservers`). |
+| `WARDEN_DNS_TIMEOUT_MS` | No | `3000` | DNS TXT lookup timeout in milliseconds (`1`–`30000`, `warden.dns.timeout-ms`). |
 | `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:latest` | Container image override in `compose.yaml`. |
 
 ## Reverse Proxy
@@ -193,7 +205,7 @@ npm run build
 # 2. Start local PostgreSQL (compose.dev.yaml)
 docker compose -f compose.dev.yaml up -d
 
-# 3. Run the full test suite (801 tests / 119 suites, Testcontainers PostgreSQL + Spring AOT)
+# 3. Run the full test suite (857 tests / 128 suites, Testcontainers PostgreSQL + Spring AOT)
 ./gradlew test --console=plain
 
 # 4. Run locally with dev profile (hot-reloaded JTE templates, seeded admin/admin123)
@@ -202,7 +214,7 @@ docker compose -f compose.dev.yaml up -d
 echo "WARDEN_SECURITY_MASTER_KEY=$(openssl rand -base64 32)" > .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
-# 5. Build a local GraalVM Native Image container (1.207s startup, 0.489s Flyway V1-V38, 124.1 MiB idle RSS, 452 MB image on warden:local-v0.9.0)
+# 5. Build a local GraalVM Native Image container (0.882s startup, 0.044s Flyway V1-V40 validation, 129.9 MiB idle RSS, 463 MB image on warden:local-v1.0.0)
 # (WardenRuntimeHints registers precompiled JTE templates, WebAuthn, session serialization
 #  including callback confirmation objects, client/API enums, BotDetectionProvider, and
 #  EmailProviderType, Caffeine cache hints, Turnstile responses, and RealmConfigDocument /

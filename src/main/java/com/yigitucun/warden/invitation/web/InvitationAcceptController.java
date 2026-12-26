@@ -2,6 +2,7 @@ package com.yigitucun.warden.invitation.web;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
@@ -26,8 +27,10 @@ import com.yigitucun.warden.invitation.application.InvalidInvitationTokenExcepti
 import com.yigitucun.warden.invitation.application.InvitationAcceptanceDetails;
 import com.yigitucun.warden.invitation.application.UserInvitationConflictException;
 import com.yigitucun.warden.invitation.application.UserInvitationService;
+import com.yigitucun.warden.organization.application.OrganizationAccessDeniedException;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -35,6 +38,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -95,19 +100,19 @@ public class InvitationAcceptController {
 	) {
 		applySensitiveHeaders(response);
 		Realm realm = RealmContext.current();
+		UUID authenticatedUserId = resolveAuthenticatedUserIdInRealm(realm.id());
 		try {
-			InvitationAcceptanceDetails details = this.invitationService.inspectInvitation(realm, token);
+			InvitationAcceptanceDetails details = this.invitationService.inspectInvitation(realm, token, authenticatedUserId);
 			populateValidModel(
 					model,
 					realm,
 					csrfToken,
 					request,
 					token.trim(),
-					details.invitation().email(),
+					details,
 					details.suggestedUsername(),
 					"",
 					"",
-					details.clientName(),
 					null
 			);
 		}
@@ -148,6 +153,7 @@ public class InvitationAcceptController {
 	) {
 		applySensitiveHeaders(response);
 		Realm realm = RealmContext.current();
+		UUID authenticatedUserId = resolveAuthenticatedUserIdInRealm(realm.id());
 		String trimmedToken = token.trim();
 		String trimmedUsername = username.trim();
 		String trimmedFirstName = firstName.trim();
@@ -155,7 +161,7 @@ public class InvitationAcceptController {
 
 		InvitationAcceptanceDetails details;
 		try {
-			details = this.invitationService.inspectInvitation(realm, trimmedToken);
+			details = this.invitationService.inspectInvitation(realm, trimmedToken, authenticatedUserId);
 		}
 		catch (UserInvitationConflictException ex) {
 			response.setStatus(HttpStatus.CONFLICT.value());
@@ -179,10 +185,26 @@ public class InvitationAcceptController {
 		}
 
 		String invitedEmail = details.invitation().email();
-		String clientName = details.clientName();
 		String clientKey = details.invitation().clientId() != null
 				? details.invitation().clientId()
 				: ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
+
+		// Existing realm account joining an organization: NEVER overwrite password/profile,
+		// and NEVER attach membership without authenticated session match OR password proof.
+		if (details.isOrganizationInvitation() && details.existingAccount()) {
+			return handleExistingOrgAccountAccept(
+					realm,
+					authenticatedUserId,
+					trimmedToken,
+					password,
+					details,
+					clientKey,
+					csrfToken,
+					request,
+					response,
+					model
+			);
+		}
 
 		String botToken = this.turnstileService.extractToken(request, realm.id());
 		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
@@ -190,8 +212,8 @@ public class InvitationAcceptController {
 		if (!botCheck.allowed()) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName,
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName,
 					this.localizer.text("attackProtection.botCheck.failed"));
 			return "pages/invitation_accept";
 		}
@@ -200,8 +222,8 @@ public class InvitationAcceptController {
 		if (preValidationError != null) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName, preValidationError);
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName, preValidationError);
 			return "pages/invitation_accept";
 		}
 
@@ -211,16 +233,16 @@ public class InvitationAcceptController {
 		if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName,
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName,
 					this.localizer.text("attackProtection.hibp.blocked"));
 			return "pages/invitation_accept";
 		}
 		if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName,
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName,
 					this.localizer.text("attackProtection.hibp.unavailable"));
 			return "pages/invitation_accept";
 		}
@@ -270,16 +292,16 @@ public class InvitationAcceptController {
 		catch (UserAlreadyExistsException ex) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.CONFLICT.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName,
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName,
 					this.localizer.text("invitation.accept.error.usernameTaken"));
 			return "pages/invitation_accept";
 		}
 		catch (PasswordPolicyViolationException ex) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName,
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName,
 					resolvePasswordPolicyError(ex));
 			return "pages/invitation_accept";
 		}
@@ -289,10 +311,102 @@ public class InvitationAcceptController {
 			String errorMessage = trimmedUsername.isEmpty()
 					? this.localizer.text("admin.users.error.usernameRequired")
 					: this.localizer.text("admin.users.error.usernameInvalid");
-			populateValidModel(model, realm, csrfToken, request, trimmedToken, invitedEmail,
-					trimmedUsername, trimmedFirstName, trimmedLastName, clientName, errorMessage);
+			populateValidModel(model, realm, csrfToken, request, trimmedToken, details,
+					trimmedUsername, trimmedFirstName, trimmedLastName, errorMessage);
 			return "pages/invitation_accept";
 		}
+	}
+
+	private String handleExistingOrgAccountAccept(
+			Realm realm,
+			UUID authenticatedUserId,
+			String token,
+			String password,
+			InvitationAcceptanceDetails details,
+			String clientKey,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Model model
+	) {
+		if (!details.isAuthenticatedUserMatch()) {
+			String botToken = this.turnstileService.extractToken(request, realm.id());
+			TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
+					realm.id(),
+					TurnstileFlow.SIGNUP,
+					botToken,
+					ClientIpResolver.resolve(request),
+					details.invitation().email(),
+					clientKey
+			);
+			if (!botCheck.allowed()) {
+				this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation-existing");
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				populateValidModel(model, realm, csrfToken, request, token, details, "", "", "",
+						this.localizer.text("attackProtection.botCheck.failed"));
+				return "pages/invitation_accept";
+			}
+			if (password == null || password.isEmpty()) {
+				this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation-existing");
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				populateValidModel(model, realm, csrfToken, request, token, details, "", "", "",
+						this.localizer.text("admin.users.error.passwordRequired"));
+				return "pages/invitation_accept";
+			}
+		}
+
+		try {
+			AcceptInvitationResult result = this.invitationService.acceptOrgInvitationForExistingUser(
+					realm,
+					token,
+					authenticatedUserId,
+					password,
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent")
+			);
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, clientKey, "invitation-existing");
+			return "redirect:" + result.redirectUrl();
+		}
+		catch (OrganizationAccessDeniedException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation-existing");
+			response.setStatus(HttpStatus.FORBIDDEN.value());
+			populateValidModel(model, realm, csrfToken, request, token, details, "", "", "", ex.getMessage());
+			return "pages/invitation_accept";
+		}
+		catch (InvalidInvitationTokenException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation-existing");
+			response.setStatus(HttpStatus.BAD_REQUEST.value());
+			populateErrorModel(
+					model,
+					realm,
+					this.localizer.text("invitation.accept.error.invalidTitle"),
+					this.localizer.text("invitation.accept.error.invalidDescription")
+			);
+			return "pages/invitation_accept";
+		}
+		catch (UserInvitationConflictException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation-existing");
+			response.setStatus(HttpStatus.CONFLICT.value());
+			populateErrorModel(
+					model,
+					realm,
+					this.localizer.text("invitation.accept.error.emailTakenTitle"),
+					this.localizer.text("invitation.accept.error.emailTakenDescription")
+			);
+			return "pages/invitation_accept";
+		}
+	}
+
+	private static UUID resolveAuthenticatedUserIdInRealm(UUID realmId) {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return null;
+		}
+		if (authentication.getPrincipal() instanceof WardenUserDetails userDetails
+				&& realmId.equals(userDetails.getRealmId())) {
+			return userDetails.getUserId();
+		}
+		return null;
 	}
 
 	private static void applySensitiveHeaders(HttpServletResponse response) {
@@ -306,17 +420,17 @@ public class InvitationAcceptController {
 			CsrfToken csrfToken,
 			HttpServletRequest request,
 			String token,
-			String email,
+			InvitationAcceptanceDetails details,
 			String username,
 			String firstName,
 			String lastName,
-			String clientName,
 			String errorMessage
 	) {
 		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
-		boolean botRequired = this.attackProtectionPolicyService.isTurnstileRequired(
-				realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), username);
-		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
+		boolean requireBot = !(details.isOrganizationInvitation() && details.isAuthenticatedUserMatch())
+				&& this.attackProtectionPolicyService.isTurnstileRequired(
+						realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), username);
+		BotDetectionProvider botProvider = requireBot ? attackSettings.botProvider() : null;
 		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
 		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
 		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
@@ -331,18 +445,29 @@ public class InvitationAcceptController {
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
 		model.addAttribute("token", token);
-		model.addAttribute("email", email);
+		model.addAttribute("email", details.invitation().email());
 		model.addAttribute("username", username);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
-		model.addAttribute("clientName", clientName);
+		model.addAttribute("clientName", details.clientName());
 		model.addAttribute("errorMessage", errorMessage);
 		model.addAttribute("errorTitle", null);
-		model.addAttribute("turnstileRequired", botRequired);
-		model.addAttribute("turnstileSiteKey", botRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileRequired", requireBot);
+		model.addAttribute("turnstileSiteKey", requireBot ? attackSettings.turnstileSiteKey() : null);
 		model.addAttribute("turnstileAction", TurnstileFlow.SIGNUP.actionName());
 		model.addAttribute("botProvider", botProvider);
 		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
+
+		// Organization invitation & existing-account metadata for Phase 2 UI.
+		model.addAttribute("isOrganizationInvitation", details.isOrganizationInvitation());
+		model.addAttribute("organizationPublicId", details.organizationPublicId());
+		model.addAttribute("organizationName", details.organizationName());
+		model.addAttribute("organizationDisplayName", details.organizationDisplayName());
+		model.addAttribute("organizationLogoUrl", details.organizationLogoUrl());
+		model.addAttribute("assignedRoleNames", details.invitation().roleNames());
+		model.addAttribute("existingAccount", details.existingAccount());
+		model.addAttribute("authenticatedUsername", details.authenticatedUsername());
+		model.addAttribute("connectionKey", details.invitation().connectionKey());
 	}
 
 	private void populateErrorModel(Model model, Realm realm, String errorTitle, String errorMessage) {
@@ -365,6 +490,16 @@ public class InvitationAcceptController {
 		model.addAttribute("turnstileAction", TurnstileFlow.SIGNUP.actionName());
 		model.addAttribute("botProvider", null);
 		model.addAttribute("altchaChallengeJson", null);
+
+		model.addAttribute("isOrganizationInvitation", false);
+		model.addAttribute("organizationPublicId", null);
+		model.addAttribute("organizationName", null);
+		model.addAttribute("organizationDisplayName", null);
+		model.addAttribute("organizationLogoUrl", null);
+		model.addAttribute("assignedRoleNames", List.of());
+		model.addAttribute("existingAccount", false);
+		model.addAttribute("authenticatedUsername", null);
+		model.addAttribute("connectionKey", null);
 	}
 
 	private String validatePasswordInput(Realm realm, String password, String confirmPassword) {

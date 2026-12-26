@@ -492,6 +492,7 @@ public final class DefaultEmailTemplates {
 			          <td style="padding:28px 32px;">
 			            <h1 style="margin:0 0 12px 0;font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-0.02em;color:#18181b;">You're invited to join {{ realm.name }}</h1>
 			            <p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;color:#3f3f46;"><strong>{{ inviter.name }}</strong> invited you to create an account on <strong>{{ realm.name }}</strong>.</p>
+			            <p style="margin:0 0 8px 0;font-size:14px;line-height:1.6;color:#3f3f46;">Organization: <strong>{{ organization.display_name }}</strong></p>
 			            <p style="margin:0;font-size:14px;line-height:1.6;color:#3f3f46;">Assigned roles: <strong>{{ roles.name }}</strong></p>
 			            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 20px 0;">
 			              <tr>
@@ -525,6 +526,7 @@ public final class DefaultEmailTemplates {
 			You're invited to join {{ realm.name }}
 
 			{{ inviter.name }} invited you to create an account on {{ realm.name }}.
+			Organization: {{ organization.display_name }}
 			Assigned roles: {{ roles.name }}
 
 			Accept Invitation:

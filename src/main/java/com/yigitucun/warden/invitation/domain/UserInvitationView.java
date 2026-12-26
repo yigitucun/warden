@@ -19,12 +19,52 @@ public record UserInvitationView(
 		Instant revokedAt,
 		Instant lastSentAt,
 		Instant createdAt,
-		Instant updatedAt
+		Instant updatedAt,
+		UUID organizationId,
+		String connectionKey
 ) {
 
 	public UserInvitationView {
 		roleIds = roleIds == null ? List.of() : List.copyOf(roleIds);
 		roleNames = roleNames == null ? List.of() : List.copyOf(roleNames);
+	}
+
+	public UserInvitationView(
+			UUID id,
+			UUID realmId,
+			String email,
+			String clientId,
+			UUID inviterUserId,
+			String inviterName,
+			List<UUID> roleIds,
+			List<String> roleNames,
+			InvitationStatus status,
+			Instant expiresAt,
+			Instant acceptedAt,
+			Instant revokedAt,
+			Instant lastSentAt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				realmId,
+				email,
+				clientId,
+				inviterUserId,
+				inviterName,
+				roleIds,
+				roleNames,
+				status,
+				expiresAt,
+				acceptedAt,
+				revokedAt,
+				lastSentAt,
+				createdAt,
+				updatedAt,
+				null,
+				null
+		);
 	}
 
 	public static UserInvitationView from(
@@ -48,8 +88,14 @@ public record UserInvitationView(
 				invitation.revokedAt(),
 				invitation.lastSentAt(),
 				invitation.createdAt(),
-				invitation.updatedAt()
+				invitation.updatedAt(),
+				invitation.organizationId(),
+				invitation.connectionKey()
 		);
+	}
+
+	public boolean isOrganizationInvitation() {
+		return this.organizationId != null;
 	}
 
 	public boolean canResendOrRevoke() {

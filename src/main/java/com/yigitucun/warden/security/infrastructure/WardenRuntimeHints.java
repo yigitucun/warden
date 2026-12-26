@@ -57,12 +57,16 @@ import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
+import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
+import com.yigitucun.warden.api.web.dto.OrganizationDomainApiDtos;
+import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.email.domain.EmailProviderType;
@@ -72,6 +76,9 @@ import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.oauth2.web.ApprovedCallbackConfirmation;
 import com.yigitucun.warden.oauth2.web.PendingCallbackConfirmation;
+import com.yigitucun.warden.organization.domain.OrganizationDomainStatus;
+import com.yigitucun.warden.organization.domain.PendingOrganizationAuthContext;
+import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
@@ -128,6 +135,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				OAuth2ApplicationType.class,
 				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,
+				ClientLoginExperience.class,
+				ThirdPartyAccessPolicy.class,
+				OrganizationDomainStatus.class,
+				PendingOrganizationAuthContext.class,
 				ApiAccessChannel.class,
 				MfaPolicy.class,
 				InvitationStatus.class,
@@ -269,7 +280,48 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				"org.eclipse.angus.mail.handlers.message_rfc822",
 				"org.eclipse.angus.activation.MailcapRegistryProviderImpl",
 				"org.eclipse.angus.activation.MimeTypeRegistryProviderImpl",
-				"jakarta.mail.internet.MimeMessage"
+				"jakarta.mail.internet.MimeMessage",
+				// Spring Security 7 Jackson 3 modules, mixins, deserializers, and OAuth2 value types
+				"org.springframework.security.jackson.CoreJacksonModule",
+				"org.springframework.security.jackson.AnonymousAuthenticationTokenMixin",
+				"org.springframework.security.jackson.BadCredentialsExceptionMixin",
+				"org.springframework.security.jackson.FactorGrantedAuthorityMixin",
+				"org.springframework.security.jackson.OneTimeTokenAuthenticationMixin",
+				"org.springframework.security.jackson.RememberMeAuthenticationTokenMixin",
+				"org.springframework.security.jackson.SimpleGrantedAuthorityMixin",
+				"org.springframework.security.jackson.TestingAuthenticationTokenMixin",
+				"org.springframework.security.jackson.UserDeserializer",
+				"org.springframework.security.jackson.UserMixin",
+				"org.springframework.security.jackson.UsernamePasswordAuthenticationTokenDeserializer",
+				"org.springframework.security.jackson.UsernamePasswordAuthenticationTokenMixin",
+				"org.springframework.security.web.jackson.WebJacksonModule",
+				"org.springframework.security.web.jackson.WebServletJacksonModule",
+				"org.springframework.security.web.jackson.CookieDeserializer",
+				"org.springframework.security.web.jackson.CookieMixin",
+				"org.springframework.security.web.jackson.DefaultCsrfTokenMixin",
+				"org.springframework.security.web.jackson.DefaultSavedRequestMixin",
+				"org.springframework.security.web.jackson.PreAuthenticatedAuthenticationTokenDeserializer",
+				"org.springframework.security.web.jackson.PreAuthenticatedAuthenticationTokenMixin",
+				"org.springframework.security.web.jackson.SavedCookieMixin",
+				"org.springframework.security.web.jackson.SwitchUserGrantedAuthorityMixIn",
+				"org.springframework.security.web.jackson.WebAuthenticationDetailsMixin",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2AuthorizationServerJacksonModule",
+				"org.springframework.security.oauth2.server.authorization.jackson.JwsAlgorithmMixin",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2AuthorizationRequestDeserializer",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2AuthorizationRequestMixin",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2TokenExchangeActorMixin",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2TokenExchangeCompositeAuthenticationTokenMixin",
+				"org.springframework.security.oauth2.server.authorization.jackson.OAuth2TokenFormatMixin",
+				"org.springframework.security.core.userdetails.User",
+				"org.springframework.security.oauth2.jose.jws.SignatureAlgorithm",
+				"org.springframework.security.oauth2.jose.jws.MacAlgorithm",
+				"org.springframework.security.oauth2.server.authorization.settings.OAuth2TokenFormat",
+				"org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenExchangeActor",
+				"org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenExchangeCompositeAuthenticationToken",
+				"jakarta.servlet.http.Cookie",
+				"java.util.Arrays$ArrayList",
+				"java.net.URL",
+				"java.util.Date"
 		);
 
 		registerPrecompiledJteHints(hints, classLoader);
@@ -300,6 +352,47 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				UserInvitationApiDtos.InvitationResponse.class,
 				UserInvitationApiDtos.InvitationPageResponse.class,
 				UserInvitationApiDtos.CreateInvitationRequest.class,
+				OrganizationApiDtos.OrganizationResponse.class,
+				OrganizationApiDtos.OrganizationSummaryResponse.class,
+				OrganizationApiDtos.OrganizationDetailResponse.class,
+				OrganizationApiDtos.OrganizationPageResponse.class,
+				OrganizationApiDtos.CreateOrganizationRequest.class,
+				OrganizationApiDtos.PatchOrganizationRequest.class,
+				OrganizationApiDtos.PutOrganizationBrandingRequest.class,
+				OrganizationApiDtos.PutMetadataEntryRequest.class,
+				OrganizationApiDtos.OrganizationRoleResponse.class,
+				OrganizationApiDtos.CreateOrganizationRoleRequest.class,
+				OrganizationApiDtos.PatchOrganizationRoleRequest.class,
+				OrganizationApiDtos.OrganizationMemberResponse.class,
+				OrganizationApiDtos.OrganizationRoleRef.class,
+				OrganizationApiDtos.OrganizationMemberPageResponse.class,
+				OrganizationApiDtos.AddOrganizationMemberRequest.class,
+				OrganizationApiDtos.PutOrganizationRoleIdsRequest.class,
+				OrganizationApiDtos.OrganizationGroupResponse.class,
+				OrganizationApiDtos.LinkOrganizationGroupRequest.class,
+				OrganizationApiDtos.OrganizationConnectionResponse.class,
+				OrganizationApiDtos.OrganizationIdpConnectionResponse.class,
+				OrganizationApiDtos.OrganizationConnectionsResponse.class,
+				OrganizationApiDtos.AddOrganizationConnectionRequest.class,
+				OrganizationApiDtos.PatchOrganizationConnectionRequest.class,
+				OrganizationApiDtos.OrganizationApplicationResponse.class,
+				OrganizationApiDtos.OrganizationApplicationsResponse.class,
+				OrganizationApiDtos.PutApplicationPolicyRequest.class,
+				OrganizationApiDtos.AddOrganizationApplicationRequest.class,
+				OrganizationApiDtos.OrganizationM2mClientResponse.class,
+				OrganizationApiDtos.OrganizationM2mResponse.class,
+				OrganizationApiDtos.AnyOrgM2mClientResponse.class,
+				OrganizationApiDtos.PutAnyOrgM2mRequest.class,
+				OrganizationDomainApiDtos.OrganizationDomainResponse.class,
+				OrganizationDomainApiDtos.CreateOrganizationDomainRequest.class,
+				OrganizationDomainApiDtos.UpdateOrganizationDomainRequest.class,
+				OrganizationInvitationApiDtos.OrganizationInvitationResponse.class,
+				OrganizationInvitationApiDtos.OrganizationInvitationPageResponse.class,
+				OrganizationInvitationApiDtos.CreateOrganizationInvitationRequest.class,
+				RealmConfigDocument.OrganizationConfig.class,
+				RealmConfigDocument.OrganizationRoleConfig.class,
+				RealmConfigDocument.OrganizationGroupConfig.class,
+				RealmConfigDocument.OrganizationConnectionConfig.class,
 				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
 				WellKnownAppLinksDtos.AppleAppLinks.class,
 				WellKnownAppLinksDtos.AppleAppLinkDetail.class,

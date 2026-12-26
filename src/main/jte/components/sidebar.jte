@@ -7,12 +7,13 @@
 
 !{
     String nav = layout.activeNav() != null ? layout.activeNav() : "";
-    boolean isIdentityActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "roles".equals(nav)
-            || "clients".equals(nav) || "apis".equals(nav) || "identity-providers".equals(nav);
-    boolean isSecurityActive = "mfa".equals(nav) || "security-center".equals(nav) || "attack-protection".equals(nav);
-    boolean isConfigurationActive = "keys".equals(nav) || "email".equals(nav) || "email-templates".equals(nav)
-            || "branding".equals(nav) || "forward-auth".equals(nav) || "webhooks".equals(nav);
-    boolean isMonitoringActive = "sessions".equals(nav) || "audit-logs".equals(nav);
+    String realmName = layout.activeRealm().name();
+    boolean isApplicationsActive = "clients".equals(nav) || "apis".equals(nav);
+    boolean isAuthenticationActive = "identity-providers".equals(nav) || "forward-auth".equals(nav);
+    boolean isUserManagementActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "roles".equals(nav);
+    boolean isBrandingActive = "branding".equals(nav) || "email-templates".equals(nav) || "email".equals(nav);
+    boolean isSecurityActive = "attack-protection".equals(nav) || "mfa".equals(nav) || "security-center".equals(nav) || "keys".equals(nav);
+    boolean isMonitoringActive = "audit-logs".equals(nav) || "sessions".equals(nav);
 }
 
 <aside id="sidebar" class="sidebar" data-side="left" aria-hidden="false" hx-boost="true">
@@ -98,75 +99,162 @@
             <div role="group">
                 <ul>
                     <li>
-                        <a href="/admin?realm=${layout.activeRealm().name()}"
+                        <a href="/admin?realm=${realmName}"
                            aria-current="${"overview".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "overview")
-                            <span>${localizer.localize("admin.nav.overview")}</span>
+                            @template.tag.icon(name = "home")
+                            <span>${localizer.localize("admin.nav.home")}</span>
                         </a>
                     </li>
                 </ul>
             </div>
             <div role="group"
-                 data-sidebar-group="identity"
-                 data-group-active="${isIdentityActive ? "true" : "false"}"
-                 aria-labelledby="admin-nav-identity">
+                 data-sidebar-group="applications"
+                 data-group-active="${isApplicationsActive ? "true" : "false"}"
+                 aria-labelledby="admin-nav-applications">
                 <button type="button"
-                        id="admin-nav-identity"
+                        id="admin-nav-applications"
                         class="sidebar-group-toggle"
-                        data-sidebar-group-toggle="identity"
+                        data-sidebar-group-toggle="applications"
                         aria-expanded="true"
-                        aria-controls="admin-nav-list-identity">
-                    <span>${localizer.localize("admin.nav.section.identity")}</span>
+                        aria-controls="admin-nav-list-applications">
+                    <span>${localizer.localize("admin.nav.section.applications")}</span>
                     @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
                 </button>
-                <ul id="admin-nav-list-identity">
+                <ul id="admin-nav-list-applications">
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/users"
+                        <a href="/admin/realms/${realmName}/clients"
+                           aria-current="${"clients".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "clients")
+                            <span>${localizer.localize("admin.nav.applications")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/apis"
+                           aria-current="${"apis".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "server")
+                            <span>${localizer.localize("admin.nav.apis")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            <div role="group"
+                 data-sidebar-group="authentication"
+                 data-group-active="${isAuthenticationActive ? "true" : "false"}"
+                 aria-labelledby="admin-nav-authentication">
+                <button type="button"
+                        id="admin-nav-authentication"
+                        class="sidebar-group-toggle"
+                        data-sidebar-group-toggle="authentication"
+                        aria-expanded="true"
+                        aria-controls="admin-nav-list-authentication">
+                    <span>${localizer.localize("admin.nav.section.authentication")}</span>
+                    @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
+                </button>
+                <ul id="admin-nav-list-authentication">
+                    <li>
+                        <a href="/admin/realms/${realmName}/identity-providers"
+                           aria-current="${"identity-providers".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "link-2")
+                            <span>${localizer.localize("admin.nav.identityProviders")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/forward-auth"
+                           aria-current="${"forward-auth".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "lock")
+                            <span>${localizer.localize("admin.nav.forwardAuth")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            <div role="group">
+                <ul>
+                    <li>
+                        <a href="/admin/realms/${realmName}/organizations"
+                           aria-current="${"organizations".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "building-2")
+                            <span>${localizer.localize("admin.nav.organizations")}</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+            <div role="group"
+                 data-sidebar-group="user-management"
+                 data-group-active="${isUserManagementActive ? "true" : "false"}"
+                 aria-labelledby="admin-nav-user-management">
+                <button type="button"
+                        id="admin-nav-user-management"
+                        class="sidebar-group-toggle"
+                        data-sidebar-group-toggle="user-management"
+                        aria-expanded="true"
+                        aria-controls="admin-nav-list-user-management">
+                    <span>${localizer.localize("admin.nav.section.userManagement")}</span>
+                    @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
+                </button>
+                <ul id="admin-nav-list-user-management">
+                    <li>
+                        <a href="/admin/realms/${realmName}/users"
                            aria-current="${"users".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "users")
                             <span>${localizer.localize("admin.nav.users")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/invitations"
+                        <a href="/admin/realms/${realmName}/invitations"
                            aria-current="${"invitations".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "send")
                             <span>${localizer.localize("admin.nav.invitations")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/groups"
+                        <a href="/admin/realms/${realmName}/groups"
                            aria-current="${"groups".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "groups")
                             <span>${localizer.localize("admin.nav.groups")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/roles"
+                        <a href="/admin/realms/${realmName}/roles"
                            aria-current="${"roles".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "shield")
                             <span>${localizer.localize("admin.nav.roles")}</span>
                         </a>
                     </li>
+                </ul>
+            </div>
+            <div role="group"
+                 data-sidebar-group="branding"
+                 data-group-active="${isBrandingActive ? "true" : "false"}"
+                 aria-labelledby="admin-nav-branding">
+                <button type="button"
+                        id="admin-nav-branding"
+                        class="sidebar-group-toggle"
+                        data-sidebar-group-toggle="branding"
+                        aria-expanded="true"
+                        aria-controls="admin-nav-list-branding">
+                    <span>${localizer.localize("admin.nav.section.branding")}</span>
+                    @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
+                </button>
+                <ul id="admin-nav-list-branding">
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/clients"
-                           aria-current="${"clients".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "clients")
-                            <span>${localizer.localize("admin.nav.clients")}</span>
+                        <a href="/admin/realms/${realmName}/branding"
+                           aria-current="${"branding".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "palette")
+                            <span>${localizer.localize("admin.nav.branding")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/apis"
-                           aria-current="${"apis".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "server")
-                            <span>${localizer.localize("admin.nav.apis")}</span>
+                        <a href="/admin/realms/${realmName}/email-templates"
+                           aria-current="${"email-templates".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "file-text")
+                            <span>${localizer.localize("admin.nav.emailTemplates")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/identity-providers"
-                           aria-current="${"identity-providers".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "link-2")
-                            <span>${localizer.localize("admin.nav.identityProviders")}</span>
+                        <a href="/admin/realms/${realmName}/email"
+                           aria-current="${"email".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "mail")
+                            <span>${localizer.localize("admin.nav.emailDelivery")}</span>
                         </a>
                     </li>
                 </ul>
@@ -186,72 +274,39 @@
                 </button>
                 <ul id="admin-nav-list-security">
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/mfa"
+                        <a href="/admin/realms/${realmName}/attack-protection"
+                           aria-current="${"attack-protection".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "shield-alert")
+                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/mfa"
                            aria-current="${"mfa".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "shield")
                             <span>${localizer.localize("admin.nav.mfa")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/security-center"
+                        <a href="/admin/realms/${realmName}/security-center"
                            aria-current="${"security-center".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "shield-check")
                             <span>${localizer.localize("admin.nav.securityCenter")}</span>
                         </a>
                     </li>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/attack-protection"
-                           aria-current="${"attack-protection".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "shield-alert")
-                            <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        <a href="/admin/realms/${realmName}/keys"
+                           aria-current="${"keys".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "keys")
+                            <span>${localizer.localize("admin.nav.signingKeys")}</span>
                         </a>
                     </li>
                 </ul>
             </div>
-            <div role="group"
-                 data-sidebar-group="configuration"
-                 data-group-active="${isConfigurationActive ? "true" : "false"}"
-                 aria-labelledby="admin-nav-configuration">
-                <button type="button"
-                        id="admin-nav-configuration"
-                        class="sidebar-group-toggle"
-                        data-sidebar-group-toggle="configuration"
-                        aria-expanded="true"
-                        aria-controls="admin-nav-list-configuration">
-                    <span>${localizer.localize("admin.nav.section.configuration")}</span>
-                    @template.tag.icon(name = "chevron-down", className = "size-3.5 shrink-0 sidebar-group-chevron")
-                </button>
-                <ul id="admin-nav-list-configuration">
+            <div role="group">
+                <ul>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/keys"
-                           aria-current="${"keys".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "keys")
-                            <span>${localizer.localize("admin.nav.keys")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/email"
-                           aria-current="${("email".equals(nav) || "email-templates".equals(nav)) ? "page" : null}">
-                            @template.tag.icon(name = "mail")
-                            <span>${localizer.localize("admin.nav.email")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/branding"
-                           aria-current="${"branding".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "palette")
-                            <span>${localizer.localize("admin.nav.branding")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/forward-auth"
-                           aria-current="${"forward-auth".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "lock")
-                            <span>${localizer.localize("admin.nav.forwardAuth")}</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/webhooks"
+                        <a href="/admin/realms/${realmName}/webhooks"
                            aria-current="${"webhooks".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "webhook")
                             <span>${localizer.localize("admin.nav.webhooks")}</span>
@@ -274,17 +329,38 @@
                 </button>
                 <ul id="admin-nav-list-monitoring">
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/sessions"
+                        <a href="/admin/realms/${realmName}/audit-logs"
+                           aria-current="${"audit-logs".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "activity")
+                            <span>${localizer.localize("admin.nav.auditLogs")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/sessions"
                            aria-current="${"sessions".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "monitor")
                             <span>${localizer.localize("admin.nav.sessions")}</span>
                         </a>
                     </li>
+                </ul>
+            </div>
+            <div role="group" class="mt-auto pt-2">
+                <ul>
                     <li>
-                        <a href="/admin/realms/${layout.activeRealm().name()}/audit-logs"
-                           aria-current="${"audit-logs".equals(nav) ? "page" : null}">
-                            @template.tag.icon(name = "activity")
-                            <span>${localizer.localize("admin.nav.auditLogs")}</span>
+                        <a href="/admin/realms/${realmName}"
+                           aria-current="${"realm-settings".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "settings")
+                            <span>${localizer.localize("admin.nav.settings")}</span>
+                        </a>
+                    </li>
+                </ul>
+                <hr role="separator" class="my-1 mx-2 border-border" />
+                <ul>
+                    <li>
+                        <a href="/admin/realms"
+                           aria-current="${"realms".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "globe")
+                            <span>${localizer.localize("admin.nav.manageRealms")}</span>
                         </a>
                     </li>
                 </ul>
