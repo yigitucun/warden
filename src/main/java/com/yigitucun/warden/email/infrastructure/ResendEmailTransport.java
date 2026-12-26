@@ -65,6 +65,7 @@ public class ResendEmailTransport implements EmailTransport {
 	) {
 		Optional<String> apiKeyOpt = this.realmSmtpService.decryptApiKey(settings);
 		if (apiKeyOpt.isEmpty()) {
+			log.warn("Resend email delivery skipped for realm {}: API key is not configured", settings.realmId());
 			throw new EmailDeliveryException("Resend API key is not configured for this realm");
 		}
 
@@ -82,10 +83,11 @@ public class ResendEmailTransport implements EmailTransport {
 		}
 
 		String jsonBody = this.jsonMapper.writeValueAsString(payload);
+		String apiKey = apiKeyOpt.get();
 		try {
 			this.restClient.post()
 					.uri(API_URL)
-					.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKeyOpt.get())
+					.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
 					.contentType(MediaType.APPLICATION_JSON)
 					.body(jsonBody)
 					.retrieve()
@@ -97,10 +99,21 @@ public class ResendEmailTransport implements EmailTransport {
 			throw new EmailDeliveryException("Email provider rejected request with HTTP " + status);
 		}
 		catch (RuntimeException ex) {
-			log.warn("Resend email delivery failed for realm {}: {}",
-					settings.realmId(), ex.getClass().getSimpleName());
+			log.warn("Resend email delivery failed for realm {}: {} - {}",
+					settings.realmId(), ex.getClass().getSimpleName(), sanitizeErrorMessage(ex.getMessage(), apiKey));
 			throw new EmailDeliveryException("Failed to deliver email via Resend HTTP API", ex);
 		}
+	}
+
+	private static String sanitizeErrorMessage(String raw, String secretToRedact) {
+		if (raw == null || raw.isBlank()) {
+			return "no detail";
+		}
+		String sanitized = secretToRedact != null && !secretToRedact.isEmpty()
+				? raw.replace(secretToRedact, "[REDACTED]")
+				: raw;
+		String singleLine = sanitized.replaceAll("[\\r\\n]+", " ").trim();
+		return singleLine.length() > 300 ? singleLine.substring(0, 300) + "..." : singleLine;
 	}
 
 	private static String formatFrom(String email, String name) {

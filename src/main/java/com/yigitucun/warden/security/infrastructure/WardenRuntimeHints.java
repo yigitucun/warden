@@ -255,7 +255,21 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				"com.github.benmanes.caffeine.cache.PD",
 				"com.github.benmanes.caffeine.cache.PDA",
 				"com.github.benmanes.caffeine.cache.PS",
-				"com.github.benmanes.caffeine.cache.PSA"
+				"com.github.benmanes.caffeine.cache.PSA",
+				// Jakarta Mail / Angus Mail & Activation SPI loaded via generic FactoryFinder.find(...)
+				"org.eclipse.angus.mail.util.MailStreamProvider",
+				"org.eclipse.angus.mail.smtp.SMTPProvider",
+				"org.eclipse.angus.mail.smtp.SMTPSSLProvider",
+				"org.eclipse.angus.mail.smtp.SMTPTransport",
+				"org.eclipse.angus.mail.smtp.SMTPSSLTransport",
+				"org.eclipse.angus.mail.handlers.text_plain",
+				"org.eclipse.angus.mail.handlers.text_html",
+				"org.eclipse.angus.mail.handlers.text_xml",
+				"org.eclipse.angus.mail.handlers.multipart_mixed",
+				"org.eclipse.angus.mail.handlers.message_rfc822",
+				"org.eclipse.angus.activation.MailcapRegistryProviderImpl",
+				"org.eclipse.angus.activation.MimeTypeRegistryProviderImpl",
+				"jakarta.mail.internet.MimeMessage"
 		);
 
 		registerPrecompiledJteHints(hints, classLoader);
@@ -297,6 +311,28 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 
 		hints.resources().registerPattern("messages*.properties");
 		hints.resources().registerPattern("gg/jte/generated/precompiled/**/*.bin");
+		hints.resources().registerPattern("META-INF/services/jakarta.mail.Provider");
+		hints.resources().registerPattern("META-INF/services/jakarta.mail.util.StreamProvider");
+		hints.resources().registerPattern("META-INF/services/jakarta.activation.spi.MailcapRegistryProvider");
+		hints.resources().registerPattern("META-INF/services/jakarta.activation.spi.MimeTypeRegistryProvider");
+		hints.resources().registerPattern("META-INF/jakarta.default.providers");
+		hints.resources().registerPattern("META-INF/jakarta.providers");
+		hints.resources().registerPattern("META-INF/javamail.default.providers");
+		hints.resources().registerPattern("META-INF/javamail.providers");
+		hints.resources().registerPattern("META-INF/jakarta.default.address.map");
+		hints.resources().registerPattern("META-INF/jakarta.address.map");
+		hints.resources().registerPattern("META-INF/javamail.default.address.map");
+		hints.resources().registerPattern("META-INF/javamail.address.map");
+		hints.resources().registerPattern("META-INF/jakarta.charset.map");
+		hints.resources().registerPattern("META-INF/javamail.charset.map");
+		hints.resources().registerPattern("META-INF/jakarta.mailcap");
+		hints.resources().registerPattern("META-INF/jakarta.mailcap.default");
+		hints.resources().registerPattern("META-INF/mailcap");
+		hints.resources().registerPattern("META-INF/mailcap.default");
+		hints.resources().registerPattern("META-INF/jakarta.mime.types");
+		hints.resources().registerPattern("META-INF/jakarta.mimetypes.default");
+		hints.resources().registerPattern("META-INF/mime.types");
+		hints.resources().registerPattern("META-INF/mimetypes.default");
 	}
 
 	private static void registerPrecompiledJteHints(RuntimeHints hints, ClassLoader classLoader) {

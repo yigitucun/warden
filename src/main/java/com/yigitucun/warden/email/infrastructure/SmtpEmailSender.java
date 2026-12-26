@@ -59,10 +59,19 @@ public class SmtpEmailSender implements EmailTransport {
 
 		String effectiveHost = settings.effectiveSmtpHost();
 		if (effectiveHost == null || effectiveHost.isBlank() || fromEmail == null || fromEmail.isBlank()) {
+			log.warn(
+					"Skipping email delivery for realm {} (provider={}): incomplete SMTP configuration (hostConfigured={}, fromConfigured={})",
+					settings.realmId(),
+					settings.providerType().name(),
+					effectiveHost != null && !effectiveHost.isBlank(),
+					fromEmail != null && !fromEmail.isBlank()
+			);
 			throw new EmailDeliveryException("SMTP configuration is incomplete for this realm");
 		}
 
+		boolean hasAuth = settings.username() != null && !settings.username().isBlank();
 		JavaMailSenderImpl mailSender = createMailSender(settings);
+		String secretToRedact = mailSender.getPassword();
 		try {
 			MimeMessage message = mailSender.createMimeMessage();
 			boolean multipart = htmlBody != null && !htmlBody.isBlank();
@@ -87,7 +96,7 @@ public class SmtpEmailSender implements EmailTransport {
 		}
 		catch (MailException ex) {
 			Throwable rootCause = ex.getMostSpecificCause();
-			String detail = sanitizeErrorMessage(rootCause != null ? rootCause.getMessage() : ex.getMessage());
+			String detail = sanitizeErrorMessage(rootCause != null ? rootCause.getMessage() : ex.getMessage(), secretToRedact);
 			log.warn(
 					"Failed to deliver email for realm {} via {}:{} (provider={}, starttls={}, ssl={}, auth={}): {} - {}",
 					settings.realmId(),
@@ -96,15 +105,28 @@ public class SmtpEmailSender implements EmailTransport {
 					settings.providerType().name(),
 					settings.starttlsEnabled(),
 					settings.sslEnabled(),
-					settings.username() != null && !settings.username().isBlank(),
+					hasAuth,
 					ex.getClass().getSimpleName(),
 					detail
 			);
 			throw new EmailDeliveryException("Failed to deliver email via SMTP", ex);
 		}
 		catch (Exception ex) {
-			log.warn("Failed to construct email message for realm {}: {}",
-					settings.realmId(), ex.getClass().getSimpleName());
+			Throwable rootCause = rootCause(ex);
+			String detail = sanitizeErrorMessage(rootCause.getMessage(), secretToRedact);
+			log.warn(
+					"Failed to send email for realm {} via {}:{} (provider={}, starttls={}, ssl={}, auth={}): {} (cause={}) - {}",
+					settings.realmId(),
+					effectiveHost,
+					settings.port(),
+					settings.providerType().name(),
+					settings.starttlsEnabled(),
+					settings.sslEnabled(),
+					hasAuth,
+					ex.getClass().getSimpleName(),
+					rootCause.getClass().getSimpleName(),
+					detail
+			);
 			throw new EmailDeliveryException("Failed to send email", ex);
 		}
 	}
@@ -119,11 +141,11 @@ public class SmtpEmailSender implements EmailTransport {
 		boolean hasAuth = username != null && !username.isEmpty();
 		if (hasAuth) {
 			mailSender.setUsername(username);
+			this.realmSmtpService.decryptPassword(settings)
+					.map(String::trim)
+					.filter(p -> !p.isEmpty())
+					.ifPresent(mailSender::setPassword);
 		}
-		this.realmSmtpService.decryptPassword(settings)
-				.map(String::trim)
-				.filter(p -> !p.isEmpty())
-				.ifPresent(mailSender::setPassword);
 
 		boolean useSsl = settings.sslEnabled();
 		boolean useStartTls = settings.starttlsEnabled() && !useSsl;
@@ -141,6 +163,9 @@ public class SmtpEmailSender implements EmailTransport {
 		Properties props = mailSender.getJavaMailProperties();
 		props.put("mail.transport.protocol", "smtp");
 		props.put("mail.smtp.auth", Boolean.toString(hasAuth));
+		if (!hasAuth) {
+			props.put("mail.smtp.sasl.enable", "false");
+		}
 		props.put("mail.smtp.starttls.enable", Boolean.toString(useStartTls));
 		props.put("mail.smtp.starttls.required", Boolean.toString(useStartTls));
 		props.put("mail.smtp.ssl.enable", Boolean.toString(useSsl));
@@ -151,11 +176,25 @@ public class SmtpEmailSender implements EmailTransport {
 		return mailSender;
 	}
 
-	private static String sanitizeErrorMessage(String raw) {
+	private static Throwable rootCause(Throwable ex) {
+		Throwable current = ex;
+		int depth = 0;
+		while (current.getCause() != null && current.getCause() != current && depth < 10) {
+			current = current.getCause();
+			depth++;
+		}
+		return current;
+	}
+
+	private static String sanitizeErrorMessage(String raw, String secretToRedact) {
 		if (raw == null || raw.isBlank()) {
 			return "no detail";
 		}
-		String singleLine = raw.replaceAll("[\\r\\n]+", " ").trim();
+		String sanitized = raw;
+		if (secretToRedact != null && !secretToRedact.isEmpty()) {
+			sanitized = sanitized.replace(secretToRedact, "[REDACTED]");
+		}
+		String singleLine = sanitized.replaceAll("[\\r\\n]+", " ").trim();
 		return singleLine.length() > 300 ? singleLine.substring(0, 300) + "..." : singleLine;
 	}
 

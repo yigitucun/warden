@@ -66,6 +66,7 @@ public class SendGridEmailTransport implements EmailTransport {
 	) {
 		Optional<String> apiKeyOpt = this.realmSmtpService.decryptApiKey(settings);
 		if (apiKeyOpt.isEmpty()) {
+			log.warn("SendGrid email delivery skipped for realm {}: API key is not configured", settings.realmId());
 			throw new EmailDeliveryException("SendGrid API key is not configured for this realm");
 		}
 
@@ -105,10 +106,11 @@ public class SendGridEmailTransport implements EmailTransport {
 		}
 
 		String jsonBody = this.jsonMapper.writeValueAsString(payload);
+		String apiKey = apiKeyOpt.get();
 		try {
 			this.restClient.post()
 					.uri(endpoint)
-					.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKeyOpt.get())
+					.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiKey)
 					.contentType(MediaType.APPLICATION_JSON)
 					.body(jsonBody)
 					.retrieve()
@@ -120,10 +122,24 @@ public class SendGridEmailTransport implements EmailTransport {
 			throw new EmailDeliveryException("Email provider rejected request with HTTP " + status);
 		}
 		catch (RuntimeException ex) {
-			log.warn("SendGrid email delivery failed for realm {}: {}",
-					settings.realmId(), ex.getClass().getSimpleName());
+			log.warn("SendGrid email delivery failed for realm {} (region={}): {} - {}",
+					settings.realmId(),
+					settings.providerRegion(),
+					ex.getClass().getSimpleName(),
+					sanitizeErrorMessage(ex.getMessage(), apiKey));
 			throw new EmailDeliveryException("Failed to deliver email via SendGrid HTTP API", ex);
 		}
+	}
+
+	private static String sanitizeErrorMessage(String raw, String secretToRedact) {
+		if (raw == null || raw.isBlank()) {
+			return "no detail";
+		}
+		String sanitized = secretToRedact != null && !secretToRedact.isEmpty()
+				? raw.replace(secretToRedact, "[REDACTED]")
+				: raw;
+		String singleLine = sanitized.replaceAll("[\\r\\n]+", " ").trim();
+		return singleLine.length() > 300 ? singleLine.substring(0, 300) + "..." : singleLine;
 	}
 
 	private static RestClient createDefaultRestClient() {
