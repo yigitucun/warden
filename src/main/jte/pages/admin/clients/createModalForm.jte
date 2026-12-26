@@ -72,7 +72,8 @@
     </label>
 
     <fieldset class="fieldset min-w-0">
-        <legend data-variant="label">${localizer.localize("admin.clients.createModal.chooseType")}</legend>
+        <legend data-variant="label" class="mb-1">${localizer.localize("admin.clients.createModal.chooseType")}</legend>
+        <p>${localizer.localize("admin.clients.createModal.chooseTypeHelp")}</p>
 
         <div role="radiogroup" class="grid gap-2.5 sm:grid-cols-2 min-w-0">
             <label for="modal-app-type-NATIVE" class="flex">

@@ -96,9 +96,9 @@
                             <label for="bot-provider-turnstile" class="flex">
                                 <span class="field" data-orientation="horizontal">
                                     <span class="min-w-0">
-                                        <strong id="bot-provider-turnstile-label" class="flex flex-wrap items-center gap-2">
+                                        <strong id="bot-provider-turnstile-label" class="flex items-center gap-2">
+                                            @template.tag.icon(name = "cloudflare", className = "size-4 shrink-0")
                                             <span>${localizer.localize("admin.attackProtection.bot.provider.turnstile.title")}</span>
-                                            <span class="badge font-mono text-[10px]" data-variant="secondary">Cloudflare</span>
                                         </strong>
                                         <span id="bot-provider-turnstile-description">${localizer.localize("admin.attackProtection.bot.provider.turnstile.short")}</span>
                                     </span>
@@ -110,9 +110,9 @@
                             <label for="bot-provider-altcha" class="flex">
                                 <span class="field" data-orientation="horizontal">
                                     <span class="min-w-0">
-                                        <strong id="bot-provider-altcha-label" class="flex flex-wrap items-center gap-2">
+                                        <strong id="bot-provider-altcha-label" class="flex items-center gap-2">
+                                            @template.tag.icon(name = "altcha", className = "size-4 shrink-0 text-foreground")
                                             <span>${localizer.localize("admin.attackProtection.bot.provider.altcha.title")}</span>
-                                            <span class="badge font-mono text-[10px]" data-variant="secondary">${localizer.localize("admin.attackProtection.bot.badge.selfHosted")}</span>
                                         </strong>
                                         <span id="bot-provider-altcha-description">${localizer.localize("admin.attackProtection.bot.provider.altcha.short")}</span>
                                     </span>
@@ -124,9 +124,9 @@
                             <label for="bot-provider-recaptcha" class="flex">
                                 <span class="field" data-orientation="horizontal">
                                     <span class="min-w-0">
-                                        <strong id="bot-provider-recaptcha-label" class="flex flex-wrap items-center gap-2">
+                                        <strong id="bot-provider-recaptcha-label" class="flex items-center gap-2">
+                                            @template.tag.icon(name = "google", className = "size-4 shrink-0")
                                             <span>${localizer.localize("admin.attackProtection.bot.provider.recaptcha.title")}</span>
-                                            <span class="badge font-mono text-[10px]" data-variant="secondary">Google</span>
                                         </strong>
                                         <span id="bot-provider-recaptcha-description">${localizer.localize("admin.attackProtection.bot.provider.recaptcha.short")}</span>
                                     </span>
@@ -138,9 +138,9 @@
                             <label for="bot-provider-hcaptcha" class="flex">
                                 <span class="field" data-orientation="horizontal">
                                     <span class="min-w-0">
-                                        <strong id="bot-provider-hcaptcha-label" class="flex flex-wrap items-center gap-2">
+                                        <strong id="bot-provider-hcaptcha-label" class="flex items-center gap-2">
+                                            @template.tag.icon(name = "hcaptcha", className = "size-4 shrink-0")
                                             <span>${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.title")}</span>
-                                            <span class="badge font-mono text-[10px]" data-variant="secondary">hCaptcha</span>
                                         </strong>
                                         <span id="bot-provider-hcaptcha-description">${localizer.localize("admin.attackProtection.bot.provider.hcaptcha.short")}</span>
                                     </span>

@@ -74,10 +74,9 @@
             <label for="email-provider-resend" class="flex">
                 <span class="field" data-orientation="horizontal">
                     <span class="min-w-0">
-                        <strong id="email-provider-resend-label" class="flex flex-wrap items-center gap-2">
+                        <strong id="email-provider-resend-label" class="flex items-center gap-2">
                             @template.tag.icon(name = "resend", className = "size-4 shrink-0 text-foreground")
                             <span>Resend</span>
-                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
                         </strong>
                         <span id="email-provider-resend-description">${localizer.localize("admin.email.provider.resend.short")}</span>
                     </span>
@@ -90,10 +89,9 @@
             <label for="email-provider-sendgrid" class="flex">
                 <span class="field" data-orientation="horizontal">
                     <span class="min-w-0">
-                        <strong id="email-provider-sendgrid-label" class="flex flex-wrap items-center gap-2">
+                        <strong id="email-provider-sendgrid-label" class="flex items-center gap-2">
                             @template.tag.icon(name = "sendgrid", className = "size-4 shrink-0")
                             <span>SendGrid</span>
-                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
                         </strong>
                         <span id="email-provider-sendgrid-description">${localizer.localize("admin.email.provider.sendgrid.short")}</span>
                     </span>
@@ -106,10 +104,9 @@
             <label for="email-provider-mailgun" class="flex">
                 <span class="field" data-orientation="horizontal">
                     <span class="min-w-0">
-                        <strong id="email-provider-mailgun-label" class="flex flex-wrap items-center gap-2">
+                        <strong id="email-provider-mailgun-label" class="flex items-center gap-2">
                             @template.tag.icon(name = "mailgun", className = "size-4 shrink-0")
                             <span>Mailgun</span>
-                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
                         </strong>
                         <span id="email-provider-mailgun-description">${localizer.localize("admin.email.provider.mailgun.short")}</span>
                     </span>
@@ -122,10 +119,9 @@
             <label for="email-provider-ses" class="flex">
                 <span class="field" data-orientation="horizontal">
                     <span class="min-w-0">
-                        <strong id="email-provider-ses-label" class="flex flex-wrap items-center gap-2">
+                        <strong id="email-provider-ses-label" class="flex items-center gap-2">
                             @template.tag.icon(name = "amazon-ses", className = "size-4 shrink-0")
                             <span>Amazon SES</span>
-                            <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
                         </strong>
                         <span id="email-provider-ses-description">${localizer.localize("admin.email.provider.ses.short")}</span>
                     </span>
@@ -138,10 +134,9 @@
             <label for="email-provider-smtp" class="flex sm:col-span-2">
                 <span class="field" data-orientation="horizontal">
                     <span class="min-w-0">
-                        <strong id="email-provider-smtp-label" class="flex flex-wrap items-center gap-2">
+                        <strong id="email-provider-smtp-label" class="flex items-center gap-2">
                             @template.tag.icon(name = "server", className = "size-4 shrink-0 text-foreground")
                             <span>${localizer.localize("admin.email.provider.smtp.title")}</span>
-                            <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
                         </strong>
                         <span id="email-provider-smtp-description">${localizer.localize("admin.email.provider.smtp.short")}</span>
                     </span>
