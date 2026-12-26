@@ -1,7 +1,9 @@
 package com.yigitucun.warden.realm.application;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -29,7 +31,8 @@ public record RealmConfigDocument(
 			List<IdentityProviderConfig> identityProviders,
 			SmtpConfig smtp,
 			List<ResourceServerConfig> resourceServers,
-			BotDetectionConfig botDetection
+			BotDetectionConfig botDetection,
+			List<OrganizationConfig> organizations
 	) {
 
 		public RealmConfig {
@@ -38,6 +41,42 @@ public record RealmConfigDocument(
 			clients = clients == null ? List.of() : List.copyOf(clients);
 			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
 			resourceServers = resourceServers == null ? List.of() : List.copyOf(resourceServers);
+			organizations = organizations == null ? List.of() : List.copyOf(organizations);
+		}
+
+		public RealmConfig(
+				String slug,
+				String displayName,
+				Boolean enabled,
+				SecurityPolicyConfig securityPolicy,
+				SelfServiceConfig selfService,
+				BrandingConfig branding,
+				ForwardAuthConfig forwardAuth,
+				List<RoleConfig> roles,
+				List<GroupConfig> groups,
+				List<ClientConfig> clients,
+				List<IdentityProviderConfig> identityProviders,
+				SmtpConfig smtp,
+				List<ResourceServerConfig> resourceServers,
+				BotDetectionConfig botDetection
+		) {
+			this(
+					slug,
+					displayName,
+					enabled,
+					securityPolicy,
+					selfService,
+					branding,
+					forwardAuth,
+					roles,
+					groups,
+					clients,
+					identityProviders,
+					smtp,
+					resourceServers,
+					botDetection,
+					List.of()
+			);
 		}
 
 		public RealmConfig(
@@ -310,7 +349,10 @@ public record RealmConfigDocument(
 			String iosTeamId,
 			String iosBundleId,
 			String androidPackageName,
-			List<String> androidSha256Fingerprints
+			List<String> androidSha256Fingerprints,
+			String loginExperience,
+			Boolean allowAnyOrgM2m,
+			Boolean showOrgPrompt
 	) {
 
 		public ClientConfig {
@@ -324,6 +366,73 @@ public record RealmConfigDocument(
 			androidSha256Fingerprints = (androidSha256Fingerprints == null || androidSha256Fingerprints.isEmpty())
 					? null
 					: List.copyOf(androidSha256Fingerprints);
+		}
+
+		public ClientConfig(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				boolean requirePkce,
+				boolean requireConsent,
+				boolean includeGroupsClaim,
+				int accessTokenTtlSeconds,
+				int refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				List<ClientApiAccessConfig> apiAccess,
+				ClientConnectionsConfig connections,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					apiAccess,
+					connections,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					null,
+					null,
+					null
+			);
 		}
 
 		public ClientConfig(
@@ -629,6 +738,61 @@ public record RealmConfigDocument(
 					: List.copyOf(disabledIdentityProviders);
 		}
 
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrganizationConfig(
+			String name,
+			String displayName,
+			String logoUrl,
+			String primaryColor,
+			String pageBackgroundColor,
+			String thirdPartyAccessPolicy,
+			Boolean perAppAccessEnabled,
+			Map<String, String> metadata,
+			List<OrganizationRoleConfig> roles,
+			List<OrganizationGroupConfig> groups,
+			List<OrganizationConnectionConfig> connections,
+			List<String> applications,
+			List<String> m2mClients
+	) {
+
+		public OrganizationConfig {
+			metadata = (metadata == null || metadata.isEmpty()) ? null : Map.copyOf(new LinkedHashMap<>(metadata));
+			roles = roles == null ? List.of() : List.copyOf(roles);
+			groups = groups == null ? List.of() : List.copyOf(groups);
+			connections = connections == null ? List.of() : List.copyOf(connections);
+			applications = applications == null ? List.of() : List.copyOf(applications);
+			m2mClients = m2mClients == null ? List.of() : List.copyOf(m2mClients);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrganizationRoleConfig(
+			String name,
+			String description
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrganizationGroupConfig(
+			String name,
+			List<String> roles
+	) {
+
+		public OrganizationGroupConfig {
+			roles = roles == null ? List.of() : List.copyOf(roles);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrganizationConnectionConfig(
+			String type,
+			String alias,
+			Boolean enabled
+	) {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

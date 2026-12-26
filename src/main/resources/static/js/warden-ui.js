@@ -958,6 +958,101 @@
         });
     }
 
+    const ORG_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+    function isSafeOrgLogoUrl(raw) {
+        if (!raw) return false;
+        const trimmed = raw.trim();
+        if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+            return true;
+        }
+        try {
+            const parsed = new URL(trimmed);
+            return parsed.protocol === 'https:';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function relativeLuminance(hex) {
+        const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+        const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+        const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+        const toLinear = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+        return (0.2126 * toLinear(r)) + (0.7152 * toLinear(g)) + (0.0722 * toLinear(b));
+    }
+
+    function contrastingForeground(hex) {
+        return relativeLuminance(hex) > 0.179 ? '#09090b' : '#fafafa';
+    }
+
+    function syncOrgColorWrap(input, picker, rawHex) {
+        const valid = ORG_HEX_COLOR_PATTERN.test(rawHex);
+        const wrap = picker ? picker.closest('.color-swatch-wrap') : null;
+        if (wrap) {
+            wrap.dataset.empty = valid ? 'false' : 'true';
+        }
+        if (picker && valid) {
+            picker.value = rawHex.toLowerCase();
+        }
+        if (input && input.value !== rawHex && valid) {
+            input.value = rawHex.toLowerCase();
+        }
+        return valid ? rawHex.toLowerCase() : '';
+    }
+
+    function syncOrgBrandingPreview(root) {
+        if (!root) return;
+        const logoInput = root.querySelector('[data-org-logo-input]');
+        const primaryInput = root.querySelector('[data-org-primary-input]');
+        const primaryPicker = root.querySelector('[data-org-primary-picker]');
+        const bgInput = root.querySelector('[data-org-bg-input]');
+        const bgPicker = root.querySelector('[data-org-bg-picker]');
+        const surface = root.querySelector('[data-org-preview-surface]');
+        const logoImg = root.querySelector('[data-org-preview-logo]');
+        const defaultLogo = root.querySelector('[data-org-preview-default-logo]');
+
+        const rawLogo = logoInput ? logoInput.value.trim() : (root.dataset.initialLogo || '');
+        if (logoImg && defaultLogo) {
+            if (isSafeOrgLogoUrl(rawLogo)) {
+                if (logoImg.getAttribute('src') !== rawLogo) {
+                    logoImg.setAttribute('src', rawLogo);
+                }
+                logoImg.classList.remove('hidden');
+                defaultLogo.classList.add('hidden');
+            } else {
+                logoImg.removeAttribute('src');
+                logoImg.classList.add('hidden');
+                defaultLogo.classList.remove('hidden');
+            }
+        }
+
+        const primaryHex = syncOrgColorWrap(null, primaryPicker, primaryInput ? primaryInput.value.trim() : '');
+        const bgHex = syncOrgColorWrap(null, bgPicker, bgInput ? bgInput.value.trim() : '');
+
+        if (surface) {
+            if (primaryHex) {
+                surface.style.setProperty('--primary', primaryHex);
+                surface.style.setProperty('--primary-foreground', contrastingForeground(primaryHex));
+            } else {
+                surface.style.removeProperty('--primary');
+                surface.style.removeProperty('--primary-foreground');
+            }
+            if (bgHex) {
+                surface.style.setProperty('--background', bgHex);
+            } else {
+                surface.style.removeProperty('--background');
+            }
+        }
+    }
+
+    function initOrgBrandingPreviews() {
+        document.querySelectorAll('[data-org-branding-root]').forEach((root) => {
+            syncOrgBrandingPreview(root);
+        });
+    }
+
     function initInviteRows() {
         document.querySelectorAll('[data-invite-rows]').forEach((container) => {
             syncInviteRowState(container);
@@ -1001,6 +1096,7 @@
         initLineNumberedEditors();
         initDurationHints();
         hydrateEmailPreviews();
+        initOrgBrandingPreviews();
         initInviteRows();
         initResendCooldownButtons();
         openAutoDialogs();
@@ -1052,6 +1148,7 @@
         initLineNumberedEditors();
         initDurationHints();
         hydrateEmailPreviews();
+        initOrgBrandingPreviews();
     });
 
     document.addEventListener('warden:toast', (e) => {
@@ -1066,6 +1163,32 @@
             duration: typeof detail.duration === 'number' ? detail.duration : undefined
         });
     });
+
+    document.addEventListener('submit', (e) => {
+        const form = e.target;
+        if (!form || form.tagName !== 'FORM') return;
+        const message = form.dataset.confirmMessage;
+        if (!message) return;
+        if (form.dataset.confirmApproved === 'true') {
+            delete form.dataset.confirmApproved;
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        wardenOpenConfirmDialog({
+            title: form.dataset.confirmTitle || '',
+            message,
+            confirmLabel: form.dataset.confirmLabel || '',
+            onConfirm: () => {
+                form.dataset.confirmApproved = 'true';
+                if (typeof form.requestSubmit === 'function') {
+                    form.requestSubmit();
+                } else {
+                    form.submit();
+                }
+            }
+        });
+    }, true);
 
     document.addEventListener('submit', (e) => {
         const form = e.target;
@@ -1179,6 +1302,40 @@
     });
 
     document.addEventListener('click', function (e) {
+        const openDialogBtn = e.target?.closest?.('[data-open-dialog]');
+        if (openDialogBtn) {
+            const dialogId = openDialogBtn.dataset.openDialog;
+            const dialog = dialogId ? document.getElementById(dialogId) : null;
+            if (dialog && typeof dialog.showModal === 'function') {
+                if (!dialog.dataset.dialogCloseBound) {
+                    dialog.dataset.dialogCloseBound = 'true';
+                    dialog.addEventListener('close', () => resetDialogOnClose(dialog));
+                }
+                if (!dialog.open) {
+                    dialog.showModal();
+                }
+            }
+            return;
+        }
+        const closeDialogBtn = e.target?.closest?.('[data-close-dialog]');
+        if (closeDialogBtn) {
+            const dialogId = closeDialogBtn.dataset.closeDialog;
+            const dialog = dialogId ? document.getElementById(dialogId) : null;
+            if (dialog && dialog.open && typeof dialog.close === 'function') {
+                dialog.close();
+            }
+            return;
+        }
+        const orgColorClearBtn = e.target?.closest?.('[data-org-color-clear]');
+        if (orgColorClearBtn) {
+            const inputId = orgColorClearBtn.dataset.orgColorClear;
+            const input = inputId ? document.getElementById(inputId) : null;
+            if (input) {
+                input.value = '';
+                syncOrgBrandingPreview(input.closest('[data-org-branding-root]'));
+            }
+            return;
+        }
         const sidebarGroupToggle = e.target?.closest?.('[data-sidebar-group-toggle]');
         if (sidebarGroupToggle) {
             const group = sidebarGroupToggle.closest('[data-sidebar-group]');
@@ -1374,6 +1531,25 @@
     });
 
     document.addEventListener('input', function (e) {
+        const orgBrandingRoot = e.target?.closest?.('[data-org-branding-root]');
+        if (orgBrandingRoot) {
+            if (e.target.matches?.('[data-org-primary-picker]')) {
+                const input = orgBrandingRoot.querySelector('[data-org-primary-input]');
+                if (input) input.value = e.target.value;
+                syncOrgBrandingPreview(orgBrandingRoot);
+                return;
+            }
+            if (e.target.matches?.('[data-org-bg-picker]')) {
+                const input = orgBrandingRoot.querySelector('[data-org-bg-input]');
+                if (input) input.value = e.target.value;
+                syncOrgBrandingPreview(orgBrandingRoot);
+                return;
+            }
+            if (e.target.matches?.('[data-org-logo-input], [data-org-primary-input], [data-org-bg-input]')) {
+                syncOrgBrandingPreview(orgBrandingRoot);
+                return;
+            }
+        }
         const lineEditor = e.target?.closest?.('textarea[data-line-numbered-editor]');
         if (lineEditor) {
             updateLineNumberGutter(lineEditor);
@@ -1476,6 +1652,7 @@
         initLineNumberedEditors();
         initDurationHints();
         hydrateEmailPreviews();
+        initOrgBrandingPreviews();
         initInviteRows();
         initResendCooldownButtons();
         openAutoDialogs();

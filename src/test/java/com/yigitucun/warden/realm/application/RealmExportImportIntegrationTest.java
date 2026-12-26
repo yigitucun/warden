@@ -14,6 +14,9 @@ import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.ClientConnectionType;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
+import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
@@ -25,6 +28,10 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.organization.application.OrganizationService;
+import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationRole;
+import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
@@ -92,6 +99,9 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private RealmSmtpService realmSmtpService;
+
+	@Autowired
+	private OrganizationService organizationService;
 
 	@Autowired
 	private RealmExportService realmExportService;
@@ -486,6 +496,152 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 				.items();
 		assertThat(importLogs).hasSize(1);
 		assertThat(importLogs.getFirst().details()).contains("strategy=SKIP_EXISTING");
+	}
+
+	@Test
+	void organizationsAndClientLoginExperienceRoundTripCleanly() {
+		Realm source = this.realmService.create("org-export-src", "Org Export Source");
+		Group engGroup = this.groupService.create(source.id(), "engineering", "Engineering team");
+		OAuth2Client b2bApp = this.oauth2ClientService.create(
+				source.id(),
+				"b2b-portal",
+				new OAuth2ClientSettings(
+						"B2B Portal",
+						List.of(OAuth2ClientService.AUTH_METHOD_NONE),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://portal.acme.test/cb"),
+						List.of(),
+						List.of("openid", "profile", "email"),
+						true,
+						false,
+						false,
+						900,
+						3600,
+						OAuth2ApplicationType.SPA,
+						true,
+						null,
+						List.of(),
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						ClientLoginExperience.BUSINESS_USERS,
+						false,
+						true
+				)
+		).client();
+		OAuth2Client m2mClient = this.oauth2ClientService.createWithSecret(
+				source.id(),
+				"org-sync-m2m",
+				new OAuth2ClientSettings(
+						"Org Sync M2M",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of(),
+						false,
+						false,
+						false,
+						900,
+						3600,
+						OAuth2ApplicationType.M2M,
+						true,
+						null,
+						List.of(),
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						null,
+						ClientLoginExperience.INDIVIDUALS,
+						true,
+						false
+				),
+				CLIENT_SECRET_VALUE
+		).client();
+		this.identityProviderService.create(
+				source.id(),
+				IdentityProviderPreset.GOOGLE,
+				"google",
+				"Google",
+				true,
+				"google-client-org",
+				IDP_SECRET_VALUE,
+				null, null, null, null, null,
+				"openid email profile",
+				null, null, null,
+				true
+		);
+
+		Organization org = this.organizationService.create(source.id(), "acme", "Acme Corp");
+		this.organizationService.updateBranding(source.id(), org.id(), "https://cdn.acme.test/logo.png", "#123456", "#f8fafc");
+		this.organizationService.updateApplicationPolicy(source.id(), org.id(), ThirdPartyAccessPolicy.ALLOW, true);
+		this.organizationService.upsertMetadata(source.id(), org.id(), "plan", "enterprise");
+		OrganizationRole orgAdmin = this.organizationService.createRole(source.id(), org.id(), "org_admin", "Org Admin");
+		this.organizationService.linkGroup(source.id(), org.id(), engGroup.id(), List.of(orgAdmin.id()));
+		this.organizationService.addConnection(source.id(), org.id(), ClientConnectionType.PASSWORD, null, true);
+		this.organizationService.addApplication(source.id(), org.id(), b2bApp.id());
+		this.organizationService.grantM2mAccess(source.id(), org.id(), m2mClient.id());
+
+		String exportedJson = this.realmExportService.export(source.id(), RealmExportFormat.JSON);
+		assertThat(exportedJson)
+				.contains("\"acme\"")
+				.contains("\"BUSINESS_USERS\"")
+				.contains("\"allowAnyOrgM2m\" : true");
+		assertThat(exportedJson).doesNotContain(CLIENT_SECRET_VALUE).doesNotContain(IDP_SECRET_VALUE);
+
+		String targetJson = exportedJson
+				.replace("\"slug\" : \"org-export-src\"", "\"slug\" : \"org-export-dst\"")
+				.replace("\"clientId\" : \"google-client-org\",", "\"clientId\" : \"google-client-org\",\n      \"clientSecret\" : \"${IMPORT_IDP_SECRET}\",");
+		Map<String, String> cloneEnv = Map.of("IMPORT_IDP_SECRET", "cloned-org-idp-secret-xyz");
+		this.realmImportService.importConfig(
+				targetJson, RealmExportFormat.JSON, RealmImportStrategy.CREATE_ONLY, cloneEnv::get);
+
+		Realm target = this.realmService.getByName("org-export-dst");
+		OAuth2Client importedB2b = this.oauth2ClientService.findByClientId(target.id(), "b2b-portal").orElseThrow();
+		assertThat(importedB2b.loginExperience()).isEqualTo(ClientLoginExperience.BUSINESS_USERS);
+		assertThat(importedB2b.showOrgPrompt()).isTrue();
+		assertThat(importedB2b.allowAnyOrgM2m()).isFalse();
+
+		OAuth2Client importedM2m = this.oauth2ClientService.findByClientId(target.id(), "org-sync-m2m").orElseThrow();
+		assertThat(importedM2m.allowAnyOrgM2m()).isTrue();
+
+		Organization importedOrg = this.organizationService.findByIdentifier(target.id(), "acme").orElseThrow();
+		assertThat(importedOrg.displayName()).isEqualTo("Acme Corp");
+		assertThat(importedOrg.logoUrl()).isEqualTo("https://cdn.acme.test/logo.png");
+		assertThat(importedOrg.primaryColor()).isEqualTo("#123456");
+		assertThat(importedOrg.pageBackgroundColor()).isEqualTo("#f8fafc");
+		assertThat(importedOrg.thirdPartyAccessPolicy()).isEqualTo(ThirdPartyAccessPolicy.ALLOW);
+		assertThat(importedOrg.perAppAccessEnabled()).isTrue();
+		assertThat(this.organizationService.findMetadataMap(target.id(), importedOrg.id()))
+				.containsEntry("plan", "enterprise");
+		assertThat(this.organizationService.findRoles(target.id(), importedOrg.id()))
+				.extracting(OrganizationRole::name)
+				.containsExactly("org_admin");
+		assertThat(this.organizationService.findLinkedGroups(target.id(), importedOrg.id()))
+				.hasSize(1);
+		assertThat(this.organizationService.findConnections(target.id(), importedOrg.id()))
+				.hasSize(1);
+		assertThat(this.organizationService.getApplicationsView(target.id(), importedOrg.id()).assignedApplications())
+				.hasSize(1);
+
+		assertThat(this.organizationService.findM2mClientsView(target.id(), importedOrg.id()).clients())
+				.anyMatch(item -> item.client().clientId().equals("org-sync-m2m") && item.explicitGrant());
+
+		// Re-exporting produces identical payload (excluding timestamps/slug)
+		String reexportedJson = this.realmExportService.export(target.id(), RealmExportFormat.JSON);
+		assertThat(stripExportedAt(reexportedJson).replace("org-export-dst", "org-export-src"))
+				.isEqualTo(stripExportedAt(exportedJson));
 	}
 
 	private Realm populateRichRealm(String slug) {

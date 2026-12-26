@@ -26,6 +26,8 @@ import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.domain.ClientConnectionType;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.email.application.RealmSmtpService;
@@ -36,6 +38,11 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.organization.application.OrganizationService;
+import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.organization.domain.OrganizationRole;
+import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
@@ -65,6 +72,7 @@ public class RealmImportService {
 	private final RealmSmtpService realmSmtpService;
 	private final ResourceServerService resourceServerService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
+	private final OrganizationService organizationService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
 
@@ -81,6 +89,7 @@ public class RealmImportService {
 			RealmSmtpService realmSmtpService,
 			ResourceServerService resourceServerService,
 			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -95,6 +104,7 @@ public class RealmImportService {
 				realmSmtpService,
 				resourceServerService,
 				attackProtectionSettingsService,
+				organizationService,
 				codec,
 				System::getenv
 		);
@@ -126,6 +136,7 @@ public class RealmImportService {
 				realmSmtpService,
 				resourceServerService,
 				null,
+				null,
 				codec,
 				envResolver
 		);
@@ -146,6 +157,40 @@ public class RealmImportService {
 			RealmConfigCodec codec,
 			Function<String, String> envResolver
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				null,
+				codec,
+				envResolver
+		);
+	}
+
+	public RealmImportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			RealmConfigCodec codec,
+			Function<String, String> envResolver
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -157,6 +202,7 @@ public class RealmImportService {
 		this.realmSmtpService = realmSmtpService;
 		this.resourceServerService = resourceServerService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
+		this.organizationService = organizationService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
 	}
@@ -233,6 +279,7 @@ public class RealmImportService {
 		validateGroupRoleReferences(realmId, cfg);
 		validateClientApiAccessReferences(realmId, cfg);
 		validateClientConnectionReferences(realmId, cfg);
+		validateOrganizationReferences(realmId, cfg);
 
 		if (cfg.branding() != null) {
 			boolean brandingExists = this.realmBrandingService.findByRealmId(realmId).isPresent();
@@ -455,7 +502,10 @@ public class RealmImportService {
 					clientCfg.iosTeamId(),
 					clientCfg.iosBundleId(),
 					clientCfg.androidPackageName(),
-					ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints())
+					ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints()),
+					ClientLoginExperience.parse(clientCfg.loginExperience()),
+					Boolean.TRUE.equals(clientCfg.allowAnyOrgM2m()),
+					Boolean.TRUE.equals(clientCfg.showOrgPrompt())
 			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
 			if (existingClient.isEmpty()) {
@@ -550,14 +600,24 @@ public class RealmImportService {
 		}
 
 		// Apply client connection overrides AFTER identity providers are imported so newly imported aliases resolve.
-		if (!pendingClientConnections.isEmpty()) {
-			Map<String, IdentityProvider> idpsByAlias = new HashMap<>();
+		Map<String, IdentityProvider> idpsByAlias = new HashMap<>();
+		if (!pendingClientConnections.isEmpty() || !cfg.organizations().isEmpty()) {
 			for (IdentityProvider idp : this.identityProviderService.findAllByRealm(realmId)) {
 				idpsByAlias.put(idp.alias().toLowerCase(Locale.ROOT), idp);
 			}
+		}
+		if (!pendingClientConnections.isEmpty()) {
 			for (PendingClientConnections pending : pendingClientConnections) {
 				applyClientConnections(realmId, pending, idpsByAlias);
 			}
+		}
+
+		// Import organizations AFTER roles, groups, clients, and identity providers exist.
+		if (!cfg.organizations().isEmpty() && this.organizationService != null) {
+			int[] counters = importOrganizations(realmId, cfg.organizations(), idpsByAlias, effectiveStrategy);
+			created += counters[0];
+			updated += counters[1];
+			skipped += counters[2];
 		}
 
 		return new RealmImportSummary(realmId, realm.name(), effectiveStrategy, created, updated, skipped);
@@ -839,6 +899,263 @@ public class RealmImportService {
 											+ "' on resource server: " + identifier);
 						}
 					}
+				}
+			}
+		}
+	}
+
+	private int[] importOrganizations(
+			UUID realmId,
+			List<RealmConfigDocument.OrganizationConfig> orgConfigs,
+			Map<String, IdentityProvider> idpsByAlias,
+			RealmImportStrategy strategy
+	) {
+		int created = 0;
+		int updated = 0;
+		int skipped = 0;
+		Map<String, Group> groupsByName = new HashMap<>();
+		for (Group g : this.groupService.findAllByRealm(realmId)) {
+			groupsByName.put(g.name(), g);
+		}
+		Map<String, OAuth2Client> clientsByClientId = new HashMap<>();
+		for (OAuth2Client c : this.oauth2ClientService.findAllByRealm(realmId)) {
+			clientsByClientId.put(c.clientId(), c);
+		}
+
+		for (RealmConfigDocument.OrganizationConfig orgCfg : orgConfigs) {
+			String name = OrganizationService.normalizeName(orgCfg.name());
+			String displayName = (orgCfg.displayName() == null || orgCfg.displayName().isBlank())
+					? name
+					: orgCfg.displayName().trim();
+			Optional<Organization> existingOpt = this.organizationService.findByIdentifier(realmId, name);
+			Organization org;
+			if (existingOpt.isEmpty()) {
+				org = this.organizationService.create(realmId, name, displayName);
+				created++;
+			}
+			else if (strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+				continue;
+			}
+			else {
+				org = this.organizationService.updateBasicInfo(realmId, existingOpt.get().id(), name, displayName);
+				updated++;
+			}
+
+			UUID orgId = org.id();
+			if (orgCfg.logoUrl() != null || orgCfg.primaryColor() != null || orgCfg.pageBackgroundColor() != null) {
+				this.organizationService.updateBranding(
+						realmId, orgId, orgCfg.logoUrl(), orgCfg.primaryColor(), orgCfg.pageBackgroundColor());
+			}
+			else if (existingOpt.isPresent()) {
+				this.organizationService.updateBranding(realmId, orgId, null, null, null);
+			}
+
+			ThirdPartyAccessPolicy policy = ThirdPartyAccessPolicy.parse(orgCfg.thirdPartyAccessPolicy());
+			boolean perApp = Boolean.TRUE.equals(orgCfg.perAppAccessEnabled());
+			this.organizationService.updateApplicationPolicy(realmId, orgId, policy, perApp);
+
+			this.organizationService.replaceMetadata(realmId, orgId, orgCfg.metadata() != null ? orgCfg.metadata() : Map.of());
+
+			// Sync org-scoped roles
+			Map<String, OrganizationRole> existingRolesByName = new LinkedHashMap<>();
+			for (OrganizationRole r : this.organizationService.findRoles(realmId, orgId)) {
+				existingRolesByName.put(r.name(), r);
+			}
+			Set<String> desiredRoleNames = new LinkedHashSet<>();
+			for (RealmConfigDocument.OrganizationRoleConfig rc : orgCfg.roles()) {
+				String roleName = rc.name().trim();
+				desiredRoleNames.add(roleName);
+				OrganizationRole existingRole = existingRolesByName.get(roleName);
+				if (existingRole == null) {
+					OrganizationRole createdRole = this.organizationService.createRole(realmId, orgId, roleName, rc.description());
+					existingRolesByName.put(createdRole.name(), createdRole);
+				}
+				else {
+					this.organizationService.updateRole(realmId, orgId, existingRole.id(), roleName, rc.description());
+				}
+			}
+
+			// Sync linked groups and their org roles
+			for (RealmConfigDocument.OrganizationGroupConfig gc : orgCfg.groups()) {
+				Group group = groupsByName.get(gc.name().trim());
+				if (group == null) {
+					throw new RealmConfigException(
+							"Organization '" + name + "' references unknown group: " + gc.name());
+				}
+				List<UUID> roleIds = new ArrayList<>();
+				for (String rn : gc.roles()) {
+					OrganizationRole role = existingRolesByName.get(rn.trim());
+					if (role == null) {
+						throw new RealmConfigException(
+								"Organization '" + name + "' group '" + gc.name() + "' references unknown org role: " + rn);
+					}
+					roleIds.add(role.id());
+				}
+				if (this.organizationService.findGroup(realmId, orgId, group.id()).isPresent()) {
+					this.organizationService.setGroupRoles(realmId, orgId, group.id(), roleIds);
+				}
+				else {
+					this.organizationService.linkGroup(realmId, orgId, group.id(), roleIds);
+				}
+			}
+
+			// Sync org connections
+			Map<String, OrganizationConnection> existingConns = new HashMap<>();
+			for (OrganizationConnection conn : this.organizationService.findConnections(realmId, orgId)) {
+				existingConns.put(conn.connectionKey(), conn);
+			}
+			for (RealmConfigDocument.OrganizationConnectionConfig cc : orgCfg.connections()) {
+				ClientConnectionType type = ClientConnectionType.valueOf(cc.type().trim().toUpperCase(Locale.ROOT));
+				boolean enabled = cc.enabled() == null || cc.enabled();
+				UUID idpId = null;
+				String key;
+				if (type == ClientConnectionType.IDP) {
+					IdentityProvider idp = idpsByAlias.get(cc.alias().trim().toLowerCase(Locale.ROOT));
+					if (idp == null) {
+						throw new RealmConfigException(
+								"Organization '" + name + "' references unknown identity provider: " + cc.alias());
+					}
+					idpId = idp.id();
+					key = OrganizationConnection.keyForIdp(idpId);
+				}
+				else {
+					key = type.name();
+				}
+				OrganizationConnection existingConn = existingConns.get(key);
+				if (existingConn == null) {
+					this.organizationService.addConnection(realmId, orgId, type, idpId, enabled);
+				}
+				else if (existingConn.enabled() != enabled) {
+					this.organizationService.setConnectionEnabled(realmId, orgId, existingConn.id(), enabled);
+				}
+			}
+
+			// Sync org applications
+			for (String clientId : orgCfg.applications()) {
+				OAuth2Client client = clientsByClientId.get(clientId.trim());
+				if (client == null) {
+					throw new RealmConfigException(
+							"Organization '" + name + "' references unknown application client: " + clientId);
+				}
+				this.organizationService.addApplication(realmId, orgId, client.id());
+			}
+
+			// Sync org M2M access grants
+			for (String clientId : orgCfg.m2mClients()) {
+				OAuth2Client client = clientsByClientId.get(clientId.trim());
+				if (client == null) {
+					throw new RealmConfigException(
+							"Organization '" + name + "' references unknown M2M client: " + clientId);
+				}
+				this.organizationService.grantM2mAccess(realmId, orgId, client.id());
+			}
+		}
+		return new int[] { created, updated, skipped };
+	}
+
+	private void validateOrganizationReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
+		if (cfg.organizations().isEmpty()) {
+			return;
+		}
+		Set<String> knownGroups = new HashSet<>();
+		for (Group g : this.groupService.findAllByRealm(realmId)) {
+			knownGroups.add(g.name());
+		}
+		for (RealmConfigDocument.GroupConfig g : cfg.groups()) {
+			knownGroups.add(g.name().trim());
+		}
+
+		Set<String> knownClients = new HashSet<>();
+		for (OAuth2Client c : this.oauth2ClientService.findAllByRealm(realmId)) {
+			knownClients.add(c.clientId());
+		}
+		for (RealmConfigDocument.ClientConfig c : cfg.clients()) {
+			knownClients.add(c.clientId().trim());
+		}
+
+		Set<String> knownIdpAliases = new HashSet<>();
+		for (IdentityProvider existing : this.identityProviderService.findAllByRealm(realmId)) {
+			knownIdpAliases.add(existing.alias().toLowerCase(Locale.ROOT));
+		}
+		for (RealmConfigDocument.IdentityProviderConfig idpCfg : cfg.identityProviders()) {
+			IdentityProviderPreset preset = IdentityProviderPreset.parse(idpCfg.preset());
+			String alias = (idpCfg.alias() == null || idpCfg.alias().isBlank())
+					? preset.key()
+					: idpCfg.alias().trim().toLowerCase(Locale.ROOT);
+			knownIdpAliases.add(alias);
+		}
+
+		Set<String> orgNames = new HashSet<>();
+		for (RealmConfigDocument.OrganizationConfig org : cfg.organizations()) {
+			if (org == null || org.name() == null || org.name().isBlank()) {
+				throw new RealmConfigException("Organization name must not be blank");
+			}
+			String normalizedName = OrganizationService.normalizeName(org.name());
+			if (!orgNames.add(normalizedName)) {
+				throw new RealmConfigException("Duplicate organization name in configuration: " + normalizedName);
+			}
+			if (org.thirdPartyAccessPolicy() != null && !org.thirdPartyAccessPolicy().isBlank()) {
+				ThirdPartyAccessPolicy.parse(org.thirdPartyAccessPolicy());
+			}
+			Set<String> roleNames = new HashSet<>();
+			for (RealmConfigDocument.OrganizationRoleConfig rc : org.roles()) {
+				if (rc == null || rc.name() == null || rc.name().isBlank()) {
+					throw new RealmConfigException("Organization role name must not be blank for: " + normalizedName);
+				}
+				if (!roleNames.add(rc.name().trim())) {
+					throw new RealmConfigException(
+							"Duplicate org role name '" + rc.name().trim() + "' in organization: " + normalizedName);
+				}
+			}
+			for (RealmConfigDocument.OrganizationGroupConfig gc : org.groups()) {
+				if (gc == null || gc.name() == null || gc.name().isBlank()) {
+					throw new RealmConfigException("Organization group reference must not be blank for: " + normalizedName);
+				}
+				if (!knownGroups.contains(gc.name().trim())) {
+					throw new RealmConfigException(
+							"Organization '" + normalizedName + "' references unknown group: " + gc.name());
+				}
+				for (String rn : gc.roles()) {
+					if (rn == null || rn.isBlank() || !roleNames.contains(rn.trim())) {
+						throw new RealmConfigException(
+								"Organization '" + normalizedName + "' group '" + gc.name() + "' references unknown org role: " + rn);
+					}
+				}
+			}
+			for (RealmConfigDocument.OrganizationConnectionConfig cc : org.connections()) {
+				if (cc == null || cc.type() == null || cc.type().isBlank()) {
+					throw new RealmConfigException("Organization connection type must not be blank for: " + normalizedName);
+				}
+				ClientConnectionType type;
+				try {
+					type = ClientConnectionType.valueOf(cc.type().trim().toUpperCase(Locale.ROOT));
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Organization '" + normalizedName + "' contains invalid connection type: " + cc.type(), ex);
+				}
+				if (type == ClientConnectionType.IDP) {
+					if (cc.alias() == null || cc.alias().isBlank()) {
+						throw new RealmConfigException(
+								"Organization '" + normalizedName + "' IDP connection must specify an alias");
+					}
+					if (!knownIdpAliases.contains(cc.alias().trim().toLowerCase(Locale.ROOT))) {
+						throw new RealmConfigException(
+								"Organization '" + normalizedName + "' references unknown identity provider: " + cc.alias());
+					}
+				}
+			}
+			for (String clientId : org.applications()) {
+				if (clientId == null || clientId.isBlank() || !knownClients.contains(clientId.trim())) {
+					throw new RealmConfigException(
+							"Organization '" + normalizedName + "' references unknown application client: " + clientId);
+				}
+			}
+			for (String clientId : org.m2mClients()) {
+				if (clientId == null || clientId.isBlank() || !knownClients.contains(clientId.trim())) {
+					throw new RealmConfigException(
+							"Organization '" + normalizedName + "' references unknown M2M client: " + clientId);
 				}
 			}
 		}

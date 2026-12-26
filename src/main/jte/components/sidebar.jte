@@ -7,7 +7,7 @@
 
 !{
     String nav = layout.activeNav() != null ? layout.activeNav() : "";
-    boolean isIdentityActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "roles".equals(nav)
+    boolean isIdentityActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "organizations".equals(nav) || "roles".equals(nav)
             || "clients".equals(nav) || "apis".equals(nav) || "identity-providers".equals(nav);
     boolean isSecurityActive = "mfa".equals(nav) || "security-center".equals(nav) || "attack-protection".equals(nav);
     boolean isConfigurationActive = "keys".equals(nav) || "email".equals(nav) || "email-templates".equals(nav)
@@ -139,6 +139,13 @@
                            aria-current="${"groups".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "groups")
                             <span>${localizer.localize("admin.nav.groups")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${layout.activeRealm().name()}/organizations"
+                           aria-current="${"organizations".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "building-2")
+                            <span>${localizer.localize("admin.nav.organizations")}</span>
                         </a>
                     </li>
                     <li>
