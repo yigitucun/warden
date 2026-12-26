@@ -1,0 +1,81 @@
+{
+  "reflection": [
+    {
+      "type": "org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponseType",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.AuthorizationGrantType",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.ClientAuthenticationMethod",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.AuthenticationMethod",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.AbstractOAuth2Token",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.OAuth2AccessToken",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.OAuth2AccessToken$TokenType",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.OAuth2RefreshToken",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.oidc.OidcIdToken",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.oidc.OidcUserInfo",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    }
+  ]
+}
