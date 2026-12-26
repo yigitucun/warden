@@ -135,13 +135,11 @@ class UserInvitationIntegrationTest extends AbstractIntegrationTest {
 	private Role memberRole;
 	private Role editorRole;
 	private OAuth2Client acmeApp;
-	private boolean createdMasterRealm;
 	private boolean createdAdminUser;
 
 	@BeforeEach
 	void setUp() {
 		reset(emailSender);
-		createdMasterRealm = realmService.findByName(Realm.MASTER_NAME).isEmpty();
 		masterRealm = realmService.findByName(Realm.MASTER_NAME)
 				.orElseGet(() -> realmService.create(Realm.MASTER_NAME, "Master"));
 		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
@@ -204,10 +202,6 @@ class UserInvitationIntegrationTest extends AbstractIntegrationTest {
 					.param("r", masterRealm.id()).param("u", adminUser.id()).update();
 			credentialService.deleteAllForUser(masterRealm.id(), adminUser.id());
 			userService.delete(masterRealm.id(), adminUser.id());
-		}
-		if (createdMasterRealm && masterRealm != null) {
-			cleanupRealm(masterRealm.id());
-			realmService.delete(masterRealm.id());
 		}
 	}
 
