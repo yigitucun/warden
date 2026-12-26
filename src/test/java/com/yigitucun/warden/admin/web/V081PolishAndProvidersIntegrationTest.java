@@ -123,12 +123,32 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("data-status=\"success\"")))
 				.andExpect(content().string(containsString("Manage realms")))
 				.andExpect(content().string(containsString("Create realm")))
-				.andExpect(content().string(containsString("data-sidebar-group=\"identity\"")))
-				.andExpect(content().string(containsString("data-sidebar-group=\"configuration\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"applications\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"authentication\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"user-management\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"branding\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"security\"")))
+				.andExpect(content().string(containsString("data-sidebar-group=\"monitoring\"")))
+				.andExpect(content().string(containsString("Manage Realms")))
 				.andExpect(content().string(containsString("hx-boost=\"true\"")))
 				.andExpect(content().string(not(containsString("admin-nav-management"))))
 				.andReturn();
 		assertStrictHtmlInvariants(realmsPage.getResponse().getContentAsString());
+
+		String realmsHtml = realmsPage.getResponse().getContentAsString();
+		org.assertj.core.api.Assertions.assertThat(realmsHtml)
+				.containsPattern("href=\"/admin/realms\"\\s+aria-current=\"page\"")
+				.doesNotContainPattern("href=\"/admin/realms/[^\"]+\"\\s+aria-current=\"page\"");
+
+		// Active realm Settings highlights Settings, not Manage Realms
+		MvcResult realmSettingsPage = this.mockMvc.perform(get("/admin/realms/v081-qa").cookie(this.adminSession))
+				.andExpect(status().isOk())
+				.andReturn();
+		String settingsHtml = realmSettingsPage.getResponse().getContentAsString();
+		org.assertj.core.api.Assertions.assertThat(settingsHtml)
+				.containsPattern("href=\"/admin/realms/v081-qa\"\\s+aria-current=\"page\"")
+				.doesNotContainPattern("href=\"/admin/realms\"\\s+aria-current=\"page\"");
+		assertStrictHtmlInvariants(settingsHtml);
 
 		// Unified Email tab navigation & backward-compatible /email-templates route
 		MvcResult emailPage = this.mockMvc.perform(get("/admin/realms/v081-qa/email").cookie(this.adminSession))

@@ -161,7 +161,7 @@ public class AdminRealmController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(name);
-		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("displayName", realm.displayName());
@@ -362,7 +362,7 @@ public class AdminRealmController {
 					updated.id(), authentication, AuditAction.REALM_UPDATED, "REALM", updated.id().toString(), request, updated.name());
 			String statusMessage = this.localizer.text("admin.realms.status.updated");
 			if (isHtmxRequest(hxRequest)) {
-				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", updated.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", updated);
 				model.addAttribute("displayName", updated.displayName());
@@ -376,7 +376,7 @@ public class AdminRealmController {
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = this.localizer.text("admin.realms.error.displayNameRequired");
-			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 			populateDetailModel(model, layout, realm, displayName, errorMessage, null, null, null, null, null, null);
 			return isHtmxRequest(hxRequest) ? "pages/admin/realms/editForm" : "pages/admin/realms/detail";
 		}
@@ -441,7 +441,7 @@ public class AdminRealmController {
 			);
 			String statusMessage = this.localizer.text("admin.realms.status.securityPolicyUpdated");
 			if (isHtmxRequest(hxRequest)) {
-				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", updated.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", updated);
 				model.addAttribute("policyErrorMessage", null);
@@ -454,7 +454,7 @@ public class AdminRealmController {
 		catch (IllegalArgumentException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			String errorMessage = this.localizer.text("admin.realms.error.securityPolicyInvalid");
-			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 			if (isHtmxRequest(hxRequest)) {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -498,7 +498,7 @@ public class AdminRealmController {
 		);
 		String statusMessage = this.localizer.text("admin.realms.status.selfServiceUpdated");
 		if (isHtmxRequest(hxRequest)) {
-			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", updated.name(), authentication, csrfToken);
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", updated);
 			model.addAttribute("selfServiceStatusMessage", statusMessage);
@@ -537,7 +537,7 @@ public class AdminRealmController {
 					updated.enabled() ? "admin.realms.status.enabled" : "admin.realms.status.disabled"
 			);
 			if (isHtmxRequest(hxRequest)) {
-				AdminLayoutModel layout = this.layoutSupport.createLayout("realms", updated.name(), authentication, csrfToken);
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", updated.name(), authentication, csrfToken);
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", updated);
 				if ("row".equals(view)) {
@@ -556,7 +556,7 @@ public class AdminRealmController {
 		catch (IllegalStateException ex) {
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("admin.realms.error.masterProtected");
-			AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 			if (isHtmxRequest(hxRequest)) {
 				model.addAttribute("layout", layout);
 				model.addAttribute("realm", realm);
@@ -647,7 +647,7 @@ public class AdminRealmController {
 			CsrfToken csrfToken,
 			Model model
 	) {
-		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 		if (isHtmxRequest(hxRequest)) {
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", realm);
@@ -683,7 +683,7 @@ public class AdminRealmController {
 			Model model
 	) {
 		response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-		AdminLayoutModel layout = this.layoutSupport.createLayout("realms", realm.name(), authentication, csrfToken);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, null, null, null);
 		model.addAttribute("importErrorMessage", errorMessage);
 		model.addAttribute("importStatusMessage", null);
