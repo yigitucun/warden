@@ -441,7 +441,8 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("id=\"create-client-dialog\"")))
 				.andExpect(content().string(containsString("data-auto-open-dialog=\"true\"")))
-				.andExpect(content().string(containsString("data-client-name-slug-source=\"modal-client-id\"")))
+				.andExpect(content().string(not(containsString("id=\"modal-client-id\""))))
+				.andExpect(content().string(not(containsString("data-client-name-slug-source"))))
 				.andExpect(content().string(containsString("name=\"thirdParty\"")))
 				.andExpect(content().string(not(containsString("name=\"thirdParty\" value=\"false\""))))
 				.andReturn();
@@ -533,6 +534,39 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(content().string(containsString("id=\"create-client-modal-form\"")))
 				.andExpect(content().string(containsString("data-dialog-error=\"true\"")));
+
+		// 5. Omitting clientId auto-generates 32-char Base62 IDs, distinct even for identical names
+		MvcResult auto1 = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Same Name App")
+						.param("applicationType", "SPA")
+						.param("thirdParty", "true"))
+				.andExpect(status().isOk())
+				.andReturn();
+		MvcResult auto2 = mockMvc.perform(post("/admin/realms/acme/clients")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("quickCreate", "true")
+						.param("clientName", "Same Name App")
+						.param("applicationType", "REGULAR_WEB"))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		java.util.UUID id1 = java.util.UUID.fromString(
+				auto1.getResponse().getHeader("HX-Redirect").substring("/admin/realms/acme/clients/".length()));
+		java.util.UUID id2 = java.util.UUID.fromString(
+				auto2.getResponse().getHeader("HX-Redirect").substring("/admin/realms/acme/clients/".length()));
+		OAuth2Client autoClient1 = clientService.getById(acmeRealm.id(), id1);
+		OAuth2Client autoClient2 = clientService.getById(acmeRealm.id(), id2);
+		assertThat(autoClient1.clientId()).matches("^[0-9A-Za-z]{32}$");
+		assertThat(autoClient2.clientId()).matches("^[0-9A-Za-z]{32}$");
+		assertThat(autoClient1.clientId()).isNotEqualTo(autoClient2.clientId());
+		assertThat(autoClient1.firstParty()).isFalse();
+		assertThat(autoClient1.requireConsent()).isTrue();
 	}
 
 	@Test
