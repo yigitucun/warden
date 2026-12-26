@@ -539,10 +539,15 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	void detailHeaderDangerZoneAndUrlsApplicationIdsWork() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 
-		// Detail page shows monogram, copyable client ID pill, Danger Zone, and no Quickstart dialog
+		// Detail page shows 2-line header (size-12 monogram, bare copy icon outside Client ID pill, single status badge), Danger Zone, and no Quickstart dialog
 		MvcResult detailResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
 						.cookie(sessionCookie))
 				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("size-12 shrink-0 rounded-lg border border-border bg-muted/60")))
+				.andExpect(content().string(containsString("id=\"client-header-status-badge\" class=\"inline-flex shrink-0\"")))
+				.andExpect(content().string(containsString("data-copy-value=\"" + acmeConfidentialClient.clientId() + "\"")))
+				.andExpect(content().string(containsString("rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground/90")))
+				.andExpect(content().string(not(containsString("rounded-md border border-border bg-muted/40 px-2 py-0.5"))))
 				.andExpect(content().string(not(containsString("id=\"client-quickstart-dialog\""))))
 				.andExpect(content().string(not(containsString("data-quickstart-tabs"))))
 				.andExpect(content().string(containsString("id=\"client-status-section\"")))

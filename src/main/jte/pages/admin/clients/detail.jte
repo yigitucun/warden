@@ -60,36 +60,18 @@
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.clients.action.backToList")}</span>
                 </a>
-                <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between min-w-0">
-                    <div class="flex items-start gap-3.5 min-w-0">
-                        <div class="size-11 shrink-0 rounded-lg border border-border bg-muted/60 flex items-center justify-center text-base font-semibold text-foreground select-none"
+                <div class="flex items-center justify-between gap-4 min-w-0">
+                    <div class="flex min-w-0 items-center gap-3.5">
+                        <div class="size-12 shrink-0 rounded-lg border border-border bg-muted/60 text-lg font-semibold text-foreground flex items-center justify-center uppercase select-none"
                              aria-hidden="true">${monogram}</div>
-                        <div class="space-y-1.5 min-w-0">
-                            <div class="flex flex-wrap items-center gap-2 min-w-0">
-                                <h1 class="text-2xl font-semibold tracking-tight break-words">${client.clientName()}</h1>
-                                @if(client.isPublic())
-                                    <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.type.public")}</span>
-                                @else
-                                    <span class="badge" data-variant="outline">${localizer.localize("admin.clients.type.confidential")}</span>
-                                @endif
-                                <span class="badge font-mono" data-variant="secondary">${client.applicationType().name()}</span>
-                                @if(client.firstParty())
-                                    <span class="badge" data-variant="outline">${localizer.localize("admin.clients.ownership.firstPartyBadge")}</span>
-                                @else
-                                    <span class="badge" data-variant="secondary">${localizer.localize("admin.clients.ownership.thirdPartyBadge")}</span>
-                                @endif
-                                <span id="client-header-status-badge" class="inline-flex">
-                                    @if(client.enabled())
-                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
-                                    @else
-                                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
-                                    @endif
-                                </span>
-                            </div>
-                            <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground min-w-0">
+                        <div class="min-w-0 flex flex-col gap-1">
+                            <h1 class="text-2xl font-semibold tracking-tight leading-tight truncate">${client.clientName()}</h1>
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground min-w-0">
+                                <span>${localizer.localize("admin.clients.applicationType." + client.applicationType().name())}</span>
+                                <span aria-hidden="true">&bull;</span>
                                 <span>${localizer.localize("admin.clients.field.clientId")}</span>
-                                <span class="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 max-w-full min-w-0">
-                                    <code class="font-mono text-xs text-foreground truncate">${client.clientId()}</code>
+                                <span class="inline-flex items-center gap-1 max-w-full min-w-0">
+                                    <code class="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground/90 truncate">${client.clientId()}</code>
                                     <button type="button"
                                             class="btn shrink-0"
                                             data-variant="ghost"
@@ -104,6 +86,13 @@
                             </div>
                         </div>
                     </div>
+                    <span id="client-header-status-badge" class="inline-flex shrink-0">
+                        @if(client.enabled())
+                            @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
+                        @else
+                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("common.disabled")}`)
+                        @endif
+                    </span>
                 </div>
 
                 <div class="border-b border-border overflow-x-auto pt-1">

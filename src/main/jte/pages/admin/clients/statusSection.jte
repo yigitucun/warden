@@ -60,7 +60,7 @@
 
 </section>
 @if(oobHeaderStatus)
-    <span id="client-header-status-badge" class="inline-flex" hx-swap-oob="outerHTML">
+    <span id="client-header-status-badge" class="inline-flex shrink-0" hx-swap-oob="outerHTML">
         @if(client.enabled())
             @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
         @else
