@@ -157,16 +157,15 @@
                         <h2 id="edit-api-access-title-${rsId}">${localizer.localize("admin.clients.apiAccess.modal.title", rs.name())}</h2>
                         <p id="edit-api-access-desc-${rsId}" class="font-mono text-xs">${rs.identifier()}</p>
                     </header>
-                    <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                        @template.tag.icon(name = "close")
-                    </button>
-                    <form method="post"
-                          action="${baseUrl}/api-access/${rsId}"
-                          hx-post="${baseUrl}/api-access/${rsId}"
-                          hx-target="#client-api-access-section"
-                          hx-swap="outerHTML"
-                          hx-disinherit="hx-target hx-swap"
-                          class="space-y-5">
+                    <section class="overflow-y-auto">
+                        <form id="edit-api-access-form-${rsId}"
+                              method="post"
+                              action="${baseUrl}/api-access/${rsId}"
+                              hx-post="${baseUrl}/api-access/${rsId}"
+                              hx-target="#client-api-access-section"
+                              hx-swap="outerHTML"
+                              hx-disinherit="hx-target hx-swap"
+                              class="space-y-5">
                         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
                         @if(autoOpen && apiAccessErrorMessage != null)
@@ -309,11 +308,15 @@
                             @endif
                         </div>
 
-                        <footer class="flex items-center justify-end gap-2 pt-2">
-                            <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                            <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
-                        </footer>
-                    </form>
+                        </form>
+                    </section>
+                    <footer>
+                        <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                        <button type="submit" form="edit-api-access-form-${rsId}" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
+                    </footer>
+                    <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
+                        @template.tag.icon(name = "close")
+                    </button>
                 </div>
             </dialog>
         @endfor

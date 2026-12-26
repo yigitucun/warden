@@ -269,7 +269,8 @@ public class AdminSecurityCenterController {
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "q", defaultValue = "") String searchQuery,
 			@RequestParam(name = "source", defaultValue = "ALL") String sourceRaw,
-			@RequestParam(name = "activeOnly", defaultValue = "true") boolean activeOnly,
+			@RequestParam(name = "activeOnly", required = false) Boolean activeOnlyParam,
+			@RequestParam(name = "filter", defaultValue = "false") boolean filterSubmitted,
 			@RequestParam(name = "page", defaultValue = "0") int page,
 			@RequestParam(name = "size", defaultValue = "25") int size,
 			Authentication authentication,
@@ -277,6 +278,7 @@ public class AdminSecurityCenterController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
+		boolean activeOnly = activeOnlyParam != null ? activeOnlyParam : !filterSubmitted;
 		populateBlockedIpsModel(model, realm, authentication, csrfToken,
 				searchQuery.trim(), normalizeSourceFilter(sourceRaw), activeOnly, page, size,
 				false, "", "", "24h", null);

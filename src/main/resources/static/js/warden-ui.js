@@ -460,7 +460,7 @@
         btn.removeAttribute('aria-busy');
         btn.disabled = false;
 
-        const form = btn.closest('form');
+        const form = btn.form || btn.closest('form');
         if (form && form.dataset.submitting === 'true') {
             delete form.dataset.submitting;
         }
@@ -500,7 +500,8 @@
             return submitter;
         }
         if (!form) return null;
-        return form.querySelector('button[type="submit"], button:not([type])');
+        return form.querySelector('button[type="submit"], button:not([type])')
+            || (form.id ? document.querySelector(`button[type="submit"][form="${CSS.escape(form.id)}"]`) : null);
     }
 
     function startProgressBar() {
@@ -640,7 +641,6 @@
             confirmBtn?.removeEventListener('click', handleConfirm);
             cancelBtn?.removeEventListener('click', handleCancel);
             dialog.removeEventListener('cancel', handleCancel);
-            dialog.removeEventListener('click', handleBackdropClick);
             if (titleEl) titleEl.textContent = origTitle;
             if (confirmBtn) confirmBtn.textContent = origConfirmLabel;
         };
@@ -653,16 +653,10 @@
             cleanup();
             if (dialog.open) dialog.close();
         };
-        const handleBackdropClick = (event) => {
-            if (event.target === dialog) {
-                handleCancel();
-            }
-        };
 
         confirmBtn?.addEventListener('click', handleConfirm);
         cancelBtn?.addEventListener('click', handleCancel);
         dialog.addEventListener('cancel', handleCancel);
-        dialog.addEventListener('click', handleBackdropClick);
         dialog.showModal();
     }
 

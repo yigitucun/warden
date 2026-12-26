@@ -82,7 +82,7 @@
                         <option value="MANUAL" selected="${"MANUAL".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.manual")}</option>
                     </select>
                     <label class="inline-flex items-center gap-2 text-sm text-foreground px-1">
-                        <input type="hidden" name="activeOnly" value="false">
+                        <input type="hidden" name="filter" value="1">
                         <input type="checkbox"
                                name="activeOnly"
                                value="true"
@@ -228,75 +228,78 @@
                         <h2 id="block-ip-dialog-title">${localizer.localize("admin.securityCenter.blockedIps.modal.title")}</h2>
                         <p id="block-ip-dialog-description">${localizer.localize("admin.securityCenter.blockedIps.modal.description")}</p>
                     </header>
+                    <section>
+                        <form id="block-ip-form" method="post" action="${pageUrl}" class="space-y-4">
+                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                            <input type="hidden" name="q" value="${searchQuery}">
+                            <input type="hidden" name="source" value="${selectedSource}">
+                            <input type="hidden" name="activeOnly" value="${activeOnly}">
+                            <input type="hidden" name="size" value="${blockPage.pageSize()}">
+
+                            @if(formError != null && !formError.isBlank())
+                                <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                                    @template.tag.icon(name = "alert-circle")
+                                    <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                                    <section>${formError}</section>
+                                </div>
+                            @endif
+
+                            <div class="field gap-2">
+                                <label for="block-ip-address" class="label">
+                                    ${localizer.localize("admin.securityCenter.blockedIps.field.ip")}
+                                </label>
+                                <input id="block-ip-address"
+                                       name="ipAddress"
+                                       type="text"
+                                       required
+                                       value="${formIpAddress}"
+                                       placeholder="203.0.113.42"
+                                       class="input w-full font-mono text-sm">
+                                <p class="text-xs text-muted-foreground">${localizer.localize("admin.securityCenter.blockedIps.field.ipHelp")}</p>
+                            </div>
+
+                            <div class="field gap-2">
+                                <label for="block-ip-duration" class="label">
+                                    ${localizer.localize("admin.securityCenter.blockedIps.field.duration")}
+                                </label>
+                                <select id="block-ip-duration" name="duration" class="select w-full" data-default-value="24h">
+                                    <option value="1h" selected="${"1h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.1h")}</option>
+                                    <option value="24h" selected="${"24h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.24h")}</option>
+                                    <option value="7d" selected="${"7d".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.7d")}</option>
+                                    <option value="30d" selected="${"30d".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.30d")}</option>
+                                    <option value="permanent" selected="${"permanent".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.permanent")}</option>
+                                </select>
+                            </div>
+
+                            <div class="field gap-2">
+                                <label for="block-ip-reason" class="label">
+                                    ${localizer.localize("admin.securityCenter.blockedIps.field.reason")}
+                                </label>
+                                <textarea id="block-ip-reason"
+                                          name="reason"
+                                          rows="3"
+                                          maxlength="500"
+                                          placeholder="${localizer.text("admin.securityCenter.blockedIps.field.reasonPlaceholder")}"
+                                          class="textarea w-full text-sm">${formReason}</textarea>
+                            </div>
+                        </form>
+                    </section>
+                    <footer>
+                        <button type="button" class="btn" data-variant="outline" data-dialog-close>
+                            ${localizer.localize("common.cancel")}
+                        </button>
+                        <button type="submit" form="block-ip-form" class="btn" data-variant="destructive">
+                            ${localizer.localize("admin.securityCenter.blockedIps.action.confirmBlock")}
+                        </button>
+                    </footer>
                     <button type="button"
-                            data-dialog-close
+                            class="btn"
+                            data-variant="ghost"
+                            data-size="icon-sm"
                             aria-label="${localizer.text("common.close")}"
-                            class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+                            data-dialog-close>
                         @template.tag.icon(name = "close")
                     </button>
-                    <form method="post" action="${pageUrl}" class="space-y-4">
-                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                        <input type="hidden" name="q" value="${searchQuery}">
-                        <input type="hidden" name="source" value="${selectedSource}">
-                        <input type="hidden" name="activeOnly" value="${activeOnly}">
-                        <input type="hidden" name="size" value="${blockPage.pageSize()}">
-
-                        @if(formError != null && !formError.isBlank())
-                            <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                                @template.tag.icon(name = "alert-circle")
-                                <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                                <section>${formError}</section>
-                            </div>
-                        @endif
-
-                        <div class="field gap-2">
-                            <label for="block-ip-address" class="label">
-                                ${localizer.localize("admin.securityCenter.blockedIps.field.ip")}
-                            </label>
-                            <input id="block-ip-address"
-                                   name="ipAddress"
-                                   type="text"
-                                   required
-                                   value="${formIpAddress}"
-                                   placeholder="203.0.113.42"
-                                   class="input w-full font-mono text-sm">
-                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.securityCenter.blockedIps.field.ipHelp")}</p>
-                        </div>
-
-                        <div class="field gap-2">
-                            <label for="block-ip-duration" class="label">
-                                ${localizer.localize("admin.securityCenter.blockedIps.field.duration")}
-                            </label>
-                            <select id="block-ip-duration" name="duration" class="select w-full" data-default-value="24h">
-                                <option value="1h" selected="${"1h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.1h")}</option>
-                                <option value="24h" selected="${"24h".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.24h")}</option>
-                                <option value="7d" selected="${"7d".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.7d")}</option>
-                                <option value="30d" selected="${"30d".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.30d")}</option>
-                                <option value="permanent" selected="${"permanent".equals(formDuration)}">${localizer.localize("admin.securityCenter.blockedIps.duration.permanent")}</option>
-                            </select>
-                        </div>
-
-                        <div class="field gap-2">
-                            <label for="block-ip-reason" class="label">
-                                ${localizer.localize("admin.securityCenter.blockedIps.field.reason")}
-                            </label>
-                            <textarea id="block-ip-reason"
-                                      name="reason"
-                                      rows="3"
-                                      maxlength="500"
-                                      placeholder="${localizer.text("admin.securityCenter.blockedIps.field.reasonPlaceholder")}"
-                                      class="textarea w-full text-sm">${formReason}</textarea>
-                        </div>
-
-                        <footer class="flex items-center justify-end gap-2 pt-2">
-                            <button type="button" class="btn" data-variant="outline" data-dialog-close>
-                                ${localizer.localize("common.cancel")}
-                            </button>
-                            <button type="submit" class="btn" data-variant="destructive">
-                                ${localizer.localize("admin.securityCenter.blockedIps.action.confirmBlock")}
-                            </button>
-                        </footer>
-                    </form>
                 </div>
             </dialog>
         </div>

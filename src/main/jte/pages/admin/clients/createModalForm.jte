@@ -188,9 +188,4 @@
             </label>
         </div>
     </fieldset>
-
-    <footer class="flex items-center justify-end gap-2 pt-2">
-        <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-        <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.create")}</button>
-    </footer>
 </form>

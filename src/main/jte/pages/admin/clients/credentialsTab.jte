@@ -360,51 +360,52 @@
                 <h2 id="rotate-secret-dialog-title">${localizer.localize("admin.clients.credentials.rotateModal.title")}</h2>
                 <p id="rotate-secret-dialog-desc">${localizer.localize("admin.clients.credentials.rotateModal.description")}</p>
             </header>
-            <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
+            <section>
+                <form id="rotate-secret-form" method="post" action="${baseUrl}/credentials/secrets" class="space-y-4">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+
+                    @if(secretErrorMessage != null)
+                        <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                            @template.tag.icon(name = "alert-circle")
+                            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                            <section>${secretErrorMessage}</section>
+                        </div>
+                    @endif
+
+                    <div class="field gap-2">
+                        <label for="secret-label" class="label">${localizer.localize("admin.clients.credentials.field.label")}</label>
+                        <input id="secret-label" name="label" type="text" maxlength="100"
+                               placeholder="${localizer.text("admin.clients.credentials.field.secretLabelPlaceholder")}"
+                               class="input w-full">
+                    </div>
+
+                    <div class="field gap-2">
+                        <label for="secret-ttl" class="label">${localizer.localize("admin.clients.credentials.field.ttl")}</label>
+                        <select id="secret-ttl" name="ttlPreset" class="select w-full" data-default-value="90d">
+                            <option value="never">${localizer.localize("admin.clients.credentials.ttl.never")}</option>
+                            <option value="24h">${localizer.localize("admin.clients.credentials.ttl.24h")}</option>
+                            <option value="7d">${localizer.localize("admin.clients.credentials.ttl.7d")}</option>
+                            <option value="30d">${localizer.localize("admin.clients.credentials.ttl.30d")}</option>
+                            <option value="90d" selected>${localizer.localize("admin.clients.credentials.ttl.90d")}</option>
+                        </select>
+                    </div>
+
+                    <label class="flex items-start gap-2.5 text-sm text-foreground">
+                        <input type="checkbox" class="input shrink-0 mt-0.5" name="keepExisting" value="true" checked>
+                        <span>
+                            <span class="block font-medium">${localizer.localize("admin.clients.credentials.field.keepExisting")}</span>
+                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.credentials.field.keepExistingHelp")}</span>
+                        </span>
+                    </label>
+                </form>
+            </section>
+            <footer>
+                <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                <button type="submit" form="rotate-secret-form" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.generateSecret")}</button>
+            </footer>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
                 @template.tag.icon(name = "close")
             </button>
-            <form method="post" action="${baseUrl}/credentials/secrets" class="space-y-4">
-                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-
-                @if(secretErrorMessage != null)
-                    <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                        @template.tag.icon(name = "alert-circle")
-                        <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                        <section>${secretErrorMessage}</section>
-                    </div>
-                @endif
-
-                <div class="field gap-2">
-                    <label for="secret-label" class="label">${localizer.localize("admin.clients.credentials.field.label")}</label>
-                    <input id="secret-label" name="label" type="text" maxlength="100"
-                           placeholder="${localizer.text("admin.clients.credentials.field.secretLabelPlaceholder")}"
-                           class="input w-full">
-                </div>
-
-                <div class="field gap-2">
-                    <label for="secret-ttl" class="label">${localizer.localize("admin.clients.credentials.field.ttl")}</label>
-                    <select id="secret-ttl" name="ttlPreset" class="select w-full" data-default-value="90d">
-                        <option value="never">${localizer.localize("admin.clients.credentials.ttl.never")}</option>
-                        <option value="24h">${localizer.localize("admin.clients.credentials.ttl.24h")}</option>
-                        <option value="7d">${localizer.localize("admin.clients.credentials.ttl.7d")}</option>
-                        <option value="30d">${localizer.localize("admin.clients.credentials.ttl.30d")}</option>
-                        <option value="90d" selected>${localizer.localize("admin.clients.credentials.ttl.90d")}</option>
-                    </select>
-                </div>
-
-                <label class="flex items-start gap-2.5 text-sm text-foreground">
-                    <input type="checkbox" class="input shrink-0 mt-0.5" name="keepExisting" value="true" checked>
-                    <span>
-                        <span class="block font-medium">${localizer.localize("admin.clients.credentials.field.keepExisting")}</span>
-                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.clients.credentials.field.keepExistingHelp")}</span>
-                    </span>
-                </label>
-
-                <footer class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                    <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.generateSecret")}</button>
-                </footer>
-            </form>
         </div>
     </dialog>
 
@@ -419,10 +420,8 @@
                 <h2 id="add-credential-dialog-title">${localizer.localize("admin.clients.credentials.addModal.title")}</h2>
                 <p id="add-credential-dialog-desc">${localizer.localize("admin.clients.credentials.addModal.description")}</p>
             </header>
-            <button type="button" data-dialog-close aria-label="${localizer.text("common.close")}" class="rounded-sm p-1 text-muted-foreground hover:text-foreground">
-                @template.tag.icon(name = "close")
-            </button>
-            <form method="post" action="${baseUrl}/credentials/keys" class="space-y-4">
+            <section class="overflow-y-auto">
+                <form id="add-credential-form" method="post" action="${baseUrl}/credentials/keys" class="space-y-4">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
                 @if(credentialErrorMessage != null)
@@ -494,11 +493,15 @@
                     </div>
                 </div>
 
-                <footer class="flex items-center justify-end gap-2 pt-2">
-                    <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
-                    <button type="submit" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.add")}</button>
-                </footer>
-            </form>
+                </form>
+            </section>
+            <footer>
+                <button type="button" class="btn" data-variant="outline" data-dialog-close>${localizer.localize("common.cancel")}</button>
+                <button type="submit" form="add-credential-form" class="btn" data-variant="primary">${localizer.localize("admin.clients.credentials.action.add")}</button>
+            </footer>
+            <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" aria-label="${localizer.text("common.close")}" data-dialog-close>
+                @template.tag.icon(name = "close")
+            </button>
         </div>
     </dialog>
 </div>

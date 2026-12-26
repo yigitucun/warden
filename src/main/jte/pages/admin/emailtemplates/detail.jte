@@ -310,31 +310,25 @@
         <dialog id="email-variables-dialog"
                 class="dialog"
                 aria-labelledby="email-variables-dialog-title">
-            <div class="sm:max-w-xl gap-4">
-                <header class="space-y-1 pe-8">
+            <div class="sm:max-w-xl">
+                <header>
                     <h2 id="email-variables-dialog-title">${localizer.localize("admin.emailTemplates.variables.title")}</h2>
                     <p>${localizer.localize("admin.emailTemplates.variables.description")}</p>
                 </header>
-                <button type="button"
-                        class="top-4 right-4 size-8 rounded-md"
-                        data-dialog-close="email-variables-dialog"
-                        aria-label="${localizer.text("common.cancel")}">
-                    @template.tag.icon(name = "close", className = "size-4 shrink-0")
-                </button>
-                <div>
-                    <label for="email-var-search" class="sr-only">${localizer.localize("admin.emailTemplates.variables.searchPlaceholder")}</label>
-                    <div class="input-group">
-                        <span data-align="inline-start" aria-hidden="true">
-                            @template.tag.icon(name = "search", className = "size-4 shrink-0")
-                        </span>
-                        <input id="email-var-search"
-                               type="search"
-                               placeholder="${localizer.text("admin.emailTemplates.variables.searchPlaceholder")}"
-                               data-var-search-input="email-variables-list"
-                               autocomplete="off">
+                <section class="overflow-y-auto max-h-[55vh] space-y-4">
+                    <div>
+                        <label for="email-var-search" class="sr-only">${localizer.localize("admin.emailTemplates.variables.searchPlaceholder")}</label>
+                        <div class="input-group">
+                            <span data-align="inline-start" aria-hidden="true">
+                                @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                            </span>
+                            <input id="email-var-search"
+                                   type="search"
+                                   placeholder="${localizer.text("admin.emailTemplates.variables.searchPlaceholder")}"
+                                   data-var-search-input="email-variables-list"
+                                   autocomplete="off">
+                        </div>
                     </div>
-                </div>
-                <section class="overflow-y-auto max-h-[55vh] pe-0.5">
                     <div id="email-variables-list" class="space-y-4">
                         <div class="space-y-2" data-var-group>
                             <h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -402,6 +396,14 @@
                         ${localizer.localize("common.close")}
                     </button>
                 </footer>
+                <button type="button"
+                        class="btn"
+                        data-variant="ghost"
+                        data-size="icon-sm"
+                        data-dialog-close="email-variables-dialog"
+                        aria-label="${localizer.text("common.close")}">
+                    @template.tag.icon(name = "close")
+                </button>
             </div>
         </dialog>
 
@@ -410,52 +412,56 @@
                 aria-labelledby="email-test-dialog-title"
                 data-auto-open-dialog="${openTestDialog ? "true" : null}"
                 data-reset-on-close="true">
-            <div class="sm:max-w-md gap-4">
-                <header class="space-y-1 pe-8">
+            <div class="sm:max-w-md">
+                <header>
                     <h2 id="email-test-dialog-title">${localizer.localize("admin.emailTemplates.testDialog.title")}</h2>
                     <p>${localizer.localize("admin.emailTemplates.testDialog.description")}</p>
                 </header>
-                <button type="button"
-                        class="top-4 right-4 size-8 rounded-md"
-                        data-dialog-close="email-test-dialog"
-                        aria-label="${localizer.text("common.cancel")}">
-                    @template.tag.icon(name = "close", className = "size-4 shrink-0")
-                </button>
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/test"
-                      class="space-y-4">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                <section>
+                    <form id="email-test-form"
+                          method="post"
+                          action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/test"
+                          class="space-y-4">
+                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
-                    @if(testErrorMessage != null)
-                        <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
-                            @template.tag.icon(name = "alert-circle")
-                            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
-                            <section>${testErrorMessage}</section>
+                        @if(testErrorMessage != null)
+                            <div role="alert" class="alert" data-variant="destructive" data-dialog-error="true">
+                                @template.tag.icon(name = "alert-circle")
+                                <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                                <section>${testErrorMessage}</section>
+                            </div>
+                        @endif
+
+                        <div class="field gap-2">
+                            <label for="template-test-recipient" class="label">${localizer.localize("admin.email.field.testRecipient")}</label>
+                            <input id="template-test-recipient"
+                                   name="recipient"
+                                   type="email"
+                                   value="${testRecipient}"
+                                   class="input w-full"
+                                   placeholder="${localizer.text("admin.email.field.testRecipientPlaceholder")}"
+                                   required
+                                   autocomplete="off">
                         </div>
-                    @endif
-
-                    <div class="field gap-2">
-                        <label for="template-test-recipient" class="label">${localizer.localize("admin.email.field.testRecipient")}</label>
-                        <input id="template-test-recipient"
-                               name="recipient"
-                               type="email"
-                               value="${testRecipient}"
-                               class="input w-full"
-                               placeholder="${localizer.text("admin.email.field.testRecipientPlaceholder")}"
-                               required
-                               autocomplete="off">
-                    </div>
-
-                    <footer class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-                        <button type="button" class="btn" data-variant="outline" data-dialog-close="email-test-dialog">
-                            ${localizer.localize("common.cancel")}
-                        </button>
-                        <button type="submit" class="btn" data-variant="primary">
-                            @template.tag.icon(name = "send", dataIcon = "inline-start")
-                            <span>${localizer.localize("admin.emailTemplates.action.sendTest")}</span>
-                        </button>
-                    </footer>
-                </form>
+                    </form>
+                </section>
+                <footer>
+                    <button type="button" class="btn" data-variant="outline" data-dialog-close="email-test-dialog">
+                        ${localizer.localize("common.cancel")}
+                    </button>
+                    <button type="submit" form="email-test-form" class="btn" data-variant="primary">
+                        @template.tag.icon(name = "send", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.emailTemplates.action.sendTest")}</span>
+                    </button>
+                </footer>
+                <button type="button"
+                        class="btn"
+                        data-variant="ghost"
+                        data-size="icon-sm"
+                        data-dialog-close="email-test-dialog"
+                        aria-label="${localizer.text("common.close")}">
+                    @template.tag.icon(name = "close")
+                </button>
             </div>
         </dialog>
 
@@ -464,22 +470,25 @@
                 role="alertdialog"
                 aria-labelledby="email-reset-dialog-title"
                 aria-describedby="email-reset-dialog-description">
-            <div class="sm:max-w-md gap-4">
-                <header class="space-y-1.5">
+            <div class="sm:max-w-md">
+                <header>
+                    <figure>@template.tag.icon(name = "alert-triangle", className = "size-5 shrink-0 text-destructive")</figure>
                     <h2 id="email-reset-dialog-title">${localizer.localize("admin.emailTemplates.resetDialog.title")}</h2>
                     <p id="email-reset-dialog-description">${localizer.localize("admin.emailTemplates.resetDialog.description")}</p>
                 </header>
-                <footer class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                <form id="email-reset-form"
+                      method="post"
+                      action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/reset"
+                      class="hidden">
+                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                </form>
+                <footer>
                     <button type="button" class="btn" data-variant="outline" data-dialog-close="email-reset-dialog">
                         ${localizer.localize("common.cancel")}
                     </button>
-                    <form method="post"
-                          action="/admin/realms/${realm.name()}/email-templates/${templateKey.name()}/reset">
-                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                        <button type="submit" class="btn" data-variant="destructive">
-                            ${localizer.localize("admin.emailTemplates.action.resetConfirm")}
-                        </button>
-                    </form>
+                    <button type="submit" form="email-reset-form" class="btn" data-variant="destructive">
+                        ${localizer.localize("admin.emailTemplates.action.resetConfirm")}
+                    </button>
                 </footer>
             </div>
         </dialog>
