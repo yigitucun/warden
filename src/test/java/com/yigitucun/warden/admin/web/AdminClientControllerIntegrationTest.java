@@ -260,9 +260,15 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		mockMvc.perform(get("/admin/realms/acme/clients/" + acmePublicClient.id()).cookie(sessionCookie))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Acme SPA")))
-				.andExpect(content().string(containsString("Public")))
+				.andExpect(content().string(containsString("Generic OAuth2 Client")))
 				.andExpect(content().string(not(containsString("id=\"client-secret-section\""))))
 				.andExpect(content().string(not(containsString("Rotate secret"))));
+
+		mockMvc.perform(get("/admin/realms/acme/clients/" + acmePublicClient.id())
+						.param("tab", "credentials")
+						.cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Public")));
 
 		mockMvc.perform(post("/admin/realms/acme/clients/" + acmePublicClient.id() + "/secret/rotate")
 						.cookie(sessionCookie)

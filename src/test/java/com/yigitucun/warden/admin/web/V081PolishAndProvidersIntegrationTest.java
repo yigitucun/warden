@@ -302,7 +302,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 						.param("providerRegion", "eu")
 						.param("fromAddress", "no-reply@v081.test"))
 				.andExpect(status().isUnprocessableContent())
-				.andExpect(content().string(containsString("value=\"SENDGRID\" checked")))
+				.andExpect(content().string(org.hamcrest.Matchers.matchesPattern("(?s).*value=\"SENDGRID\"\\s+checked.*")))
 				.andExpect(content().string(not(containsString("clearApiKey"))));
 
 		// Invalid Mailgun domain must return 422 and preserve MAILGUN selection + submitted domain without old key badge
@@ -316,7 +316,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 						.param("providerDomain", "../evil")
 						.param("fromAddress", "no-reply@v081.test"))
 				.andExpect(status().isUnprocessableContent())
-				.andExpect(content().string(containsString("value=\"MAILGUN\" checked")))
+				.andExpect(content().string(org.hamcrest.Matchers.matchesPattern("(?s).*value=\"MAILGUN\"\\s+checked.*")))
 				.andExpect(content().string(containsString("value=\"../evil\"")))
 				.andExpect(content().string(not(containsString("clearApiKey"))));
 	}
