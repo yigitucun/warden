@@ -65,7 +65,7 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 							&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));
 					if (!mfaSatisfiedInSession
 							&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
-							&& !hasAnyEnrolledFactor(userRealm, userDetails)) {
+							&& !hasInteractiveMfaFactor(userRealm, userDetails)) {
 						response.sendRedirect(
 								request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
 						return;
@@ -76,16 +76,11 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 		filterChain.doFilter(request, response);
 	}
 
-	private boolean hasAnyEnrolledFactor(Realm realm, WardenUserDetails userDetails) {
+	private boolean hasInteractiveMfaFactor(Realm realm, WardenUserDetails userDetails) {
 		if (this.totpMfaService.isMfaEnabled(realm.id(), userDetails.getUserId())) {
 			return true;
 		}
-		if (this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId())) {
-			return true;
-		}
-		return realm.passkeysEnabled()
-				&& this.passkeyService != null
-				&& this.passkeyService.hasPasskeys(realm.id(), userDetails.getUserId());
+		return this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId());
 	}
 
 	private static boolean isStaticOrHealthPath(String path) {

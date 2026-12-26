@@ -215,7 +215,7 @@ public class LoginCompletionService {
 				request.getHeader("User-Agent")
 		);
 
-		if (checkMfaEnrollment && realm.isMfaAlwaysRequired() && !hasAnyEnrolledMfaFactor(realm, user)) {
+		if (checkMfaEnrollment && realm.isMfaAlwaysRequired()) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired",
@@ -297,7 +297,7 @@ public class LoginCompletionService {
 			);
 		}
 
-		if (realm != null && realm.isMfaAlwaysRequired() && !hasAnyEnrolledMfaFactor(realm, userDetails.getUserId())) {
+		if (realm != null && realm.isMfaAlwaysRequired()) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired",

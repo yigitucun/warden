@@ -150,23 +150,32 @@ class EmailMfaIntegrationTest extends AbstractIntegrationTest {
 		jdbcClient.sql("DELETE FROM email_mfa_challenges").update();
 		jdbcClient.sql("DELETE FROM user_recovery_codes").update();
 		jdbcClient.sql("DELETE FROM user_totp_credentials").update();
+		jdbcClient.sql("DELETE FROM user_invitation_roles").update();
+		jdbcClient.sql("DELETE FROM user_invitations").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
 		jdbcClient.sql("DELETE FROM user_roles").update();
 		jdbcClient.sql("DELETE FROM roles").update();
+		jdbcClient.sql("DELETE FROM credentials").update();
+		jdbcClient.sql("DELETE FROM oauth2_clients").update();
 		for (Realm realm : realmService.findAll()) {
 			if (!realm.isMaster()) {
 				userService.findAllByRealm(realm.id()).forEach(user -> {
-					credentialService.deleteAllForUser(realm.id(), user.id());
 					userService.delete(realm.id(), user.id());
 				});
 				realmService.delete(realm.id());
 			}
 		}
 		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
-			credentialService.deleteAllForUser(masterRealm.id(), user.id());
 			userService.delete(masterRealm.id(), user.id());
 		});
+		realmService.updateEmailMfaConfig(
+				masterRealm.id(),
+				false,
+				Realm.DEFAULT_EMAIL_MFA_CODE_LENGTH,
+				Realm.DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES
+		);
+		realmService.updateMfaPolicy(masterRealm.id(), MfaPolicy.NEVER);
 	}
 
 	@Test

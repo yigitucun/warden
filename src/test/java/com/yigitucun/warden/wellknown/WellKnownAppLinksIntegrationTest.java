@@ -113,9 +113,18 @@ class WellKnownAppLinksIntegrationTest extends AbstractIntegrationTest {
 
 	@AfterEach
 	void tearDown() {
+		deleteAllClients(this.enabledRealmOne.id());
+		deleteAllClients(this.enabledRealmTwo.id());
+		deleteAllClients(this.disabledRealm.id());
 		this.realmService.delete(this.enabledRealmOne.id());
 		this.realmService.delete(this.enabledRealmTwo.id());
 		this.realmService.delete(this.disabledRealm.id());
+	}
+
+	private void deleteAllClients(java.util.UUID realmId) {
+		for (OAuth2Client client : this.clientService.findAllByRealm(realmId)) {
+			this.clientService.delete(realmId, client.id());
+		}
 	}
 
 	@Test

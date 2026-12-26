@@ -190,17 +190,39 @@ class UserInvitationIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		if (acmeRealm != null) {
+			cleanupRealm(acmeRealm.id());
 			realmService.delete(acmeRealm.id());
 		}
 		if (globexRealm != null) {
+			cleanupRealm(globexRealm.id());
 			realmService.delete(globexRealm.id());
 		}
 		if (createdAdminUser && adminUser != null && masterRealm != null) {
+			jdbcClient.sql("DELETE FROM user_roles WHERE realm_id = :r AND user_id = :u")
+					.param("r", masterRealm.id()).param("u", adminUser.id()).update();
+			jdbcClient.sql("DELETE FROM audit_logs WHERE realm_id = :r AND actor_user_id = :u")
+					.param("r", masterRealm.id()).param("u", adminUser.id()).update();
+			credentialService.deleteAllForUser(masterRealm.id(), adminUser.id());
 			userService.delete(masterRealm.id(), adminUser.id());
 		}
 		if (createdMasterRealm && masterRealm != null) {
+			cleanupRealm(masterRealm.id());
 			realmService.delete(masterRealm.id());
 		}
+	}
+
+	private void cleanupRealm(UUID realmId) {
+		jdbcClient.sql("DELETE FROM user_invitation_roles WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM user_invitations WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM user_sessions WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM audit_logs WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM user_roles WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM roles WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM credentials WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM users WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM realm_smtp_settings WHERE realm_id = :r").param("r", realmId).update();
+		jdbcClient.sql("DELETE FROM realm_email_templates WHERE realm_id = :r").param("r", realmId).update();
 	}
 
 	@Test
