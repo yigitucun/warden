@@ -40,96 +40,115 @@
         </div>
     @endif
 
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-4">
-        <div class="space-y-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-2.5">
-                <label for="email-provider-enabled" class="text-sm font-semibold text-foreground cursor-pointer">
-                    ${localizer.localize("admin.email.field.useCustomProvider")}
-                </label>
-                @template.tag.statusBadge(
-                    variant = settings.enabled() ? "success" : "neutral",
-                    label = @`${settings.enabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
-                    statusPillKey = "email-provider-status",
-                    enabledLabel = localizer.text("common.enabled"),
-                    disabledLabel = localizer.text("common.disabled")
-                )
-            </div>
-            <p class="text-xs text-muted-foreground">${localizer.localize("admin.email.field.enabledHelp")}</p>
-        </div>
-        <label for="email-provider-enabled" class="inline-flex items-center gap-2 shrink-0 cursor-pointer">
+    <label for="email-provider-enabled" class="flex">
+        <span class="field" data-orientation="horizontal">
+            <span class="min-w-0">
+                <strong id="email-provider-enabled-label" class="flex flex-wrap items-center gap-2">
+                    <span>${localizer.localize("admin.email.field.useCustomProvider")}</span>
+                    @template.tag.statusBadge(
+                        variant = settings.enabled() ? "success" : "neutral",
+                        label = @`${settings.enabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`,
+                        statusPillKey = "email-provider-status",
+                        enabledLabel = localizer.text("common.enabled"),
+                        disabledLabel = localizer.text("common.disabled")
+                    )
+                </strong>
+                <span id="email-provider-enabled-description">${localizer.localize("admin.email.field.enabledHelp")}</span>
+            </span>
             <input id="email-provider-enabled"
                    type="checkbox"
                    role="switch"
-                   class="input shrink-0"
+                   class="input"
                    name="enabled"
                    value="true"
                    checked="${settings.enabled()}"
                    data-master-toggle="email-provider-status"
-                   aria-label="${localizer.text("admin.email.field.enabled")}">
-        </label>
-    </div>
+                   aria-labelledby="email-provider-enabled-label"
+                   aria-describedby="email-provider-enabled-description" />
+        </span>
+    </label>
 
-    <fieldset class="space-y-2.5">
-        <legend class="label">${localizer.localize("admin.email.provider.selectLabel")}</legend>
-        <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="providerType">
-            <label class="warden-radio-card" data-radio-card data-checked="${provider == EmailProviderType.RESEND ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="providerType" value="RESEND" checked="${provider == EmailProviderType.RESEND}">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "resend", className = "size-4 shrink-0 text-foreground")
-                        <span class="text-sm font-medium text-foreground truncate">Resend</span>
+    <fieldset class="fieldset">
+        <legend data-variant="label">${localizer.localize("admin.email.provider.selectLabel")}</legend>
+        <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+            <label for="email-provider-resend" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="email-provider-resend-label" class="flex flex-wrap items-center gap-2">
+                            @template.tag.icon(name = "resend", className = "size-4 shrink-0 text-foreground")
+                            <span>Resend</span>
+                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                        </strong>
+                        <span id="email-provider-resend-description">${localizer.localize("admin.email.provider.resend.short")}</span>
                     </span>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                    <input type="radio" class="input" id="email-provider-resend" name="providerType" value="RESEND"
+                           checked="${provider == EmailProviderType.RESEND}"
+                           aria-labelledby="email-provider-resend-label" aria-describedby="email-provider-resend-description" />
                 </span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.email.provider.resend.short")}</span>
             </label>
 
-            <label class="warden-radio-card" data-radio-card data-checked="${provider == EmailProviderType.SENDGRID ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="providerType" value="SENDGRID" checked="${provider == EmailProviderType.SENDGRID}">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "sendgrid", className = "size-4 shrink-0")
-                        <span class="text-sm font-medium text-foreground truncate">SendGrid</span>
+            <label for="email-provider-sendgrid" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="email-provider-sendgrid-label" class="flex flex-wrap items-center gap-2">
+                            @template.tag.icon(name = "sendgrid", className = "size-4 shrink-0")
+                            <span>SendGrid</span>
+                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                        </strong>
+                        <span id="email-provider-sendgrid-description">${localizer.localize("admin.email.provider.sendgrid.short")}</span>
                     </span>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                    <input type="radio" class="input" id="email-provider-sendgrid" name="providerType" value="SENDGRID"
+                           checked="${provider == EmailProviderType.SENDGRID}"
+                           aria-labelledby="email-provider-sendgrid-label" aria-describedby="email-provider-sendgrid-description" />
                 </span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.email.provider.sendgrid.short")}</span>
             </label>
 
-            <label class="warden-radio-card" data-radio-card data-checked="${provider == EmailProviderType.MAILGUN ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="providerType" value="MAILGUN" checked="${provider == EmailProviderType.MAILGUN}">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "mailgun", className = "size-4 shrink-0")
-                        <span class="text-sm font-medium text-foreground truncate">Mailgun</span>
+            <label for="email-provider-mailgun" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="email-provider-mailgun-label" class="flex flex-wrap items-center gap-2">
+                            @template.tag.icon(name = "mailgun", className = "size-4 shrink-0")
+                            <span>Mailgun</span>
+                            <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                        </strong>
+                        <span id="email-provider-mailgun-description">${localizer.localize("admin.email.provider.mailgun.short")}</span>
                     </span>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">HTTP API</span>
+                    <input type="radio" class="input" id="email-provider-mailgun" name="providerType" value="MAILGUN"
+                           checked="${provider == EmailProviderType.MAILGUN}"
+                           aria-labelledby="email-provider-mailgun-label" aria-describedby="email-provider-mailgun-description" />
                 </span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.email.provider.mailgun.short")}</span>
             </label>
 
-            <label class="warden-radio-card" data-radio-card data-checked="${provider == EmailProviderType.AMAZON_SES ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="providerType" value="AMAZON_SES" checked="${provider == EmailProviderType.AMAZON_SES}">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "amazon-ses", className = "size-4 shrink-0")
-                        <span class="text-sm font-medium text-foreground truncate">Amazon SES</span>
+            <label for="email-provider-ses" class="flex">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="email-provider-ses-label" class="flex flex-wrap items-center gap-2">
+                            @template.tag.icon(name = "amazon-ses", className = "size-4 shrink-0")
+                            <span>Amazon SES</span>
+                            <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
+                        </strong>
+                        <span id="email-provider-ses-description">${localizer.localize("admin.email.provider.ses.short")}</span>
                     </span>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
+                    <input type="radio" class="input" id="email-provider-ses" name="providerType" value="AMAZON_SES"
+                           checked="${provider == EmailProviderType.AMAZON_SES}"
+                           aria-labelledby="email-provider-ses-label" aria-describedby="email-provider-ses-description" />
                 </span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.email.provider.ses.short")}</span>
             </label>
 
-            <label class="warden-radio-card sm:col-span-2" data-radio-card data-checked="${provider == EmailProviderType.SMTP ? "true" : "false"}">
-                <input type="radio" class="sr-only" name="providerType" value="SMTP" checked="${provider == EmailProviderType.SMTP}">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "server", className = "size-4 shrink-0 text-foreground")
-                        <span class="text-sm font-medium text-foreground truncate">${localizer.localize("admin.email.provider.smtp.title")}</span>
+            <label for="email-provider-smtp" class="flex sm:col-span-2">
+                <span class="field" data-orientation="horizontal">
+                    <span class="min-w-0">
+                        <strong id="email-provider-smtp-label" class="flex flex-wrap items-center gap-2">
+                            @template.tag.icon(name = "server", className = "size-4 shrink-0 text-foreground")
+                            <span>${localizer.localize("admin.email.provider.smtp.title")}</span>
+                            <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
+                        </strong>
+                        <span id="email-provider-smtp-description">${localizer.localize("admin.email.provider.smtp.short")}</span>
                     </span>
-                    <span class="badge font-mono text-[10px]" data-variant="secondary">SMTP</span>
+                    <input type="radio" class="input" id="email-provider-smtp" name="providerType" value="SMTP"
+                           checked="${provider == EmailProviderType.SMTP}"
+                           aria-labelledby="email-provider-smtp-label" aria-describedby="email-provider-smtp-description" />
                 </span>
-                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.email.provider.smtp.short")}</span>
             </label>
         </div>
     </fieldset>

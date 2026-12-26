@@ -77,18 +77,30 @@
                     <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.ipThrottle.section.mode")}</h2>
                 </div>
                 <div class="p-5 sm:p-6">
-                    <fieldset class="space-y-2">
+                    <fieldset class="fieldset">
                         <legend class="sr-only">${localizer.localize("admin.attackProtection.ipThrottle.section.mode")}</legend>
-                        <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="ipThrottleMode">
-                            <label class="warden-radio-card" data-radio-card data-checked="${ipThrottleMode == IpThrottleMode.MONITORING ? "true" : "false"}">
-                                <input type="radio" class="sr-only" name="ipThrottleMode" value="MONITORING" checked="${ipThrottleMode == IpThrottleMode.MONITORING}">
-                                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.ipThrottle.mode.monitoring")}</span>
-                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.ipThrottle.mode.monitoringHelp")}</span>
+                        <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+                            <label for="ip-throttle-mode-monitoring" class="flex">
+                                <span class="field" data-orientation="horizontal">
+                                    <span class="min-w-0">
+                                        <strong id="ip-throttle-mode-monitoring-label">${localizer.localize("admin.attackProtection.ipThrottle.mode.monitoring")}</strong>
+                                        <span id="ip-throttle-mode-monitoring-description">${localizer.localize("admin.attackProtection.ipThrottle.mode.monitoringHelp")}</span>
+                                    </span>
+                                    <input type="radio" class="input" id="ip-throttle-mode-monitoring" name="ipThrottleMode" value="MONITORING"
+                                           checked="${ipThrottleMode == IpThrottleMode.MONITORING}"
+                                           aria-labelledby="ip-throttle-mode-monitoring-label" aria-describedby="ip-throttle-mode-monitoring-description" />
+                                </span>
                             </label>
-                            <label class="warden-radio-card" data-radio-card data-checked="${ipThrottleMode == IpThrottleMode.ACTIVE ? "true" : "false"}">
-                                <input type="radio" class="sr-only" name="ipThrottleMode" value="ACTIVE" checked="${ipThrottleMode == IpThrottleMode.ACTIVE}">
-                                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.ipThrottle.mode.active")}</span>
-                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.ipThrottle.mode.activeHelp")}</span>
+                            <label for="ip-throttle-mode-active" class="flex">
+                                <span class="field" data-orientation="horizontal">
+                                    <span class="min-w-0">
+                                        <strong id="ip-throttle-mode-active-label">${localizer.localize("admin.attackProtection.ipThrottle.mode.active")}</strong>
+                                        <span id="ip-throttle-mode-active-description">${localizer.localize("admin.attackProtection.ipThrottle.mode.activeHelp")}</span>
+                                    </span>
+                                    <input type="radio" class="input" id="ip-throttle-mode-active" name="ipThrottleMode" value="ACTIVE"
+                                           checked="${ipThrottleMode == IpThrottleMode.ACTIVE}"
+                                           aria-labelledby="ip-throttle-mode-active-label" aria-describedby="ip-throttle-mode-active-description" />
+                                </span>
                             </label>
                         </div>
                         @if(fieldErrors.containsKey("ipThrottleMode"))
@@ -109,24 +121,36 @@
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.ipThrottle.field.thresholdsHelp")}</p>
                         </div>
                         <div class="space-y-4 min-w-0">
-                            <fieldset class="space-y-2">
+                            <fieldset class="fieldset">
                                 <legend class="sr-only">${localizer.localize("admin.attackProtection.ipThrottle.field.thresholds")}</legend>
-                                <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="ipThrottleUseCustom">
-                                    <label class="warden-radio-card" data-radio-card data-checked="${!ipThrottleUseCustom ? "true" : "false"}">
-                                        <input type="radio" class="sr-only" name="ipThrottleUseCustom" value="false" checked="${!ipThrottleUseCustom}">
-                                        <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.preset.default")}</span>
-                                        <span class="block text-xs text-muted-foreground tabular-nums">
-                                            ${localizer.localize("admin.attackProtection.ipThrottle.preset.defaultSummary",
-                                                RealmAttackProtection.DEFAULT_IP_DISTINCT_USERNAMES_THRESHOLD,
-                                                RealmAttackProtection.DEFAULT_IP_MAX_FAILED_ATTEMPTS,
-                                                RealmAttackProtection.DEFAULT_IP_THROTTLE_WINDOW_SECONDS,
-                                                RealmAttackProtection.DEFAULT_IP_BLOCK_DURATION_SECONDS)}
+                                <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+                                    <label for="ip-throttle-preset-default" class="flex">
+                                        <span class="field" data-orientation="horizontal">
+                                            <span class="min-w-0">
+                                                <strong id="ip-throttle-preset-default-label">${localizer.localize("admin.attackProtection.preset.default")}</strong>
+                                                <span id="ip-throttle-preset-default-description" class="tabular-nums">
+                                                    ${localizer.localize("admin.attackProtection.ipThrottle.preset.defaultSummary",
+                                                        RealmAttackProtection.DEFAULT_IP_DISTINCT_USERNAMES_THRESHOLD,
+                                                        RealmAttackProtection.DEFAULT_IP_MAX_FAILED_ATTEMPTS,
+                                                        RealmAttackProtection.DEFAULT_IP_THROTTLE_WINDOW_SECONDS,
+                                                        RealmAttackProtection.DEFAULT_IP_BLOCK_DURATION_SECONDS)}
+                                                </span>
+                                            </span>
+                                            <input type="radio" class="input" id="ip-throttle-preset-default" name="ipThrottleUseCustom" value="false"
+                                                   checked="${!ipThrottleUseCustom}"
+                                                   aria-labelledby="ip-throttle-preset-default-label" aria-describedby="ip-throttle-preset-default-description" />
                                         </span>
                                     </label>
-                                    <label class="warden-radio-card" data-radio-card data-checked="${ipThrottleUseCustom ? "true" : "false"}">
-                                        <input type="radio" class="sr-only" name="ipThrottleUseCustom" value="true" checked="${ipThrottleUseCustom}">
-                                        <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.preset.custom")}</span>
-                                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.ipThrottle.preset.customHelp")}</span>
+                                    <label for="ip-throttle-preset-custom" class="flex">
+                                        <span class="field" data-orientation="horizontal">
+                                            <span class="min-w-0">
+                                                <strong id="ip-throttle-preset-custom-label">${localizer.localize("admin.attackProtection.preset.custom")}</strong>
+                                                <span id="ip-throttle-preset-custom-description">${localizer.localize("admin.attackProtection.ipThrottle.preset.customHelp")}</span>
+                                            </span>
+                                            <input type="radio" class="input" id="ip-throttle-preset-custom" name="ipThrottleUseCustom" value="true"
+                                                   checked="${ipThrottleUseCustom}"
+                                                   aria-labelledby="ip-throttle-preset-custom-label" aria-describedby="ip-throttle-preset-custom-description" />
+                                        </span>
                                     </label>
                                 </div>
                             </fieldset>

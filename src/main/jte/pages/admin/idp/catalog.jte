@@ -37,35 +37,36 @@
                         ? "/admin/realms/" + realm.name() + "/identity-providers/" + configuredId
                         : "/admin/realms/" + realm.name() + "/identity-providers/new?preset=" + preset.key();}
                     <a href="${cardHref}"
-                       class="group rounded-xl border bg-card p-5 flex flex-col justify-between gap-4 hover:border-foreground/30 hover:bg-accent/30 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                        <div class="space-y-3">
-                            <div class="flex items-start justify-between gap-2">
-                                <div class="size-10 rounded-lg border bg-card flex items-center justify-center shrink-0">
+                       class="card group h-full transition-colors hover:ring-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                       data-size="sm">
+                        <header>
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="size-9 rounded-lg border border-border bg-background flex items-center justify-center shrink-0">
                                     @template.tag.icon(name = preset.iconName(), className = "size-5 shrink-0")
                                 </div>
-                                <div class="flex flex-wrap items-center justify-end gap-1.5">
-                                    @if(alreadyConfigured)
-                                        @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.idp.catalog.configured")}`)
-                                    @endif
-                                    <span class="badge font-mono" data-variant="secondary">${preset.protocol().name()}</span>
-                                </div>
-                            </div>
-                            <div class="space-y-1">
-                                <h2 class="text-base font-semibold tracking-tight text-foreground group-hover:underline">
+                                <h2 class="text-sm font-semibold tracking-tight text-foreground group-hover:underline truncate">
                                     ${preset.defaultDisplayName()}
                                 </h2>
-                                <p class="text-xs text-muted-foreground leading-relaxed">
-                                    ${localizer.localize(preset.descriptionKey())}
-                                </p>
                             </div>
-                        </div>
-                        <div class="pt-2 border-t flex items-center justify-between text-xs font-medium">
+                            <div class="card-action flex flex-wrap items-center justify-end gap-1.5">
+                                @if(alreadyConfigured)
+                                    @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("admin.idp.catalog.configured")}`)
+                                @endif
+                                <span class="badge font-mono" data-variant="secondary">${preset.protocol().name()}</span>
+                            </div>
+                        </header>
+                        <section class="flex-1">
+                            <p class="text-xs text-muted-foreground leading-relaxed">
+                                ${localizer.localize(preset.descriptionKey())}
+                            </p>
+                        </section>
+                        <footer class="mt-auto justify-between text-xs font-medium">
                             @if(alreadyConfigured)
                                 <span class="text-primary group-hover:underline">${localizer.localize("admin.idp.catalog.manage")} &rarr;</span>
                             @else
                                 <span class="text-muted-foreground group-hover:text-foreground transition-colors">${localizer.localize("admin.idp.catalog.configure")} &rarr;</span>
                             @endif
-                        </div>
+                        </footer>
                     </a>
                 @endfor
             </div>

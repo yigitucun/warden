@@ -697,15 +697,6 @@
     }
 
     function syncAttackProtectionControls() {
-        document.querySelectorAll('[data-radio-card-group]').forEach((group) => {
-            group.querySelectorAll('[data-radio-card]').forEach((card) => {
-                const radio = card.querySelector('input[type="radio"]');
-                if (radio) {
-                    card.dataset.checked = radio.checked ? 'true' : 'false';
-                }
-            });
-        });
-
         document.querySelectorAll('[data-reveal-any-radio]').forEach((section) => {
             const names = (section.dataset.revealAnyRadio || '')
                 .split(',')
@@ -1353,7 +1344,7 @@
             syncApiChannelPanel(apiChannelToggle);
         }
         const radioInput = e.target?.closest?.('input[type="radio"]');
-        if (radioInput && (radioInput.closest('[data-radio-card-group]') || document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]'))) {
+        if (radioInput && document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]')) {
             syncAttackProtectionControls();
         }
         const autoSubmit = e.target?.closest?.('[data-auto-submit="true"]');

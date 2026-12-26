@@ -29,18 +29,22 @@
     @endif
 
 
-    <label for="forward-auth-enabled" class="flex items-start justify-between gap-3 rounded-lg border bg-muted/30 p-3.5 cursor-pointer">
-        <span class="space-y-0.5">
-            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.forwardAuth.field.enabled")}</span>
-            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.forwardAuth.field.enabledHelp")}</span>
+    <label for="forward-auth-enabled" class="flex">
+        <span class="field" data-orientation="horizontal">
+            <span class="min-w-0">
+                <strong id="forward-auth-enabled-label">${localizer.localize("admin.forwardAuth.field.enabled")}</strong>
+                <span id="forward-auth-enabled-description">${localizer.localize("admin.forwardAuth.field.enabledHelp")}</span>
+            </span>
+            <input id="forward-auth-enabled"
+                   type="checkbox"
+                   role="switch"
+                   class="input"
+                   name="enabled"
+                   value="true"
+                   checked="${enabled}"
+                   aria-labelledby="forward-auth-enabled-label"
+                   aria-describedby="forward-auth-enabled-description" />
         </span>
-        <input id="forward-auth-enabled"
-               type="checkbox"
-               role="switch"
-               class="input shrink-0 mt-0.5"
-               name="enabled"
-               value="true"
-               checked="${enabled}">
     </label>
 
     <div class="space-y-2">

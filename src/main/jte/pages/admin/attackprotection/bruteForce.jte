@@ -80,23 +80,35 @@
                             <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bruteForce.field.thresholdHelp")}</p>
                         </div>
                         <div class="space-y-4 min-w-0">
-                            <fieldset class="space-y-2">
+                            <fieldset class="fieldset">
                                 <legend class="sr-only">${localizer.localize("admin.attackProtection.bruteForce.field.threshold")}</legend>
-                                <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="bruteForceUseCustom">
-                                    <label class="warden-radio-card" data-radio-card data-checked="${!bruteForceUseCustom ? "true" : "false"}">
-                                        <input type="radio" class="sr-only" name="bruteForceUseCustom" value="false" checked="${!bruteForceUseCustom}">
-                                        <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.preset.default")}</span>
-                                        <span class="block text-xs text-muted-foreground tabular-nums">
-                                            ${localizer.localize("admin.attackProtection.bruteForce.preset.defaultSummary",
-                                                RealmAttackProtection.DEFAULT_MAX_FAILED_ATTEMPTS,
-                                                RealmAttackProtection.DEFAULT_FAILURE_WINDOW_SECONDS,
-                                                RealmAttackProtection.DEFAULT_LOCKOUT_DURATION_SECONDS)}
+                                <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+                                    <label for="bf-preset-default" class="flex">
+                                        <span class="field" data-orientation="horizontal">
+                                            <span class="min-w-0">
+                                                <strong id="bf-preset-default-label">${localizer.localize("admin.attackProtection.preset.default")}</strong>
+                                                <span id="bf-preset-default-description" class="tabular-nums">
+                                                    ${localizer.localize("admin.attackProtection.bruteForce.preset.defaultSummary",
+                                                        RealmAttackProtection.DEFAULT_MAX_FAILED_ATTEMPTS,
+                                                        RealmAttackProtection.DEFAULT_FAILURE_WINDOW_SECONDS,
+                                                        RealmAttackProtection.DEFAULT_LOCKOUT_DURATION_SECONDS)}
+                                                </span>
+                                            </span>
+                                            <input type="radio" class="input" id="bf-preset-default" name="bruteForceUseCustom" value="false"
+                                                   checked="${!bruteForceUseCustom}"
+                                                   aria-labelledby="bf-preset-default-label" aria-describedby="bf-preset-default-description" />
                                         </span>
                                     </label>
-                                    <label class="warden-radio-card" data-radio-card data-checked="${bruteForceUseCustom ? "true" : "false"}">
-                                        <input type="radio" class="sr-only" name="bruteForceUseCustom" value="true" checked="${bruteForceUseCustom}">
-                                        <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.preset.custom")}</span>
-                                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.bruteForce.preset.customHelp")}</span>
+                                    <label for="bf-preset-custom" class="flex">
+                                        <span class="field" data-orientation="horizontal">
+                                            <span class="min-w-0">
+                                                <strong id="bf-preset-custom-label">${localizer.localize("admin.attackProtection.preset.custom")}</strong>
+                                                <span id="bf-preset-custom-description">${localizer.localize("admin.attackProtection.bruteForce.preset.customHelp")}</span>
+                                            </span>
+                                            <input type="radio" class="input" id="bf-preset-custom" name="bruteForceUseCustom" value="true"
+                                                   checked="${bruteForceUseCustom}"
+                                                   aria-labelledby="bf-preset-custom-label" aria-describedby="bf-preset-custom-description" />
+                                        </span>
                                     </label>
                                 </div>
                             </fieldset>

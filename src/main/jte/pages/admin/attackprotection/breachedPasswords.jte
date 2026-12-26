@@ -88,18 +88,30 @@
                         <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.field.action")}</h3>
                         <p class="text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.field.actionHelp")}</p>
                     </div>
-                    <fieldset class="space-y-2 min-w-0">
+                    <fieldset class="fieldset min-w-0">
                         <legend class="sr-only">${localizer.localize("admin.attackProtection.hibp.field.action")}</legend>
-                        <div class="grid gap-3 sm:grid-cols-2" data-radio-card-group="hibpAction">
-                            <label class="warden-radio-card" data-radio-card data-checked="${hibpAction == HibpAction.WARN ? "true" : "false"}">
-                                <input type="radio" class="sr-only" name="hibpAction" value="WARN" checked="${hibpAction == HibpAction.WARN}">
-                                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.action.warn")}</span>
-                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.action.warnHelp")}</span>
+                        <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+                            <label for="hibp-action-warn" class="flex">
+                                <span class="field" data-orientation="horizontal">
+                                    <span class="min-w-0">
+                                        <strong id="hibp-action-warn-label">${localizer.localize("admin.attackProtection.hibp.action.warn")}</strong>
+                                        <span id="hibp-action-warn-description">${localizer.localize("admin.attackProtection.hibp.action.warnHelp")}</span>
+                                    </span>
+                                    <input type="radio" class="input" id="hibp-action-warn" name="hibpAction" value="WARN"
+                                           checked="${hibpAction == HibpAction.WARN}"
+                                           aria-labelledby="hibp-action-warn-label" aria-describedby="hibp-action-warn-description" />
+                                </span>
                             </label>
-                            <label class="warden-radio-card" data-radio-card data-checked="${hibpAction == HibpAction.BLOCK ? "true" : "false"}">
-                                <input type="radio" class="sr-only" name="hibpAction" value="BLOCK" checked="${hibpAction == HibpAction.BLOCK}">
-                                <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.action.block")}</span>
-                                <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.action.blockHelp")}</span>
+                            <label for="hibp-action-block" class="flex">
+                                <span class="field" data-orientation="horizontal">
+                                    <span class="min-w-0">
+                                        <strong id="hibp-action-block-label">${localizer.localize("admin.attackProtection.hibp.action.block")}</strong>
+                                        <span id="hibp-action-block-description">${localizer.localize("admin.attackProtection.hibp.action.blockHelp")}</span>
+                                    </span>
+                                    <input type="radio" class="input" id="hibp-action-block" name="hibpAction" value="BLOCK"
+                                           checked="${hibpAction == HibpAction.BLOCK}"
+                                           aria-labelledby="hibp-action-block-label" aria-describedby="hibp-action-block-description" />
+                                </span>
                             </label>
                         </div>
                         @if(fieldErrors.containsKey("hibpAction"))
@@ -112,46 +124,58 @@
             <section class="space-y-3">
                 <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.attackProtection.section.response")}</h2>
                 <div class="space-y-2.5">
-                    <label for="hibp-protect-signup" class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 cursor-pointer">
-                        <span class="space-y-0.5 min-w-0">
-                            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.flow.signup")}</span>
-                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.flow.signupHelp")}</span>
+                    <label for="hibp-protect-signup" class="flex bg-card">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="hibp-protect-signup-label">${localizer.localize("admin.attackProtection.hibp.flow.signup")}</strong>
+                                <span id="hibp-protect-signup-description">${localizer.localize("admin.attackProtection.hibp.flow.signupHelp")}</span>
+                            </span>
+                            <input id="hibp-protect-signup"
+                                   type="checkbox"
+                                   role="switch"
+                                   class="input"
+                                   name="hibpProtectSignup"
+                                   value="true"
+                                   checked="${hibpProtectSignup}"
+                                   aria-labelledby="hibp-protect-signup-label"
+                                   aria-describedby="hibp-protect-signup-description" />
                         </span>
-                        <input id="hibp-protect-signup"
-                               type="checkbox"
-                               role="switch"
-                               class="input shrink-0"
-                               name="hibpProtectSignup"
-                               value="true"
-                               checked="${hibpProtectSignup}">
                     </label>
 
-                    <label for="hibp-protect-reset" class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 cursor-pointer">
-                        <span class="space-y-0.5 min-w-0">
-                            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.flow.passwordReset")}</span>
-                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.flow.passwordResetHelp")}</span>
+                    <label for="hibp-protect-reset" class="flex bg-card">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="hibp-protect-reset-label">${localizer.localize("admin.attackProtection.hibp.flow.passwordReset")}</strong>
+                                <span id="hibp-protect-reset-description">${localizer.localize("admin.attackProtection.hibp.flow.passwordResetHelp")}</span>
+                            </span>
+                            <input id="hibp-protect-reset"
+                                   type="checkbox"
+                                   role="switch"
+                                   class="input"
+                                   name="hibpProtectPasswordReset"
+                                   value="true"
+                                   checked="${hibpProtectPasswordReset}"
+                                   aria-labelledby="hibp-protect-reset-label"
+                                   aria-describedby="hibp-protect-reset-description" />
                         </span>
-                        <input id="hibp-protect-reset"
-                               type="checkbox"
-                               role="switch"
-                               class="input shrink-0"
-                               name="hibpProtectPasswordReset"
-                               value="true"
-                               checked="${hibpProtectPasswordReset}">
                     </label>
 
-                    <label for="hibp-protect-change" class="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 cursor-pointer">
-                        <span class="space-y-0.5 min-w-0">
-                            <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.attackProtection.hibp.flow.passwordChange")}</span>
-                            <span class="block text-xs text-muted-foreground">${localizer.localize("admin.attackProtection.hibp.flow.passwordChangeHelp")}</span>
+                    <label for="hibp-protect-change" class="flex bg-card">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="hibp-protect-change-label">${localizer.localize("admin.attackProtection.hibp.flow.passwordChange")}</strong>
+                                <span id="hibp-protect-change-description">${localizer.localize("admin.attackProtection.hibp.flow.passwordChangeHelp")}</span>
+                            </span>
+                            <input id="hibp-protect-change"
+                                   type="checkbox"
+                                   role="switch"
+                                   class="input"
+                                   name="hibpProtectPasswordChange"
+                                   value="true"
+                                   checked="${hibpProtectPasswordChange}"
+                                   aria-labelledby="hibp-protect-change-label"
+                                   aria-describedby="hibp-protect-change-description" />
                         </span>
-                        <input id="hibp-protect-change"
-                               type="checkbox"
-                               role="switch"
-                               class="input shrink-0"
-                               name="hibpProtectPasswordChange"
-                               value="true"
-                               checked="${hibpProtectPasswordChange}">
                     </label>
                 </div>
             </section>
@@ -185,24 +209,24 @@
                         </div>
                     </div>
 
-                    <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
-                        <div class="space-y-1">
-                            <label for="hibp-fail-open" class="text-sm font-medium text-foreground">
-                                ${localizer.localize("admin.attackProtection.field.failOpen")}
-                            </label>
-                            <p class="text-xs text-muted-foreground">
-                                ${localizer.localize("admin.attackProtection.hibp.field.failOpenHelp")}
-                            </p>
-                        </div>
-                        <div class="flex items-center">
-                            <input id="hibp-fail-open"
-                                   type="checkbox"
-                                   role="switch"
-                                   class="input shrink-0"
-                                   name="hibpFailOpen"
-                                   value="true"
-                                   checked="${hibpFailOpen}">
-                        </div>
+                    <div class="p-5 sm:p-6">
+                        <label for="hibp-fail-open" class="flex">
+                            <span class="field" data-orientation="horizontal">
+                                <span class="min-w-0">
+                                    <strong id="hibp-fail-open-label">${localizer.localize("admin.attackProtection.field.failOpen")}</strong>
+                                    <span id="hibp-fail-open-description">${localizer.localize("admin.attackProtection.hibp.field.failOpenHelp")}</span>
+                                </span>
+                                <input id="hibp-fail-open"
+                                       type="checkbox"
+                                       role="switch"
+                                       class="input"
+                                       name="hibpFailOpen"
+                                       value="true"
+                                       checked="${hibpFailOpen}"
+                                       aria-labelledby="hibp-fail-open-label"
+                                       aria-describedby="hibp-fail-open-description" />
+                            </span>
+                        </label>
                     </div>
 
                     <div class="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,220px)_1fr] lg:gap-8">
