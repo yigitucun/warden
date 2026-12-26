@@ -71,23 +71,39 @@ public class OrganizationBrandingCssController {
 		if (org == null) {
 			return "";
 		}
-		StringBuilder props = new StringBuilder();
+		StringBuilder lightProps = new StringBuilder();
+		StringBuilder darkProps = new StringBuilder();
 		if (isValidHexColor(org.primaryColor())) {
 			String primary = org.primaryColor().toLowerCase(Locale.ROOT);
-			props.append("  --primary: ").append(primary).append(";\n");
-			props.append("  --primary-foreground: ")
-					.append(RealmBranding.computePrimaryForeground(primary))
-					.append(";\n");
+			String primaryFg = RealmBranding.computePrimaryForeground(primary);
+			lightProps.append("  --primary: ").append(primary).append(";\n");
+			lightProps.append("  --primary-foreground: ").append(primaryFg).append(";\n");
+			darkProps.append("  --primary: ").append(primary).append(";\n");
+			darkProps.append("  --primary-foreground: ").append(primaryFg).append(";\n");
 		}
 		if (isValidHexColor(org.pageBackgroundColor())) {
-			props.append("  --background: ")
-					.append(org.pageBackgroundColor().toLowerCase(Locale.ROOT))
-					.append(";\n");
+			String bg = org.pageBackgroundColor().toLowerCase(Locale.ROOT);
+			String contrastingFg = RealmBranding.computePrimaryForeground(bg);
+			boolean isDarkBackground = "#fafafa".equalsIgnoreCase(contrastingFg)
+					|| "#ffffff".equalsIgnoreCase(contrastingFg);
+			if (isDarkBackground) {
+				darkProps.append("  --background: ").append(bg).append(";\n");
+			}
+			else {
+				lightProps.append("  --background: ").append(bg).append(";\n");
+			}
 		}
-		if (props.isEmpty()) {
-			return "";
+		StringBuilder css = new StringBuilder();
+		if (!lightProps.isEmpty()) {
+			css.append(":root:not(.dark) {\n").append(lightProps).append("}\n");
 		}
-		return ":root:not(.dark) {\n" + props + "}\n\n.dark {\n" + props + "}\n";
+		if (!darkProps.isEmpty()) {
+			if (!css.isEmpty()) {
+				css.append("\n");
+			}
+			css.append(".dark {\n").append(darkProps).append("}\n");
+		}
+		return css.toString();
 	}
 
 	private static boolean isValidHexColor(String value) {

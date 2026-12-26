@@ -148,8 +148,12 @@
             </div>
 
             <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                !{
+                    int memFrom = memberPage.totalItems() == 0 ? 0 : (memberPage.page() * memberPage.pageSize()) + 1;
+                    int memTo = memberPage.totalItems() == 0 ? 0 : memFrom + memberPage.items().size() - 1;
+                }
                 <p class="text-xs text-muted-foreground tabular-nums">
-                    ${localizer.localize("admin.organizations.pagination.summary", memberPage.page() + 1, Math.max(memberPage.totalPages(), 1), memberPage.totalItems())}
+                    ${localizer.localize("admin.organizations.pagination.summary", memFrom, memTo, memberPage.totalItems())}
                 </p>
                 <div class="flex items-center gap-2">
                     @if(memberPage.hasPrevious())

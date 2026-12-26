@@ -159,7 +159,7 @@
                         @template.components.empty_state(
                             iconName = "building-2",
                             title = localizer.text("admin.organizations.empty.title"),
-                            description = localizer.text("admin.organizations.empty.description"),
+                            description = localizer.text("admin.organizations.empty.description", realm.name()),
                             action = @`
                                 <a href="${baseUrl}/new" class="btn" data-variant="outline">
                                     @template.tag.icon(name = "plus", dataIcon = "inline-start")
@@ -287,8 +287,12 @@
                                 </div>
 
                                 <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                    !{
+                                        int orgFrom = organizationPage.totalItems() == 0 ? 0 : (organizationPage.page() * organizationPage.pageSize()) + 1;
+                                        int orgTo = organizationPage.totalItems() == 0 ? 0 : orgFrom + organizationPage.items().size() - 1;
+                                    }
                                     <p class="text-xs text-muted-foreground tabular-nums">
-                                        ${localizer.localize("admin.organizations.pagination.summary", organizationPage.page() + 1, Math.max(organizationPage.totalPages(), 1), organizationPage.totalItems())}
+                                        ${localizer.localize("admin.organizations.pagination.summary", orgFrom, orgTo, organizationPage.totalItems())}
                                     </p>
                                     <div class="flex items-center gap-2">
                                         @if(organizationPage.hasPrevious())

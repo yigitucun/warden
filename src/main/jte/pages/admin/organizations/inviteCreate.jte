@@ -125,7 +125,7 @@
                         <div class="space-y-3" data-invite-rows data-max-rows="${maxRows}">
                             @for(int i = 0; i < rows.size(); i++)
                                 !{OrgInviteRowInput row = rows.get(i);}
-                                <div class="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_11rem_11rem_auto] md:items-end" data-invite-row>
+                                <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_13.5rem_10.5rem_auto] lg:items-end" data-invite-row>
                                     <div class="space-y-1.5">
                                         <label class="label" for="org-invite-email-${i}">${localizer.localize("admin.invitations.field.email")}</label>
                                         <input id="org-invite-email-${i}"
