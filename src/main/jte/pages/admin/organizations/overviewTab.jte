@@ -72,115 +72,157 @@
             <p class="text-sm text-muted-foreground">${localizer.localize("admin.organizations.overview.branding.description")}</p>
         </div>
 
-        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <form method="post" action="${baseUrl}/branding" class="space-y-4">
+        <div class="grid gap-6 lg:grid-cols-2 lg:items-stretch">
+            <form method="post" action="${baseUrl}/branding" class="flex flex-col justify-between gap-5">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
-                <div class="space-y-2">
-                    <label for="org-logo-url" class="label">${localizer.localize("admin.organizations.branding.field.logoUrl")}</label>
-                    <input id="org-logo-url"
-                           name="logoUrl"
-                           type="text"
-                           value="${initialLogo}"
-                           class="input w-full font-mono text-xs"
-                           placeholder="${localizer.text("admin.organizations.branding.field.logoUrlPlaceholder")}"
-                           maxlength="${Organization.MAX_LOGO_URL_LENGTH}"
-                           data-org-logo-input
-                           autocomplete="off">
-                    <p class="text-xs text-muted-foreground">${localizer.localize("admin.organizations.branding.field.logoUrlHelp")}</p>
-                </div>
-
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="space-y-1.5">
-                        <label for="org-primary-color" class="label">${localizer.localize("admin.organizations.branding.field.primaryColor")}</label>
-                        <div class="flex items-center gap-1.5">
-                            <span class="color-swatch-wrap" data-empty="${initialPrimary.isEmpty() ? "true" : "false"}">
-                                <input type="color"
-                                       value="${initialPrimary.isEmpty() ? "#171717" : initialPrimary}"
-                                       aria-label="${localizer.text("admin.organizations.branding.field.primaryColor")}"
-                                       data-org-primary-picker
-                                       class="color-swatch-input">
-                            </span>
-                            <input id="org-primary-color"
-                                   name="primaryColor"
-                                   type="text"
-                                   maxlength="7"
-                                   value="${initialPrimary}"
-                                   placeholder="${localizer.text("admin.branding.color.defaultPlaceholder")}"
-                                   data-org-primary-input
-                                   class="input w-full font-mono text-xs"
-                                   autocomplete="off">
-                            <button type="button"
-                                    class="btn shrink-0"
-                                    data-variant="ghost"
-                                    data-size="icon-xs"
-                                    data-org-color-clear="org-primary-color"
-                                    title="${localizer.text("admin.branding.action.clear")}"
-                                    aria-label="${localizer.text("admin.branding.action.clear")} ${localizer.text("admin.organizations.branding.field.primaryColor")}">
-                                @template.tag.icon(name = "close", className = "size-3.5 shrink-0")
-                            </button>
+                <div class="space-y-5">
+                    <div class="space-y-2">
+                        <label for="org-logo-url" class="label">${localizer.localize("admin.organizations.branding.field.logo")}</label>
+                        <div class="rounded-lg border border-input bg-background overflow-hidden transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
+                            <div class="flex items-center justify-center min-h-[7rem] p-4 bg-muted/30 border-b border-border">
+                                <img alt="${organization.displayName()}"
+                                     class="max-h-14 max-w-[180px] object-contain hidden"
+                                     hidden
+                                     data-org-logo-img>
+                                <div class="flex items-center justify-center size-12 rounded-lg border border-border bg-card text-muted-foreground"
+                                     data-org-logo-fallback
+                                     aria-hidden="true">
+                                    @template.tag.icon(name = "building-2", className = "size-6 shrink-0")
+                                </div>
+                            </div>
+                            <div class="input-group border-0 rounded-none shadow-none bg-transparent dark:bg-transparent focus-within:ring-0 focus-within:border-transparent">
+                                <input id="org-logo-url"
+                                       name="logoUrl"
+                                       type="text"
+                                       value="${initialLogo}"
+                                       class="font-mono text-xs"
+                                       placeholder="${localizer.text("admin.organizations.branding.field.logoUrlPlaceholder")}"
+                                       maxlength="${Organization.MAX_LOGO_URL_LENGTH}"
+                                       data-org-logo-input
+                                       autocomplete="off">
+                                <span data-align="start" aria-hidden="true">
+                                    @template.tag.icon(name = "link-2", className = "size-4 shrink-0")
+                                </span>
+                            </div>
                         </div>
+                        <p class="text-xs text-muted-foreground">${localizer.localize("admin.organizations.branding.field.logoUrlHelp")}</p>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <label for="org-bg-color" class="label">${localizer.localize("admin.organizations.branding.field.pageBackgroundColor")}</label>
-                        <div class="flex items-center gap-1.5">
-                            <span class="color-swatch-wrap" data-empty="${initialBg.isEmpty() ? "true" : "false"}">
-                                <input type="color"
-                                       value="${initialBg.isEmpty() ? "#ffffff" : initialBg}"
-                                       aria-label="${localizer.text("admin.organizations.branding.field.pageBackgroundColor")}"
-                                       data-org-bg-picker
-                                       class="color-swatch-input">
-                            </span>
-                            <input id="org-bg-color"
-                                   name="pageBackgroundColor"
-                                   type="text"
-                                   maxlength="7"
-                                   value="${initialBg}"
-                                   placeholder="${localizer.text("admin.branding.color.defaultPlaceholder")}"
-                                   data-org-bg-input
-                                   class="input w-full font-mono text-xs"
-                                   autocomplete="off">
-                            <button type="button"
-                                    class="btn shrink-0"
-                                    data-variant="ghost"
-                                    data-size="icon-xs"
-                                    data-org-color-clear="org-bg-color"
-                                    title="${localizer.text("admin.branding.action.clear")}"
-                                    aria-label="${localizer.text("admin.branding.action.clear")} ${localizer.text("admin.organizations.branding.field.pageBackgroundColor")}">
-                                @template.tag.icon(name = "close", className = "size-3.5 shrink-0")
-                            </button>
+                    <div class="grid gap-4 sm:grid-cols-2">
+                        <div class="space-y-1.5">
+                            <label for="org-primary-color" class="label">${localizer.localize("admin.organizations.branding.field.primaryColor")}</label>
+                            <div class="input-group w-full">
+                                <input id="org-primary-color"
+                                       name="primaryColor"
+                                       type="text"
+                                       maxlength="7"
+                                       value="${initialPrimary}"
+                                       placeholder="${localizer.text("admin.branding.color.defaultPlaceholder")}"
+                                       data-org-primary-input
+                                       class="font-mono text-xs"
+                                       autocomplete="off">
+                                <span data-align="start">
+                                    <span class="org-color-swatch" data-empty="${initialPrimary.isEmpty() ? "true" : "false"}">
+                                        <input type="color"
+                                               value="${initialPrimary.isEmpty() ? "#171717" : initialPrimary}"
+                                               aria-label="${localizer.text("admin.organizations.branding.field.primaryColor")}"
+                                               data-org-primary-picker
+                                               class="color-swatch-input">
+                                    </span>
+                                </span>
+                                <button type="button"
+                                        data-align="end"
+                                        class="btn text-xs text-muted-foreground"
+                                        data-variant="ghost"
+                                        data-size="xs"
+                                        data-org-color-clear="org-primary-color"
+                                        title="${localizer.text("admin.branding.action.clear")}"
+                                        aria-label="${localizer.text("admin.branding.action.clear")} ${localizer.text("admin.organizations.branding.field.primaryColor")}">
+                                    ${localizer.localize("admin.branding.color.defaultPlaceholder")}
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="org-bg-color" class="label">${localizer.localize("admin.organizations.branding.field.pageBackgroundColor")}</label>
+                            <div class="input-group w-full">
+                                <input id="org-bg-color"
+                                       name="pageBackgroundColor"
+                                       type="text"
+                                       maxlength="7"
+                                       value="${initialBg}"
+                                       placeholder="${localizer.text("admin.branding.color.defaultPlaceholder")}"
+                                       data-org-bg-input
+                                       class="font-mono text-xs"
+                                       autocomplete="off">
+                                <span data-align="start">
+                                    <span class="org-color-swatch" data-empty="${initialBg.isEmpty() ? "true" : "false"}">
+                                        <input type="color"
+                                               value="${initialBg.isEmpty() ? "#ffffff" : initialBg}"
+                                               aria-label="${localizer.text("admin.organizations.branding.field.pageBackgroundColor")}"
+                                               data-org-bg-picker
+                                               class="color-swatch-input">
+                                    </span>
+                                </span>
+                                <button type="button"
+                                        data-align="end"
+                                        class="btn text-xs text-muted-foreground"
+                                        data-variant="ghost"
+                                        data-size="xs"
+                                        data-org-color-clear="org-bg-color"
+                                        title="${localizer.text("admin.branding.action.clear")}"
+                                        aria-label="${localizer.text("admin.branding.action.clear")} ${localizer.text("admin.organizations.branding.field.pageBackgroundColor")}">
+                                    ${localizer.localize("admin.branding.color.defaultPlaceholder")}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="flex items-center justify-end pt-2">
+                <div class="flex items-center justify-end pt-1">
                     <button type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
                 </div>
             </form>
 
-            <div class="space-y-2">
-                <p class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.organizations.branding.preview.title")}</p>
-                <div class="branding-preview-surface rounded-xl border border-border p-5 flex items-center justify-center min-h-[15rem]"
+            <div class="flex flex-col gap-2 min-w-0">
+                <div class="org-mock-preview-surface rounded-xl border border-border p-6 flex items-center justify-center flex-1 min-h-[20rem]"
                      data-preview-surface
                      data-preview-theme="light"
                      data-org-preview-surface>
-                    <div class="branding-preview-card border w-full max-w-[16rem] p-4 space-y-3 shadow-xs">
-                        <div class="flex items-center justify-center gap-2">
+                    <div class="org-mock-login-card w-full max-w-[17rem] rounded-xl border p-5 space-y-4">
+                        <div class="flex items-center justify-center h-10">
                             <img alt="${organization.displayName()}"
-                                 class="hidden h-6 w-auto max-w-[120px] object-contain"
+                                 class="max-h-9 max-w-[140px] object-contain hidden"
+                                 hidden
                                  data-org-preview-logo>
-                            <span data-org-preview-default-logo class="inline-flex">
+                            <div class="org-mock-fallback-icon"
+                                 data-org-preview-default-logo
+                                 aria-hidden="true">
                                 @template.tag.icon(name = "building-2", className = "size-4 shrink-0")
-                            </span>
-                            <span class="text-sm font-semibold truncate" data-org-preview-name>${organization.displayName()}</span>
+                            </div>
                         </div>
-                        <div class="space-y-2">
-                            <div class="branding-preview-input text-xs">${localizer.localize("login.field.usernamePlaceholder")}</div>
-                            <div class="branding-preview-input text-xs">••••••••</div>
-                            <div class="branding-preview-btn-primary w-full text-xs">${localizer.localize("login.action.signIn")}</div>
+                        <div class="space-y-1.5">
+                            <div class="org-mock-skeleton h-3 w-28 mx-auto rounded-full"></div>
+                            <div class="org-mock-skeleton-muted h-2 w-40 mx-auto rounded-full"></div>
+                        </div>
+                        <div class="space-y-2.5">
+                            <div class="org-mock-input-skeleton">
+                                <span class="org-mock-skeleton-muted h-2 w-24 rounded-full"></span>
+                            </div>
+                            <div class="org-mock-input-skeleton">
+                                <span class="org-mock-skeleton-muted h-2 w-20 rounded-full"></span>
+                            </div>
+                        </div>
+                        <div class="org-mock-link-skeleton h-2 w-20 rounded-full"></div>
+                        <div class="org-mock-cta w-full">
+                            <span class="org-mock-cta-bar h-2 w-16 rounded-full"></span>
                         </div>
                     </div>
+                </div>
+                <div class="text-center space-y-0.5">
+                    <p class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.organizations.branding.preview.title")}</p>
+                    <p class="text-[11px] text-muted-foreground/80">${localizer.localize("admin.organizations.branding.preview.caption")}</p>
                 </div>
             </div>
         </div>

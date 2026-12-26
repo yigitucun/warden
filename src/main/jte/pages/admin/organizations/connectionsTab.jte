@@ -94,13 +94,14 @@
                 </div>
             </div>
 
+            !{boolean passkeyDisabledInRealm = !connectionsView.passkeyRealmEnabled();}
             <div class="rounded-lg border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div class="flex items-start gap-3 min-w-0">
                     @template.tag.icon(name = "keys", className = "size-5 shrink-0 text-muted-foreground mt-0.5")
                     <div class="space-y-0.5 min-w-0">
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="text-sm font-medium text-foreground">${localizer.localize("admin.organizations.connections.passkey.title")}</span>
-                            @if(!connectionsView.passkeyRealmEnabled())
+                            @if(passkeyDisabledInRealm)
                                 @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                             @elseif(connectionsView.passkeyEffectiveEnabled())
                                 @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
@@ -111,23 +112,47 @@
                             @endif
                         </div>
                         <p class="text-xs text-muted-foreground">${localizer.localize("admin.organizations.connections.passkey.description")}</p>
+                        @if(passkeyDisabledInRealm)
+                            <p class="text-xs text-muted-foreground">
+                                @if(connectionsView.passkeyConfigured() && connectionsView.passkeyEnabled())
+                                    ${localizer.localize("admin.organizations.connections.staleEnabledHint")}
+                                @else
+                                    ${localizer.localize("admin.organizations.connections.disabledInRealmHint")}
+                                @endif
+                                <a href="/admin/realms/${realm.name()}" class="underline underline-offset-4 hover:text-foreground ms-1">
+                                    ${localizer.localize("admin.clients.connections.passwordless.openRealmSettings")}
+                                </a>
+                            </p>
+                        @endif
                     </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
                     @if(connectionsView.passkeyConfigured())
-                        <form method="post" action="${baseUrl}/connections/${connectionsView.passkeyConnectionId().toString()}/toggle" class="inline-flex items-center gap-2">
-                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                            <label for="org-conn-passkey-switch" class="sr-only">${localizer.localize("admin.organizations.connections.passkey.title")}</label>
-                            <input id="org-conn-passkey-switch"
-                                   type="checkbox"
-                                   role="switch"
-                                   class="input"
-                                   name="enabled"
-                                   value="true"
-                                   checked="${connectionsView.passkeyEnabled()}"
-                                   data-auto-submit="true" />
-                            <button type="submit" class="btn" data-variant="outline" data-size="sm">${localizer.localize("common.save")}</button>
-                        </form>
+                        @if(passkeyDisabledInRealm && !connectionsView.passkeyEnabled())
+                            <div class="inline-flex items-center gap-2">
+                                <label for="org-conn-passkey-switch" class="sr-only">${localizer.localize("admin.organizations.connections.passkey.title")}</label>
+                                <input id="org-conn-passkey-switch"
+                                       type="checkbox"
+                                       role="switch"
+                                       class="input"
+                                       disabled />
+                                <button type="button" class="btn" data-variant="outline" data-size="sm" disabled>${localizer.localize("common.save")}</button>
+                            </div>
+                        @else
+                            <form method="post" action="${baseUrl}/connections/${connectionsView.passkeyConnectionId().toString()}/toggle" class="inline-flex items-center gap-2">
+                                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                <label for="org-conn-passkey-switch" class="sr-only">${localizer.localize("admin.organizations.connections.passkey.title")}</label>
+                                <input id="org-conn-passkey-switch"
+                                       type="checkbox"
+                                       role="switch"
+                                       class="input"
+                                       name="enabled"
+                                       value="true"
+                                       checked="${connectionsView.passkeyEnabled()}"
+                                       data-auto-submit="true" />
+                                <button type="submit" class="btn" data-variant="outline" data-size="sm">${localizer.localize("common.save")}</button>
+                            </form>
+                        @endif
                         <form method="post"
                               action="${baseUrl}/connections/${connectionsView.passkeyConnectionId().toString()}/delete"
                               data-confirm-title="${localizer.text("admin.organizations.connections.confirm.removeTitle")}"
@@ -138,6 +163,11 @@
                                 @template.tag.icon(name = "trash", className = "size-4 shrink-0 text-destructive")
                             </button>
                         </form>
+                    @elseif(passkeyDisabledInRealm)
+                        <button type="button" class="btn" data-variant="outline" data-size="sm" disabled>
+                            @template.tag.icon(name = "plus", dataIcon = "inline-start", className = "size-3.5 shrink-0")
+                            <span>${localizer.localize("admin.organizations.connections.action.add")}</span>
+                        </button>
                     @else
                         <form method="post" action="${baseUrl}/connections">
                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
@@ -180,6 +210,7 @@
                 @for(OrganizationIdpConnectionView idpView : connectionsView.identityProviders())
                     !{String connId = idpView.connectionId().toString();}
                     !{IdentityProvider idp = idpView.identityProvider();}
+                    !{boolean idpDisabledInRealm = !idpView.realmEnabled();}
                     <div class="rounded-lg border border-border bg-background p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="flex items-start gap-3 min-w-0">
                             @template.tag.icon(name = idp.iconName(), className = "size-5 shrink-0 mt-0.5")
@@ -187,7 +218,7 @@
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="text-sm font-medium text-foreground truncate">${idp.displayName()}</span>
                                     <code class="badge font-mono text-xs" data-variant="secondary">${idp.alias()}</code>
-                                    @if(!idpView.realmEnabled())
+                                    @if(idpDisabledInRealm)
                                         @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                                     @elseif(idpView.effectiveEnabled())
                                         @template.tag.statusBadge(variant = "success", label = @`${localizer.localize("common.enabled")}`)
@@ -196,22 +227,46 @@
                                     @endif
                                 </div>
                                 <p class="text-xs text-muted-foreground font-mono">${idp.providerType().name()}</p>
+                                @if(idpDisabledInRealm)
+                                    <p class="text-xs text-muted-foreground">
+                                        @if(idpView.enabled())
+                                            ${localizer.localize("admin.organizations.connections.staleEnabledHint")}
+                                        @else
+                                            ${localizer.localize("admin.organizations.connections.disabledInRealmHint")}
+                                        @endif
+                                        <a href="/admin/realms/${realm.name()}/identity-providers" class="underline underline-offset-4 hover:text-foreground ms-1">
+                                            ${localizer.localize("admin.organizations.connections.openIdpSettings")}
+                                        </a>
+                                    </p>
+                                @endif
                             </div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
-                            <form method="post" action="${baseUrl}/connections/${connId}/toggle" class="inline-flex items-center gap-2">
-                                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                <label for="org-conn-idp-${connId}" class="sr-only">${idp.displayName()}</label>
-                                <input id="org-conn-idp-${connId}"
-                                       type="checkbox"
-                                       role="switch"
-                                       class="input"
-                                       name="enabled"
-                                       value="true"
-                                       checked="${idpView.enabled()}"
-                                       data-auto-submit="true" />
-                                <button type="submit" class="btn" data-variant="outline" data-size="sm">${localizer.localize("common.save")}</button>
-                            </form>
+                            @if(idpDisabledInRealm && !idpView.enabled())
+                                <div class="inline-flex items-center gap-2">
+                                    <label for="org-conn-idp-${connId}" class="sr-only">${idp.displayName()}</label>
+                                    <input id="org-conn-idp-${connId}"
+                                           type="checkbox"
+                                           role="switch"
+                                           class="input"
+                                           disabled />
+                                    <button type="button" class="btn" data-variant="outline" data-size="sm" disabled>${localizer.localize("common.save")}</button>
+                                </div>
+                            @else
+                                <form method="post" action="${baseUrl}/connections/${connId}/toggle" class="inline-flex items-center gap-2">
+                                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                    <label for="org-conn-idp-${connId}" class="sr-only">${idp.displayName()}</label>
+                                    <input id="org-conn-idp-${connId}"
+                                           type="checkbox"
+                                           role="switch"
+                                           class="input"
+                                           name="enabled"
+                                           value="true"
+                                           checked="${idpView.enabled()}"
+                                           data-auto-submit="true" />
+                                    <button type="submit" class="btn" data-variant="outline" data-size="sm">${localizer.localize("common.save")}</button>
+                                </form>
+                            @endif
                             <form method="post"
                                   action="${baseUrl}/connections/${connId}/delete"
                                   data-confirm-title="${localizer.text("admin.organizations.connections.confirm.removeTitle")}"
@@ -231,24 +286,41 @@
                         <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">${localizer.localize("admin.organizations.connections.idp.available")}</p>
                         @for(IdentityProvider available : connectionsView.availableIdentityProviders())
                             <div class="rounded-lg border border-dashed border-border p-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div class="flex items-center gap-2.5 min-w-0">
-                                    @template.tag.icon(name = available.iconName(), className = "size-4 shrink-0")
-                                    <span class="text-sm font-medium text-foreground truncate">${available.displayName()}</span>
-                                    <code class="badge font-mono text-xs" data-variant="secondary">${available.alias()}</code>
+                                <div class="space-y-0.5 min-w-0">
+                                    <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                                        @template.tag.icon(name = available.iconName(), className = "size-4 shrink-0")
+                                        <span class="text-sm font-medium text-foreground truncate">${available.displayName()}</span>
+                                        <code class="badge font-mono text-xs" data-variant="secondary">${available.alias()}</code>
+                                        @if(!available.enabled())
+                                            @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
+                                        @endif
+                                    </div>
                                     @if(!available.enabled())
-                                        @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
+                                        <p class="text-xs text-muted-foreground">
+                                            ${localizer.localize("admin.organizations.connections.disabledInRealmHint")}
+                                            <a href="/admin/realms/${realm.name()}/identity-providers" class="underline underline-offset-4 hover:text-foreground ms-1">
+                                                ${localizer.localize("admin.organizations.connections.openIdpSettings")}
+                                            </a>
+                                        </p>
                                     @endif
                                 </div>
-                                <form method="post" action="${baseUrl}/connections" class="shrink-0">
-                                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                    <input type="hidden" name="connectionType" value="${ClientConnectionType.IDP.name()}">
-                                    <input type="hidden" name="idpId" value="${available.id().toString()}">
-                                    <input type="hidden" name="enabled" value="true">
-                                    <button type="submit" class="btn" data-variant="outline" data-size="sm">
+                                @if(!available.enabled())
+                                    <button type="button" class="btn shrink-0" data-variant="outline" data-size="sm" disabled>
                                         @template.tag.icon(name = "plus", dataIcon = "inline-start", className = "size-3.5 shrink-0")
                                         <span>${localizer.localize("admin.organizations.connections.action.add")}</span>
                                     </button>
-                                </form>
+                                @else
+                                    <form method="post" action="${baseUrl}/connections" class="shrink-0">
+                                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                        <input type="hidden" name="connectionType" value="${ClientConnectionType.IDP.name()}">
+                                        <input type="hidden" name="idpId" value="${available.id().toString()}">
+                                        <input type="hidden" name="enabled" value="true">
+                                        <button type="submit" class="btn" data-variant="outline" data-size="sm">
+                                            @template.tag.icon(name = "plus", dataIcon = "inline-start", className = "size-3.5 shrink-0")
+                                            <span>${localizer.localize("admin.organizations.connections.action.add")}</span>
+                                        </button>
+                                    </form>
+                                @endif
                             </div>
                         @endfor
                     </div>

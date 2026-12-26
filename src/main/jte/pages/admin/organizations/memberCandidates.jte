@@ -9,6 +9,8 @@
 @param Organization organization
 @param List<User> candidates = List.of()
 @param String candidateQuery = ""
+@param boolean hasMoreCandidates = false
+@param int candidateLimit = 25
 
 @if(candidates.isEmpty())
     <p class="text-xs text-muted-foreground py-4 text-center">
@@ -32,4 +34,9 @@
             </label>
         @endfor
     </div>
+    @if(hasMoreCandidates)
+        <p class="text-xs text-muted-foreground pt-2">
+            ${localizer.localize("admin.organizations.members.modal.refineSearchHint", candidateLimit)}
+        </p>
+    @endif
 @endif

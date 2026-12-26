@@ -693,8 +693,8 @@ public class OrganizationQueryRepository {
 	}
 
 	public List<User> findMemberCandidates(UUID realmId, UUID orgId, String searchQuery, int limit) {
-		String pattern = toLikePattern(searchQuery);
-		if (pattern != null) {
+		String prefix = toPrefixLikePattern(searchQuery);
+		if (prefix != null) {
 			return this.jdbcClient.sql("""
 					SELECT u.id, u.realm_id, u.username, u.email, u.first_name, u.last_name,
 					       u.enabled, u.email_verified, u.email_mfa_enabled,
@@ -709,16 +709,14 @@ public class OrganizationQueryRepository {
 					        AND om.organization_id = :orgId
 					        AND om.user_id = u.id
 					  )
-					  AND (LOWER(u.username) LIKE :pattern ESCAPE '\\'
-					       OR LOWER(COALESCE(u.email, '')) LIKE :pattern ESCAPE '\\'
-					       OR LOWER(COALESCE(u.first_name, '')) LIKE :pattern ESCAPE '\\'
-					       OR LOWER(COALESCE(u.last_name, '')) LIKE :pattern ESCAPE '\\')
+					  AND (LOWER(u.username) LIKE :prefix ESCAPE '\\'
+					       OR (u.email IS NOT NULL AND LOWER(u.email) LIKE :prefix ESCAPE '\\'))
 					ORDER BY u.username ASC, u.id ASC
 					LIMIT :limit
 					""")
 					.param("realmId", realmId)
 					.param("orgId", orgId)
-					.param("pattern", pattern)
+					.param("prefix", prefix)
 					.param("limit", limit)
 					.query((rs, rowNum) -> mapUserRow(rs))
 					.list();
@@ -1254,6 +1252,17 @@ public class OrganizationQueryRepository {
 				.replace("%", "\\%")
 				.replace("_", "\\_");
 		return "%" + escaped + "%";
+	}
+
+	private static String toPrefixLikePattern(String searchQuery) {
+		if (searchQuery == null || searchQuery.isBlank()) {
+			return null;
+		}
+		String escaped = searchQuery.trim().toLowerCase(Locale.ROOT)
+				.replace("\\", "\\\\")
+				.replace("%", "\\%")
+				.replace("_", "\\_");
+		return escaped + "%";
 	}
 
 	public record OrganizationMemberRow(User user, Instant joinedAt) {

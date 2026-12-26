@@ -36,6 +36,9 @@
                        name="q"
                        value="${searchQuery}"
                        placeholder="${localizer.text("admin.organizations.members.filter.placeholder")}">
+                <span data-align="start" aria-hidden="true">
+                    @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                </span>
             </div>
             <div class="flex items-center gap-2">
                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.organizations.filter.apply")}</button>
@@ -191,23 +194,33 @@
                 <div class="space-y-1.5">
                     <label for="member-candidate-search" class="label">${localizer.localize("admin.organizations.members.modal.searchLabel")}</label>
                     <div class="input-group w-full">
-                        @template.tag.icon(name = "search", className = "size-4 shrink-0 text-muted-foreground")
                         <input id="member-candidate-search"
                                type="search"
                                name="q"
                                autocomplete="off"
+                               data-org-candidates-search="true"
                                placeholder="${localizer.text("admin.organizations.members.modal.searchPlaceholder")}"
                                hx-get="${baseUrl}/members/candidates"
-                               hx-trigger="load, keyup changed delay:250ms, search"
+                               hx-trigger="input changed delay:300ms, search, warden:org-candidates-load"
                                hx-target="#org-member-candidates"
+                               hx-indicator="#org-member-candidate-spinner, #org-member-candidates"
                                hx-swap="innerHTML">
+                        <span data-align="start" aria-hidden="true">
+                            @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                        </span>
+                        <span id="org-member-candidate-spinner"
+                              data-align="end"
+                              class="warden-search-spinner text-muted-foreground"
+                              aria-hidden="true">
+                            @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+                        </span>
                     </div>
                 </div>
 
                 <form id="add-org-member-form" method="post" action="${baseUrl}/members" class="space-y-4">
                     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
 
-                    <div id="org-member-candidates" class="min-h-[6rem]">
+                    <div id="org-member-candidates" class="min-h-[6rem] warden-search-target">
                         <p class="text-xs text-muted-foreground py-4 text-center">${localizer.localize("admin.organizations.members.modal.loadingCandidates")}</p>
                     </div>
 

@@ -989,7 +989,7 @@
 
     function syncOrgColorWrap(input, picker, rawHex) {
         const valid = ORG_HEX_COLOR_PATTERN.test(rawHex);
-        const wrap = picker ? picker.closest('.color-swatch-wrap') : null;
+        const wrap = picker ? picker.closest('.org-color-swatch, .color-swatch-wrap') : null;
         if (wrap) {
             wrap.dataset.empty = valid ? 'false' : 'true';
         }
@@ -1002,6 +1002,47 @@
         return valid ? rawHex.toLowerCase() : '';
     }
 
+    function setOrgLogoVisibility(imgEl, fallbackEl, showImg) {
+        if (imgEl) {
+            imgEl.hidden = !showImg;
+            imgEl.classList.toggle('hidden', !showImg);
+        }
+        if (fallbackEl) {
+            fallbackEl.hidden = showImg;
+            fallbackEl.classList.toggle('hidden', showImg);
+        }
+    }
+
+    function syncOrgLogoSlot(imgEl, fallbackEl, rawUrl) {
+        if (!imgEl || !fallbackEl) return;
+        if (imgEl.dataset.orgLogoBound !== 'true') {
+            imgEl.dataset.orgLogoBound = 'true';
+            imgEl.addEventListener('load', () => {
+                const validLoad = Boolean(imgEl.dataset.orgLogoUrl) && imgEl.naturalWidth > 0;
+                setOrgLogoVisibility(imgEl, fallbackEl, validLoad);
+            });
+            imgEl.addEventListener('error', () => {
+                setOrgLogoVisibility(imgEl, fallbackEl, false);
+            });
+        }
+
+        if (!isSafeOrgLogoUrl(rawUrl)) {
+            imgEl.dataset.orgLogoUrl = '';
+            imgEl.removeAttribute('src');
+            setOrgLogoVisibility(imgEl, fallbackEl, false);
+            return;
+        }
+
+        const safeUrl = rawUrl.trim();
+        imgEl.dataset.orgLogoUrl = safeUrl;
+        if (imgEl.getAttribute('src') !== safeUrl) {
+            setOrgLogoVisibility(imgEl, fallbackEl, false);
+            imgEl.setAttribute('src', safeUrl);
+        } else if (imgEl.complete) {
+            setOrgLogoVisibility(imgEl, fallbackEl, imgEl.naturalWidth > 0);
+        }
+    }
+
     function syncOrgBrandingPreview(root) {
         if (!root) return;
         const logoInput = root.querySelector('[data-org-logo-input]');
@@ -1010,23 +1051,14 @@
         const bgInput = root.querySelector('[data-org-bg-input]');
         const bgPicker = root.querySelector('[data-org-bg-picker]');
         const surface = root.querySelector('[data-org-preview-surface]');
-        const logoImg = root.querySelector('[data-org-preview-logo]');
-        const defaultLogo = root.querySelector('[data-org-preview-default-logo]');
+        const fieldLogoImg = root.querySelector('[data-org-logo-img]');
+        const fieldLogoFallback = root.querySelector('[data-org-logo-fallback]');
+        const previewLogoImg = root.querySelector('[data-org-preview-logo]');
+        const previewLogoFallback = root.querySelector('[data-org-preview-default-logo]');
 
         const rawLogo = logoInput ? logoInput.value.trim() : (root.dataset.initialLogo || '');
-        if (logoImg && defaultLogo) {
-            if (isSafeOrgLogoUrl(rawLogo)) {
-                if (logoImg.getAttribute('src') !== rawLogo) {
-                    logoImg.setAttribute('src', rawLogo);
-                }
-                logoImg.classList.remove('hidden');
-                defaultLogo.classList.add('hidden');
-            } else {
-                logoImg.removeAttribute('src');
-                logoImg.classList.add('hidden');
-                defaultLogo.classList.remove('hidden');
-            }
-        }
+        syncOrgLogoSlot(fieldLogoImg, fieldLogoFallback, rawLogo);
+        syncOrgLogoSlot(previewLogoImg, previewLogoFallback, rawLogo);
 
         const primaryHex = syncOrgColorWrap(null, primaryPicker, primaryInput ? primaryInput.value.trim() : '');
         const bgHex = syncOrgColorWrap(null, bgPicker, bgInput ? bgInput.value.trim() : '');
@@ -1040,9 +1072,9 @@
                 surface.style.removeProperty('--primary-foreground');
             }
             if (bgHex) {
-                surface.style.setProperty('--background', bgHex);
+                surface.style.setProperty('--org-preview-bg', bgHex);
             } else {
-                surface.style.removeProperty('--background');
+                surface.style.removeProperty('--org-preview-bg');
             }
         }
     }
@@ -1050,6 +1082,13 @@
     function initOrgBrandingPreviews() {
         document.querySelectorAll('[data-org-branding-root]').forEach((root) => {
             syncOrgBrandingPreview(root);
+        });
+        document.querySelectorAll('[data-org-header-logo-root]').forEach((root) => {
+            syncOrgLogoSlot(
+                root.querySelector('[data-org-logo-img]'),
+                root.querySelector('[data-org-logo-fallback]'),
+                root.dataset.orgHeaderLogoRoot || ''
+            );
         });
     }
 
@@ -1313,6 +1352,11 @@
                 }
                 if (!dialog.open) {
                     dialog.showModal();
+                }
+                const orgSearch = dialog.querySelector('[data-org-candidates-search="true"]');
+                if (orgSearch) {
+                    orgSearch.value = '';
+                    orgSearch.dispatchEvent(new CustomEvent('warden:org-candidates-load', { bubbles: true }));
                 }
             }
             return;

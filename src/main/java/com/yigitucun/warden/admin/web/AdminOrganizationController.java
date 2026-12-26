@@ -34,6 +34,7 @@ import com.yigitucun.warden.organization.application.OrganizationDomainNotFoundE
 import com.yigitucun.warden.organization.application.OrganizationDomainService;
 import com.yigitucun.warden.organization.application.OrganizationGroupView;
 import com.yigitucun.warden.organization.application.OrganizationM2mView;
+import com.yigitucun.warden.organization.application.OrganizationMemberCandidateResult;
 import com.yigitucun.warden.organization.application.OrganizationMemberPage;
 import com.yigitucun.warden.organization.application.OrganizationMemberView;
 import com.yigitucun.warden.organization.application.OrganizationNotFoundException;
@@ -439,11 +440,13 @@ public class AdminOrganizationController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		Organization org = getOrganizationOrNotFound(realm, orgIdentifier);
-		List<User> candidates = this.organizationService.findMemberCandidates(
+		OrganizationMemberCandidateResult result = this.organizationService.searchMemberCandidates(
 				realm.id(), org.id(), query, OrganizationService.DEFAULT_CANDIDATE_LIMIT);
 		model.addAttribute("realm", realm);
 		model.addAttribute("organization", org);
-		model.addAttribute("candidates", candidates);
+		model.addAttribute("candidates", result.items());
+		model.addAttribute("hasMoreCandidates", result.hasMore());
+		model.addAttribute("candidateLimit", OrganizationService.DEFAULT_CANDIDATE_LIMIT);
 		model.addAttribute("candidateQuery", query != null ? query.trim() : "");
 		return "pages/admin/organizations/memberCandidates";
 	}
@@ -1004,8 +1007,11 @@ public class AdminOrganizationController {
 			@RequestParam(name = "idpId", required = false) UUID idpId,
 			@RequestParam(name = "enabled", defaultValue = "false") boolean enabled,
 			Authentication authentication,
+			CsrfToken csrfToken,
 			HttpServletRequest request,
-			RedirectAttributes redirectAttributes
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		Organization org = getOrganizationOrNotFound(realm, orgIdentifier);
@@ -1025,8 +1031,17 @@ public class AdminOrganizationController {
 			redirectAttributes.addFlashAttribute("statusMessage",
 					this.localizer.text("admin.organizations.connections.status.added"));
 		}
-		catch (IdentityProviderNotFoundException | OrganizationValidationException | IllegalArgumentException
-				| IllegalStateException ex) {
+		catch (OrganizationValidationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errMsg = ex.messageKey() != null
+					? this.localizer.text(ex.messageKey(), ex.messageArgs())
+					: ex.getMessage();
+			model.addAttribute("errorMessage", errMsg);
+			populateDetailModel(model, realm, org, TAB_CONNECTIONS, "", 0,
+					OrganizationService.DEFAULT_PAGE_SIZE, authentication, csrfToken);
+			return "pages/admin/organizations/detail";
+		}
+		catch (IdentityProviderNotFoundException | IllegalArgumentException | IllegalStateException ex) {
 			redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
 		}
 		return redirectToOrgTab(realm, org, TAB_CONNECTIONS);
@@ -1039,8 +1054,11 @@ public class AdminOrganizationController {
 			@PathVariable("connectionId") UUID connectionId,
 			@RequestParam(name = "enabled", defaultValue = "false") boolean enabled,
 			Authentication authentication,
+			CsrfToken csrfToken,
 			HttpServletRequest request,
-			RedirectAttributes redirectAttributes
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		Organization org = getOrganizationOrNotFound(realm, orgIdentifier);
@@ -1060,6 +1078,16 @@ public class AdminOrganizationController {
 					this.localizer.text(updated.enabled()
 							? "admin.organizations.connections.status.enabled"
 							: "admin.organizations.connections.status.disabled"));
+		}
+		catch (OrganizationValidationException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errMsg = ex.messageKey() != null
+					? this.localizer.text(ex.messageKey(), ex.messageArgs())
+					: ex.getMessage();
+			model.addAttribute("errorMessage", errMsg);
+			populateDetailModel(model, realm, org, TAB_CONNECTIONS, "", 0,
+					OrganizationService.DEFAULT_PAGE_SIZE, authentication, csrfToken);
+			return "pages/admin/organizations/detail";
 		}
 		catch (OrganizationNotFoundException ex) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);

@@ -63,8 +63,15 @@
                 <div class="flex items-center justify-between gap-4 min-w-0">
                     <div class="flex min-w-0 items-center gap-3.5">
                         @if(hasSafeLogo)
-                            <div class="size-12 shrink-0 rounded-lg border border-border bg-card flex items-center justify-center overflow-hidden p-1">
-                                <img src="${organization.logoUrl()}" alt="${organization.displayName()}" class="max-h-full max-w-full object-contain">
+                            <div class="size-12 shrink-0 rounded-lg border border-border bg-muted/60 flex items-center justify-center overflow-hidden p-1"
+                                 data-org-header-logo-root="${organization.logoUrl()}">
+                                <img alt="${organization.displayName()}"
+                                     class="max-h-full max-w-full object-contain hidden"
+                                     hidden
+                                     data-org-logo-img>
+                                <span class="text-lg font-semibold text-foreground uppercase select-none"
+                                      data-org-logo-fallback
+                                      aria-hidden="true">${monogram}</span>
                             </div>
                         @else
                             <div class="size-12 shrink-0 rounded-lg border border-border bg-muted/60 text-lg font-semibold text-foreground flex items-center justify-center uppercase select-none"

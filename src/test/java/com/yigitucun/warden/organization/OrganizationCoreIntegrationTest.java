@@ -24,6 +24,7 @@ import com.yigitucun.warden.organization.application.OrganizationApplicationsVie
 import com.yigitucun.warden.organization.application.OrganizationConnectionsView;
 import com.yigitucun.warden.organization.application.OrganizationGroupView;
 import com.yigitucun.warden.organization.application.OrganizationM2mView;
+import com.yigitucun.warden.organization.application.OrganizationMemberCandidateResult;
 import com.yigitucun.warden.organization.application.OrganizationMemberPage;
 import com.yigitucun.warden.organization.application.OrganizationMemberView;
 import com.yigitucun.warden.organization.application.OrganizationPage;
@@ -431,6 +432,153 @@ class OrganizationCoreIntegrationTest extends AbstractIntegrationTest {
 				.param("groupId", globexGroup.id())
 				.update())
 				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void searchMemberCandidatesCapsAt25ExcludesMembersFiltersByPrefixAndHasIndexes() {
+		Organization org = organizationService.create(acmeRealm.id(), "scale-org", "Scale Org");
+		User firstMember = null;
+		User secondMember = null;
+		for (int i = 1; i <= 30; i++) {
+			String suffix = String.format("%02d", i);
+			User u = userService.create(
+					acmeRealm.id(), "cand_" + suffix, "candmail_" + suffix + "@acme.test", "First" + suffix, "Last");
+			if (i == 1) {
+				firstMember = u;
+			}
+			else if (i == 2) {
+				secondMember = u;
+			}
+		}
+		// Existing members must be excluded
+		organizationService.addMember(acmeRealm.id(), org.id(), firstMember.id());
+		organizationService.addMember(acmeRealm.id(), org.id(), secondMember.id());
+
+		// Empty search returns strictly 25 items with hasMore=true (30 total candidates including alice & bob, minus 2 members = 30)
+		OrganizationMemberCandidateResult emptyResult = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "", 50);
+		assertThat(emptyResult.items()).hasSize(25);
+		assertThat(emptyResult.hasMore()).isTrue();
+		assertThat(emptyResult.items())
+				.extracting(User::username)
+				.doesNotContain("cand_01", "cand_02", "hank");
+
+		// Prefix search by username (case-insensitive)
+		OrganizationMemberCandidateResult byUsername = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "CAND_0", 25);
+		assertThat(byUsername.hasMore()).isFalse();
+		assertThat(byUsername.items())
+				.extracting(User::username)
+				.containsExactly("cand_03", "cand_04", "cand_05", "cand_06", "cand_07", "cand_08", "cand_09");
+
+		// Prefix search by email (case-insensitive)
+		OrganizationMemberCandidateResult byEmail = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "CANDMAIL_2", 25);
+		assertThat(byEmail.hasMore()).isFalse();
+		assertThat(byEmail.items())
+				.extracting(User::username)
+				.containsExactly("cand_20", "cand_21", "cand_22", "cand_23", "cand_24", "cand_25", "cand_26", "cand_27", "cand_28", "cand_29");
+
+		// Verify V40 B-Tree prefix indexes exist and EXPLAIN succeeds
+		List<String> indexNames = jdbcClient.sql("""
+				SELECT indexname
+				FROM pg_indexes
+				WHERE tablename = 'users'
+				  AND indexname IN ('idx_users_realm_lower_username_prefix', 'idx_users_realm_lower_email_prefix')
+				ORDER BY indexname
+				""").query(String.class).list();
+		assertThat(indexNames).containsExactly(
+				"idx_users_realm_lower_email_prefix",
+				"idx_users_realm_lower_username_prefix"
+		);
+
+		List<String> explainLines = jdbcClient.sql("""
+				EXPLAIN (FORMAT TEXT)
+				SELECT u.id
+				FROM users u
+				WHERE u.realm_id = :realmId
+				  AND NOT EXISTS (
+				      SELECT 1
+				      FROM organization_members om
+				      WHERE om.realm_id = u.realm_id
+				        AND om.organization_id = :orgId
+				        AND om.user_id = u.id
+				  )
+				  AND (LOWER(u.username) LIKE :prefix ESCAPE '\\'
+				       OR (u.email IS NOT NULL AND LOWER(u.email) LIKE :prefix ESCAPE '\\'))
+				ORDER BY u.username ASC, u.id ASC
+				LIMIT 26
+				""")
+				.param("realmId", acmeRealm.id())
+				.param("orgId", org.id())
+				.param("prefix", "cand_0%")
+				.query(String.class)
+				.list();
+		assertThat(explainLines).isNotEmpty();
+	}
+
+	@Test
+	void blocksEnablingRealmDisabledPasskeyAndIdpButAllowsDisableAndRemove() {
+		Organization org = organizationService.create(acmeRealm.id(), "conn-guard-org", "Conn Guard Org");
+		setRealmPasskeysEnabled(acmeRealm.id(), false);
+
+		// Cannot add PASSKEY as enabled when realm has passkeys disabled
+		assertThatThrownBy(() -> organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.PASSKEY, null, true))
+				.isInstanceOf(OrganizationValidationException.class);
+
+		// Enable passkeys in realm, add enabled PASSKEY in org, then disable passkeys in realm
+		setRealmPasskeysEnabled(acmeRealm.id(), true);
+		OrganizationConnection passkeyConn = organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.PASSKEY, null, true);
+		setRealmPasskeysEnabled(acmeRealm.id(), false);
+
+		// Cannot re-save as enabled=true, CAN disable and remove
+		assertThatThrownBy(() -> organizationService.setConnectionEnabled(
+				acmeRealm.id(), org.id(), passkeyConn.id(), true))
+				.isInstanceOf(OrganizationValidationException.class);
+		assertThat(organizationService.setConnectionEnabled(
+				acmeRealm.id(), org.id(), passkeyConn.id(), false).enabled()).isFalse();
+		assertThatThrownBy(() -> organizationService.setConnectionEnabled(
+				acmeRealm.id(), org.id(), passkeyConn.id(), true))
+				.isInstanceOf(OrganizationValidationException.class);
+		organizationService.removeConnection(acmeRealm.id(), org.id(), passkeyConn.id());
+
+		// Disabled IdP: cannot add enabled, can clean up stale enabled row
+		IdentityProvider idp = identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GOOGLE, "Acme Google Guard", true,
+				"google-guard-id", "secret", "openid email profile", true);
+		OrganizationConnection idpConn = organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.IDP, idp.id(), true);
+		identityProviderService.setEnabled(acmeRealm.id(), idp.id(), false);
+
+		assertThatThrownBy(() -> organizationService.setConnectionEnabled(
+				acmeRealm.id(), org.id(), idpConn.id(), true))
+				.isInstanceOf(OrganizationValidationException.class);
+		assertThat(organizationService.setConnectionEnabled(
+				acmeRealm.id(), org.id(), idpConn.id(), false).enabled()).isFalse();
+		organizationService.removeConnection(acmeRealm.id(), org.id(), idpConn.id());
+
+		assertThatThrownBy(() -> organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.IDP, idp.id(), true))
+				.isInstanceOf(OrganizationValidationException.class);
+	}
+
+	private void setRealmPasskeysEnabled(UUID realmId, boolean enabled) {
+		Realm r = realmService.getById(realmId);
+		realmService.updateSecurityPolicy(
+				realmId,
+				r.passwordMinLength(),
+				r.passwordRequireUppercase(),
+				r.passwordRequireLowercase(),
+				r.passwordRequireDigit(),
+				r.passwordRequireSpecial(),
+				r.bruteForceEnabled(),
+				r.maxLoginFailures(),
+				r.lockoutDurationSeconds(),
+				r.mfaRequired(),
+				enabled
+		);
 	}
 
 }

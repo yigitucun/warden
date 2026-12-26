@@ -59,7 +59,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrganizationService implements OrganizationLookup {
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
-	public static final int DEFAULT_CANDIDATE_LIMIT = 20;
+	public static final int DEFAULT_CANDIDATE_LIMIT = 25;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int PUBLIC_ID_RANDOM_LENGTH = 16;
@@ -628,10 +628,23 @@ public class OrganizationService implements OrganizationLookup {
 		return new OrganizationMemberPage(items, effectivePage, safeSize, totalItems, totalPages);
 	}
 
-	public List<User> findMemberCandidates(UUID realmId, UUID orgId, String searchQuery, int limit) {
+	public OrganizationMemberCandidateResult searchMemberCandidates(
+			UUID realmId,
+			UUID orgId,
+			String searchQuery,
+			int limit
+	) {
 		Organization org = getById(realmId, orgId);
-		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, MAX_CANDIDATE_LIMIT);
-		return this.queryRepository.findMemberCandidates(realmId, org.id(), normalizeSearchQuery(searchQuery), safeLimit);
+		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_CANDIDATE_LIMIT : limit, 1, DEFAULT_CANDIDATE_LIMIT);
+		List<User> rows = this.queryRepository.findMemberCandidates(
+				realmId, org.id(), normalizeSearchQuery(searchQuery), safeLimit + 1);
+		boolean hasMore = rows.size() > safeLimit;
+		List<User> items = hasMore ? rows.subList(0, safeLimit) : rows;
+		return new OrganizationMemberCandidateResult(items, hasMore);
+	}
+
+	public List<User> findMemberCandidates(UUID realmId, UUID orgId, String searchQuery, int limit) {
+		return searchMemberCandidates(realmId, orgId, searchQuery, limit).items();
 	}
 
 	@Override
@@ -815,6 +828,12 @@ public class OrganizationService implements OrganizationLookup {
 				if (idpId != null) {
 					throw new OrganizationValidationException("PASSKEY connection must not specify an identity provider ID");
 				}
+				Realm realm = this.realmService.getById(realmId);
+				if (!realm.passkeysEnabled()) {
+					throw new OrganizationValidationException(
+							"Passkeys (WebAuthn) are disabled in this realm. Enable passkeys in realm settings before enabling this connection.",
+							"admin.organizations.connections.error.passkeyDisabledInRealm");
+				}
 				if (this.queryRepository.findNonIdpConnection(realmId, org.id(), ClientConnectionType.PASSKEY).isPresent()) {
 					throw new IllegalStateException("PASSKEY connection is already added to this organization");
 				}
@@ -825,6 +844,12 @@ public class OrganizationService implements OrganizationLookup {
 					throw new OrganizationValidationException("Identity provider ID is required for IDP connections");
 				}
 				IdentityProvider idp = this.identityProviderService.getById(realmId, idpId);
+				if (!idp.enabled()) {
+					throw new OrganizationValidationException(
+							"Identity provider '" + idp.displayName() + "' is disabled in this realm. Enable it in realm settings before enabling this connection.",
+							"admin.organizations.connections.error.idpDisabledInRealm",
+							idp.displayName());
+				}
 				if (this.queryRepository.findIdpConnection(realmId, org.id(), idp.id()).isPresent()) {
 					throw new IllegalStateException("Identity provider connection is already added to this organization");
 				}
@@ -852,6 +877,25 @@ public class OrganizationService implements OrganizationLookup {
 				.findByRealmIdAndOrganizationIdAndId(realmId, org.id(), connectionId)
 				.orElseThrow(() -> new OrganizationNotFoundException(
 						"Organization connection not found: " + connectionId));
+		if (enabled) {
+			if (existing.connectionType() == ClientConnectionType.PASSKEY) {
+				Realm realm = this.realmService.getById(realmId);
+				if (!realm.passkeysEnabled()) {
+					throw new OrganizationValidationException(
+							"Passkeys (WebAuthn) are disabled in this realm. Enable passkeys in realm settings before enabling this connection.",
+							"admin.organizations.connections.error.passkeyDisabledInRealm");
+				}
+			}
+			else if (existing.connectionType() == ClientConnectionType.IDP) {
+				IdentityProvider idp = this.identityProviderService.getById(realmId, existing.idpId());
+				if (!idp.enabled()) {
+					throw new OrganizationValidationException(
+							"Identity provider '" + idp.displayName() + "' is disabled in this realm. Enable it in realm settings before enabling this connection.",
+							"admin.organizations.connections.error.idpDisabledInRealm",
+							idp.displayName());
+				}
+			}
+		}
 		if (existing.enabled() == enabled) {
 			return existing;
 		}

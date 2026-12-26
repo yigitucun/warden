@@ -15,12 +15,23 @@ import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.idp.domain.IdentityProviderType;
+import com.yigitucun.warden.organization.application.OrganizationService;
+import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +46,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -70,6 +82,18 @@ class OrganizationApiIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private AuditLogService auditLogService;
+
+	@Autowired
+	private IdentityProviderService identityProviderService;
+
+	@Autowired
+	private OrganizationService organizationService;
+
+	@Autowired
+	private CredentialService credentialService;
+
+	@Autowired
+	private RoleService roleService;
 
 	@Autowired
 	private JdbcClient jdbcClient;
@@ -111,6 +135,8 @@ class OrganizationApiIntegrationTest extends AbstractIntegrationTest {
 				jdbcClient.sql("DELETE FROM groups WHERE realm_id = :realmId")
 						.param("realmId", realm.id()).update();
 				jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :realmId")
+						.param("realmId", realm.id()).update();
+				jdbcClient.sql("DELETE FROM realm_identity_providers WHERE realm_id = :realmId")
 						.param("realmId", realm.id()).update();
 				userService.findAllByRealm(realm.id())
 						.forEach(user -> userService.delete(realm.id(), user.id()));
@@ -157,6 +183,123 @@ class OrganizationApiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(jsonPath("$.allowAnyOrgM2m").value(true));
 
 		assertAuditActionRecorded(AuditAction.ANY_ORGANIZATION_M2M_ACCESS_UPDATED);
+	}
+
+	@Test
+	void rejectsRealmDisabledConnectionsViaRestApiAndAdminUiWith422() throws Exception {
+		Organization org = organizationService.create(acmeRealm.id(), "disabled-conn-api", "Disabled Conn API");
+		setRealmPasskeysEnabled(acmeRealm.id(), false);
+
+		// REST API: adding PASSKEY when realm has passkeys disabled (true or false) -> 422
+		mockMvc.perform(post("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"connectionType":"PASSKEY","enabled":true}
+								"""))
+				.andExpect(status().isUnprocessableContent());
+		mockMvc.perform(post("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"connectionType":"PASSKEY","enabled":false}
+								"""))
+				.andExpect(status().isUnprocessableContent());
+
+		// REST API: adding enabled disabled IdP -> 422
+		IdentityProvider idp = identityProviderService.create(
+				acmeRealm.id(), IdentityProviderType.GOOGLE, "Disabled Google", false,
+				"google-disabled-id", "secret", "openid email profile", true);
+		mockMvc.perform(post("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"connectionType\":\"IDP\",\"idpId\":\"" + idp.id() + "\",\"enabled\":true}"))
+				.andExpect(status().isUnprocessableContent());
+
+		// Seed stale enabled PASSKEY by enabling in realm first, then disabling in realm
+		setRealmPasskeysEnabled(acmeRealm.id(), true);
+		OrganizationConnection stalePasskey = organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.PASSKEY, null, true);
+		setRealmPasskeysEnabled(acmeRealm.id(), false);
+
+		// REST API: PATCH enabled=true -> 422; PATCH enabled=false -> 200; DELETE -> 204
+		mockMvc.perform(patch("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections/" + stalePasskey.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"enabled\":true}"))
+				.andExpect(status().isUnprocessableContent());
+		mockMvc.perform(patch("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections/" + stalePasskey.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"enabled\":false}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.enabled").value(false));
+		mockMvc.perform(delete("/api/v1/realms/acme/organizations/" + org.publicId() + "/connections/" + stalePasskey.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + rwToken))
+				.andExpect(status().isNoContent());
+
+		// Admin UI: login as master admin and verify POST add/toggle return 422
+		Realm master = realmService.getByName(Realm.MASTER_NAME);
+		Role adminRole = roleService.getOrCreate(master.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User admin = userService.findByUsername(master.id(), "org-qa-admin")
+				.orElseGet(() -> userService.create(master.id(), "org-qa-admin", "org-qa-admin@master.test", "Org", "Admin"));
+		String adminPw = "correct-horse-battery-staple";
+		credentialService.setPassword(master.id(), admin.id(), adminPw);
+		roleService.assignRoleToUser(master.id(), admin.id(), adminRole.id());
+
+		MvcResult loginResult = mockMvc.perform(post("/realms/master/login")
+						.with(csrf())
+						.param("username", "org-qa-admin")
+						.param("password", adminPw))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie sessionCookie = loginResult.getResponse().getCookie("SESSION");
+		assertThat(sessionCookie).isNotNull();
+
+		mockMvc.perform(post("/admin/realms/acme/organizations/" + org.publicId() + "/connections")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("connectionType", "PASSKEY")
+						.param("enabled", "true"))
+				.andExpect(status().isUnprocessableContent());
+
+		setRealmPasskeysEnabled(acmeRealm.id(), true);
+		OrganizationConnection staleAdminPasskey = organizationService.addConnection(
+				acmeRealm.id(), org.id(), ClientConnectionType.PASSKEY, null, true);
+		setRealmPasskeysEnabled(acmeRealm.id(), false);
+
+		mockMvc.perform(post("/admin/realms/acme/organizations/" + org.publicId()
+						+ "/connections/" + staleAdminPasskey.id() + "/toggle")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.param("enabled", "true"))
+				.andExpect(status().isUnprocessableContent());
+
+		// Also verify Admin UI candidates endpoint returns 200 and clean markup
+		mockMvc.perform(get("/admin/realms/acme/organizations/" + org.publicId() + "/members/candidates")
+						.cookie(sessionCookie)
+						.param("q", ""))
+				.andExpect(status().isOk());
+
+		// Clean up temporary master test admin
+		userService.delete(master.id(), admin.id());
+	}
+
+	private void setRealmPasskeysEnabled(UUID realmId, boolean enabled) {
+		Realm r = realmService.getById(realmId);
+		realmService.updateSecurityPolicy(
+				realmId,
+				r.passwordMinLength(),
+				r.passwordRequireUppercase(),
+				r.passwordRequireLowercase(),
+				r.passwordRequireDigit(),
+				r.passwordRequireSpecial(),
+				r.bruteForceEnabled(),
+				r.maxLoginFailures(),
+				r.lockoutDurationSeconds(),
+				r.mfaRequired(),
+				enabled
+		);
 	}
 
 	@Test

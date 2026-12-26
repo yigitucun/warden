@@ -180,6 +180,9 @@
                                        name="q"
                                        value="${searchQuery}"
                                        placeholder="${localizer.text("admin.organizations.filter.placeholder")}">
+                                <span data-align="start" aria-hidden="true">
+                                    @template.tag.icon(name = "search", className = "size-4 shrink-0")
+                                </span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.organizations.filter.apply")}</button>

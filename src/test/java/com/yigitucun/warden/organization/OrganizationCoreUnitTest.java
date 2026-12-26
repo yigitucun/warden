@@ -18,6 +18,7 @@ import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.organization.application.OrganizationBrandingValidator;
+import com.yigitucun.warden.organization.application.OrganizationMemberCandidateResult;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.application.OrganizationValidationException;
 import com.yigitucun.warden.organization.domain.Organization;
@@ -325,6 +326,93 @@ class OrganizationCoreUnitTest {
 
 		verify(this.queryRepository).isConnectionEnabled(eq(realmId), eq(orgId), eq(ClientConnectionType.IDP), eq(idpId));
 		verify(this.queryRepository).isConnectionEnabled(any(), any(), eq(ClientConnectionType.PASSWORD), eq(null));
+	}
+
+	@Test
+	void rejectsEnablingRealmDisabledPasskeyAndIdpConnectionsWhileAllowingDisableAndDelete() {
+		UUID realmId = UUID.randomUUID();
+		UUID orgId = UUID.randomUUID();
+		UUID passkeyConnId = UUID.randomUUID();
+		UUID idpId = UUID.randomUUID();
+		UUID idpConnId = UUID.randomUUID();
+
+		Realm passkeysOffRealm = new Realm(realmId, "acme", "Acme", true, FIXED_NOW, FIXED_NOW)
+				.withPasskeysEnabled(false, FIXED_NOW);
+		Organization org = Organization.create("org_0123456789ABCDEF", realmId, "acme", "Acme", FIXED_NOW);
+		UUID realOrgId = org.id();
+		IdentityProvider disabledIdp = new IdentityProvider(
+				idpId, realmId, IdentityProviderType.GOOGLE, "google", "Google",
+				false, "cid", "enc", "openid email", false, FIXED_NOW, FIXED_NOW);
+
+		when(this.organizationRepository.findByRealmIdAndId(realmId, orgId)).thenReturn(Optional.of(org));
+		when(this.realmService.getById(realmId)).thenReturn(passkeysOffRealm);
+		when(this.identityProviderService.getById(realmId, idpId)).thenReturn(disabledIdp);
+
+		// Adding PASSKEY when realm has passkeys disabled (enabled=true OR false) -> 422 validation exception with key
+		assertThatThrownBy(() -> this.service.addConnection(
+				realmId, orgId, ClientConnectionType.PASSKEY, null, true))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.passkeyDisabledInRealm"));
+		assertThatThrownBy(() -> this.service.addConnection(
+				realmId, orgId, ClientConnectionType.PASSKEY, null, false))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.passkeyDisabledInRealm"));
+
+		// Adding disabled IdP (enabled=true OR false) -> 422 validation exception with key
+		assertThatThrownBy(() -> this.service.addConnection(
+				realmId, orgId, ClientConnectionType.IDP, idpId, true))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.idpDisabledInRealm"));
+		assertThatThrownBy(() -> this.service.addConnection(
+				realmId, orgId, ClientConnectionType.IDP, idpId, false))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.idpDisabledInRealm"));
+
+		// Existing stale enabled PASSKEY row cannot be re-saved as enabled=true, but can be disabled and removed
+		OrganizationConnection stalePasskey = new OrganizationConnection(
+				passkeyConnId, realmId, realOrgId, ClientConnectionType.PASSKEY, null, true, FIXED_NOW, FIXED_NOW);
+		when(this.connectionRepository.findByRealmIdAndOrganizationIdAndId(realmId, realOrgId, passkeyConnId))
+				.thenReturn(Optional.of(stalePasskey));
+		when(this.connectionRepository.save(any(OrganizationConnection.class)))
+				.thenAnswer(inv -> inv.getArgument(0));
+
+		assertThatThrownBy(() -> this.service.setConnectionEnabled(realmId, orgId, passkeyConnId, true))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.passkeyDisabledInRealm"));
+
+		OrganizationConnection disabledPasskey = this.service.setConnectionEnabled(realmId, orgId, passkeyConnId, false);
+		assertThat(disabledPasskey.enabled()).isFalse();
+		this.service.removeConnection(realmId, orgId, passkeyConnId);
+		verify(this.connectionRepository).deleteByRealmIdAndOrganizationIdAndId(realmId, realOrgId, passkeyConnId);
+
+		// Existing stale enabled IDP row cannot be re-saved as enabled=true, but can be disabled and removed
+		OrganizationConnection staleIdp = new OrganizationConnection(
+				idpConnId, realmId, realOrgId, ClientConnectionType.IDP, idpId, true, FIXED_NOW, FIXED_NOW);
+		when(this.connectionRepository.findByRealmIdAndOrganizationIdAndId(realmId, realOrgId, idpConnId))
+				.thenReturn(Optional.of(staleIdp));
+
+		assertThatThrownBy(() -> this.service.setConnectionEnabled(realmId, orgId, idpConnId, true))
+				.isInstanceOf(OrganizationValidationException.class)
+				.satisfies(ex -> assertThat(((OrganizationValidationException) ex).messageKey())
+						.isEqualTo("admin.organizations.connections.error.idpDisabledInRealm"));
+
+		OrganizationConnection disabledIdpConn = this.service.setConnectionEnabled(realmId, orgId, idpConnId, false);
+		assertThat(disabledIdpConn.enabled()).isFalse();
+		this.service.removeConnection(realmId, orgId, idpConnId);
+		verify(this.connectionRepository).deleteByRealmIdAndOrganizationIdAndId(realmId, realOrgId, idpConnId);
+
+		// searchMemberCandidates clamps limit to DEFAULT_CANDIDATE_LIMIT (25) and detects hasMore
+		when(this.queryRepository.findMemberCandidates(eq(realmId), eq(realOrgId), eq("ali"), eq(26)))
+				.thenReturn(List.of());
+		OrganizationMemberCandidateResult res = this.service.searchMemberCandidates(realmId, orgId, "ali", 100);
+		assertThat(res.items()).isEmpty();
+		assertThat(res.hasMore()).isFalse();
+		verify(this.queryRepository).findMemberCandidates(eq(realmId), eq(realOrgId), eq("ali"), eq(26));
 	}
 
 	private static OAuth2Client client(
