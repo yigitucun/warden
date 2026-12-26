@@ -536,16 +536,15 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void detailHeaderQuickstartDangerZoneAndUrlsApplicationIdsWork() throws Exception {
+	void detailHeaderDangerZoneAndUrlsApplicationIdsWork() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 
-		// Detail page shows monogram, copyable client ID pill, Quickstart dialog without secret leakage, and Danger Zone
+		// Detail page shows monogram, copyable client ID pill, Danger Zone, and no Quickstart dialog
 		MvcResult detailResult = mockMvc.perform(get("/admin/realms/acme/clients/" + acmeConfidentialClient.id())
 						.cookie(sessionCookie))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("id=\"client-quickstart-dialog\"")))
-				.andExpect(content().string(containsString("data-quickstart-tabs")))
-				.andExpect(content().string(containsString("&lt;YOUR_CLIENT_SECRET&gt;")))
+				.andExpect(content().string(not(containsString("id=\"client-quickstart-dialog\""))))
+				.andExpect(content().string(not(containsString("data-quickstart-tabs"))))
 				.andExpect(content().string(containsString("id=\"client-status-section\"")))
 				.andExpect(content().string(containsString("id=\"client-danger-section\"")))
 				.andExpect(content().string(containsString("border-destructive/35")))
@@ -607,7 +606,7 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void draftClientAuthorizeFailsClosedAndQuickstartEscapesUntrustedContent() throws Exception {
+	void draftClientAuthorizeFailsClosedAndDetailEscapesUntrustedContent() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 
 		// Modal form carries reset marker for clean close/reopen after HTMX errors
@@ -638,11 +637,11 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 		assertThat(draftAuthorize.getResponse().getErrorMessage())
 				.isEqualTo("[invalid_request] OAuth 2.0 Parameter: client_id");
 
-		// Client with HTML/script/quote characters must be safely escaped in detail header and quickstart
+		// Client with HTML/script/quote characters must be safely escaped in detail header
 		String xssName = "Acme \"Quote\" <script>alert(1)</script>";
 		OAuth2Client xssClient = clientService.create(
 				acmeRealm.id(),
-				"xss-quickstart-check",
+				"xss-detail-check",
 				new OAuth2ClientSettings(
 						xssName,
 						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),

@@ -1266,31 +1266,6 @@
             wardenCopy(copyBtn);
             return;
         }
-        const quickstartTab = e.target?.closest?.('[data-quickstart-tab]');
-        if (quickstartTab) {
-            const container = quickstartTab.closest('[data-quickstart-tabs]');
-            if (container) {
-                const target = quickstartTab.dataset.quickstartTab;
-                container.querySelectorAll('[data-quickstart-tab]').forEach((btn) => {
-                    const active = btn.dataset.quickstartTab === target;
-                    btn.dataset.active = active ? 'true' : 'false';
-                    btn.setAttribute('aria-selected', active ? 'true' : 'false');
-                });
-                let activeCode = '';
-                container.querySelectorAll('[data-quickstart-panel]').forEach((panel) => {
-                    const active = panel.dataset.quickstartPanel === target;
-                    panel.classList.toggle('hidden', !active);
-                    if (active) {
-                        activeCode = panel.querySelector('code')?.textContent || panel.textContent || '';
-                    }
-                });
-                const qsCopyBtn = container.querySelector('[data-quickstart-copy]');
-                if (qsCopyBtn && activeCode) {
-                    qsCopyBtn.dataset.copyValue = activeCode;
-                }
-            }
-            return;
-        }
         const appIdsTab = e.target?.closest?.('[data-app-ids-tab]');
         if (appIdsTab) {
             const container = appIdsTab.closest('[data-app-ids-root]');

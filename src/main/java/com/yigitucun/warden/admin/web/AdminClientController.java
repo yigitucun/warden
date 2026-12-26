@@ -16,7 +16,6 @@ import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.ClientConnectionsView;
 import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView;
-import com.yigitucun.warden.client.application.ClientQuickstartService;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService.CreatedClientSecret;
@@ -35,7 +34,6 @@ import com.yigitucun.warden.resourceserver.application.ClientApiAccessView;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.web.WardenLocalizer;
-import com.yigitucun.warden.web.WardenPublicUrl;
 import com.yigitucun.warden.web.WardenToastHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -74,8 +72,6 @@ public class AdminClientController {
 	private final OAuth2ClientCredentialService credentialService;
 	private final ResourceServerService resourceServerService;
 	private final ClientConnectionService clientConnectionService;
-	private final ClientQuickstartService quickstartService;
-	private final WardenPublicUrl publicUrl;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -86,8 +82,6 @@ public class AdminClientController {
 			OAuth2ClientCredentialService credentialService,
 			ResourceServerService resourceServerService,
 			ClientConnectionService clientConnectionService,
-			ClientQuickstartService quickstartService,
-			WardenPublicUrl publicUrl,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -97,8 +91,6 @@ public class AdminClientController {
 		this.credentialService = credentialService;
 		this.resourceServerService = resourceServerService;
 		this.clientConnectionService = clientConnectionService;
-		this.quickstartService = quickstartService;
-		this.publicUrl = publicUrl;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -1281,8 +1273,6 @@ public class AdminClientController {
 		model.addAttribute("client", client);
 		model.addAttribute("form", form);
 		model.addAttribute("activeTab", activeTab);
-		String issuerUri = this.publicUrl.baseUrl() + "/realms/" + realm.name();
-		model.addAttribute("quickstartSnippets", this.quickstartService.generate(issuerUri, client));
 		model.addAttribute("secretCredentials", secretCredentials);
 		model.addAttribute("keyCertCredentials", keyCertCredentials);
 		model.addAttribute("activeKeyCertCount", activeKeyCertCount);
