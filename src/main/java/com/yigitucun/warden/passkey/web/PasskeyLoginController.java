@@ -6,7 +6,11 @@ import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationResult;
 import com.yigitucun.warden.passkey.application.PasskeyAuthenticationStart;
 import com.yigitucun.warden.passkey.application.PasskeyException;
@@ -23,6 +27,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -44,6 +50,8 @@ public class PasskeyLoginController {
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
 	private final ClientConnectionService clientConnectionService;
+	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
+	private final @Nullable OrganizationLookup organizationLookup;
 	private final JsonMapper jsonMapper;
 
 	public PasskeyLoginController(
@@ -56,6 +64,33 @@ public class PasskeyLoginController {
 			ClientConnectionService clientConnectionService,
 			JsonMapper jsonMapper
 	) {
+		this(
+				passkeyService,
+				userService,
+				loginCompletionService,
+				auditLogService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				jsonMapper,
+				null,
+				null
+		);
+	}
+
+	@Autowired
+	public PasskeyLoginController(
+			PasskeyService passkeyService,
+			UserService userService,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			JsonMapper jsonMapper,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
 		this.passkeyService = passkeyService;
 		this.userService = userService;
 		this.loginCompletionService = loginCompletionService;
@@ -63,6 +98,8 @@ public class PasskeyLoginController {
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
 		this.clientConnectionService = clientConnectionService;
+		this.organizationAuthContextService = organizationAuthContextService;
+		this.organizationLookup = organizationLookup;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -76,10 +113,16 @@ public class PasskeyLoginController {
 			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
 		}
 		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
-		if (pendingClientId != null
-				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId).passkeyAllowed()) {
-			recordFailureAudit(realm, request, "Passkey login disabled for client: " + pendingClientId);
-			return error(HttpStatus.FORBIDDEN, "Passkey sign-in is not enabled for this application");
+		String connectionError = checkPasskeyConnectionAllowed(realm, request, pendingClientId);
+		if (connectionError != null) {
+			recordFailureAudit(realm, request,
+					"organization".equals(connectionError)
+							? "Organization access denied for passkey login"
+							: "Passkey login disabled for client: " + pendingClientId);
+			return error(HttpStatus.FORBIDDEN,
+					"organization".equals(connectionError)
+							? "Organization access denied"
+							: "Passkey sign-in is not enabled for this application");
 		}
 
 		User optionalUser = null;
@@ -111,10 +154,13 @@ public class PasskeyLoginController {
 			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
 		}
 		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
-		if (pendingClientId != null
-				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId).passkeyAllowed()) {
-			recordFailureAudit(realm, request, "Passkey login disabled for client: " + pendingClientId);
-			String fallbackRedirect = "/realms/" + realm.name() + "/login?error=connection_disabled";
+		String connectionError = checkPasskeyConnectionAllowed(realm, request, pendingClientId);
+		if (connectionError != null) {
+			recordFailureAudit(realm, request,
+					"organization".equals(connectionError)
+							? "Organization access denied for passkey login"
+							: "Passkey login disabled for client: " + pendingClientId);
+			String fallbackRedirect = "/realms/" + realm.name() + "/login?error=" + connectionError;
 			String redirectUrl = SafeRedirectValidator.sanitizeRelativePath(
 					request.getContextPath() + fallbackRedirect,
 					fallbackRedirect
@@ -124,7 +170,9 @@ public class PasskeyLoginController {
 					.body(new PasskeyWebDtos.PasskeyErrorResponse(
 							HttpStatus.FORBIDDEN.value(),
 							HttpStatus.FORBIDDEN.getReasonPhrase(),
-							"Passkey sign-in is not enabled for this application",
+							"organization".equals(connectionError)
+									? "Organization access denied"
+									: "Passkey sign-in is not enabled for this application",
 							redirectUrl
 					));
 		}
@@ -185,6 +233,17 @@ public class PasskeyLoginController {
 				effectiveRequest,
 				response
 		);
+		if (completion.authentication() == null && !completion.isMfaPending()) {
+			recordFailureAudit(realm, request, "Organization access denied");
+			return ResponseEntity.status(HttpStatus.FORBIDDEN)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PasskeyWebDtos.PasskeyErrorResponse(
+							HttpStatus.FORBIDDEN.value(),
+							HttpStatus.FORBIDDEN.getReasonPhrase(),
+							"Organization access denied",
+							completion.targetUrl()
+					));
+		}
 
 		this.auditLogService.record(
 				realm.id(),
@@ -204,6 +263,30 @@ public class PasskeyLoginController {
 				completion.targetUrl(),
 				uvVerified
 		));
+	}
+
+	private @Nullable String checkPasskeyConnectionAllowed(
+			Realm realm,
+			HttpServletRequest request,
+			@Nullable String pendingClientId
+	) {
+		ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService != null
+				? this.organizationAuthContextService.resolveForClient(realm, request, pendingClientId)
+				: null;
+		if (pendingClientId == null
+				&& (orgContext == null || orgContext.status() == ResolvedOrganizationAuthContext.Status.NONE)) {
+			return null;
+		}
+		if (orgContext != null && (orgContext.isDenied() || orgContext.requiresDiscovery())) {
+			return "organization";
+		}
+		EffectiveClientConnections policy =
+				this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId);
+		if (orgContext != null && orgContext.isActive() && this.organizationLookup != null) {
+			policy = this.organizationLookup.intersectOrganizationConnections(
+					realm, orgContext.organization().id(), policy);
+		}
+		return policy.passkeyAllowed() ? null : "connection_disabled";
 	}
 
 	private PendingPasskeyChallenge consumeAuthenticationChallenge(HttpServletRequest request) {

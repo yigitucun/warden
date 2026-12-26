@@ -16,6 +16,7 @@ import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
@@ -24,6 +25,9 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.ratelimit.application.RateLimitResult;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
 import com.yigitucun.warden.ratelimit.infrastructure.WardenRateLimitProperties;
@@ -36,6 +40,7 @@ import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -64,10 +69,11 @@ public class BrokerLoginController {
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
 	private final ClientConnectionService clientConnectionService;
+	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
+	private final @Nullable OrganizationLookup organizationLookup;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
-	@Autowired
 	public BrokerLoginController(
 			IdentityProviderService identityProviderService,
 			FederatedIdentityService federatedIdentityService,
@@ -93,6 +99,43 @@ public class BrokerLoginController {
 				securityEventRecorder,
 				oauth2ClientService,
 				clientConnectionService,
+				null,
+				null,
+				new SecureRandom(),
+				Clock.systemUTC()
+		);
+	}
+
+	@Autowired
+	public BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			WardenRateLimitProperties rateLimitProperties,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				rateLimiter,
+				rateLimitProperties,
+				attackProtectionPolicyService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				organizationAuthContextService,
+				organizationLookup,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -119,6 +162,8 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
+				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -147,6 +192,8 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
+				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -167,6 +214,42 @@ public class BrokerLoginController {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				rateLimiter,
+				rateLimitProperties,
+				attackProtectionPolicyService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				null,
+				null,
+				secureRandom,
+				clock
+		);
+	}
+
+	BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			WardenRateLimitProperties rateLimitProperties,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
@@ -178,6 +261,8 @@ public class BrokerLoginController {
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
 		this.clientConnectionService = clientConnectionService;
+		this.organizationAuthContextService = organizationAuthContextService;
+		this.organizationLookup = organizationLookup;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -194,12 +279,10 @@ public class BrokerLoginController {
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Identity provider not available"));
 
 		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
-		if (this.clientConnectionService != null
-				&& pendingClientId != null
-				&& !this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId)
-						.isIdentityProviderAllowed(provider.id())) {
-			recordFailure(realm, provider, provider.alias(), "connection_disabled", request);
-			redirectToLoginError(realm, request, response, "connection_disabled");
+		String connectionError = checkConnectionAllowed(realm, request, pendingClientId, provider);
+		if (connectionError != null) {
+			recordFailure(realm, provider, provider.alias(), connectionError, request);
+			redirectToLoginError(realm, request, response, connectionError);
 			return;
 		}
 
@@ -266,12 +349,10 @@ public class BrokerLoginController {
 		}
 
 		String savedClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
-		if (this.clientConnectionService != null
-				&& savedClientId != null
-				&& !this.clientConnectionService.resolveEffectivePolicy(realm, savedClientId)
-						.isIdentityProviderAllowed(provider.id())) {
+		String savedConnectionError = checkConnectionAllowed(realm, request, savedClientId, provider);
+		if (savedConnectionError != null) {
 			handleFailedCallback(
-					realm, provider, provider.alias(), "connection_disabled", request, response, "connection_disabled");
+					realm, provider, provider.alias(), savedConnectionError, request, response, savedConnectionError);
 			return;
 		}
 
@@ -287,14 +368,13 @@ public class BrokerLoginController {
 		}
 
 		String initiatedClientId = pendingRequest.oauth2ClientId();
-		if (this.clientConnectionService != null
-				&& initiatedClientId != null
-				&& !initiatedClientId.equals(savedClientId)
-				&& !this.clientConnectionService.resolveEffectivePolicy(realm, initiatedClientId)
-						.isIdentityProviderAllowed(provider.id())) {
-			handleFailedCallback(
-					realm, provider, provider.alias(), "connection_disabled", request, response, "connection_disabled");
-			return;
+		if (initiatedClientId != null && !initiatedClientId.equals(savedClientId)) {
+			String initiatedError = checkConnectionAllowed(realm, request, initiatedClientId, provider);
+			if (initiatedError != null) {
+				handleFailedCallback(
+						realm, provider, provider.alias(), initiatedError, request, response, initiatedError);
+				return;
+			}
 		}
 
 		if (code == null || code.isBlank()) {
@@ -342,6 +422,16 @@ public class BrokerLoginController {
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, false, true, request, response);
+		if (result.authentication() == null && !result.isMfaPending()) {
+			recordFailure(realm, provider, provider.alias(), "organization_access_denied", request);
+			String deniedTarget = SafeRedirectValidator.resolvePostLoginRedirect(
+					result.targetUrl(),
+					result.externalRedirect(),
+					request.getContextPath() + "/realms/" + realm.name() + "/login?error=organization"
+			);
+			response.sendRedirect(deniedTarget);
+			return;
+		}
 
 		String details = result.isMfaPending()
 				? "provider=" + provider.alias() + ", mfaPending=true"
@@ -367,6 +457,33 @@ public class BrokerLoginController {
 				request.getContextPath() + "/"
 		);
 		response.sendRedirect(redirectTarget);
+	}
+
+	private @Nullable String checkConnectionAllowed(
+			Realm realm,
+			HttpServletRequest request,
+			@Nullable String clientId,
+			IdentityProvider provider
+	) {
+		if (this.clientConnectionService == null) {
+			return null;
+		}
+		ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService != null
+				? this.organizationAuthContextService.resolveForClient(realm, request, clientId)
+				: null;
+		if (clientId == null
+				&& (orgContext == null || orgContext.status() == ResolvedOrganizationAuthContext.Status.NONE)) {
+			return null;
+		}
+		if (orgContext != null && (orgContext.isDenied() || orgContext.requiresDiscovery())) {
+			return "organization";
+		}
+		EffectiveClientConnections policy = this.clientConnectionService.resolveEffectivePolicy(realm, clientId);
+		if (orgContext != null && orgContext.isActive() && this.organizationLookup != null) {
+			policy = this.organizationLookup.intersectOrganizationConnections(
+					realm, orgContext.organization().id(), policy);
+		}
+		return policy.isIdentityProviderAllowed(provider.id()) ? null : "connection_disabled";
 	}
 
 	private String generateRandomToken() {

@@ -5,10 +5,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import com.yigitucun.warden.audit.application.AuditLogService;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -21,6 +25,7 @@ import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -59,8 +64,9 @@ public class LoginCompletionService {
 	private final SecurityContextRepository securityContextRepository;
 	private final RequestCache requestCache;
 	private final Clock clock;
+	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
+	private final @Nullable AuditLogService auditLogService;
 
-	@Autowired
 	public LoginCompletionService(
 			RealmService realmService,
 			UserService userService,
@@ -79,12 +85,41 @@ public class LoginCompletionService {
 				totpMfaService,
 				emailMfaService,
 				realmForwardAuthService,
+				requestCache,
+				null,
+				null
+		);
+	}
+
+	@Autowired
+	public LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			RequestCache requestCache,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable AuditLogService auditLogService
+	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				emailMfaService,
+				realmForwardAuthService,
 				new DelegatingSecurityContextRepository(
 						new RequestAttributeSecurityContextRepository(),
 						new HttpSessionSecurityContextRepository()
 				),
 				requestCache != null ? requestCache : new HttpSessionRequestCache(),
-				Clock.systemUTC()
+				Clock.systemUTC(),
+				organizationAuthContextService,
+				auditLogService
 		);
 	}
 
@@ -109,7 +144,9 @@ public class LoginCompletionService {
 				realmForwardAuthService,
 				securityContextRepository,
 				requestCache,
-				clock
+				clock,
+				null,
+				null
 		);
 	}
 
@@ -125,6 +162,36 @@ public class LoginCompletionService {
 			RequestCache requestCache,
 			Clock clock
 	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				emailMfaService,
+				realmForwardAuthService,
+				securityContextRepository,
+				requestCache,
+				clock,
+				null,
+				null
+		);
+	}
+
+	public LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			SecurityContextRepository securityContextRepository,
+			RequestCache requestCache,
+			Clock clock,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable AuditLogService auditLogService
+	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.groupService = groupService;
@@ -135,6 +202,8 @@ public class LoginCompletionService {
 		this.securityContextRepository = securityContextRepository;
 		this.requestCache = requestCache;
 		this.clock = clock;
+		this.organizationAuthContextService = organizationAuthContextService;
+		this.auditLogService = auditLogService;
 	}
 
 	/**
@@ -155,6 +224,11 @@ public class LoginCompletionService {
 			HttpServletRequest request,
 			HttpServletResponse response
 	) {
+		LoginCompletionResult orgDenied = enforceOrganizationMembership(
+				realm, realm.name(), user.id(), user.username(), request, response);
+		if (orgDenied != null) {
+			return orgDenied;
+		}
 		Instant now = Instant.now(this.clock);
 		if (!mfaSatisfied && isInteractiveMfaAvailable(realm, user)) {
 			clearSecurityContext(request, response);
@@ -253,6 +327,12 @@ public class LoginCompletionService {
 		String realmName = realm != null
 				? realm.name()
 				: RealmContext.currentOptional().map(Realm::name).orElse(Realm.MASTER_NAME);
+
+		LoginCompletionResult orgDenied = enforceOrganizationMembership(
+				realm, realmName, userDetails.getUserId(), userDetails.getUsername(), request, response);
+		if (orgDenied != null) {
+			return orgDenied;
+		}
 
 		boolean mfaEnabled;
 		if (userDetails.getMfaEnabled() != null) {
@@ -381,6 +461,50 @@ public class LoginCompletionService {
 				.map(Realm::name)
 				.filter(name -> !name.isBlank())
 				.orElse(null);
+	}
+
+	private @Nullable LoginCompletionResult enforceOrganizationMembership(
+			@Nullable Realm realm,
+			String realmName,
+			UUID userId,
+			String username,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
+		if (this.organizationAuthContextService == null || realm == null) {
+			return null;
+		}
+		ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService.resolve(realm, request);
+		if (orgContext.status() == ResolvedOrganizationAuthContext.Status.NONE) {
+			return null;
+		}
+		if (orgContext.isActive() && this.organizationAuthContextService.isMemberAllowed(realm, orgContext, userId)) {
+			return null;
+		}
+		clearSecurityContext(request, response);
+		this.organizationAuthContextService.clearPendingContext(request);
+		if (this.auditLogService != null) {
+			String resourceId = orgContext.organization() != null
+					? orgContext.organization().publicId()
+					: orgContext.pendingClientId();
+			this.auditLogService.record(
+					realm.id(),
+					userId,
+					username,
+					AuditAction.LOGIN_FAILURE,
+					"ORGANIZATION",
+					resourceId,
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"reason=organization_access_denied"
+			);
+		}
+		return new LoginCompletionResult(
+				LoginCompletionResult.Status.AUTHENTICATED,
+				request.getContextPath() + "/realms/" + realmName + "/login?error=organization",
+				null,
+				false
+		);
 	}
 
 	private void clearSecurityContext(HttpServletRequest request, HttpServletResponse response) {

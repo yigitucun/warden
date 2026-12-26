@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -21,6 +22,9 @@ import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
+import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -55,6 +59,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2DeviceCode;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2UserCode;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2DeviceAuthorizationResponse;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.core.http.converter.OAuth2DeviceAuthorizationResponseHttpMessageConverter;
@@ -83,6 +88,7 @@ import org.springframework.security.oauth2.server.authorization.token.JwtEncodin
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.RedirectUrlBuilder;
 import org.springframework.security.web.util.matcher.AndRequestMatcher;
@@ -106,6 +112,9 @@ public class AuthorizationServerConfiguration {
 	public static final String GROUPS_SCOPE = "groups";
 	public static final String GROUPS_CLAIM = "groups";
 	public static final String ROLES_CLAIM = "roles";
+	public static final String ORG_ID_CLAIM = "org_id";
+	public static final String ORG_NAME_CLAIM = "org_name";
+	public static final String ORG_ROLES_CLAIM = "org_roles";
 	public static final String CLIENT_ID_CLAIM = "client_id";
 	public static final String GRANT_TYPE_CLAIM = "grant_type";
 	private static final String REQUEST_TOKEN_CLAIMS_ATTRIBUTE =
@@ -151,7 +160,10 @@ public class AuthorizationServerConfiguration {
 			OAuth2AuthorizationService authorizationService,
 			PasswordEncoder passwordEncoder,
 			WardenJwtAssertionReplayCache jwtAssertionReplayCache,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			OrganizationLookup organizationLookup,
+			OrganizationAuthContextService organizationAuthContextService,
+			RequestCache requestCache
 	) throws Exception {
 		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
 		RequestMatcher oauth2RealmEndpoints = new OrRequestMatcher(
@@ -197,7 +209,8 @@ public class AuthorizationServerConfiguration {
 					.consentPage("/oauth2/consent")
 					.authenticationProviders(providers -> {
 						var validator = OAuth2AuthorizationCodeRequestAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR
-								.andThen(new WardenAuthorizationCodeRequestResourceAndScopeValidator(resourceServerService));
+								.andThen(new WardenAuthorizationCodeRequestResourceAndScopeValidator(resourceServerService))
+								.andThen(new WardenAuthorizationCodeRequestOrganizationValidator(clientService, organizationLookup));
 						for (var provider : providers) {
 							if (provider instanceof OAuth2AuthorizationCodeRequestAuthenticationProvider authCodeRequestProvider) {
 								authCodeRequestProvider.setAuthenticationValidator(validator);
@@ -208,7 +221,8 @@ public class AuthorizationServerConfiguration {
 			authorizationServer.tokenEndpoint(tokenEndpoint -> tokenEndpoint
 					.authenticationProviders(providers -> {
 						var clientCredsValidator =
-								new WardenClientCredentialsResourceAndScopeValidator(resourceServerService);
+								new WardenClientCredentialsResourceAndScopeValidator(
+										resourceServerService, clientService, organizationLookup);
 						for (int i = 0; i < providers.size(); i++) {
 							var provider = providers.get(i);
 							if (provider instanceof OAuth2ClientCredentialsAuthenticationProvider clientCredsProvider) {
@@ -218,11 +232,13 @@ public class AuthorizationServerConfiguration {
 							}
 							else if (provider instanceof OAuth2AuthorizationCodeAuthenticationProvider authCodeProvider) {
 								providers.set(i, new ResourceAwareTokenEndpointProviders.AuthorizationCodeResourceProvider(
-										authCodeProvider, authorizationService, resourceServerService));
+										authCodeProvider, authorizationService, resourceServerService,
+										clientService, organizationLookup));
 							}
 							else if (provider instanceof OAuth2RefreshTokenAuthenticationProvider refreshProvider) {
 								providers.set(i, new ResourceAwareTokenEndpointProviders.RefreshTokenResourceProvider(
-										refreshProvider, authorizationService, resourceServerService));
+										refreshProvider, authorizationService, resourceServerService,
+										clientService, organizationLookup));
 							}
 						}
 					})
@@ -286,7 +302,13 @@ public class AuthorizationServerConfiguration {
 											"claims_supported",
 											ignored -> new ArrayList<>(List.of(StandardClaimNames.SUB))
 									);
-									for (String supportedClaim : List.of(ROLES_CLAIM, GROUPS_CLAIM)) {
+									for (String supportedClaim : List.of(
+											ROLES_CLAIM,
+											GROUPS_CLAIM,
+											ORG_ID_CLAIM,
+											ORG_NAME_CLAIM,
+											ORG_ROLES_CLAIM
+									)) {
 										if (!claimsSupported.contains(supportedClaim)) {
 											claimsSupported.add(supportedClaim);
 										}
@@ -295,7 +317,7 @@ public class AuthorizationServerConfiguration {
 							})
 					)
 					.userInfoEndpoint(userInfo -> userInfo
-							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService))
+							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, organizationLookup))
 					)
 			);
 			RequestMatcher endpointsMatcher = authorizationServer.getEndpointsMatcher();
@@ -306,6 +328,10 @@ public class AuthorizationServerConfiguration {
 		http.cors(cors -> cors.configurationSource(wardenOAuth2CorsConfigurationSource(clientService)));
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
 		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
+		http.addFilterAfter(
+				new OrganizationAuthorizationContextFilter(clientService, organizationAuthContextService, requestCache),
+				SecurityContextHolderFilter.class
+		);
 		http.addFilterAfter(new NonVerifiableCallbackConfirmationFilter(clientService), SecurityContextHolderFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
 				.requestMatchers("/realms/{realm}/oauth2/device_verification")
@@ -363,8 +389,15 @@ public class AuthorizationServerConfiguration {
 		};
 	}
 
-	@Bean
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(GroupService groupService) {
+		return jwtTokenCustomizer(groupService, null);
+	}
+
+	@Bean
+	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
+			GroupService groupService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
 		return context -> {
 			boolean isAccessToken = OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType());
 			boolean isIdToken = context.getTokenType() != null
@@ -383,11 +416,16 @@ public class AuthorizationServerConfiguration {
 					}
 				}
 			}
+			OrganizationGrantContext.ResolvedOrganizationGrant orgGrant = OrganizationGrantContext.current();
 			if (isAccessToken
 					&& AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())
 					&& context.getRegisteredClient() != null) {
 				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
 				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
+				if (orgGrant != null) {
+					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
+					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());
+				}
 				return;
 			}
 			if (context.getPrincipal() != null
@@ -408,6 +446,11 @@ public class AuthorizationServerConfiguration {
 				context.getClaims().claim(ROLES_CLAIM, new ArrayList<>(claimsSnapshot.roles()));
 				if (includeGroups && claimsSnapshot.groups() != null) {
 					context.getClaims().claim(GROUPS_CLAIM, new ArrayList<>(claimsSnapshot.groups()));
+				}
+				if (orgGrant != null) {
+					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
+					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());
+					context.getClaims().claim(ORG_ROLES_CLAIM, new ArrayList<>(orgGrant.orgRoles()));
 				}
 			}
 		};
@@ -455,7 +498,8 @@ public class AuthorizationServerConfiguration {
 	private static Function<OidcUserInfoAuthenticationContext, OidcUserInfo> oidcUserInfoMapper(
 			GroupService groupService,
 			OAuth2ClientService clientService,
-			UserService userService
+			UserService userService,
+			@Nullable OrganizationLookup organizationLookup
 	) {
 		return context -> {
 			OAuth2Authorization authorization = context.getAuthorization();
@@ -497,6 +541,42 @@ public class AuthorizationServerConfiguration {
 							resolvedUser.userId()
 					);
 					claims.put(GROUPS_CLAIM, new ArrayList<>(groups));
+				}
+
+				if (organizationLookup != null) {
+					OAuth2AuthorizationRequest authRequest =
+							authorization.getAttribute(OAuth2AuthorizationRequest.class.getName());
+					Optional<String> orgIdentifierOpt = Optional.empty();
+					if (authRequest != null) {
+						try {
+							orgIdentifierOpt = OrganizationParameterSupport.extractOrganization(
+									authRequest.getAdditionalParameters());
+						}
+						catch (OrganizationParameterSupport.InvalidOrganizationParameterException ignored) {
+							orgIdentifierOpt = Optional.empty();
+						}
+					}
+					if (orgIdentifierOpt.isPresent()) {
+						Optional<Organization> orgOpt = organizationLookup.findByIdentifier(
+								resolvedUser.realmId(),
+								orgIdentifierOpt.get()
+						);
+						if (orgOpt.isPresent()
+								&& organizationLookup.isEffectiveMember(
+										resolvedUser.realmId(),
+										orgOpt.get().id(),
+										resolvedUser.userId())) {
+							Organization org = orgOpt.get();
+							List<String> orgRoles = organizationLookup.findEffectiveOrgRoleNames(
+									resolvedUser.realmId(),
+									org.id(),
+									resolvedUser.userId()
+							);
+							claims.put(ORG_ID_CLAIM, org.publicId());
+							claims.put(ORG_NAME_CLAIM, org.name());
+							claims.put(ORG_ROLES_CLAIM, new ArrayList<>(orgRoles));
+						}
+					}
 				}
 			}
 

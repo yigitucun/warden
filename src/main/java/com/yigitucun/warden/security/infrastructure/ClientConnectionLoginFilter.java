@@ -10,20 +10,26 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.support.WebApplicationContextUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Enforces per-client password login rules on {@code POST /realms/{realm}/login}
+ * Enforces per-client and per-organization password login rules on {@code POST /realms/{realm}/login}
  * after CSRF validation and before Turnstile or Argon2 credential verification.
  *
- * <p>Direct (non-OAuth2) logins have no pending OAuth2 {@code SavedRequest} client
- * and always pass through unaffected.
+ * <p>Direct (non-OAuth2, non-organization) logins pass through unaffected.
  */
 public class ClientConnectionLoginFilter extends OncePerRequestFilter {
 
@@ -33,15 +39,31 @@ public class ClientConnectionLoginFilter extends OncePerRequestFilter {
 	private final ClientConnectionService clientConnectionService;
 	private final AuditLogService auditLogService;
 	private final SecurityEventRecorder securityEventRecorder;
+	private volatile @Nullable OrganizationAuthContextService organizationAuthContextService;
+	private volatile @Nullable OrganizationLookup organizationLookup;
+	private volatile boolean orgBeansResolved;
 
 	public ClientConnectionLoginFilter(
 			ClientConnectionService clientConnectionService,
 			AuditLogService auditLogService,
 			SecurityEventRecorder securityEventRecorder
 	) {
+		this(clientConnectionService, auditLogService, securityEventRecorder, null, null);
+	}
+
+	public ClientConnectionLoginFilter(
+			ClientConnectionService clientConnectionService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
 		this.clientConnectionService = clientConnectionService;
 		this.auditLogService = auditLogService;
 		this.securityEventRecorder = securityEventRecorder;
+		this.organizationAuthContextService = organizationAuthContextService;
+		this.organizationLookup = organizationLookup;
+		this.orgBeansResolved = organizationAuthContextService != null && organizationLookup != null;
 	}
 
 	@Override
@@ -73,19 +95,48 @@ public class ClientConnectionLoginFilter extends OncePerRequestFilter {
 			filterChain.doFilter(request, response);
 			return;
 		}
+		ensureOrganizationBeansResolved(request);
 		Realm realm = realmOpt.get();
 		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
-		if (pendingClientId == null) {
+		ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService != null
+				? this.organizationAuthContextService.resolveForClient(realm, request, pendingClientId)
+				: null;
+
+		if (pendingClientId == null
+				&& (orgContext == null || orgContext.status() == ResolvedOrganizationAuthContext.Status.NONE)) {
 			filterChain.doFilter(request, response);
+			return;
+		}
+
+		if (orgContext != null && (orgContext.isDenied() || orgContext.requiresDiscovery())) {
+			this.auditLogService.record(
+					realm.id(),
+					null,
+					null,
+					AuditAction.LOGIN_FAILURE,
+					"ORGANIZATION",
+					pendingClientId,
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"reason=organization_access_denied, method=password"
+			);
+			response.sendRedirect(
+					request.getContextPath() + "/realms/" + realm.name() + "/login?error=organization");
 			return;
 		}
 
 		EffectiveClientConnections policy =
 				this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId);
+		if (orgContext != null && orgContext.isActive() && this.organizationLookup != null) {
+			policy = this.organizationLookup.intersectOrganizationConnections(
+					realm, orgContext.organization().id(), policy);
+		}
 		if (!policy.passwordAllowed()) {
 			String resourceId = policy.registeredClientId() != null
 					? policy.registeredClientId().toString()
-					: pendingClientId;
+					: (orgContext != null && orgContext.isActive()
+							? orgContext.organization().publicId()
+							: pendingClientId);
 			this.auditLogService.record(
 					realm.id(),
 					null,
@@ -111,6 +162,30 @@ public class ClientConnectionLoginFilter extends OncePerRequestFilter {
 		}
 
 		filterChain.doFilter(request, response);
+	}
+
+	private void ensureOrganizationBeansResolved(HttpServletRequest request) {
+		if (this.orgBeansResolved) {
+			return;
+		}
+		ServletContext servletContext = request.getServletContext();
+		if (servletContext == null) {
+			return;
+		}
+		WebApplicationContext appContext = WebApplicationContextUtils.findWebApplicationContext(servletContext);
+		if (appContext != null) {
+			if (this.organizationAuthContextService == null) {
+				this.organizationAuthContextService = appContext
+						.getBeanProvider(OrganizationAuthContextService.class)
+						.getIfAvailable();
+			}
+			if (this.organizationLookup == null) {
+				this.organizationLookup = appContext
+						.getBeanProvider(OrganizationLookup.class)
+						.getIfAvailable();
+			}
+			this.orgBeansResolved = true;
+		}
 	}
 
 }

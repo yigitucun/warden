@@ -1,13 +1,23 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
+import java.security.Principal;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
+import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
+import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.resourceserver.application.InvalidResourceTargetException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.application.ValidatedResourceTarget;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -49,6 +59,7 @@ final class ResourceAwareTokenEndpointProviders {
 			}
 			finally {
 				ResourceGrantContext.clear();
+				OrganizationGrantContext.clear();
 			}
 		}
 
@@ -64,15 +75,29 @@ final class ResourceAwareTokenEndpointProviders {
 		private final OAuth2AuthorizationCodeAuthenticationProvider delegate;
 		private final OAuth2AuthorizationService authorizationService;
 		private final ResourceServerService resourceServerService;
+		private final @Nullable OAuth2ClientService clientService;
+		private final @Nullable OrganizationLookup organizationLookup;
 
 		AuthorizationCodeResourceProvider(
 				OAuth2AuthorizationCodeAuthenticationProvider delegate,
 				OAuth2AuthorizationService authorizationService,
 				ResourceServerService resourceServerService
 		) {
+			this(delegate, authorizationService, resourceServerService, null, null);
+		}
+
+		AuthorizationCodeResourceProvider(
+				OAuth2AuthorizationCodeAuthenticationProvider delegate,
+				OAuth2AuthorizationService authorizationService,
+				ResourceServerService resourceServerService,
+				@Nullable OAuth2ClientService clientService,
+				@Nullable OrganizationLookup organizationLookup
+		) {
 			this.delegate = delegate;
 			this.authorizationService = authorizationService;
 			this.resourceServerService = resourceServerService;
+			this.clientService = clientService;
+			this.organizationLookup = organizationLookup;
 		}
 
 		@Override
@@ -80,15 +105,16 @@ final class ResourceAwareTokenEndpointProviders {
 			OAuth2AuthorizationCodeAuthenticationToken token =
 					(OAuth2AuthorizationCodeAuthenticationToken) authentication;
 			try {
-				prepareGrantContext(token);
+				prepareContexts(token);
 				return this.delegate.authenticate(authentication);
 			}
 			finally {
 				ResourceGrantContext.clear();
+				OrganizationGrantContext.clear();
 			}
 		}
 
-		private void prepareGrantContext(OAuth2AuthorizationCodeAuthenticationToken token) {
+		private void prepareContexts(OAuth2AuthorizationCodeAuthenticationToken token) {
 			RegisteredClient registeredClient = extractRegisteredClient(token.getPrincipal());
 			if (registeredClient == null) {
 				return;
@@ -106,11 +132,28 @@ final class ResourceAwareTokenEndpointProviders {
 				return;
 			}
 
+			prepareOrganizationGrantContext(
+					registeredClient,
+					authorization,
+					authRequest,
+					token.getAdditionalParameters(),
+					this.clientService,
+					this.organizationLookup
+			);
+			prepareResourceGrantContext(registeredClient, authorization, authRequest, token.getAdditionalParameters());
+		}
+
+		private void prepareResourceGrantContext(
+				RegisteredClient registeredClient,
+				OAuth2Authorization authorization,
+				OAuth2AuthorizationRequest authRequest,
+				Map<String, Object> tokenAdditionalParameters
+		) {
 			List<String> grantedResources;
 			List<String> requestedResources;
 			try {
 				grantedResources = ResourceIndicatorSupport.extractResources(authRequest.getAdditionalParameters());
-				requestedResources = ResourceIndicatorSupport.extractResources(token.getAdditionalParameters());
+				requestedResources = ResourceIndicatorSupport.extractResources(tokenAdditionalParameters);
 			}
 			catch (InvalidResourceTargetException ex) {
 				throw new OAuth2AuthenticationException(ResourceIndicatorSupport.invalidTargetError(ex.getMessage()));
@@ -174,15 +217,29 @@ final class ResourceAwareTokenEndpointProviders {
 		private final OAuth2RefreshTokenAuthenticationProvider delegate;
 		private final OAuth2AuthorizationService authorizationService;
 		private final ResourceServerService resourceServerService;
+		private final @Nullable OAuth2ClientService clientService;
+		private final @Nullable OrganizationLookup organizationLookup;
 
 		RefreshTokenResourceProvider(
 				OAuth2RefreshTokenAuthenticationProvider delegate,
 				OAuth2AuthorizationService authorizationService,
 				ResourceServerService resourceServerService
 		) {
+			this(delegate, authorizationService, resourceServerService, null, null);
+		}
+
+		RefreshTokenResourceProvider(
+				OAuth2RefreshTokenAuthenticationProvider delegate,
+				OAuth2AuthorizationService authorizationService,
+				ResourceServerService resourceServerService,
+				@Nullable OAuth2ClientService clientService,
+				@Nullable OrganizationLookup organizationLookup
+		) {
 			this.delegate = delegate;
 			this.authorizationService = authorizationService;
 			this.resourceServerService = resourceServerService;
+			this.clientService = clientService;
+			this.organizationLookup = organizationLookup;
 		}
 
 		@Override
@@ -190,15 +247,16 @@ final class ResourceAwareTokenEndpointProviders {
 			OAuth2RefreshTokenAuthenticationToken token =
 					(OAuth2RefreshTokenAuthenticationToken) authentication;
 			try {
-				prepareGrantContext(token);
+				prepareContexts(token);
 				return this.delegate.authenticate(authentication);
 			}
 			finally {
 				ResourceGrantContext.clear();
+				OrganizationGrantContext.clear();
 			}
 		}
 
-		private void prepareGrantContext(OAuth2RefreshTokenAuthenticationToken token) {
+		private void prepareContexts(OAuth2RefreshTokenAuthenticationToken token) {
 			RegisteredClient registeredClient = extractRegisteredClient(token.getPrincipal());
 			if (registeredClient == null) {
 				return;
@@ -213,6 +271,23 @@ final class ResourceAwareTokenEndpointProviders {
 
 			OAuth2AuthorizationRequest authRequest =
 					authorization.getAttribute(OAuth2AuthorizationRequest.class.getName());
+			prepareOrganizationGrantContext(
+					registeredClient,
+					authorization,
+					authRequest,
+					token.getAdditionalParameters(),
+					this.clientService,
+					this.organizationLookup
+			);
+			prepareResourceGrantContext(registeredClient, authorization, authRequest, token);
+		}
+
+		private void prepareResourceGrantContext(
+				RegisteredClient registeredClient,
+				OAuth2Authorization authorization,
+				@Nullable OAuth2AuthorizationRequest authRequest,
+				OAuth2RefreshTokenAuthenticationToken token
+		) {
 			List<String> originalResources;
 			List<String> requestedResources;
 			try {
@@ -277,6 +352,115 @@ final class ResourceAwareTokenEndpointProviders {
 			return this.delegate.supports(authentication);
 		}
 
+	}
+
+	private static void prepareOrganizationGrantContext(
+			RegisteredClient registeredClient,
+			OAuth2Authorization authorization,
+			@Nullable OAuth2AuthorizationRequest authRequest,
+			Map<String, Object> tokenAdditionalParameters,
+			@Nullable OAuth2ClientService clientService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
+		Optional<String> authorizedOrgOpt;
+		Optional<String> requestedOrgOpt;
+		try {
+			authorizedOrgOpt = authRequest != null
+					? OrganizationParameterSupport.extractOrganization(authRequest.getAdditionalParameters())
+					: Optional.empty();
+			requestedOrgOpt = OrganizationParameterSupport.extractOrganization(tokenAdditionalParameters);
+		}
+		catch (OrganizationParameterSupport.InvalidOrganizationParameterException ex) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.invalidRequestError(ex.getMessage()));
+		}
+
+		if (authorizedOrgOpt.isEmpty() && requestedOrgOpt.isPresent()) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.invalidRequestError(
+					"Cannot request organization parameter without an original organization grant"));
+		}
+
+		if (clientService == null || organizationLookup == null) {
+			if (authorizedOrgOpt.isPresent()) {
+				throw new OAuth2AuthenticationException(OrganizationParameterSupport.invalidRequestError(
+						"Organization context cannot be validated"));
+			}
+			return;
+		}
+
+		UUID realmId;
+		UUID clientUuid;
+		try {
+			realmId = ResourceIndicatorSupport.requireRealmId();
+			clientUuid = ResourceIndicatorSupport.parseClientUuid(registeredClient);
+		}
+		catch (InvalidResourceTargetException ex) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.invalidRequestError(ex.getMessage()));
+		}
+
+		OAuth2Client client = clientService.findById(realmId, clientUuid)
+				.filter(OAuth2Client::enabled)
+				.orElseThrow(() -> new OAuth2AuthenticationException(
+						OrganizationParameterSupport.invalidRequestError("Client is not available")));
+
+		if (authorizedOrgOpt.isEmpty()) {
+			if (client.loginExperience() == ClientLoginExperience.BUSINESS_USERS) {
+				throw new OAuth2AuthenticationException(OrganizationParameterSupport.accessDeniedError(
+						"Organization context is required for this application"));
+			}
+			return;
+		}
+
+		if (client.loginExperience() == ClientLoginExperience.INDIVIDUALS) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.accessDeniedError(
+					"Organization context is not allowed for this application"));
+		}
+
+		String authorizedOrgIdentifier = authorizedOrgOpt.get();
+		Organization org = organizationLookup.findByIdentifier(realmId, authorizedOrgIdentifier)
+				.orElseThrow(() -> new OAuth2AuthenticationException(
+						OrganizationParameterSupport.accessDeniedError("Organization is not available")));
+
+		if (requestedOrgOpt.isPresent()) {
+			String requested = requestedOrgOpt.get();
+			if (!requested.equals(org.publicId()) && !requested.equals(org.name())) {
+				throw new OAuth2AuthenticationException(OrganizationParameterSupport.invalidRequestError(
+						"Requested organization does not match the authorized organization"));
+			}
+		}
+
+		if (!organizationLookup.isApplicationAllowed(realmId, org.id(), client)) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.accessDeniedError(
+					"Application is not allowed for this organization"));
+		}
+
+		WardenUserDetails userDetails = extractUserDetails(authorization);
+		if (userDetails == null
+				|| !realmId.equals(userDetails.getRealmId())
+				|| !organizationLookup.isEffectiveMember(realmId, org.id(), userDetails.getUserId())) {
+			throw new OAuth2AuthenticationException(OrganizationParameterSupport.accessDeniedError(
+					"User is not authorized for this organization"));
+		}
+
+		List<String> orgRoles = organizationLookup.findEffectiveOrgRoleNames(
+				realmId,
+				org.id(),
+				userDetails.getUserId()
+		);
+		OrganizationGrantContext.set(new OrganizationGrantContext.ResolvedOrganizationGrant(
+				org.id(),
+				org.publicId(),
+				org.name(),
+				orgRoles
+		));
+	}
+
+	private static @Nullable WardenUserDetails extractUserDetails(OAuth2Authorization authorization) {
+		Object principalAttr = authorization.getAttribute(Principal.class.getName());
+		if (principalAttr instanceof Authentication authentication
+				&& authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+			return userDetails;
+		}
+		return null;
 	}
 
 	private static RegisteredClient extractRegisteredClient(Object principal) {
