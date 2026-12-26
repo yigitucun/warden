@@ -17,6 +17,7 @@ public record User(
 		String lastName,
 		boolean enabled,
 		boolean emailVerified,
+		boolean emailMfaEnabled,
 		int failedLoginAttempts,
 		Instant lockedUntil,
 		Instant lastFailedLoginAt,
@@ -26,6 +27,24 @@ public record User(
 
 	@PersistenceCreator
 	public User {
+	}
+
+	public User(
+			UUID id,
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			int failedLoginAttempts,
+			Instant lockedUntil,
+			Instant lastFailedLoginAt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, false, failedLoginAttempts, lockedUntil, lastFailedLoginAt, createdAt, updatedAt);
 	}
 
 	public User(
@@ -80,6 +99,7 @@ public record User(
 	}
 
 	public User withProfile(String email, String firstName, String lastName, boolean emailVerified, Instant now) {
+		boolean effectiveEmailMfa = emailVerified && this.emailMfaEnabled;
 		return new User(
 				this.id,
 				this.realmId,
@@ -89,6 +109,7 @@ public record User(
 				lastName,
 				this.enabled,
 				emailVerified,
+				effectiveEmailMfa,
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
@@ -107,6 +128,7 @@ public record User(
 				this.lastName,
 				enabled,
 				this.emailVerified,
+				this.emailMfaEnabled,
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
@@ -116,6 +138,7 @@ public record User(
 	}
 
 	public User withEmailVerified(boolean emailVerified, Instant now) {
+		boolean effectiveEmailMfa = emailVerified && this.emailMfaEnabled;
 		return new User(
 				this.id,
 				this.realmId,
@@ -125,6 +148,26 @@ public record User(
 				this.lastName,
 				this.enabled,
 				emailVerified,
+				effectiveEmailMfa,
+				this.failedLoginAttempts,
+				this.lockedUntil,
+				this.lastFailedLoginAt,
+				this.createdAt,
+				now
+		);
+	}
+
+	public User withEmailMfaEnabled(boolean emailMfaEnabled, Instant now) {
+		return new User(
+				this.id,
+				this.realmId,
+				this.username,
+				this.email,
+				this.firstName,
+				this.lastName,
+				this.enabled,
+				this.emailVerified,
+				emailMfaEnabled,
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
@@ -147,6 +190,7 @@ public record User(
 				this.lastName,
 				this.enabled,
 				this.emailVerified,
+				this.emailMfaEnabled,
 				failedLoginAttempts,
 				lockedUntil,
 				lastFailedLoginAt,
@@ -165,6 +209,7 @@ public record User(
 				this.lastName,
 				this.enabled,
 				this.emailVerified,
+				this.emailMfaEnabled,
 				0,
 				null,
 				null,

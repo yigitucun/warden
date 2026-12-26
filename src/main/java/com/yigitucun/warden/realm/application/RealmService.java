@@ -15,6 +15,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
@@ -342,6 +343,49 @@ public class RealmService {
 					passwordResetEnabled,
 					Instant.now(clock)
 			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateEmailMfaConfig(
+			UUID id,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes
+	) {
+		if (emailMfaCodeLength < Realm.MIN_EMAIL_MFA_CODE_LENGTH
+				|| emailMfaCodeLength > Realm.MAX_EMAIL_MFA_CODE_LENGTH) {
+			throw new IllegalArgumentException(
+					"Email MFA code length must be between " + Realm.MIN_EMAIL_MFA_CODE_LENGTH
+							+ " and " + Realm.MAX_EMAIL_MFA_CODE_LENGTH);
+		}
+		if (emailMfaCodeLifetimeMinutes < Realm.MIN_EMAIL_MFA_CODE_LIFETIME_MINUTES
+				|| emailMfaCodeLifetimeMinutes > Realm.MAX_EMAIL_MFA_CODE_LIFETIME_MINUTES) {
+			throw new IllegalArgumentException(
+					"Email MFA code lifetime must be between " + Realm.MIN_EMAIL_MFA_CODE_LIFETIME_MINUTES
+							+ " and " + Realm.MAX_EMAIL_MFA_CODE_LIFETIME_MINUTES + " minutes");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withEmailMfaConfig(
+					emailMfaEnabled,
+					emailMfaCodeLength,
+					emailMfaCodeLifetimeMinutes,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateMfaPolicy(UUID id, MfaPolicy policy) {
+		if (policy == null) {
+			throw new IllegalArgumentException("MFA policy must not be null");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withMfaPolicy(policy, Instant.now(clock)));
 			evict(saved);
 			return saved;
 		});

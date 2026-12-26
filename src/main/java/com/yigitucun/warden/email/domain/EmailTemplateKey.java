@@ -132,6 +132,66 @@ public enum EmailTemplateKey {
 							true
 					)
 			)
+	),
+	USER_INVITATION(
+			true,
+			true,
+			604_800,
+			"send",
+			"admin.emailTemplates.template.USER_INVITATION.title",
+			"admin.emailTemplates.template.USER_INVITATION.description",
+			"admin.emailTemplates.template.USER_INVITATION.flowNote",
+			"{{ url }}",
+			List.of(
+					new EmailTemplateVariable(
+							"url",
+							"admin.emailTemplates.var.url",
+							"https://id.example.com/realms/acme/invitations/accept?token=sample-token",
+							true
+					),
+					new EmailTemplateVariable(
+							"url_lifetime_minutes",
+							"admin.emailTemplates.var.url_lifetime_minutes",
+							"10080",
+							true
+					),
+					new EmailTemplateVariable(
+							"inviter.name",
+							"admin.emailTemplates.var.inviter.name",
+							"Alex Rivera",
+							true
+					),
+					new EmailTemplateVariable(
+							"roles.name",
+							"admin.emailTemplates.var.roles.name",
+							"member",
+							true
+					)
+			)
+	),
+	EMAIL_MFA_CODE(
+			true,
+			false,
+			null,
+			"shield-check",
+			"admin.emailTemplates.template.EMAIL_MFA_CODE.title",
+			"admin.emailTemplates.template.EMAIL_MFA_CODE.description",
+			"admin.emailTemplates.template.EMAIL_MFA_CODE.flowNote",
+			"{{ code }}",
+			List.of(
+					new EmailTemplateVariable(
+							"code",
+							"admin.emailTemplates.var.code",
+							"482910",
+							true
+					),
+					new EmailTemplateVariable(
+							"code_lifetime_minutes",
+							"admin.emailTemplates.var.code_lifetime_minutes",
+							"5",
+							true
+					)
+			)
 	);
 
 	public static final List<EmailTemplateVariable> COMMON_VARIABLES = List.of(

@@ -27,6 +27,10 @@ public record Realm(
 		boolean mfaRequired,
 		boolean passkeysEnabled,
 		boolean requireNonVerifiableCallbackConfirmation,
+		boolean emailMfaEnabled,
+		int emailMfaCodeLength,
+		int emailMfaCodeLifetimeMinutes,
+		MfaPolicy mfaPolicy,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -52,9 +56,76 @@ public record Realm(
 	public static final boolean DEFAULT_MFA_REQUIRED = false;
 	public static final boolean DEFAULT_PASSKEYS_ENABLED = true;
 	public static final boolean DEFAULT_REQUIRE_NON_VERIFIABLE_CALLBACK_CONFIRMATION = false;
+	public static final boolean DEFAULT_EMAIL_MFA_ENABLED = false;
+	public static final int DEFAULT_EMAIL_MFA_CODE_LENGTH = 6;
+	public static final int MIN_EMAIL_MFA_CODE_LENGTH = 4;
+	public static final int MAX_EMAIL_MFA_CODE_LENGTH = 10;
+	public static final int DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES = 5;
+	public static final int MIN_EMAIL_MFA_CODE_LIFETIME_MINUTES = 5;
+	public static final int MAX_EMAIL_MFA_CODE_LIFETIME_MINUTES = 60;
+	public static final MfaPolicy DEFAULT_MFA_POLICY = MfaPolicy.NEVER;
 
 	@PersistenceCreator
 	public Realm {
+		if (emailMfaCodeLength == 0) {
+			emailMfaCodeLength = DEFAULT_EMAIL_MFA_CODE_LENGTH;
+		}
+		if (emailMfaCodeLifetimeMinutes == 0) {
+			emailMfaCodeLifetimeMinutes = DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES;
+		}
+		if (mfaPolicy == null) {
+			mfaPolicy = mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				DEFAULT_EMAIL_MFA_ENABLED,
+				DEFAULT_EMAIL_MFA_CODE_LENGTH,
+				DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES,
+				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -223,6 +294,10 @@ public record Realm(
 		return MASTER_NAME.equals(this.name);
 	}
 
+	public boolean isMfaAlwaysRequired() {
+		return this.mfaPolicy == MfaPolicy.ALWAYS || this.mfaRequired;
+	}
+
 	public Realm withDisplayName(String displayName, Instant now) {
 		return new Realm(
 				this.id,
@@ -243,6 +318,10 @@ public record Realm(
 				this.mfaRequired,
 				this.passkeysEnabled,
 				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
 				this.createdAt,
 				now
 		);
@@ -268,6 +347,10 @@ public record Realm(
 				this.mfaRequired,
 				this.passkeysEnabled,
 				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
 				this.createdAt,
 				now
 		);
@@ -362,6 +445,74 @@ public record Realm(
 				mfaRequired,
 				passkeysEnabled,
 				requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withEmailMfaConfig(
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			Instant now
+	) {
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withMfaPolicy(MfaPolicy policy, Instant now) {
+		MfaPolicy effective = policy != null ? policy : MfaPolicy.NEVER;
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				effective == MfaPolicy.ALWAYS,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				effective,
 				this.createdAt,
 				now
 		);
@@ -387,6 +538,10 @@ public record Realm(
 				this.mfaRequired,
 				passkeysEnabled,
 				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
 				this.createdAt,
 				now
 		);
@@ -417,6 +572,10 @@ public record Realm(
 				this.mfaRequired,
 				this.passkeysEnabled,
 				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
 				this.createdAt,
 				now
 		);

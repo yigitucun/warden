@@ -359,6 +359,33 @@ public class EmailTemplateService {
 	}
 
 	/**
+	 * Synchronously renders and sends a transactional email, throwing {@link EmailDeliveryException}
+	 * when the template or email provider is disabled, recipient is invalid, or delivery fails.
+	 */
+	public void sendTransactionalEmailOrThrow(
+			Realm realm,
+			EmailTemplateKey templateKey,
+			EmailRecipient recipient,
+			String clientKey,
+			Map<String, String> extraVariables
+	) {
+		if (realm == null || templateKey == null || recipient == null
+				|| !RealmSmtpService.isValidEmail(recipient.email())) {
+			throw new EmailDeliveryException("A valid realm, template, and recipient email are required");
+		}
+		RealmEmailTemplate template = getOrDefault(realm.id(), templateKey);
+		if (!template.enabled()) {
+			throw new EmailDeliveryException("Email template " + templateKey.name() + " is disabled for this realm");
+		}
+		RealmSmtpSettings smtp = this.realmSmtpService.getOrDefaults(realm.id());
+		if (!smtp.enabled()) {
+			throw new EmailDeliveryException("Email provider is not enabled for this realm");
+		}
+		RenderedTemplateResult rendered = renderForRecipient(realm, template, smtp, recipient, clientKey, extraVariables);
+		dispatchRendered(realm.id(), recipient.email().trim(), rendered);
+	}
+
+	/**
 	 * Dispatches a notification email asynchronously after any enclosing transaction commits.
 	 * Never throws and never stalls authentication, registration, or password flows.
 	 */
@@ -558,6 +585,9 @@ public class EmailTemplateService {
 		}
 		else if (templateKey == EmailTemplateKey.PASSWORD_RESET) {
 			vars.put("url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/reset-password?token=sample-preview-token");
+		}
+		else if (templateKey == EmailTemplateKey.USER_INVITATION) {
+			vars.put("url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/invitations/accept?token=sample-preview-token");
 		}
 		else if (templateKey == EmailTemplateKey.WELCOME_EMAIL) {
 			vars.put("login_url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/login");

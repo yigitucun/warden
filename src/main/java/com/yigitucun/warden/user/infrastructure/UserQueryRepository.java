@@ -27,7 +27,7 @@ public class UserQueryRepository {
 		if (pattern != null) {
 			return this.jdbcClient.sql("""
 					SELECT id, realm_id, username, email, first_name, last_name,
-					       enabled, email_verified, failed_login_attempts, locked_until,
+					       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
 					       last_failed_login_at, created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
@@ -45,7 +45,7 @@ public class UserQueryRepository {
 		}
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
-				       enabled, email_verified, failed_login_attempts, locked_until,
+				       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
 				       last_failed_login_at, created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId
@@ -90,7 +90,7 @@ public class UserQueryRepository {
 		}
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
-				       enabled, email_verified, failed_login_attempts, locked_until,
+				       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
 				       last_failed_login_at, created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId AND id IN (:userIds)
@@ -163,6 +163,7 @@ public class UserQueryRepository {
 				rs.getString("last_name"),
 				rs.getBoolean("enabled"),
 				rs.getBoolean("email_verified"),
+				rs.getBoolean("email_mfa_enabled"),
 				rs.getInt("failed_login_attempts"),
 				lockedUntil != null ? lockedUntil.toInstant() : null,
 				lastFailedLoginAt != null ? lastFailedLoginAt.toInstant() : null,
