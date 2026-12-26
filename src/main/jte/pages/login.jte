@@ -2,6 +2,7 @@
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.idp.domain.IdentityProvider
+@import com.yigitucun.warden.organization.domain.Organization
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -15,6 +16,13 @@
 @param boolean emailUnverifiedError = false
 @param boolean botCheckError = false
 @param boolean connectionDisabledError = false
+@param boolean organizationAccessDeniedError = false
+@param Organization activeOrganization = null
+@param String orgBrandingCssUrl = null
+@param String orgDisplayName = null
+@param String orgLogoUrl = null
+@param boolean showOrgDiscoveryLink = false
+@param boolean allowClearOrganization = false
 @param String breachedPasswordWarning = null
 @param boolean loggedOut = false
 @param boolean registered = false
@@ -35,9 +43,12 @@
 
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("login.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = localizer.text("login.pageTitle", orgDisplayName != null && !orgDisplayName.isBlank() ? orgDisplayName : (realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName)),
     realmName = realmName,
     branding = realmBranding,
+    orgBrandingCssUrl = orgBrandingCssUrl,
+    orgDisplayName = orgDisplayName,
+    orgLogoUrl = orgLogoUrl,
     csrfHeaderName = csrfHeaderName,
     csrfToken = csrfToken,
     includePasskeys = passkeysEnabled,
@@ -50,6 +61,33 @@
                 <p class="text-sm text-muted-foreground">${localizer.localize("login.subtitle")}</p>
             </div>
 
+            @if(activeOrganization != null)
+                <div class="rounded-lg border border-border bg-muted/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                        @template.tag.icon(name = "building-2", className = "size-4 shrink-0 text-muted-foreground")
+                        <span class="text-muted-foreground truncate">
+                            ${localizer.localize("login.org.signingInTo", orgDisplayName != null && !orgDisplayName.isBlank() ? orgDisplayName : activeOrganization.displayName())}
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <a href="/realms/${realmName}/login/organization"
+                           class="font-medium text-foreground hover:underline underline-offset-4">
+                            ${localizer.localize("login.org.action.switch")}
+                        </a>
+                        @if(allowClearOrganization)
+                            <span aria-hidden="true" class="text-border">|</span>
+                            <form method="post" action="/realms/${realmName}/login/organization/clear" class="inline">
+                                <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                                <button type="submit"
+                                        class="font-medium text-muted-foreground hover:text-foreground hover:underline underline-offset-4 bg-transparent border-0 p-0 cursor-pointer">
+                                    ${localizer.localize("login.org.action.personalSignIn")}
+                                </button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             @if(hasError)
                 <div role="alert" class="alert" data-variant="destructive">
                     @template.tag.icon(name = "alert-circle")
@@ -61,6 +99,8 @@
                             ${localizer.localize("login.error.emailNotVerified")}
                         @elseif(connectionDisabledError)
                             ${localizer.localize("login.error.connectionDisabled")}
+                        @elseif(organizationAccessDeniedError)
+                            ${localizer.localize("login.org.error.notFoundOrUnavailable")}
                         @else
                             ${localizer.localize("login.error.invalidCredentials")}
                         @endif
@@ -199,6 +239,18 @@
                                 </a>
                             @endfor
                         </div>
+                    </div>
+                @endif
+
+                @if(activeOrganization == null && showOrgDiscoveryLink)
+                    <div class="border-t pt-4">
+                        <a href="/realms/${realmName}/login/organization"
+                           class="btn w-full"
+                           data-variant="outline"
+                           data-size="default">
+                            @template.tag.icon(name = "building-2", dataIcon = "inline-start")
+                            <span>${localizer.localize("login.org.action.signInWithOrg")}</span>
+                        </a>
                     </div>
                 @endif
 

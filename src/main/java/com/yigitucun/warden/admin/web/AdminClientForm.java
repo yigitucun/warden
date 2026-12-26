@@ -3,6 +3,7 @@ package com.yigitucun.warden.admin.web;
 import java.util.List;
 
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 
@@ -32,7 +33,10 @@ public record AdminClientForm(
 		String iosTeamId,
 		String iosBundleId,
 		String androidPackageName,
-		String androidSha256FingerprintsText
+		String androidSha256FingerprintsText,
+		String loginExperience,
+		boolean allowAnyOrgM2m,
+		boolean showOrgPrompt
 ) {
 
 	public AdminClientForm {
@@ -56,6 +60,70 @@ public record AdminClientForm(
 		iosBundleId = iosBundleId == null ? "" : iosBundleId;
 		androidPackageName = androidPackageName == null ? "" : androidPackageName;
 		androidSha256FingerprintsText = androidSha256FingerprintsText == null ? "" : androidSha256FingerprintsText;
+		loginExperience = (loginExperience == null || loginExperience.isBlank())
+				? ClientLoginExperience.INDIVIDUALS.name()
+				: loginExperience;
+	}
+
+	public AdminClientForm(
+			String clientId,
+			String clientName,
+			boolean publicClient,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			String redirectUrisText,
+			String postLogoutRedirectUrisText,
+			String scopesText,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			String accessTokenTtlSeconds,
+			String refreshTokenTtlSeconds,
+			String applicationType,
+			boolean firstParty,
+			String description,
+			String allowedWebOriginsText,
+			String applicationLoginUri,
+			String nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256FingerprintsText
+	) {
+		this(
+				clientId,
+				clientName,
+				publicClient,
+				authenticationMethods,
+				grantTypes,
+				redirectUrisText,
+				postLogoutRedirectUrisText,
+				scopesText,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOriginsText,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256FingerprintsText,
+				ClientLoginExperience.INDIVIDUALS.name(),
+				false,
+				false
+		);
 	}
 
 	public AdminClientForm(
@@ -269,7 +337,10 @@ public record AdminClientForm(
 				client.iosTeamId() != null ? client.iosTeamId() : "",
 				client.iosBundleId() != null ? client.iosBundleId() : "",
 				client.androidPackageName() != null ? client.androidPackageName() : "",
-				client.androidSha256Fingerprints() != null ? client.androidSha256Fingerprints() : ""
+				client.androidSha256Fingerprints() != null ? client.androidSha256Fingerprints() : "",
+				client.loginExperience() != null ? client.loginExperience().name() : ClientLoginExperience.INDIVIDUALS.name(),
+				client.allowAnyOrgM2m(),
+				client.showOrgPrompt()
 		);
 	}
 

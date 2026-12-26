@@ -1,6 +1,7 @@
 @import com.yigitucun.warden.admin.web.AdminClientForm
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.client.application.OAuth2ClientService
+@import com.yigitucun.warden.client.domain.ClientLoginExperience
 @import com.yigitucun.warden.client.domain.OAuth2ApplicationType
 @import com.yigitucun.warden.client.domain.OAuth2Client
 @import com.yigitucun.warden.realm.domain.Realm
@@ -15,7 +16,10 @@
 @param String statusUpdateMessage = null
 @param String deleteErrorMessage = null
 
-!{String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();}
+!{
+    String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();
+    boolean showOrgPromptSection = !ClientLoginExperience.INDIVIDUALS.name().equals(form.loginExperience());
+}
 
 <div class="space-y-6">
     <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
@@ -158,6 +162,85 @@
                     </label>
                 </div>
             </fieldset>
+
+            <div class="field-separator"><hr role="separator" /></div>
+
+            <fieldset class="fieldset">
+                <legend data-variant="label">${localizer.localize("admin.clients.field.loginExperience")}</legend>
+                <p>${localizer.localize("admin.clients.field.loginExperienceHelp")}</p>
+                <div role="radiogroup" class="grid gap-3 md:grid-cols-3">
+                    <label for="settings-login-exp-individuals" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="settings-login-exp-individuals-label">${localizer.localize("admin.clients.loginExperience.INDIVIDUALS")}</strong>
+                                <span id="settings-login-exp-individuals-description">${localizer.localize("admin.clients.loginExperience.INDIVIDUALS.help")}</span>
+                            </span>
+                            <input type="radio"
+                                   class="input"
+                                   id="settings-login-exp-individuals"
+                                   name="loginExperience"
+                                   value="${ClientLoginExperience.INDIVIDUALS.name()}"
+                                   checked="${ClientLoginExperience.INDIVIDUALS.name().equals(form.loginExperience())}"
+                                   aria-labelledby="settings-login-exp-individuals-label"
+                                   aria-describedby="settings-login-exp-individuals-description" />
+                        </span>
+                    </label>
+                    <label for="settings-login-exp-business" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="settings-login-exp-business-label">${localizer.localize("admin.clients.loginExperience.BUSINESS_USERS")}</strong>
+                                <span id="settings-login-exp-business-description">${localizer.localize("admin.clients.loginExperience.BUSINESS_USERS.help")}</span>
+                            </span>
+                            <input type="radio"
+                                   class="input"
+                                   id="settings-login-exp-business"
+                                   name="loginExperience"
+                                   value="${ClientLoginExperience.BUSINESS_USERS.name()}"
+                                   checked="${ClientLoginExperience.BUSINESS_USERS.name().equals(form.loginExperience())}"
+                                   aria-labelledby="settings-login-exp-business-label"
+                                   aria-describedby="settings-login-exp-business-description" />
+                        </span>
+                    </label>
+                    <label for="settings-login-exp-both" class="flex">
+                        <span class="field" data-orientation="horizontal">
+                            <span class="min-w-0">
+                                <strong id="settings-login-exp-both-label">${localizer.localize("admin.clients.loginExperience.BOTH")}</strong>
+                                <span id="settings-login-exp-both-description">${localizer.localize("admin.clients.loginExperience.BOTH.help")}</span>
+                            </span>
+                            <input type="radio"
+                                   class="input"
+                                   id="settings-login-exp-both"
+                                   name="loginExperience"
+                                   value="${ClientLoginExperience.BOTH.name()}"
+                                   checked="${ClientLoginExperience.BOTH.name().equals(form.loginExperience())}"
+                                   aria-labelledby="settings-login-exp-both-label"
+                                   aria-describedby="settings-login-exp-both-description" />
+                        </span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div class="${showOrgPromptSection ? "" : "hidden"}"
+                 data-reveal-any-radio="loginExperience"
+                 data-reveal-value="BUSINESS_USERS,BOTH">
+                <label for="settings-show-org-prompt" class="flex">
+                    <span class="field" data-orientation="horizontal">
+                        <span class="min-w-0">
+                            <strong id="settings-show-org-prompt-label">${localizer.localize("admin.clients.field.showOrgPrompt")}</strong>
+                            <span id="settings-show-org-prompt-description">${localizer.localize("admin.clients.field.showOrgPromptHelp")}</span>
+                        </span>
+                        <input id="settings-show-org-prompt"
+                               type="checkbox"
+                               role="switch"
+                               class="input"
+                               name="showOrgPrompt"
+                               value="true"
+                               checked="${form.showOrgPrompt()}"
+                               aria-labelledby="settings-show-org-prompt-label"
+                               aria-describedby="settings-show-org-prompt-description" />
+                    </span>
+                </label>
+            </div>
 
             <div class="field-separator"><hr role="separator" /></div>
 
