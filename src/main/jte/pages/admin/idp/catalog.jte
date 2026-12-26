@@ -60,13 +60,15 @@
                                 ${localizer.localize(preset.descriptionKey())}
                             </p>
                         </section>
-                        <footer class="mt-auto justify-between text-xs font-medium">
-                            @if(alreadyConfigured)
-                                <span class="text-primary group-hover:underline">${localizer.localize("admin.idp.catalog.manage")} &rarr;</span>
-                            @else
-                                <span class="text-muted-foreground group-hover:text-foreground transition-colors">${localizer.localize("admin.idp.catalog.configure")} &rarr;</span>
-                            @endif
-                        </footer>
+                        <div class="mt-auto">
+                            <div class="border-t border-border/60 pt-2.5 flex items-center justify-between text-xs font-medium">
+                                @if(alreadyConfigured)
+                                    <span class="text-primary group-hover:underline">${localizer.localize("admin.idp.catalog.manage")} &rarr;</span>
+                                @else
+                                    <span class="text-muted-foreground group-hover:text-foreground transition-colors">${localizer.localize("admin.idp.catalog.configure")} &rarr;</span>
+                                @endif
+                            </div>
+                        </div>
                     </a>
                 @endfor
             </div>
