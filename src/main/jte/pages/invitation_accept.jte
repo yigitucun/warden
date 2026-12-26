@@ -53,7 +53,7 @@
                 </a>
             @else
                 <div class="space-y-1">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${localizer.localize("invitation.accept.title")}</h1>
+                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                     @if(clientName != null && !clientName.isBlank())
                         <p class="text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitleWithClient", realmDisplayName, clientName)}</p>
                     @else

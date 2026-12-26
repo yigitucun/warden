@@ -37,14 +37,6 @@
                 </div>
             @endif
 
-            @if(statusMessage != null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${statusMessage}</section>
-                </div>
-            @endif
-
             <section class="space-y-3">
                 <div class="space-y-0.5">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.mfa.section.factors")}</h2>
@@ -131,7 +123,7 @@
                     <legend data-variant="label">${localizer.localize("admin.mfa.policy.title")}</legend>
                     <p>${localizer.localize("admin.mfa.policy.description")}</p>
 
-                    <div role="radiogroup" class="grid gap-3 sm:grid-cols-2 pt-2">
+                    <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
                         <label for="mfa-policy-never" class="flex">
                             <span class="field" data-orientation="horizontal">
                                 <span class="min-w-0">

@@ -34,8 +34,8 @@
                     <div class="flex flex-wrap items-center gap-2.5">
                         <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.mfa.email.title")}</h1>
                         @template.tag.statusBadge(
-                            variant = emailMfaEnabled ? "success" : "neutral",
-                            label = @`${emailMfaEnabled ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`
+                            variant = realm.emailMfaEnabled() ? "success" : "neutral",
+                            label = @`${realm.emailMfaEnabled() ? localizer.localize("common.enabled") : localizer.localize("common.disabled")}`
                         )
                     </div>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.mfa.email.description")}</p>
@@ -54,14 +54,6 @@
                             </a>
                         @endif
                     </section>
-                </div>
-            @endif
-
-            @if(statusMessage != null)
-                <div role="status" class="alert">
-                    @template.tag.icon(name = "check-circle")
-                    <h2>${localizer.localize("common.alert.statusTitle")}</h2>
-                    <section>${statusMessage}</section>
                 </div>
             @endif
 

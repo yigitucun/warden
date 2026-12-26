@@ -24,7 +24,7 @@
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.invitations.description", realm.name())}</p>
                 </div>
                 <a href="/admin/realms/${realm.name()}/invitations/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
-                    @template.tag.icon(name = "send", dataIcon = "inline-start")
+                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.invitations.action.invite")}</span>
                 </a>
             </div>
@@ -46,7 +46,7 @@
                     <h2>${localizer.localize("admin.invitations.warning.templateDisabledTitle")}</h2>
                     <section>
                         <span>${localizer.localize("admin.invitations.warning.templateDisabledDescription")}</span>
-                        <a href="/admin/realms/${realm.name()}/email/templates/user-invitation" class="ms-1.5 font-medium underline underline-offset-4">
+                        <a href="/admin/realms/${realm.name()}/email-templates/USER_INVITATION" class="ms-1.5 font-medium underline underline-offset-4">
                             ${localizer.localize("admin.invitations.warning.configureTemplate")}
                         </a>
                     </section>
@@ -61,22 +61,20 @@
                 </div>
             @endif
 
-            <div class="rounded-xl border bg-card overflow-hidden">
-                @if(invitationPage.items().isEmpty())
-                    <div class="p-6">
-                        @template.components.empty_state(
-                            iconName = "mail",
-                            title = localizer.text("admin.invitations.empty.title"),
-                            description = localizer.text("admin.invitations.empty.description"),
-                            action = @`
-                                <a href="/admin/realms/${realm.name()}/invitations/new" class="btn" data-variant="outline">
-                                    @template.tag.icon(name = "send", dataIcon = "inline-start")
-                                    <span>${localizer.localize("admin.invitations.action.invite")}</span>
-                                </a>
-                            `
-                        )
-                    </div>
-                @else
+            @if(invitationPage.items().isEmpty())
+                @template.components.empty_state(
+                    iconName = "mail",
+                    title = localizer.text("admin.invitations.empty.title"),
+                    description = localizer.text("admin.invitations.empty.description"),
+                    action = @`
+                        <a href="/admin/realms/${realm.name()}/invitations/new" class="btn" data-variant="outline">
+                            @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.invitations.action.invite")}</span>
+                        </a>
+                    `
+                )
+            @else
+                <div class="rounded-xl border bg-card overflow-hidden">
                     <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
@@ -132,8 +130,8 @@
                             @endif
                         </div>
                     </div>
-                @endif
-            </div>
+                </div>
+            @endif
         </div>
     `
 )

@@ -183,14 +183,25 @@ class EmailMfaIntegrationTest extends AbstractIntegrationTest {
 		Cookie adminCookie = loginWithoutMfa("master", "admin", ADMIN_PASSWORD);
 
 		// 1. Reject enabling Email MFA while realm email provider is disabled
-		mockMvc.perform(post("/admin/realms/acme/mfa/email")
+		String rejectedHtml = mockMvc.perform(post("/admin/realms/acme/mfa/email")
 						.cookie(adminCookie)
 						.with(csrf())
 						.param("emailMfaEnabled", "true")
-						.param("emailMfaCodeLength", "6")
-						.param("emailMfaCodeLifetimeMinutes", "5"))
+						.param("emailMfaCodeLength", "8")
+						.param("emailMfaCodeLifetimeMinutes", "10"))
 				.andExpect(status().isUnprocessableContent())
-				.andExpect(content().string(containsString("/admin/realms/acme/email")));
+				.andExpect(content().string(containsString("/admin/realms/acme/email")))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		// Header badge must reflect persisted Disabled state, while submitted inputs stay preserved for resubmission
+		assertThat(rejectedHtml)
+				.contains("data-status=\"neutral\"")
+				.contains(">Disabled<")
+				.doesNotContain("data-status=\"success\"")
+				.contains("value=\"8\"")
+				.contains("value=\"10\"");
+		assertThat(rejectedHtml).containsPattern("id=\"email-mfa-enabled\"[^>]*checked");
 		assertThat(realmService.getByName("acme").emailMfaEnabled()).isFalse();
 
 		// 2. Configure SMTP provider for acme, then enable Email MFA with 8-digit code & 10-min lifetime

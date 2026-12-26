@@ -131,7 +131,10 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 		mockMvc.perform(get("/admin/realms/acme/email").cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Email & SMTP")))
-				.andExpect(content().string(containsString("SMTP configuration")))
+				.andExpect(content().string(containsString("Email delivery")))
+				.andExpect(content().string(containsString("Enable email delivery")))
+				.andExpect(content().string(not(containsString("Use custom email provider"))))
+				.andExpect(content().string(not(containsString("data-master-toggle=\"email-provider-status\""))))
 				.andExpect(content().string(containsString("Send test email")));
 
 		// Save SMTP settings via htmx
@@ -228,6 +231,35 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Invalid email provider settings. Check required fields, region/domain, port (1-65535), and from address.")));
 
 		assertThat(realmSmtpService.findByRealmId(acmeRealm.id())).isEmpty();
+	}
+
+	@Test
+	void savesPlainUnauthenticatedSmtpWithSingleLabelHost() throws Exception {
+		Cookie adminSession = loginAsMasterAdmin();
+
+		mockMvc.perform(post("/admin/realms/acme/email")
+						.cookie(adminSession)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("enabled", "true")
+						.param("providerType", "SMTP")
+						.param("host", "mailpit")
+						.param("port", "1025")
+						.param("username", "")
+						.param("password", "")
+						.param("fromAddress", "noreply@warden.local")
+						.param("fromName", "Warden Local"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("HX-Trigger", containsString("SMTP settings saved.")));
+
+		RealmSmtpSettings loaded = realmSmtpService.getOrDefaults(acmeRealm.id());
+		assertThat(loaded.enabled()).isTrue();
+		assertThat(loaded.host()).isEqualTo("mailpit");
+		assertThat(loaded.port()).isEqualTo(1025);
+		assertThat(loaded.username()).isNull();
+		assertThat(loaded.hasPassword()).isFalse();
+		assertThat(loaded.starttlsEnabled()).isFalse();
+		assertThat(loaded.sslEnabled()).isFalse();
 	}
 
 	@Test
