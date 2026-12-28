@@ -17,6 +17,7 @@ import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -386,6 +387,18 @@ public class RealmService {
 		return executeWrite(() -> {
 			Realm existing = getById(id);
 			Realm saved = realmRepository.save(existing.withMfaPolicy(policy, Instant.now(clock)));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateSubFormat(UUID id, SubFormat subFormat) {
+		if (subFormat == null) {
+			throw new IllegalArgumentException("Subject identifier format must not be null");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withSubFormat(subFormat, Instant.now(clock)));
 			evict(saved);
 			return saved;
 		});

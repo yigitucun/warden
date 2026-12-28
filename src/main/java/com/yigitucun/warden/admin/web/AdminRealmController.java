@@ -15,6 +15,7 @@ import com.yigitucun.warden.realm.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmImportSummary;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -396,6 +397,7 @@ public class AdminRealmController {
 			@RequestParam(name = "mfaRequired", defaultValue = "false") boolean mfaRequired,
 			@RequestParam(name = "passkeysEnabled", defaultValue = "false") boolean passkeysEnabled,
 			@RequestParam(name = "requireNonVerifiableCallbackConfirmation", defaultValue = "false") boolean requireNonVerifiableCallbackConfirmation,
+			@RequestParam(name = "subFormat", required = false) String subFormatRaw,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -430,6 +432,9 @@ public class AdminRealmController {
 					passkeysEnabled,
 					requireNonVerifiableCallbackConfirmation
 			);
+			if (subFormatRaw != null && !subFormatRaw.isBlank()) {
+				updated = this.realmService.updateSubFormat(updated.id(), SubFormat.parse(subFormatRaw));
+			}
 			this.auditLogService.recordForActor(
 					updated.id(),
 					authentication,

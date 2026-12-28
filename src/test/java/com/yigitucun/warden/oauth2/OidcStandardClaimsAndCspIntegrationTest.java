@@ -209,14 +209,14 @@ class OidcStandardClaimsAndCspIntegrationTest extends AbstractIntegrationTest {
 
 		Cookie aliceSession = login("acme", "alice");
 
-		// 1. openid email profile + organization -> emits email, profile, AND org claims (sub remains username)
+		// 1. openid email profile + organization -> emits email, profile, AND org claims (new realm defaults to UUID sub)
 		JsonNode fullTokens = performPkceFlow(aliceSession, "oidc-web", WEB_REDIRECT, "openid email profile", "acme-org");
 		String fullAccess = fullTokens.get("access_token").asString();
 		JWTClaimsSet fullId = SignedJWT.parse(fullTokens.get("id_token").asString()).getJWTClaimsSet();
 		JWTClaimsSet fullAt = SignedJWT.parse(fullAccess).getJWTClaimsSet();
 
 		for (JWTClaimsSet claims : List.of(fullId, fullAt)) {
-			assertThat(claims.getSubject()).isEqualTo("alice");
+			assertThat(claims.getSubject()).isEqualTo(this.alice.id().toString());
 			assertThat(claims.getStringClaim("email")).isEqualTo("alice@acme.test");
 			assertThat(claims.getBooleanClaim("email_verified")).isTrue();
 			assertThat(claims.getStringClaim("name")).isEqualTo("Alice Smith");
@@ -232,7 +232,7 @@ class OidcStandardClaimsAndCspIntegrationTest extends AbstractIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + fullAccess))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString());
-		assertThat(fullUserInfo.get("sub").asString()).isEqualTo("alice");
+		assertThat(fullUserInfo.get("sub").asString()).isEqualTo(this.alice.id().toString());
 		assertThat(fullUserInfo.get("email").asString()).isEqualTo("alice@acme.test");
 		assertThat(fullUserInfo.get("email_verified").asBoolean()).isTrue();
 		assertThat(fullUserInfo.get("name").asString()).isEqualTo("Alice Smith");

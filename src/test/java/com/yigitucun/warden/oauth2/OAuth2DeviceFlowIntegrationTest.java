@@ -23,6 +23,7 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
+import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -389,7 +390,7 @@ class OAuth2DeviceFlowIntegrationTest extends AbstractIntegrationTest {
 
 		Map<String, Object> jwtClaims = decodeJwtPayload(accessToken);
 		assertThat(jwtClaims.get("iss")).isEqualTo("http://localhost/realms/acme");
-		assertThat(jwtClaims.get("sub")).isEqualTo("alice");
+		assertThat(jwtClaims.get("sub")).isEqualTo(this.alice.id().toString());
 		assertThat(jwtClaims.get("roles")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
 				.contains("device-operator");
 		assertThat(jwtClaims.get("groups")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
@@ -547,10 +548,10 @@ class OAuth2DeviceFlowIntegrationTest extends AbstractIntegrationTest {
 		String expiredUserCode = (String) expiredBody.get("user_code");
 
 		this.jdbcClient.sql(
-						"UPDATE oauth2_authorizations SET user_code_issued_at = ?, user_code_expires_at = ? WHERE user_code_value = ?")
+						"UPDATE oauth2_authorizations SET user_code_issued_at = ?, user_code_expires_at = ? WHERE user_code_hash = ?")
 				.param(Timestamp.from(Instant.now().minusSeconds(600)))
 				.param(Timestamp.from(Instant.now().minusSeconds(60)))
-				.param(expiredUserCode)
+				.param(WardenOAuth2AuthorizationService.sha256Hex(expiredUserCode))
 				.update();
 
 		MvcResult expiredSubmit = this.mockMvc.perform(post("/realms/acme/oauth2/device_verification")

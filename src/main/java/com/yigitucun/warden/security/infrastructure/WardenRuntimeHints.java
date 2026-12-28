@@ -83,6 +83,7 @@ import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
@@ -141,6 +142,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingOrganizationAuthContext.class,
 				ApiAccessChannel.class,
 				MfaPolicy.class,
+				SubFormat.class,
 				InvitationStatus.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,

@@ -1,5 +1,6 @@
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.realm.domain.SubFormat
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
@@ -128,6 +129,20 @@
     <div class="border-t pt-4">
         <fieldset class="space-y-4">
             <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.oauth2Section")}</legend>
+
+            <div class="max-w-sm space-y-2">
+                <label for="realm-sub-format" class="label">${localizer.localize("admin.realms.field.subFormat")}</label>
+                <select id="realm-sub-format"
+                        name="subFormat"
+                        class="select w-full"
+                        aria-describedby="realm-sub-format-help">
+                    <option value="UUID" selected="${realm.subFormat() == SubFormat.UUID}">${localizer.localize("admin.realms.field.subFormat.uuid")}</option>
+                    <option value="USERNAME" selected="${realm.subFormat() == SubFormat.USERNAME}">${localizer.localize("admin.realms.field.subFormat.username")}</option>
+                </select>
+                <p id="realm-sub-format-help" class="text-xs text-muted-foreground">
+                    ${localizer.localize("admin.realms.field.subFormatHelp")}
+                </p>
+            </div>
 
             <label class="flex items-start gap-2.5 text-sm text-foreground">
                 <input type="checkbox"

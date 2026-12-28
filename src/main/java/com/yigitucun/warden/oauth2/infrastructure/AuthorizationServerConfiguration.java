@@ -520,6 +520,12 @@ public class AuthorizationServerConfiguration {
 			}
 			if (context.getPrincipal() != null
 					&& context.getPrincipal().getPrincipal() instanceof WardenUserDetails userDetails) {
+				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()
+						.map(Realm::subFormat)
+						.orElse(com.yigitucun.warden.realm.domain.SubFormat.USERNAME);
+				if (subFormat == com.yigitucun.warden.realm.domain.SubFormat.UUID) {
+					context.getClaims().subject(userDetails.getUserId().toString());
+				}
 				Set<String> authorizedScopes = context.getAuthorizedScopes();
 				boolean hasGroupsScope = authorizedScopes != null
 						&& authorizedScopes.contains(GROUPS_SCOPE);
@@ -673,14 +679,17 @@ public class AuthorizationServerConfiguration {
 			Map<String, Object> claims = new LinkedHashMap<>();
 
 			OAuth2Authorization.Token<OAuth2AccessToken> accessToken = authorization.getAccessToken();
+			Set<String> grantedScopes = context.getAccessToken().getScopes();
+			OAuth2Authorization.Token<OidcIdToken> idToken = authorization.getToken(OidcIdToken.class);
 			if (accessToken != null && accessToken.getClaims() != null
 					&& accessToken.getClaims().get(StandardClaimNames.SUB) != null) {
 				claims.put(StandardClaimNames.SUB, accessToken.getClaims().get(StandardClaimNames.SUB));
 			}
-			claims.putIfAbsent(StandardClaimNames.SUB, authorization.getPrincipalName());
+			else if (idToken != null && idToken.getClaims() != null
+					&& idToken.getClaims().get(StandardClaimNames.SUB) != null) {
+				claims.put(StandardClaimNames.SUB, idToken.getClaims().get(StandardClaimNames.SUB));
+			}
 
-			Set<String> grantedScopes = context.getAccessToken().getScopes();
-			OAuth2Authorization.Token<OidcIdToken> idToken = authorization.getToken(OidcIdToken.class);
 			if (idToken != null && idToken.getClaims() != null) {
 				copyStandardScopeClaims(idToken.getClaims(), grantedScopes, claims);
 			}
@@ -689,6 +698,17 @@ public class AuthorizationServerConfiguration {
 			}
 
 			ResolvedUserPrincipal resolvedUser = resolveUserPrincipal(authorization, userService);
+			if (!claims.containsKey(StandardClaimNames.SUB)) {
+				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()
+						.map(Realm::subFormat)
+						.orElse(com.yigitucun.warden.realm.domain.SubFormat.USERNAME);
+				if (resolvedUser != null && subFormat == com.yigitucun.warden.realm.domain.SubFormat.UUID) {
+					claims.put(StandardClaimNames.SUB, resolvedUser.userId().toString());
+				}
+				else {
+					claims.put(StandardClaimNames.SUB, authorization.getPrincipalName());
+				}
+			}
 			if (resolvedUser != null) {
 				boolean needEmail = grantedScopes.contains(OidcScopes.EMAIL)
 						&& (!claims.containsKey(StandardClaimNames.EMAIL)

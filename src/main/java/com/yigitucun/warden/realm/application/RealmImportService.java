@@ -45,6 +45,7 @@ import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.resourceserver.domain.ResourceServer;
@@ -722,6 +723,16 @@ public class RealmImportService {
 			if (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank()) {
 				current = this.realmService.updateMfaPolicy(current.id(), MfaPolicy.parse(sp.mfaPolicy()));
 			}
+			if (sp.subFormat() != null && !sp.subFormat().isBlank()) {
+				current = this.realmService.updateSubFormat(current.id(), SubFormat.parse(sp.subFormat()));
+			}
+			else if (!existing) {
+				// Preserve backward compatibility for pre-V41 exports omitting subFormat.
+				current = this.realmService.updateSubFormat(current.id(), SubFormat.USERNAME);
+			}
+		}
+		else if (!existing) {
+			current = this.realmService.updateSubFormat(current.id(), SubFormat.USERNAME);
 		}
 		if (cfg.selfService() != null) {
 			RealmConfigDocument.SelfServiceConfig ss = cfg.selfService();
