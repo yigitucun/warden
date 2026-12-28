@@ -1,4 +1,4 @@
-<img src="docs/banner.png" alt="Warden — Self-hosted OAuth2 and OpenID Connect server" width="100%">
+<img src="docs/screenshots/banner.jpeg" alt="Warden — Self-hosted OAuth2 and OpenID Connect server" width="100%">
 
 # Warden
 
@@ -12,13 +12,38 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Screenshots
 
-| Admin Console — Activity Overview | Identity Provider Catalog |
-| --- | --- |
-| ![Admin Console Overview](docs/screenshots/overview-dark.png) | ![Identity Provider Catalog](docs/screenshots/idp-catalog.png) |
-
-| User Management & Detail Tabs | User Account Portal (Profile & MFA) |
-| --- | --- |
-| ![User Detail](docs/screenshots/users-detail.png) | ![Account Portal](docs/screenshots/account-portal.png) |
+<table>
+  <tr>
+    <td width="50%">
+      <strong>Admin Console — Overview</strong><br>
+      <img src="docs/screenshots/admin-overview.png" alt="Admin Console Overview showing Acme Cloud KPIs, 30-day Daily Active Users curve, and updated v1.0+ sidebar navigation" width="100%">
+    </td>
+    <td width="50%">
+      <strong>B2B Organizations</strong><br>
+      <img src="docs/screenshots/organizations.png" alt="B2B Organizations list showing Acme Corp, Helios Systems, Kestrel Bio, Meridian Health, and Northwind Labs with members, roles, and verified domains" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Branded Organization Login</strong><br>
+      <img src="docs/screenshots/org-login.png" alt="Branded Organization Login page for Acme Corp with custom indigo accent, passkey and social SSO buttons, and signup hidden in org context" width="100%">
+    </td>
+    <td width="50%">
+      <strong>Security Center</strong><br>
+      <img src="docs/screenshots/security-center.png" alt="Security Center dashboard with 30-day threat behavior trends, applications, connections, blocked IPs, and alert history" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Identity Provider Catalog</strong><br>
+      <img src="docs/screenshots/identity-providers.png" alt="Identity Provider Catalog grid showing configured Google, GitHub, and Microsoft providers plus Discord, GitLab, LinkedIn, Facebook, X, Generic OIDC, and Generic OAuth2" width="100%">
+    </td>
+    <td width="50%">
+      <strong>User Account Portal (Profile &amp; MFA)</strong><br>
+      <img src="docs/screenshots/account-portal.png" alt="User Account Portal for Elena Vance showing profile details, verified email badge, MFA setup banner, and Sign out button in the header" width="100%">
+    </td>
+  </tr>
+</table>
 
 ## Why Warden?
 
