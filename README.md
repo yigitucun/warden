@@ -73,6 +73,7 @@ docker compose up -d
 
 ## Features
 
+- **`HX-Trigger` Non-ASCII Header Escaping (`v1.0.3`, schema unchanged `V1`–`V41`):** Escapes non-ASCII UTF-16 code units as lowercase `\uXXXX` in `WardenToastHeaders` so Tomcat 11 never drops localized (e.g., Turkish `ş`/`ı`/`ğ`/`İ`/`Ğ`/`Ş`) `HX-Trigger` toast headers with `UnmappableCharacterException`.
 - **Org Member Search Index Fix & 100k-User Benchmarks (`v1.0.2`, schema unchanged `V1`–`V41`):**
   - **Fixed `V40` Prefix Index Bypass (`OrganizationQueryRepository.findMemberCandidates`):** Replaced `LOWER(...) LIKE :prefix ESCAPE '\'` + `ORDER BY u.username ASC, u.id ASC` with `text_pattern_ops` range predicates (`~>=~` / `~<~` using Unicode code-point upper bounds, skipping the UTF-16 surrogate gap) and `ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC`. This eliminates both the `uq_users_realm_username` scan bypass and PgJDBC generic-plan `Parallel Seq Scan` fallback on PostgreSQL 18 (`en_US.utf8`), ensuring both `idx_users_realm_lower_username_prefix` and `idx_users_realm_lower_email_prefix` are used on every query with zero schema changes.
   - **Reproducible 100k-User k6 Benchmark Suite (`benchmarks/`):** Added an isolated Docker Compose + `generate_series` seed (`100,000` users, `1,000` orgs, `50,000` memberships) and `k6 v2.4.0` suite with committed JSON summaries. At `50 RPS`, `org_member_search` improved from `p95 10.69s` / `11%` errors / `342` Hikari timeouts (`v1.0.1`) to `p95 8.61 ms` / `0%` errors / `0` timeouts (`v1.0.2`), cutting DB CPU from `204.3%` peak to `17.9%` peak.
@@ -259,7 +260,7 @@ npm run build
 # 2. Start local PostgreSQL (compose.dev.yaml)
 docker compose -f compose.dev.yaml up -d
 
-# 3. Run the full test suite (897 tests / 133 suites, Testcontainers PostgreSQL + Spring AOT)
+# 3. Run the full test suite (900 tests / 133 suites, Testcontainers PostgreSQL + Spring AOT)
 ./gradlew test --console=plain
 
 # 4. Run locally with dev profile (hot-reloaded JTE templates, seeded admin/admin123)
