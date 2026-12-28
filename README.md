@@ -22,7 +22,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`1.327s` startup measured on the `warden:local-v1.0.1` native container, `0.018s` Flyway `V1`–`V41` validation / `0.593s` fresh migration) and a low memory footprint (`134.4 MiB` idle RSS measured on `warden:local-v1.0.1`, `465 MB` / `465,078,125` bytes image) compared to traditional JVM IAM stacks.
+- **GraalVM Native Image:** Compiles to a standalone native binary container with fast cold starts (`1.295s`–`1.327s` startup measured on `warden:local-v1.0.1` / `v1.0.2` native containers, `0.017s` Flyway `V1`–`V41` validation / `0.564s` fresh migration) and a low memory footprint (`134.5 MiB` idle RSS, `465 MB` image) compared to traditional JVM IAM stacks.
 - **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration (realms, branding, forward auth, JWKS signing keys, OAuth2 clients, IdPs, attack protection settings, active IP blocks, email templates) is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY` (`PgCacheInvalidationListener` holds 1 dedicated PostgreSQL connection outside the HikariCP pool when enabled, with short Caffeine TTLs as fallback); HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V41` (`V27` requires the PostgreSQL `pg_trgm` extension via `CREATE EXTENSION IF NOT EXISTS pg_trgm` for trigram search indexes; `V39` adds Full B2B Organizations, `V40` adds `text_pattern_ops` B-Tree prefix search indexes, and `V41` adds SHA-256 hash-indexed + `v1:` encrypted `oauth2_authorizations` token storage and realm `sub_format`).
 - **Server-Rendered UI:** Built with precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` — zero SPA bundle, strict `script-src 'self'` CSP (zero inline `<script>` tags or `on*=` handlers; `WardenCspHeaderWriter` widens CSP strictly for the active remote bot detection provider — Cloudflare Turnstile, Google reCAPTCHA v2, or hCaptcha — only when required, with zero third-party widening when disabled or using self-hosted `ALTCHA`), server-rendered SVG charts in Security Center with zero JS charting libraries, full offline asset delivery, and deterministic content-hashed asset versioning (`?v=<hash>` via `WardenAssets` without classpath scanning) served with `Cache-Control: public, max-age=31536000, immutable` (`VersionedStaticAssetCacheFilter`).
 
@@ -48,6 +48,9 @@ docker compose up -d
 
 ## Features
 
+- **Org Member Search Index Fix & 100k-User Benchmarks (`v1.0.2`, schema unchanged `V1`–`V41`):**
+  - **Fixed `V40` Prefix Index Bypass (`OrganizationQueryRepository.findMemberCandidates`):** Replaced `LOWER(...) LIKE :prefix ESCAPE '\'` + `ORDER BY u.username ASC, u.id ASC` with `text_pattern_ops` range predicates (`~>=~` / `~<~` using Unicode code-point upper bounds, skipping the UTF-16 surrogate gap) and `ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC`. This eliminates both the `uq_users_realm_username` scan bypass and PgJDBC generic-plan `Parallel Seq Scan` fallback on PostgreSQL 18 (`en_US.utf8`), ensuring both `idx_users_realm_lower_username_prefix` and `idx_users_realm_lower_email_prefix` are used on every query with zero schema changes.
+  - **Reproducible 100k-User k6 Benchmark Suite (`benchmarks/`):** Added an isolated Docker Compose + `generate_series` seed (`100,000` users, `1,000` orgs, `50,000` memberships) and `k6 v2.4.0` suite with committed JSON summaries. At `50 RPS`, `org_member_search` improved from `p95 10.69s` / `11%` errors / `342` Hikari timeouts (`v1.0.1`) to `p95 8.61 ms` / `0%` errors / `0` timeouts (`v1.0.2`), cutting DB CPU from `204.3%` peak to `17.9%` peak.
 - **Security Hardening, `V41` Token Hashing/Encryption, `subFormat` & UI/JS Fixes (`v1.0.1`, `V41`):**
   - **OAuth2 Token Hashing & Encryption (`V41__oauth2_token_hashing_and_sub_format.sql`):** All indexed `oauth2_authorizations` token/code/state columns now store SHA-256 hex digests (`*_hash`, `VARCHAR(64)`) for B-Tree lookup and AES-256-GCM encrypted ciphertexts (`v1:` prefix via `KeyEncryptionService`), eliminating plaintext tokens at rest and fixing PostgreSQL's `2,704`-byte B-Tree index limit on large RS256 JWTs (`6.9 KB` JWT verified live). Legacy unprefixed plaintext rows remain readable until expiration for zero-downtime upgrades.
   - **OIDC Standard Claims & `subFormat` Policy:** Emits scoped `email`/`email_verified` (`email` scope) and `profile` claims (`preferred_username`, `given_name`, `family_name`, `name`). Adds per-realm `sub_format` (`UUID` | `USERNAME`) in Realm Settings and `RealmConfigDocument`: migrated realms default to `USERNAME`, **newly created realms default to `UUID`** (immutable `user.id()`), and M2M `client_credentials` tokens keep `sub = client_id`.
@@ -188,6 +191,23 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_DNS_TIMEOUT_MS` | No | `3000` | DNS TXT lookup timeout in milliseconds (`1`–`30000`, `warden.dns.timeout-ms`). |
 | `WARDEN_IMAGE` | No | `ghcr.io/yigitucun/warden:latest` | Container image override in `compose.yaml`. |
 
+## 100k-User Benchmarks
+
+Measured against the GraalVM Native Image (`warden:local-v1.0.2`, `cpus: 2.0`, `mem_limit: 1g`, default HikariCP pool `20` + 1 `LISTEN/NOTIFY` connection) and `postgres:18-alpine` (`PostgreSQL 18.7`, `cpus: 2.0`, `mem_limit: 2g`) using **`k6 v2.4.0`** inside an isolated Docker network.
+
+| Scenario | Target Rate | p50 | p95 | p99 | Error % | Warden Peak RSS |
+| --- | --- | --- | --- | --- | --- | --- |
+| `jwks_discovery` | Up to `1,500 RPS` | `0.46 ms` | `0.71 ms` | `5.90 ms` | `0.00%` | `135.9 MiB` |
+| `m2m_org_token` | Up to `300 RPS` | `7.86 ms` | `17.61 ms` | `43.95 ms` | `0.00%` | `72.2 MiB` |
+| `token_introspect_userinfo` | `100 RPS` sustained | `5.03 ms` | `7.46 ms` | `26.85 ms` | `0.00%` | `69.8 MiB` |
+| `org_member_search` (`v1.0.2`)* | `50 RPS` sustained | `6.90 ms` | `8.61 ms` | `12.76 ms` | `0.00%` | `168.5 MiB` |
+| `password_login_pkce` (Argon2id)** | Up to `30 login/s` | `25.81 ms` | `183.33 ms` | `260.91 ms` | `0.00%` | `270.0 MiB` |
+
+*\*Improved from `v1.0.1` (`p50 3,716.16 ms` / `p95 10,696.61 ms` / `11.00%` errors / `342` Hikari timeouts / `204.3%` peak DB CPU) after fixing the `V40` generic-plan index bypass; `org_member_search` was re-measured on `v1.0.2` (`17.9%` peak DB CPU, `0` timeouts). All other scenarios were measured on `warden:local-v1.0.1` (unchanged code paths).*
+*\*\*Per-request latency across the 5-step Authorization Code + PKCE flow; end-to-end 5-step flow `p95` was `677.63 ms`.*
+
+> **Test conditions:** Windows 11 Pro host (`12` logical CPUs, `47.93 GB` RAM) sharing CPU with k6. Rate limits and attack protection / CAPTCHA were disabled strictly inside the isolated bench stack so single-IP k6 traffic was not throttled by `429`. All `100,000` SQL-seeded users share a real Argon2id password hash copied from one template user (full Argon2id verification still runs on every login). See [benchmarks/README.md](benchmarks/README.md) to reproduce.
+
 ## Reverse Proxy
 
 Warden defaults to `server.forward-headers-strategy: none` (changed from `framework` in **v0.4.1**) so direct deployments cannot be spoofed via client-supplied `X-Forwarded-For` or `X-Forwarded-Host` headers.
@@ -223,7 +243,7 @@ docker compose -f compose.dev.yaml up -d
 echo "WARDEN_SECURITY_MASTER_KEY=$(openssl rand -base64 32)" > .env.local
 ./gradlew bootRun --args='--spring.profiles.active=dev'
 
-# 5. Build a local GraalVM Native Image container (1.327s startup, 0.018s Flyway V1-V41 validation / 0.593s fresh migration, 134.4 MiB idle RSS, 465 MB image on warden:local-v1.0.1)
+# 5. Build a local GraalVM Native Image container (1.295s startup, 0.017s Flyway V1-V41 validation / 0.564s fresh migration, 134.5 MiB idle RSS, 465 MB image on warden:local-v1.0.2)
 # (WardenRuntimeHints registers precompiled JTE templates, WebAuthn, session serialization
 #  including callback confirmation objects, client/API enums, BotDetectionProvider, and
 #  EmailProviderType, Caffeine cache hints, Turnstile responses, and RealmConfigDocument /
