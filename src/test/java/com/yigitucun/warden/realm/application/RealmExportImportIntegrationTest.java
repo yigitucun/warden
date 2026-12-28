@@ -151,6 +151,11 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 				this.realmService.delete(realm.id());
 			}
 		}
+		this.jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
+		this.jdbcClient.sql("DELETE FROM oauth2_authorization_consents").update();
+		this.jdbcClient.sql("DELETE FROM jwk_keys").update();
+		this.oauth2ClientService.findAllByRealm(this.masterRealm.id())
+				.forEach(c -> this.oauth2ClientService.delete(this.masterRealm.id(), c.id()));
 		this.userService.findAllByRealm(this.masterRealm.id()).forEach(user -> {
 			this.credentialService.deleteAllForUser(this.masterRealm.id(), user.id());
 			this.userService.delete(this.masterRealm.id(), user.id());
