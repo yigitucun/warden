@@ -1,0 +1,2 @@
+# Exclude large generated k6 HTML web dashboards; keep compact JSON summaries in git.
+results/*.html

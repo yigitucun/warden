@@ -1,0 +1,60 @@
+name: warden-bench
+
+services:
+  warden-bench-db:
+    image: postgres:18-alpine
+    container_name: warden-bench-db
+    cpus: "2.0"
+    mem_limit: 2g
+    environment:
+      POSTGRES_DB: warden_bench
+      POSTGRES_USER: warden_bench
+      POSTGRES_PASSWORD: ${BENCH_DB_PASSWORD:?BENCH_DB_PASSWORD must be set}
+    volumes:
+      - warden-bench-pgdata:/var/lib/postgresql
+    networks:
+      - warden-bench-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U warden_bench -d warden_bench"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  warden-bench:
+    image: warden:local-v1.0.1
+    container_name: warden-bench
+    cpus: "2.0"
+    mem_limit: 1g
+    depends_on:
+      warden-bench-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18099:8080"
+    environment:
+      WARDEN_PORT: "8080"
+      WARDEN_PUBLIC_URL: http://warden-bench:8080
+      WARDEN_DB_URL: jdbc:postgresql://warden-bench-db:5432/warden_bench
+      WARDEN_DB_USERNAME: warden_bench
+      WARDEN_DB_PASSWORD: ${BENCH_DB_PASSWORD:?BENCH_DB_PASSWORD must be set}
+      WARDEN_SECURITY_MASTER_KEY: ${BENCH_MASTER_KEY:?BENCH_MASTER_KEY must be set}
+      WARDEN_BOOTSTRAP_ADMIN_USERNAME: benchadmin
+      WARDEN_BOOTSTRAP_ADMIN_PASSWORD: ${BENCH_ADMIN_PASSWORD:?BENCH_ADMIN_PASSWORD must be set}
+      WARDEN_HEALTH_SHOW_DETAILS: never
+      # Relax rate limits strictly inside the isolated bench container so single-IP k6 traffic is not blocked by 429.
+      WARDEN_RATE_LIMIT_ENABLED: "false"
+      WARDEN_RATE_LIMIT_AUTH_CAPACITY: "1000000"
+      WARDEN_RATE_LIMIT_TOKEN_CAPACITY: "1000000"
+      WARDEN_RATE_LIMIT_ADMIN_API_CAPACITY: "1000000"
+      # Disable background retention/webhook pollers only? Keep repo defaults for realistic footprint.
+      # HikariCP pool size uses repo default: WARDEN_DB_POOL_MAX_SIZE=20
+    networks:
+      - warden-bench-net
+
+networks:
+  warden-bench-net:
+    name: warden-bench-net
+    driver: bridge
+
+volumes:
+  warden-bench-pgdata:
+    name: warden-bench-pgdata
