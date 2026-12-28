@@ -51,6 +51,11 @@ document.addEventListener('click', function (e) {
         document.getElementById('sidebar')?.toggle?.();
         return;
     }
+    const openCommandBtn = e.target?.closest?.('[data-command-open]');
+    if (openCommandBtn) {
+        openWardenCommandPalette();
+        return;
+    }
     const openDialogBtn = e.target?.closest?.('[data-dialog-open]');
     if (openDialogBtn) {
         const dialogId = openDialogBtn.dataset.dialogOpen;
@@ -77,7 +82,7 @@ document.addEventListener('click', function (e) {
         return;
     }
     if (e.target && e.target.tagName === 'DIALOG'
-            && e.target.classList.contains('dialog')
+            && (e.target.classList.contains('dialog') || e.target.classList.contains('command-dialog'))
             && e.target.open) {
         e.target.close();
         return;
@@ -116,14 +121,79 @@ window.addEventListener('resize', function () {
 }, { passive: true });
 
 document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        if (document.getElementById('warden-command-dialog')) {
+            e.preventDefault();
+            toggleWardenCommandPalette();
+        }
+        return;
+    }
     if (e.key !== 'Escape') return;
     document.querySelectorAll('details[data-sidebar-popover][open]').forEach(details => {
         details.removeAttribute('open');
     });
-    const openDialog = document.querySelector('dialog.dialog[open]');
+    const openDialog = document.querySelector('dialog.dialog[open], dialog.command-dialog[open]');
     if (openDialog) {
         e.preventDefault();
         openDialog.close();
+    }
+});
+
+function syncCommandShortcutLabels() {
+    const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+    const label = isApple ? '⌘K' : 'Ctrl K';
+    document.querySelectorAll('[data-command-shortcut]').forEach(el => {
+        el.textContent = label;
+    });
+}
+
+function closeHeaderPopovers(source) {
+    document.dispatchEvent(new CustomEvent('basecoat:popover', { detail: { source: source || document.body } }));
+}
+
+function openWardenCommandPalette() {
+    const dialog = document.getElementById('warden-command-dialog');
+    if (!dialog || typeof dialog.showModal !== 'function') return;
+    closeHeaderPopovers(dialog);
+    const input = dialog.querySelector('#warden-command-input');
+    const results = dialog.querySelector('#warden-command-results');
+    if (input) input.value = '';
+    if (results) results.replaceChildren();
+    if (!dialog.open) {
+        dialog.showModal();
+    }
+    const command = dialog.querySelector('.command');
+    if (command && typeof command.refresh === 'function') {
+        command.refresh();
+    }
+    if (input) {
+        input.focus();
+    }
+}
+
+function toggleWardenCommandPalette() {
+    const dialog = document.getElementById('warden-command-dialog');
+    if (!dialog) return;
+    if (dialog.open) {
+        dialog.close();
+    } else {
+        openWardenCommandPalette();
+    }
+}
+
+document.addEventListener('input', function (e) {
+    const cmdInput = e.target?.closest?.('#warden-command-input');
+    if (!cmdInput) return;
+    if (cmdInput.value.trim() === '') {
+        const dialog = cmdInput.closest('#warden-command-dialog');
+        const results = dialog?.querySelector('#warden-command-results');
+        if (results) {
+            results.replaceChildren();
+        }
+        const command = dialog?.querySelector('.command');
+        if (command && typeof command.refresh === 'function') {
+            command.refresh();
+        }
     }
 });
 
@@ -337,12 +407,19 @@ document.addEventListener('DOMContentLoaded', function () {
     enforceMobileSidebarClosed();
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     syncClientCreateConstraints(document.getElementById('create-client-form'));
+    syncCommandShortcutLabels();
 });
 
 document.addEventListener('htmx:beforeSwap', function (e) {
     const target = e.detail && e.detail.target;
+    if (e.detail && e.detail.boosted) {
+        closeHeaderPopovers(document.body);
+        document.querySelectorAll('dialog.dialog[open], dialog.alert-dialog[open], dialog.command-dialog[open]').forEach(dialog => {
+            dialog.close();
+        });
+    }
     if (!target || typeof target.querySelectorAll !== 'function') return;
-    target.querySelectorAll('dialog.dialog[open], dialog.alert-dialog[open]').forEach(dialog => {
+    target.querySelectorAll('dialog.dialog[open], dialog.alert-dialog[open], dialog.command-dialog[open]').forEach(dialog => {
         dialog.close();
     });
 });
@@ -351,8 +428,15 @@ document.addEventListener('htmx:afterSwap', function (e) {
     enforceMobileSidebarClosed();
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     syncClientCreateConstraints(document.getElementById('create-client-form'));
+    syncCommandShortcutLabels();
     initLazyAdminModules();
     const target = e.detail && e.detail.target;
+    if (target && target.id === 'warden-command-results') {
+        const command = target.closest('.command');
+        if (command && typeof command.refresh === 'function') {
+            command.refresh();
+        }
+    }
     if (target && typeof target.closest === 'function') {
         const modal = target.closest('[data-multiselect-modal]');
         if (modal) {

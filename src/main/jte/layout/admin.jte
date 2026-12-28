@@ -23,11 +23,11 @@
         <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
         <script src="${WardenAssets.url("/js/htmx.min.js")}" defer></script>
         <script src="${WardenAssets.url("/js/sidebar.min.js")}" defer></script>
+        <script src="${WardenAssets.url("/js/popover.min.js")}" defer></script>
+        <script src="${WardenAssets.url("/js/dropdown-menu.min.js")}" defer></script>
+        <script src="${WardenAssets.url("/js/command.min.js")}" defer></script>
         @if(includeSelect)
             <script src="${WardenAssets.url("/js/select.min.js")}" defer></script>
-        @endif
-        @if(includeDropdownMenu)
-            <script src="${WardenAssets.url("/js/dropdown-menu.min.js")}" defer></script>
         @endif
         <script src="${WardenAssets.url("/js/admin.js")}" defer></script>
         @if(includePasskeys)
@@ -57,6 +57,7 @@
             <div id="main-content" tabindex="-1" class="w-full min-w-0 ${wideContent ? "max-w-[1440px]" : "max-w-6xl"} mx-auto px-6 py-6 flex-1 focus:outline-none">
                 ${content}
             </div>
+            @template.components.command_dialog(localizer = localizer, layout = layout)
         </main>
         @template.components.confirm_dialog(localizer = localizer)
     `

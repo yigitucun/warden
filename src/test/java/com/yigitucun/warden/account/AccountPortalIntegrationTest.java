@@ -347,10 +347,20 @@ class AccountPortalIntegrationTest extends AbstractIntegrationTest {
 	void showsAdminConsoleLinkOnlyForMasterAdminUsers() throws Exception {
 		// Regular non-admin user in acme realm does NOT see Admin Console link
 		Cookie aliceSession = login("acme", "alice", INITIAL_PASSWORD, "AliceBrowser/1.0");
-		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession))
+		// Non-admin user sees NO header locale switcher, NO header Sign out, and HAS Sign out inside profile body
+		String aliceAccountHtml = mockMvc.perform(get("/realms/acme/account").cookie(aliceSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(not(containsString("/admin?realm="))))
-				.andExpect(content().string(not(containsString("Admin Console"))));
+				.andExpect(content().string(not(containsString("Admin Console"))))
+				.andReturn().getResponse().getContentAsString();
+		String aliceHeader = aliceAccountHtml.substring(aliceAccountHtml.indexOf("<header"), aliceAccountHtml.indexOf("</header>"));
+		assertThat(aliceHeader).doesNotContain("data-locale-switch");
+		assertThat(aliceHeader).doesNotContain("/logout");
+		assertThat(aliceHeader).doesNotContain("Admin Console");
+		String aliceMain = aliceAccountHtml.substring(aliceAccountHtml.indexOf("<main"), aliceAccountHtml.indexOf("</main>"));
+		assertThat(aliceMain).contains("action=\"/realms/acme/logout\"");
+		assertThat(aliceMain).contains("hx-boost=\"false\"");
+		assertThat(aliceMain).contains("id=\"account-language-select\"");
 
 		// Regular non-admin user in master realm does NOT see Admin Console link
 		Realm masterRealm = realmService.findByName(Realm.MASTER_NAME)

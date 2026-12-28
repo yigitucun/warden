@@ -180,6 +180,57 @@
         pointer-events: none;
     }
 
+    header [data-popover][aria-hidden="true"] {
+        pointer-events: none;
+    }
+
+    /* Command palette modal positioning and backdrop */
+    #warden-command-dialog::backdrop {
+        background-color: oklch(0 0 0 / 50%);
+    }
+
+    #warden-command-dialog > .command {
+        top: 16vh;
+        max-width: calc(100% - 2rem);
+    }
+
+    @media (min-width: 640px) {
+        #warden-command-dialog > .command {
+            max-width: 34rem;
+        }
+    }
+
+    #warden-command-dialog .command [role="listbox"]::before {
+        padding: 1.5rem 1rem;
+        font-size: 0.8125rem;
+        color: var(--muted-foreground);
+    }
+
+    #warden-command-dialog .command [role="group"] > [role="option"] {
+        min-height: 2rem;
+        cursor: pointer;
+    }
+
+    #warden-command-dialog .command [role="group"] > [role="option"]:hover {
+        background-color: var(--muted);
+        color: var(--foreground);
+    }
+
+    /* Basecoat dropdown-menu inside admin header */
+    header .dropdown-menu > [data-popover] [role="menuitem"] {
+        cursor: pointer;
+    }
+
+    header .dropdown-menu > [data-popover] [role="menuitem"][data-variant="destructive"] {
+        color: var(--destructive);
+    }
+
+    header .dropdown-menu > [data-popover] [role="menuitem"][data-variant="destructive"]:hover,
+    header .dropdown-menu > [data-popover] [role="menuitem"][data-variant="destructive"].active {
+        background-color: color-mix(in oklab, var(--destructive) 10%, transparent);
+        color: var(--destructive);
+    }
+
     /* Prevent Basecoat addon padding from collapsing fixed-size SVG icons inside .input-group
        (specificity matches/beats Basecoat's `.input-group > :is(svg, kbd, .popover, .dropdown-menu)`) */
     .input-group > svg[viewBox] {

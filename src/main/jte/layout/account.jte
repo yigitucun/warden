@@ -50,14 +50,6 @@
                                 <span>${localizer.localize("account.header.adminConsole")}</span>
                             </a>
                         @endif
-                        @template.tag.localeSwitcher(localizer = localizer)
-                        <form method="post" action="/realms/${realmName}/logout" hx-boost="false" class="shrink-0">
-                            <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                            <button type="submit" class="btn whitespace-nowrap" data-variant="outline">
-                                @template.tag.icon(name = "log-out", dataIcon = "inline-start")
-                                <span>${localizer.localize("admin.header.signOut")}</span>
-                            </button>
-                        </form>
                     </div>
                 </div>
             </header>

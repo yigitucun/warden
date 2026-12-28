@@ -13,7 +13,7 @@
 <section id="client-status-section" class="rounded-xl border border-destructive/35 bg-destructive/[0.03] dark:bg-destructive/[0.06] p-5 sm:p-6 space-y-4">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="space-y-1 min-w-0">
-            <h3 class="text-sm font-semibold text-foreground">
+            <h3 class="text-sm font-semibold ${client.enabled() ? "text-destructive" : "text-foreground"}">
                 @if(client.enabled())
                     ${localizer.localize("admin.clients.detail.danger.disableTitle")}
                 @else
