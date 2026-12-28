@@ -478,6 +478,18 @@
         <circle cx="9" cy="7" r="4"></circle>
         <line x1="19" x2="19" y1="8" y2="14"></line>
         <line x1="22" x2="16" y1="11" y2="11"></line>
+    @elseif("circle-help".equals(name))
+        <circle cx="12" cy="12" r="10"></circle>
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+        <path d="M12 17h.01"></path>
+    @elseif("chevrons-up-down".equals(name))
+        <path d="m7 15 5 5 5-5"></path>
+        <path d="m7 9 5-5 5 5"></path>
+    @elseif("laptop".equals(name))
+        <path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"></path>
+    @elseif("corner-down-left".equals(name))
+        <polyline points="9 10 4 15 9 20"></polyline>
+        <path d="M20 4v7a4 4 0 0 1-4 4H4"></path>
     @endif
 </svg>
 @endif

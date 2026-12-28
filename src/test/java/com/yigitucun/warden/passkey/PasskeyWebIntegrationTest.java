@@ -726,8 +726,8 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 								.param("realm", this.acmeRealm.name())
 								.cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("href=\"/realms/" + Realm.MASTER_NAME + "/account/security\"")))
-				.andExpect(content().string(not(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account/security\""))));
+				.andExpect(content().string(containsString("href=\"/realms/" + Realm.MASTER_NAME + "/account\"")))
+				.andExpect(content().string(not(containsString("href=\"/realms/" + this.acmeRealm.name() + "/account\""))));
 
 		// Account pages render a single unified underline tab bar (General | Login Sessions | Connected Applications | Security)
 		Cookie aliceSession = formLogin(this.acmeRealm.name(), "alice", USER_PASSWORD);

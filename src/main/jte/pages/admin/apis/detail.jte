@@ -161,7 +161,7 @@
 
             <section class="rounded-xl border border-destructive/40 bg-card p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="space-y-1 min-w-0">
-                    <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.apis.danger.title")}</h2>
+                    <h2 class="text-base font-semibold tracking-tight text-destructive">${localizer.localize("admin.apis.danger.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.apis.danger.description")}</p>
                 </div>
                 <form method="post" action="${baseUrl}/delete" class="shrink-0">

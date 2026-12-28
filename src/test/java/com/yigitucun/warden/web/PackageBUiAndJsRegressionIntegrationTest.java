@@ -105,7 +105,8 @@ class PackageBUiAndJsRegressionIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("action=\"/realms/pkgb-ui/logout\"")))
 				.andExpect(content().string(containsString("hx-boost=\"false\"")))
 				.andExpect(content().string(containsString("data-csrf-token=")))
-				.andExpect(content().string(containsString("data-locale-switch=\"tr\"")));
+				.andExpect(content().string(not(containsString("data-locale-switch="))))
+				.andExpect(content().string(containsString("id=\"account-language-select\"")));
 
 		// Switching to Turkish updates <html lang="tr">
 		this.mockMvc.perform(get("/realms/pkgb-ui/account")
@@ -113,7 +114,7 @@ class PackageBUiAndJsRegressionIntegrationTest extends AbstractIntegrationTest {
 						.cookie(new Cookie("WARDEN_LANG", "tr")))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("<html lang=\"tr\">")))
-				.andExpect(content().string(containsString("data-locale-switch=\"en\"")))
+				.andExpect(content().string(not(containsString("data-locale-switch="))))
 				.andExpect(content().string(containsString("Çıkış yap")));
 
 		// Admin realm detail page includes hx-boost="false" on export links, data-csrf-*, and locale switcher

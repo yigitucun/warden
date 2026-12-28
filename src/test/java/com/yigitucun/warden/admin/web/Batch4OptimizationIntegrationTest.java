@@ -250,13 +250,15 @@ class Batch4OptimizationIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void loadsJsConditionallyAcrossAdminAndAccountPages() throws Exception {
-		// Overview page omits select.min.js and dropdown-menu.min.js script tags, keeps warden-ui.js + admin.js
+		// Overview page omits select.min.js script tag, keeps header dropdown-menu/popover/command + warden-ui.js + admin.js
 		mockMvc.perform(get("/admin").cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("<script src=\"" + WardenAssets.url("/js/warden-ui.js") + "\" defer></script>")))
 				.andExpect(content().string(containsString("<script src=\"" + WardenAssets.url("/js/admin.js") + "\" defer></script>")))
-				.andExpect(content().string(not(containsString("/js/select.min.js"))))
-				.andExpect(content().string(not(containsString("/js/dropdown-menu.min.js"))));
+				.andExpect(content().string(containsString("<script src=\"" + WardenAssets.url("/js/dropdown-menu.min.js") + "\" defer></script>")))
+				.andExpect(content().string(containsString("<script src=\"" + WardenAssets.url("/js/popover.min.js") + "\" defer></script>")))
+				.andExpect(content().string(containsString("<script src=\"" + WardenAssets.url("/js/command.min.js") + "\" defer></script>")))
+				.andExpect(content().string(not(containsString("/js/select.min.js"))));
 
 		// Users list page includes dropdown-menu.min.js but omits select.min.js
 		mockMvc.perform(get("/admin/realms/acme/users").cookie(adminSession))

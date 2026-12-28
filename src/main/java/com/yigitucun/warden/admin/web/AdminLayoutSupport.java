@@ -5,8 +5,12 @@ import java.util.List;
 
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -14,17 +18,26 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @Component
 class AdminLayoutSupport {
 
 	static final String ACTIVE_REALM_SESSION_ATTRIBUTE = "WARDEN_ADMIN_ACTIVE_REALM";
 	static final int REALM_SWITCHER_LIMIT = RealmService.DEFAULT_SEARCH_LIMIT;
+	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 
 	private final RealmService realmService;
+	private final UserService userService;
+
+	@Autowired
+	AdminLayoutSupport(RealmService realmService, UserService userService) {
+		this.realmService = realmService;
+		this.userService = userService;
+	}
 
 	AdminLayoutSupport(RealmService realmService) {
-		this.realmService = realmService;
+		this(realmService, null);
 	}
 
 	AdminLayoutModel createLayout(
@@ -49,18 +62,54 @@ class AdminLayoutSupport {
 		boolean hasMoreRealms = fetched.size() > REALM_SWITCHER_LIMIT;
 		List<Realm> switcherRealms = buildSwitcherRealms(fetched, activeRealm);
 
+		String username = authentication.getName();
+		String userDisplayName = username;
+		String userEmail = "";
+		if (this.userService != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
+			User currentUser = this.userService.findById(userDetails.getRealmId(), userDetails.getUserId()).orElse(null);
+			if (currentUser != null) {
+				String fullName = (((currentUser.firstName() != null) ? currentUser.firstName() : "")
+						+ " " + ((currentUser.lastName() != null) ? currentUser.lastName() : "")).trim();
+				if (!fullName.isEmpty()) {
+					userDisplayName = fullName;
+				}
+				if (currentUser.email() != null) {
+					userEmail = currentUser.email();
+				}
+			}
+		}
+
+		String realmBaseUrl = resolveRealmBaseUrl(activeRealm.name());
+		boolean canManageRealms = userRealm.isMaster() && authentication.getAuthorities().stream()
+				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+
 		return new AdminLayoutModel(
 				activeNav,
 				activeRealm,
 				switcherRealms,
 				hasMoreRealms,
-				authentication.getName(),
+				username,
+				userDisplayName,
+				userEmail,
 				userRealm.name(),
+				realmBaseUrl + "/.well-known/openid-configuration",
+				realmBaseUrl + "/oauth2/jwks",
+				canManageRealms,
 				csrfToken.getHeaderName(),
 				csrfToken.getParameterName(),
 				csrfToken.getToken(),
 				breadcrumbs
 		);
+	}
+
+	private String resolveRealmBaseUrl(String realmName) {
+		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes) {
+			return ServletUriComponentsBuilder.fromCurrentContextPath()
+					.path("/realms/{realm}")
+					.buildAndExpand(realmName)
+					.toUriString();
+		}
+		return "/realms/" + realmName;
 	}
 
 	String resolveActiveRealmName(Authentication authentication) {

@@ -179,6 +179,23 @@
                             </select>
                         </form>
                     </section>
+
+                    <section class="rounded-xl border bg-card p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="space-y-1 min-w-0">
+                            <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.session.title")}</h2>
+                            <p class="text-sm text-muted-foreground">${localizer.localize("account.session.description")}</p>
+                        </div>
+                        <form method="post"
+                              action="/realms/${realmName}/logout"
+                              hx-boost="false"
+                              class="shrink-0">
+                            <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                            <button type="submit" class="btn whitespace-nowrap" data-variant="outline">
+                                @template.tag.icon(name = "log-out", dataIcon = "inline-start")
+                                <span>${localizer.localize("admin.header.signOut")}</span>
+                            </button>
+                        </form>
+                    </section>
                 </div>
             @elseif("apps".equals(profileTab))
                 @template.pages.account.connectedAppsSection(

@@ -14,7 +14,12 @@ public record AdminLayoutModel(
 		List<Realm> realms,
 		boolean hasMoreRealms,
 		String username,
+		String userDisplayName,
+		String userEmail,
 		String logoutRealmName,
+		String discoveryUrl,
+		String jwksUrl,
+		boolean canManageRealms,
 		String csrfHeaderName,
 		String csrfParameterName,
 		String csrfToken,
@@ -23,6 +28,12 @@ public record AdminLayoutModel(
 
 	public AdminLayoutModel {
 		breadcrumbs = breadcrumbs != null ? List.copyOf(breadcrumbs) : List.of();
+		userDisplayName = (userDisplayName != null && !userDisplayName.isBlank())
+				? userDisplayName
+				: (username != null ? username : "");
+		userEmail = userEmail != null ? userEmail : "";
+		discoveryUrl = discoveryUrl != null ? discoveryUrl : "";
+		jwksUrl = jwksUrl != null ? jwksUrl : "";
 	}
 
 	public AdminLayoutModel(
@@ -35,7 +46,7 @@ public record AdminLayoutModel(
 			String csrfParameterName,
 			String csrfToken
 	) {
-		this(activeNav, activeRealm, realms, false, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken, List.of());
+		this(activeNav, activeRealm, realms, false, username, username, "", logoutRealmName, "", "", true, csrfHeaderName, csrfParameterName, csrfToken, List.of());
 	}
 
 	public AdminLayoutModel(
@@ -49,7 +60,36 @@ public record AdminLayoutModel(
 			String csrfParameterName,
 			String csrfToken
 	) {
-		this(activeNav, activeRealm, realms, hasMoreRealms, username, logoutRealmName, csrfHeaderName, csrfParameterName, csrfToken, List.of());
+		this(activeNav, activeRealm, realms, hasMoreRealms, username, username, "", logoutRealmName, "", "", true, csrfHeaderName, csrfParameterName, csrfToken, List.of());
+	}
+
+	public AdminLayoutModel(
+			String activeNav,
+			Realm activeRealm,
+			List<Realm> realms,
+			boolean hasMoreRealms,
+			String username,
+			String logoutRealmName,
+			String csrfHeaderName,
+			String csrfParameterName,
+			String csrfToken,
+			List<AdminBreadcrumbItem> breadcrumbs
+	) {
+		this(activeNav, activeRealm, realms, hasMoreRealms, username, username, "", logoutRealmName, "", "", true, csrfHeaderName, csrfParameterName, csrfToken, breadcrumbs);
+	}
+
+	public String userInitials() {
+		String source = (this.userDisplayName != null && !this.userDisplayName.isBlank())
+				? this.userDisplayName.trim()
+				: (this.username != null ? this.username.trim() : "");
+		if (source.isEmpty()) {
+			return "?";
+		}
+		String[] parts = source.split("\\s+");
+		if (parts.length >= 2 && !parts[0].isEmpty() && !parts[parts.length - 1].isEmpty()) {
+			return (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1)).toUpperCase(Locale.ROOT);
+		}
+		return source.substring(0, Math.min(2, source.length())).toUpperCase(Locale.ROOT);
 	}
 
 	private static final DateTimeFormatter TIMESTAMP_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")

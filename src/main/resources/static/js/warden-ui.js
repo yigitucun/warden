@@ -878,10 +878,11 @@
     window.wardenResetDialogOnClose = resetDialogOnClose;
 
     const SIDEBAR_GROUPS_STORAGE_KEY = 'warden.admin.sidebar.collapsedGroups';
+    const SIDEBAR_EXPANDED_GROUPS_STORAGE_KEY = 'warden.admin.sidebar.expandedGroups';
 
-    function readCollapsedSidebarGroups() {
+    function readSidebarGroupSet(storageKey) {
         try {
-            const raw = window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
+            const raw = window.localStorage.getItem(storageKey);
             if (!raw) return new Set();
             const parsed = JSON.parse(raw);
             return Array.isArray(parsed) ? new Set(parsed.filter((v) => typeof v === 'string')) : new Set();
@@ -890,12 +891,28 @@
         }
     }
 
-    function writeCollapsedSidebarGroups(collapsedSet) {
+    function writeSidebarGroupSet(storageKey, groupSet) {
         try {
-            window.localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(Array.from(collapsedSet)));
+            window.localStorage.setItem(storageKey, JSON.stringify(Array.from(groupSet)));
         } catch (_) {
             // Ignore storage quota or privacy-mode errors
         }
+    }
+
+    function readCollapsedSidebarGroups() {
+        return readSidebarGroupSet(SIDEBAR_GROUPS_STORAGE_KEY);
+    }
+
+    function writeCollapsedSidebarGroups(collapsedSet) {
+        writeSidebarGroupSet(SIDEBAR_GROUPS_STORAGE_KEY, collapsedSet);
+    }
+
+    function readExpandedSidebarGroups() {
+        return readSidebarGroupSet(SIDEBAR_EXPANDED_GROUPS_STORAGE_KEY);
+    }
+
+    function writeExpandedSidebarGroups(expandedSet) {
+        writeSidebarGroupSet(SIDEBAR_EXPANDED_GROUPS_STORAGE_KEY, expandedSet);
     }
 
     function setSidebarGroupExpanded(group, expanded) {
@@ -911,15 +928,19 @@
 
     function initSidebarGroups() {
         const collapsed = readCollapsedSidebarGroups();
+        const expanded = readExpandedSidebarGroups();
         document.querySelectorAll('[data-sidebar-group]').forEach((group) => {
             const key = group.dataset.sidebarGroup;
             const isActive = group.dataset.groupActive === 'true';
+            const defaultCollapsed = group.dataset.defaultCollapsed === 'true';
             if (isActive) {
                 setSidebarGroupExpanded(group, true);
             } else if (key && collapsed.has(key)) {
                 setSidebarGroupExpanded(group, false);
-            } else {
+            } else if (key && expanded.has(key)) {
                 setSidebarGroupExpanded(group, true);
+            } else {
+                setSidebarGroupExpanded(group, !defaultCollapsed);
             }
         });
     }
@@ -1450,12 +1471,16 @@
             setSidebarGroupExpanded(group, nextExpanded);
             if (key) {
                 const collapsed = readCollapsedSidebarGroups();
+                const expandedSet = readExpandedSidebarGroups();
                 if (nextExpanded) {
                     collapsed.delete(key);
+                    expandedSet.add(key);
                 } else {
                     collapsed.add(key);
+                    expandedSet.delete(key);
                 }
                 writeCollapsedSidebarGroups(collapsed);
+                writeExpandedSidebarGroups(expandedSet);
             }
             return;
         }
