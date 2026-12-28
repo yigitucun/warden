@@ -80,6 +80,14 @@ public record IdentityProvider(
 		return preset().iconName();
 	}
 
+	public String effectiveIssuerUri() {
+		return nonBlankOr(this.issuerUri, preset().issuerUri());
+	}
+
+	public String effectiveJwkSetUri() {
+		return nonBlankOr(this.jwkSetUri, preset().jwkSetUri());
+	}
+
 	public String effectiveAuthorizationUri() {
 		return nonBlankOr(this.authorizationUri, preset().authorizationUri());
 	}

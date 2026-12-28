@@ -1,6 +1,5 @@
 package com.yigitucun.warden.idp.application;
 
-import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,8 +22,10 @@ import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.idp.infrastructure.IdentityProviderRepository;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -48,6 +49,7 @@ public class IdentityProviderService {
 	private final IdentityProviderRepository repository;
 	private final RealmService realmService;
 	private final KeyEncryptionService keyEncryptionService;
+	private final OutboundUrlValidator urlValidator;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
 	private final TransactionOperations readTx;
@@ -72,9 +74,28 @@ public class IdentityProviderService {
 			RealmService realmService,
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			@Value("${warden.idp.allow-insecure-targets:false}") boolean allowInsecureTargets
+	) {
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(allowInsecureTargets),
+				Clock.systemUTC(),
+				cacheInvalidationService,
+				transactionManager
+		);
+	}
+
+	public IdentityProviderService(
+			IdentityProviderRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), Clock.systemUTC(), cacheInvalidationService, transactionManager);
 	}
 
 	public IdentityProviderService(
@@ -83,7 +104,7 @@ public class IdentityProviderService {
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, null);
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), Clock.systemUTC(), cacheInvalidationService, null);
 	}
 
 	public IdentityProviderService(
@@ -91,7 +112,7 @@ public class IdentityProviderService {
 			RealmService realmService,
 			KeyEncryptionService keyEncryptionService
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), Clock.systemUTC(), CacheInvalidationService.noop(), null);
 	}
 
 	IdentityProviderService(
@@ -100,7 +121,7 @@ public class IdentityProviderService {
 			KeyEncryptionService keyEncryptionService,
 			Clock clock
 	) {
-		this(repository, realmService, keyEncryptionService, clock, CacheInvalidationService.noop(), null);
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), clock, CacheInvalidationService.noop(), null);
 	}
 
 	IdentityProviderService(
@@ -110,7 +131,7 @@ public class IdentityProviderService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(repository, realmService, keyEncryptionService, clock, cacheInvalidationService, null);
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), clock, cacheInvalidationService, null);
 	}
 
 	IdentityProviderService(
@@ -121,9 +142,22 @@ public class IdentityProviderService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
+		this(repository, realmService, keyEncryptionService, new OutboundUrlValidator(false), clock, cacheInvalidationService, transactionManager);
+	}
+
+	IdentityProviderService(
+			IdentityProviderRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			OutboundUrlValidator urlValidator,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.keyEncryptionService = keyEncryptionService;
+		this.urlValidator = urlValidator != null ? urlValidator : new OutboundUrlValidator(false);
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
@@ -597,7 +631,7 @@ public class IdentityProviderService {
 		return trimmed;
 	}
 
-	private static String normalizeRequiredUri(String value, String defaultValue, String fieldName) {
+	private String normalizeRequiredUri(String value, String defaultValue, String fieldName) {
 		String candidate = (value == null || value.isBlank()) ? defaultValue : value.trim();
 		if (candidate == null || candidate.isBlank()) {
 			throw new IllegalArgumentException(fieldName + " is required");
@@ -605,29 +639,15 @@ public class IdentityProviderService {
 		return validateHttpUri(candidate, fieldName);
 	}
 
-	private static String normalizeOptionalUri(String value, String defaultValue, String fieldName) {
+	private String normalizeOptionalUri(String value, String defaultValue, String fieldName) {
 		if (value == null || value.isBlank()) {
 			return defaultValue;
 		}
 		return validateHttpUri(value.trim(), fieldName);
 	}
 
-	private static String validateHttpUri(String uriStr, String fieldName) {
-		if (uriStr.length() > MAX_URI_LENGTH) {
-			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_URI_LENGTH + " characters");
-		}
-		try {
-			URI parsed = URI.create(uriStr);
-			String scheme = parsed.getScheme();
-			if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
-					|| parsed.getHost() == null || parsed.getHost().isBlank()) {
-				throw new IllegalArgumentException(fieldName + " must be a valid HTTP(S) URL");
-			}
-			return uriStr;
-		}
-		catch (IllegalArgumentException ex) {
-			throw new IllegalArgumentException(fieldName + " must be a valid HTTP(S) URL", ex);
-		}
+	private String validateHttpUri(String uriStr, String fieldName) {
+		return this.urlValidator.validateForSave(uriStr, fieldName, MAX_URI_LENGTH);
 	}
 
 	private static String normalizeScopes(String scopes, IdentityProviderPreset preset) {

@@ -3,11 +3,6 @@ package com.yigitucun.warden.oauth2.infrastructure;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -17,12 +12,8 @@ import java.text.ParseException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLParameters;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -36,6 +27,8 @@ import com.yigitucun.warden.client.application.ClientJwkSetUrlValidator.Resolved
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
+import com.yigitucun.warden.outbound.PinnedOutboundHttpClient;
 import com.yigitucun.warden.realm.application.RealmContext;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -224,155 +217,38 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 		}
 	}
 
-	private static String fetchPinned(ResolvedJwkSetTarget target) throws IOException, KeySourceException {
-		URI uri = target.uri();
-		if (!"https".equalsIgnoreCase(uri.getScheme())) {
-			throw new KeySourceException("Remote jwk_set_url must use https:// scheme");
-		}
-		String expectedHost = uri.getHost();
-		int connectTimeoutMs = (int) CONNECT_TIMEOUT.toMillis();
-		int readTimeoutMs = (int) REQUEST_TIMEOUT.toMillis();
-		SSLSocketFactory defaultSslFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
-		IOException lastIoException = null;
-
-		for (InetAddress pinnedAddress : target.addresses()) {
-			HttpURLConnection conn = null;
-			try {
-				conn = (HttpURLConnection) uri.toURL().openConnection(Proxy.NO_PROXY);
-				conn.setInstanceFollowRedirects(false);
-				conn.setConnectTimeout(connectTimeoutMs);
-				conn.setReadTimeout(readTimeoutMs);
-				conn.setRequestMethod("GET");
-				conn.setRequestProperty("Accept", "application/jwk-set+json, application/json");
-				conn.setRequestProperty("User-Agent", "Warden-JWKS/1.0");
-				if (conn instanceof HttpsURLConnection httpsConn) {
-					httpsConn.setSSLSocketFactory(new PinnedAddressSslSocketFactory(
-							defaultSslFactory, pinnedAddress, expectedHost, connectTimeoutMs));
-				}
-				else {
-					throw new KeySourceException("Remote jwk_set_url did not resolve to an HTTPS connection");
-				}
-
-				int status = conn.getResponseCode();
-				if (status < 200 || status >= 300) {
-					try (InputStream err = conn.getErrorStream()) {
-						// Drain error stream cleanly without following redirects
-						if (err != null) {
-							byte[] buf = new byte[512];
-							while (err.read(buf) != -1) {
-								// discard
-							}
-						}
-					}
-					catch (IOException ignored) {
-						// ignore error stream read errors
-					}
-					throw new KeySourceException("Remote jwk_set_url returned HTTP " + status);
-				}
-				try (InputStream in = conn.getInputStream()) {
-					return readCapped(in);
-				}
+	private static String fetchPinned(ResolvedJwkSetTarget target) throws KeySourceException {
+		PinnedOutboundHttpClient pinnedClient = new PinnedOutboundHttpClient(new OutboundUrlValidator(false));
+		PinnedOutboundHttpClient.OutboundHttpRequest req = new PinnedOutboundHttpClient.OutboundHttpRequest(
+				target.uri().toString(),
+				"jwk_set_url",
+				OutboundUrlValidator.DEFAULT_MAX_URL_LENGTH,
+				"GET",
+				Map.of(
+						"Accept", "application/jwk-set+json, application/json",
+						"User-Agent", "Warden-JWKS/1.0"
+				),
+				null,
+				CONNECT_TIMEOUT,
+				REQUEST_TIMEOUT,
+				REQUEST_TIMEOUT,
+				MAX_REMOTE_JWKS_BYTES,
+				false,
+				false
+		);
+		try {
+			PinnedOutboundHttpClient.OutboundHttpResponse response = pinnedClient.executeResolved(
+					new OutboundUrlValidator.ResolvedTarget(target.uri(), target.addresses()),
+					req
+			);
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new KeySourceException("Remote jwk_set_url returned HTTP " + response.statusCode());
 			}
-			catch (IOException ex) {
-				lastIoException = ex;
-			}
-			finally {
-				if (conn != null) {
-					conn.disconnect();
-				}
-			}
+			return response.body();
 		}
-		throw lastIoException != null ? lastIoException : new IOException("No valid IP addresses available for remote jwk_set_url");
-	}
-
-	private static final class PinnedAddressSslSocketFactory extends SSLSocketFactory {
-
-		private final SSLSocketFactory delegate;
-		private final InetAddress pinnedAddress;
-		private final String expectedHost;
-		private final int connectTimeoutMs;
-
-		private PinnedAddressSslSocketFactory(
-				SSLSocketFactory delegate,
-				InetAddress pinnedAddress,
-				String expectedHost,
-				int connectTimeoutMs
-		) {
-			this.delegate = delegate;
-			this.pinnedAddress = pinnedAddress;
-			this.expectedHost = expectedHost;
-			this.connectTimeoutMs = connectTimeoutMs;
+		catch (PinnedOutboundHttpClient.OutboundHttpException ex) {
+			throw new KeySourceException("Failed to fetch remote jwk_set_url: " + ex.getMessage(), ex);
 		}
-
-		@Override
-		public String[] getDefaultCipherSuites() {
-			return this.delegate.getDefaultCipherSuites();
-		}
-
-		@Override
-		public String[] getSupportedCipherSuites() {
-			return this.delegate.getSupportedCipherSuites();
-		}
-
-		@Override
-		public Socket createSocket() throws IOException {
-			return new Socket();
-		}
-
-		@Override
-		public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-			Socket wrapped = this.delegate.createSocket(s, this.expectedHost, port, autoClose);
-			enableHttpsEndpointVerification(wrapped);
-			return wrapped;
-		}
-
-		@Override
-		public Socket createSocket(String host, int port) throws IOException {
-			return connectPinned(port);
-		}
-
-		@Override
-		public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-			return connectPinned(port);
-		}
-
-		@Override
-		public Socket createSocket(InetAddress host, int port) throws IOException {
-			return connectPinned(port);
-		}
-
-		@Override
-		public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-			return connectPinned(port);
-		}
-
-		private Socket connectPinned(int port) throws IOException {
-			Socket rawSocket = new Socket();
-			try {
-				rawSocket.connect(new InetSocketAddress(this.pinnedAddress, port), this.connectTimeoutMs);
-				Socket sslSocket = this.delegate.createSocket(rawSocket, this.expectedHost, port, true);
-				enableHttpsEndpointVerification(sslSocket);
-				return sslSocket;
-			}
-			catch (IOException | RuntimeException ex) {
-				try {
-					rawSocket.close();
-				}
-				catch (IOException suppressed) {
-					ex.addSuppressed(suppressed);
-				}
-				throw ex;
-			}
-		}
-
-		private static void enableHttpsEndpointVerification(Socket socket) {
-			if (socket instanceof SSLSocket sslSocket) {
-				SSLParameters params = sslSocket.getSSLParameters();
-				params.setEndpointIdentificationAlgorithm("HTTPS");
-				sslSocket.setSSLParameters(params);
-			}
-		}
-
 	}
 
 	private static String readCapped(InputStream stream) throws IOException {

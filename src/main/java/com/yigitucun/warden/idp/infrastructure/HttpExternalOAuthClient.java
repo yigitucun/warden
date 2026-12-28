@@ -1,32 +1,47 @@
 package com.yigitucun.warden.idp.infrastructure;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.text.ParseException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
+import java.util.Set;
 import java.util.StringJoiner;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWT;
+import com.nimbusds.jwt.JWTParser;
+import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
+import com.yigitucun.warden.outbound.PinnedOutboundHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -36,50 +51,92 @@ import tools.jackson.databind.json.JsonMapper;
 public class HttpExternalOAuthClient implements ExternalOAuthClient {
 
 	static final int DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
-	private static final int READ_BUFFER_SIZE = 8192;
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration BODY_READ_TIMEOUT = Duration.ofSeconds(10);
+	private static final Duration JWKS_CACHE_TTL = Duration.ofMinutes(5);
+	private static final Duration JWKS_REFRESH_COOLDOWN = Duration.ofSeconds(30);
+	private static final int MAX_JWKS_RESPONSE_BYTES = 262_144;
 	private static final String USER_AGENT = "Warden-IAM";
-	private static final ScheduledThreadPoolExecutor BODY_TIMEOUT_EXECUTOR = createBodyTimeoutExecutor();
 
-	private final HttpClient httpClient;
+	private static final Set<JWSAlgorithm> ALLOWED_ID_TOKEN_ALGS = Set.of(
+			JWSAlgorithm.RS256,
+			JWSAlgorithm.RS384,
+			JWSAlgorithm.RS512,
+			JWSAlgorithm.PS256,
+			JWSAlgorithm.PS384,
+			JWSAlgorithm.PS512,
+			JWSAlgorithm.ES256,
+			JWSAlgorithm.ES384,
+			JWSAlgorithm.ES512,
+			JWSAlgorithm.EdDSA
+	);
+
+	private final PinnedOutboundHttpClient outboundClient;
 	private final JsonMapper jsonMapper;
 	private final int maxResponseBytes;
+	private final Duration connectTimeout;
 	private final Duration requestTimeout;
 	private final Duration bodyReadTimeout;
+	private final Cache<String, CachedJwkSet> jwksCache = Caffeine.newBuilder()
+			.maximumSize(500)
+			.expireAfterWrite(JWKS_CACHE_TTL)
+			.build();
 
 	@Autowired
-	public HttpExternalOAuthClient() {
+	public HttpExternalOAuthClient(
+			@Value("${warden.idp.allow-insecure-targets:false}") boolean allowInsecureTargets
+	) {
 		this(
-				HttpClient.newBuilder()
-						.connectTimeout(CONNECT_TIMEOUT)
-						.followRedirects(HttpClient.Redirect.NEVER)
-						.build(),
+				new OutboundUrlValidator(allowInsecureTargets),
 				JsonMapper.builder().build(),
 				DEFAULT_MAX_RESPONSE_BYTES,
+				CONNECT_TIMEOUT,
 				REQUEST_TIMEOUT,
 				BODY_READ_TIMEOUT
 		);
 	}
 
-	HttpExternalOAuthClient(HttpClient httpClient, JsonMapper jsonMapper) {
-		this(httpClient, jsonMapper, DEFAULT_MAX_RESPONSE_BYTES, REQUEST_TIMEOUT, BODY_READ_TIMEOUT);
+	public HttpExternalOAuthClient() {
+		this(false);
+	}
+
+	public HttpExternalOAuthClient(OutboundUrlValidator urlValidator) {
+		this(
+				urlValidator,
+				JsonMapper.builder().build(),
+				DEFAULT_MAX_RESPONSE_BYTES,
+				CONNECT_TIMEOUT,
+				REQUEST_TIMEOUT,
+				BODY_READ_TIMEOUT
+		);
 	}
 
 	HttpExternalOAuthClient(
-			HttpClient httpClient,
+			OutboundUrlValidator urlValidator,
 			JsonMapper jsonMapper,
 			int maxResponseBytes,
+			Duration requestTimeout,
+			Duration bodyReadTimeout
+	) {
+		this(urlValidator, jsonMapper, maxResponseBytes, CONNECT_TIMEOUT, requestTimeout, bodyReadTimeout);
+	}
+
+	HttpExternalOAuthClient(
+			OutboundUrlValidator urlValidator,
+			JsonMapper jsonMapper,
+			int maxResponseBytes,
+			Duration connectTimeout,
 			Duration requestTimeout,
 			Duration bodyReadTimeout
 	) {
 		if (maxResponseBytes <= 0) {
 			throw new IllegalArgumentException("maxResponseBytes must be positive");
 		}
-		this.httpClient = httpClient;
+		this.outboundClient = new PinnedOutboundHttpClient(urlValidator);
 		this.jsonMapper = jsonMapper;
 		this.maxResponseBytes = maxResponseBytes;
+		this.connectTimeout = connectTimeout;
 		this.requestTimeout = requestTimeout;
 		this.bodyReadTimeout = bodyReadTimeout;
 	}
@@ -104,14 +161,161 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 			throw new FederatedAuthenticationException("token_exchange_failed", "Provider did not return an access token");
 		}
 
-		if (provider.isOidc() && expectedNonce != null) {
+		String verifiedIdTokenSub = null;
+		if (provider.isOidc()) {
 			String idToken = textOrNull(tokenResponse, "id_token");
-			if (idToken != null && !idToken.isBlank()) {
-				verifyIdTokenNonce(idToken, expectedNonce);
+			if (idToken == null || idToken.isBlank()) {
+				throw new FederatedAuthenticationException("missing_id_token", "OIDC provider did not return an id_token");
+			}
+			if (expectedNonce == null || expectedNonce.isBlank()) {
+				throw new FederatedAuthenticationException("missing_nonce", "OIDC login requires an expected nonce");
+			}
+			verifiedIdTokenSub = verifyOidcIdToken(provider, idToken, expectedNonce);
+		}
+
+		ExternalUserProfile profile = fetchUserProfile(provider, accessToken);
+		if (verifiedIdTokenSub != null && !verifiedIdTokenSub.equals(profile.externalUserId())) {
+			throw new FederatedAuthenticationException("sub_mismatch", "OIDC ID token subject does not match UserInfo subject");
+		}
+		return profile;
+	}
+
+	private String verifyOidcIdToken(IdentityProvider provider, String rawIdToken, String expectedNonce) {
+		String expectedIssuer = provider.effectiveIssuerUri();
+		if (expectedIssuer == null || expectedIssuer.isBlank()) {
+			throw new FederatedAuthenticationException("missing_issuer_uri", "OIDC provider issuer URI is not configured");
+		}
+		String jwkSetUri = provider.effectiveJwkSetUri();
+		if (jwkSetUri == null || jwkSetUri.isBlank()) {
+			throw new FederatedAuthenticationException("missing_jwks_uri", "OIDC provider JWKS URI is not configured");
+		}
+
+		SignedJWT signedJwt = parseSignedJwt(rawIdToken);
+		JWSAlgorithm jwsAlg = signedJwt.getHeader().getAlgorithm();
+		if (jwsAlg == null || !ALLOWED_ID_TOKEN_ALGS.contains(jwsAlg)) {
+			throw new FederatedAuthenticationException("invalid_id_token", "Unsupported OIDC ID token signing algorithm");
+		}
+
+		String keyId = signedJwt.getHeader().getKeyID();
+		JWKSet jwkSet = resolveJwkSet(jwkSetUri, keyId);
+		Jwt verified = decodeAndValidateIdToken(rawIdToken, jwsAlg, jwkSet, expectedIssuer, provider.clientId(), expectedNonce);
+
+		String subject = verified.getSubject();
+		if (subject == null || subject.isBlank()) {
+			throw new FederatedAuthenticationException("invalid_id_token", "OIDC ID token subject claim is missing");
+		}
+		return subject.trim();
+	}
+
+	private SignedJWT parseSignedJwt(String rawIdToken) {
+		try {
+			JWT parsed = JWTParser.parse(rawIdToken);
+			if (!(parsed instanceof SignedJWT signedJwt)) {
+				throw new FederatedAuthenticationException("invalid_id_token", "OIDC ID token must be a signed JWT");
+			}
+			return signedJwt;
+		}
+		catch (ParseException ex) {
+			throw new FederatedAuthenticationException("invalid_id_token", "Malformed OIDC ID token", ex);
+		}
+	}
+
+	private JWKSet resolveJwkSet(String jwkSetUri, String keyId) {
+		CachedJwkSet cached = this.jwksCache.getIfPresent(jwkSetUri);
+		Instant now = Instant.now();
+		if (cached != null) {
+			boolean kidPresent = keyId == null || keyId.isBlank() || cached.jwkSet().getKeyByKeyId(keyId) != null;
+			if (kidPresent || cached.fetchedAt().plus(JWKS_REFRESH_COOLDOWN).isAfter(now)) {
+				return cached.jwkSet();
 			}
 		}
 
-		return fetchUserProfile(provider, accessToken);
+		PinnedOutboundHttpClient.OutboundHttpRequest req = new PinnedOutboundHttpClient.OutboundHttpRequest(
+				jwkSetUri,
+				"JWKS URI",
+				OutboundUrlValidator.DEFAULT_MAX_URL_LENGTH,
+				"GET",
+				Map.of(
+						"Accept", "application/jwk-set+json, application/json",
+						"User-Agent", USER_AGENT
+				),
+				null,
+				this.connectTimeout,
+				this.requestTimeout,
+				this.bodyReadTimeout,
+				MAX_JWKS_RESPONSE_BYTES,
+				false,
+				false
+		);
+		PinnedOutboundHttpClient.OutboundHttpResponse response = executeOutbound(req, "jwks_fetch_failed");
+		if (response.statusCode() < 200 || response.statusCode() >= 300) {
+			throw new FederatedAuthenticationException(
+					"jwks_fetch_failed",
+					"Provider JWKS endpoint returned HTTP " + response.statusCode()
+			);
+		}
+		try {
+			JWKSet loaded = JWKSet.parse(response.body()).toPublicJWKSet();
+			this.jwksCache.put(jwkSetUri, new CachedJwkSet(loaded, now));
+			return loaded;
+		}
+		catch (ParseException ex) {
+			throw new FederatedAuthenticationException("jwks_fetch_failed", "Invalid JWKS JSON from external OIDC provider", ex);
+		}
+	}
+
+	private static Jwt decodeAndValidateIdToken(
+			String rawIdToken,
+			JWSAlgorithm jwsAlg,
+			JWKSet jwkSet,
+			String expectedIssuer,
+			String expectedClientId,
+			String expectedNonce
+	) {
+		DefaultJWTProcessor<SecurityContext> jwtProcessor = new DefaultJWTProcessor<>();
+		jwtProcessor.setJWSKeySelector(new JWSVerificationKeySelector<>(jwsAlg, new ImmutableJWKSet<>(jwkSet)));
+
+		NimbusJwtDecoder decoder = new NimbusJwtDecoder(jwtProcessor);
+		OAuth2TokenValidator<Jwt> claimsValidator = jwt -> {
+			if (jwt.getExpiresAt() == null) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_id_token", "Missing exp claim", null));
+			}
+			List<String> audience = jwt.getAudience();
+			if (audience == null || !audience.contains(expectedClientId)) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_id_token", "Audience mismatch", null));
+			}
+			String azp = jwt.getClaimAsString("azp");
+			if ((audience.size() > 1 && !expectedClientId.equals(azp))
+					|| (azp != null && !azp.isBlank() && !expectedClientId.equals(azp))) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_id_token", "Authorized party mismatch", null));
+			}
+			String actualNonce = jwt.getClaimAsString("nonce");
+			if (actualNonce == null || !MessageDigest.isEqual(
+					expectedNonce.getBytes(StandardCharsets.UTF_8),
+					actualNonce.getBytes(StandardCharsets.UTF_8)
+			)) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error("nonce_mismatch", "OIDC ID token nonce mismatch", null));
+			}
+			String subject = jwt.getSubject();
+			if (subject == null || subject.isBlank()) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_id_token", "Missing sub claim", null));
+			}
+			return OAuth2TokenValidatorResult.success();
+		};
+		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+				new JwtTimestampValidator(),
+				new JwtIssuerValidator(expectedIssuer),
+				claimsValidator
+		));
+
+		try {
+			return decoder.decode(rawIdToken);
+		}
+		catch (JwtException ex) {
+			String msg = ex.getMessage() != null ? ex.getMessage() : "OIDC ID token validation failed";
+			String reason = msg.contains("nonce") ? "nonce_mismatch" : "invalid_id_token";
+			throw new FederatedAuthenticationException(reason, msg, ex);
+		}
 	}
 
 	private JsonNode requestToken(
@@ -134,28 +338,37 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 			params.put("code_verifier", codeVerifier);
 		}
 
-		HttpRequest.Builder requestBuilder = HttpRequest.newBuilder()
-				.uri(URI.create(tokenUri))
-				.timeout(this.requestTimeout)
-				.header("Accept", "application/json")
-				.header("Content-Type", "application/x-www-form-urlencoded")
-				.header("User-Agent", USER_AGENT);
+		Map<String, String> headers = new LinkedHashMap<>();
+		headers.put("Accept", "application/json");
+		headers.put("Content-Type", "application/x-www-form-urlencoded");
+		headers.put("User-Agent", USER_AGENT);
 
 		if (provider.preset().useBasicAuthForTokenExchange()) {
 			String basicCredentials = Base64.getEncoder().encodeToString(
 					(provider.clientId() + ":" + clientSecret).getBytes(StandardCharsets.UTF_8)
 			);
-			requestBuilder.header("Authorization", "Basic " + basicCredentials);
+			headers.put("Authorization", "Basic " + basicCredentials);
 		}
 		else {
 			params.put("client_secret", clientSecret);
 		}
 
-		HttpRequest request = requestBuilder
-				.POST(HttpRequest.BodyPublishers.ofString(encodeForm(params), StandardCharsets.UTF_8))
-				.build();
+		PinnedOutboundHttpClient.OutboundHttpRequest request = new PinnedOutboundHttpClient.OutboundHttpRequest(
+				tokenUri,
+				"Token URI",
+				OutboundUrlValidator.DEFAULT_MAX_URL_LENGTH,
+				"POST",
+				headers,
+				encodeForm(params).getBytes(StandardCharsets.UTF_8),
+				this.connectTimeout,
+				this.requestTimeout,
+				this.bodyReadTimeout,
+				this.maxResponseBytes,
+				false,
+				false
+		);
 
-		BoundedHttpResponse response = send(request, "token_exchange_failed");
+		PinnedOutboundHttpClient.OutboundHttpResponse response = executeOutbound(request, "token_exchange_failed");
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			throw new FederatedAuthenticationException(
 					"token_exchange_failed",
@@ -187,7 +400,6 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		String email = textOrNull(userNode, provider.effectiveEmailAttribute());
 		boolean emailVerified = booleanOrFalse(userNode, "email_verified") || booleanOrFalse(userNode, "verified");
 
-		// Provider-specific email endpoint fallback (e.g., GitHub /user/emails for private emails)
 		if (preset.emailsEndpoint() != null) {
 			ResolvedEmail resolved = fetchPrimaryVerifiedEmail(preset.emailsEndpoint(), acceptHeader, accessToken);
 			if (resolved != null) {
@@ -216,15 +428,25 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	}
 
 	private ResolvedEmail fetchPrimaryVerifiedEmail(String emailsEndpoint, String acceptHeader, String accessToken) {
-		HttpRequest request = HttpRequest.newBuilder()
-				.uri(URI.create(emailsEndpoint))
-				.timeout(this.requestTimeout)
-				.header("Accept", acceptHeader)
-				.header("Authorization", "Bearer " + accessToken)
-				.header("User-Agent", USER_AGENT)
-				.GET()
-				.build();
-		BoundedHttpResponse response = send(request, "userinfo_failed");
+		PinnedOutboundHttpClient.OutboundHttpRequest request = new PinnedOutboundHttpClient.OutboundHttpRequest(
+				emailsEndpoint,
+				"Emails endpoint",
+				OutboundUrlValidator.DEFAULT_MAX_URL_LENGTH,
+				"GET",
+				Map.of(
+						"Accept", acceptHeader,
+						"Authorization", "Bearer " + accessToken,
+						"User-Agent", USER_AGENT
+				),
+				null,
+				this.connectTimeout,
+				this.requestTimeout,
+				this.bodyReadTimeout,
+				this.maxResponseBytes,
+				false,
+				false
+		);
+		PinnedOutboundHttpClient.OutboundHttpResponse response = executeOutbound(request, "userinfo_failed");
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			return null;
 		}
@@ -263,38 +485,26 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		return primaryUnverified;
 	}
 
-	private void verifyIdTokenNonce(String idToken, String expectedNonce) {
-		String[] parts = idToken.split("\\.");
-		if (parts.length < 2) {
-			throw new FederatedAuthenticationException("invalid_id_token", "Malformed OIDC ID token");
-		}
-		byte[] payloadBytes;
-		try {
-			payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
-		}
-		catch (IllegalArgumentException ex) {
-			throw new FederatedAuthenticationException("invalid_id_token", "Invalid Base64URL in OIDC ID token", ex);
-		}
-		JsonNode payload = parseJson(new String(payloadBytes, StandardCharsets.UTF_8), "invalid_id_token");
-		String actualNonce = textOrNull(payload, "nonce");
-		if (actualNonce == null || !MessageDigest.isEqual(
-				expectedNonce.getBytes(StandardCharsets.UTF_8),
-				actualNonce.getBytes(StandardCharsets.UTF_8)
-		)) {
-			throw new FederatedAuthenticationException("nonce_mismatch", "OIDC ID token nonce mismatch");
-		}
-	}
-
 	private JsonNode sendBearerGetJson(String endpoint, String acceptHeader, String accessToken, String errorReason) {
-		HttpRequest request = HttpRequest.newBuilder()
-				.uri(URI.create(endpoint))
-				.timeout(this.requestTimeout)
-				.header("Accept", acceptHeader)
-				.header("Authorization", "Bearer " + accessToken)
-				.header("User-Agent", USER_AGENT)
-				.GET()
-				.build();
-		BoundedHttpResponse response = send(request, errorReason);
+		PinnedOutboundHttpClient.OutboundHttpRequest request = new PinnedOutboundHttpClient.OutboundHttpRequest(
+				endpoint,
+				"UserInfo URI",
+				OutboundUrlValidator.DEFAULT_MAX_URL_LENGTH,
+				"GET",
+				Map.of(
+						"Accept", acceptHeader,
+						"Authorization", "Bearer " + accessToken,
+						"User-Agent", USER_AGENT
+				),
+				null,
+				this.connectTimeout,
+				this.requestTimeout,
+				this.bodyReadTimeout,
+				this.maxResponseBytes,
+				false,
+				false
+		);
+		PinnedOutboundHttpClient.OutboundHttpResponse response = executeOutbound(request, errorReason);
 		if (response.statusCode() < 200 || response.statusCode() >= 300) {
 			throw new FederatedAuthenticationException(
 					errorReason,
@@ -304,135 +514,16 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 		return parseJson(response.body(), errorReason);
 	}
 
-	private BoundedHttpResponse send(HttpRequest request, String errorReason) {
+	private PinnedOutboundHttpClient.OutboundHttpResponse executeOutbound(
+			PinnedOutboundHttpClient.OutboundHttpRequest request,
+			String errorReason
+	) {
 		try {
-			HttpResponse<InputStream> response = this.httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-			int statusCode = response.statusCode();
-			if (statusCode < 200 || statusCode >= 300) {
-				closeQuietly(response.body());
-				return new BoundedHttpResponse(statusCode, "");
-			}
-			OptionalLong contentLength = response.headers().firstValueAsLong("Content-Length");
-			if (contentLength.isPresent() && contentLength.getAsLong() > this.maxResponseBytes) {
-				closeQuietly(response.body());
-				throw new FederatedAuthenticationException(
-						errorReason,
-						"External OAuth response exceeds maximum allowed size of " + this.maxResponseBytes + " bytes"
-				);
-			}
-			String body = readCappedBody(response.body(), errorReason);
-			return new BoundedHttpResponse(statusCode, body);
+			return this.outboundClient.execute(request);
 		}
-		catch (FederatedAuthenticationException ex) {
-			throw ex;
+		catch (PinnedOutboundHttpClient.OutboundHttpException ex) {
+			throw new FederatedAuthenticationException(errorReason, ex.getMessage(), ex);
 		}
-		catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-			throw new FederatedAuthenticationException(errorReason, "External OAuth request interrupted", ex);
-		}
-		catch (IOException ex) {
-			throw new FederatedAuthenticationException(errorReason, "External OAuth request failed", ex);
-		}
-	}
-
-	private String readCappedBody(InputStream bodyStream, String errorReason) throws IOException {
-		if (bodyStream == null) {
-			return "";
-		}
-		long timeoutMillis = Math.max(1L, this.bodyReadTimeout.toMillis());
-		long deadlineNanos = System.nanoTime() + this.bodyReadTimeout.toNanos();
-		Object cancelLock = new Object();
-		AtomicBoolean finished = new AtomicBoolean(false);
-		AtomicBoolean timedOut = new AtomicBoolean(false);
-		Thread readerThread = Thread.currentThread();
-		ScheduledFuture<?> timeoutTask = BODY_TIMEOUT_EXECUTOR.schedule(() -> {
-			synchronized (cancelLock) {
-				if (finished.get()) {
-					return;
-				}
-				timedOut.set(true);
-				closeQuietly(bodyStream);
-				readerThread.interrupt();
-			}
-		}, timeoutMillis, TimeUnit.MILLISECONDS);
-
-		try (InputStream in = bodyStream) {
-			ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(4096, this.maxResponseBytes));
-			byte[] buffer = new byte[Math.min(READ_BUFFER_SIZE, this.maxResponseBytes + 1)];
-			int totalRead = 0;
-			while (true) {
-				if (timedOut.get() || System.nanoTime() >= deadlineNanos) {
-					timedOut.set(true);
-					throw new FederatedAuthenticationException(
-							errorReason,
-							"External OAuth response body read timed out after " + timeoutMillis + " ms"
-					);
-				}
-				int maxToRead = Math.min(buffer.length, (this.maxResponseBytes - totalRead) + 1);
-				int read = in.read(buffer, 0, maxToRead);
-				if (read == -1) {
-					break;
-				}
-				totalRead += read;
-				if (totalRead > this.maxResponseBytes) {
-					throw new FederatedAuthenticationException(
-							errorReason,
-							"External OAuth response exceeds maximum allowed size of " + this.maxResponseBytes + " bytes"
-					);
-				}
-				out.write(buffer, 0, read);
-			}
-			if (timedOut.get()) {
-				throw new FederatedAuthenticationException(
-						errorReason,
-						"External OAuth response body read timed out after " + timeoutMillis + " ms"
-				);
-			}
-			return out.toString(StandardCharsets.UTF_8);
-		}
-		catch (IOException ex) {
-			if (timedOut.get()) {
-				throw new FederatedAuthenticationException(
-						errorReason,
-						"External OAuth response body read timed out after " + timeoutMillis + " ms",
-						ex
-				);
-			}
-			throw ex;
-		}
-		finally {
-			timeoutTask.cancel(false);
-			synchronized (cancelLock) {
-				finished.set(true);
-				if (timedOut.get()) {
-					Thread.interrupted();
-				}
-			}
-		}
-	}
-
-	private static void closeQuietly(InputStream stream) {
-		if (stream == null) {
-			return;
-		}
-		try {
-			stream.close();
-		}
-		catch (IOException ignored) {
-		}
-	}
-
-	private static ScheduledThreadPoolExecutor createBodyTimeoutExecutor() {
-		ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, runnable -> {
-			Thread thread = new Thread(runnable, "warden-oauth-body-timeout");
-			thread.setDaemon(true);
-			return thread;
-		});
-		executor.setRemoveOnCancelPolicy(true);
-		return executor;
-	}
-
-	private record BoundedHttpResponse(int statusCode, String body) {
 	}
 
 	private JsonNode parseJson(String body, String errorReason) {
@@ -508,6 +599,9 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 			);
 		}
 		return joiner.toString();
+	}
+
+	private record CachedJwkSet(JWKSet jwkSet, Instant fetchedAt) {
 	}
 
 	private record ResolvedEmail(String email, boolean verified) {
