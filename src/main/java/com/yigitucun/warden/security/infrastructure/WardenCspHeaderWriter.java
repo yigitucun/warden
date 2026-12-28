@@ -45,6 +45,7 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 
 	private static final String REALMS_PREFIX = "/realms/";
+	private static final String FORM_ACTION_SELF_DIRECTIVE = "form-action 'self'; ";
 
 	private final AttackProtectionPolicyService policyService;
 	private final AttackProtectionSettingsService settingsService;
@@ -74,7 +75,14 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 			case ALTCHA -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
 			case null -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
 		};
+		if (isOAuth2RedirectFlowPath(request)) {
+			csp = withoutFormAction(csp);
+		}
 		response.setHeader("Content-Security-Policy", csp);
+	}
+
+	public static String withoutFormAction(String csp) {
+		return csp.replace(FORM_ACTION_SELF_DIRECTIVE, "");
 	}
 
 	private BotDetectionProvider resolveActiveBotProvider(HttpServletRequest request) {
@@ -109,6 +117,36 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 	}
 
 	static TurnstileFlow resolveFlow(HttpServletRequest request) {
+		String subPath = extractRealmSubPath(request);
+		if (subPath == null) {
+			return null;
+		}
+		return switch (subPath) {
+			case "/login" -> TurnstileFlow.LOGIN;
+			case "/register", "/invitations/accept" -> TurnstileFlow.SIGNUP;
+			case "/forgot-password", "/reset-password" -> TurnstileFlow.PASSWORD_RESET;
+			default -> null;
+		};
+	}
+
+	static boolean isOAuth2RedirectFlowPath(HttpServletRequest request) {
+		String subPath = extractRealmSubPath(request);
+		if (subPath == null) {
+			return false;
+		}
+		return switch (subPath) {
+			case "/login",
+					"/login/mfa",
+					"/login/organization",
+					"/oauth2/authorize",
+					"/oauth2/consent",
+					"/oauth2/callback-confirmation",
+					"/oauth2/device_verification" -> true;
+			default -> false;
+		};
+	}
+
+	private static String extractRealmSubPath(HttpServletRequest request) {
 		String uri = request.getRequestURI();
 		if (uri == null || uri.isEmpty()) {
 			return null;
@@ -125,13 +163,7 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 		if (slashIndex <= 0) {
 			return null;
 		}
-		String subPath = remainder.substring(slashIndex);
-		return switch (subPath) {
-			case "/login" -> TurnstileFlow.LOGIN;
-			case "/register", "/invitations/accept" -> TurnstileFlow.SIGNUP;
-			case "/forgot-password", "/reset-password" -> TurnstileFlow.PASSWORD_RESET;
-			default -> null;
-		};
+		return remainder.substring(slashIndex);
 	}
 
 }
