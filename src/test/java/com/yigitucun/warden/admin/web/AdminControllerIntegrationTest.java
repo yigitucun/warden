@@ -231,7 +231,7 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Monitoring")))
 				.andExpect(content().string(containsString("Settings")))
 				.andExpect(content().string(containsString("aria-current=\"page\"")))
-				.andExpect(content().string(containsString("h-14 border-b px-6")))
+				.andExpect(content().string(containsString("h-14 border-b px-4 sm:px-6")))
 				.andExpect(content().string(containsString("admin")))
 				.andExpect(content().string(containsString("action=\"/realms/master/logout\"")))
 				.andExpect(content().string(containsString("id=\"main-content\"")))

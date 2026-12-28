@@ -177,7 +177,7 @@ public class LoginController {
 		model.addAttribute("passwordReset", reset != null);
 		model.addAttribute("passwordEnabled", passwordEnabled);
 		model.addAttribute("noConnectionsAvailable", noConnectionsAvailable);
-		model.addAttribute("registrationEnabled", passwordEnabled && realm.registrationEnabled());
+		model.addAttribute("registrationEnabled", activeOrganization == null && passwordEnabled && realm.registrationEnabled());
 		model.addAttribute("passwordResetEnabled", passwordEnabled && realm.passwordResetEnabled());
 		model.addAttribute("passkeysEnabled", passkeysEnabled);
 		model.addAttribute("identityProviders", connections.allowedIdentityProviders());

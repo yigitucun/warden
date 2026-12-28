@@ -50,6 +50,8 @@
         @template.components.sidebar(localizer = localizer, layout = layout)
         <main class="min-h-screen min-w-0 flex flex-col bg-background"
               hx-boost="true"
+              data-csrf-header="${layout.csrfHeaderName()}"
+              data-csrf-token="${layout.csrfToken()}"
               hx-headers='{"${layout.csrfHeaderName()}": "${layout.csrfToken()}"}'>
             @template.components.header(localizer = localizer, layout = layout)
             <div id="main-content" tabindex="-1" class="w-full min-w-0 ${wideContent ? "max-w-[1440px]" : "max-w-6xl"} mx-auto px-6 py-6 flex-1 focus:outline-none">
