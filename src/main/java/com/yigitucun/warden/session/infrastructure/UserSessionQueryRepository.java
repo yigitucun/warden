@@ -94,6 +94,31 @@ public class UserSessionQueryRepository {
 				.update();
 	}
 
+	public int deleteSpringSessionBySessionId(String sessionId) {
+		if (sessionId == null || sessionId.isBlank()) {
+			return 0;
+		}
+		return this.jdbcClient.sql("DELETE FROM SPRING_SESSION WHERE SESSION_ID = :sessionId")
+				.param("sessionId", sessionId)
+				.update();
+	}
+
+	public int deleteRevokedSpringSessionsForUser(UUID realmId, UUID userId) {
+		return this.jdbcClient.sql("""
+				DELETE FROM SPRING_SESSION
+				WHERE SESSION_ID IN (
+				    SELECT session_id
+				    FROM user_sessions
+				    WHERE realm_id = :realmId
+				      AND user_id = :userId
+				      AND revoked_at IS NOT NULL
+				)
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.update();
+	}
+
 	public List<UserSession> findActiveByUser(UUID realmId, UUID userId, int limit) {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, user_id, session_id, ip_address, user_agent,

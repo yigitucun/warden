@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
+import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -32,6 +33,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.context.NullSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -50,7 +52,8 @@ public class AdminApiSecurityConfiguration {
 			HttpSecurity http,
 			RealmService realmService,
 			JwkKeyService jwkKeyService,
-			OAuth2ClientService clientService
+			OAuth2ClientService clientService,
+			IpBlockEnforcementFilter ipBlockEnforcementFilter
 	) throws Exception {
 		AdminApiJwtDecoder jwtDecoder = new AdminApiJwtDecoder(realmService, jwkKeyService, clientService);
 		JwtAuthenticationConverter jwtAuthConverter = createJwtAuthenticationConverter();
@@ -65,6 +68,7 @@ public class AdminApiSecurityConfiguration {
 				.logout(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
+				.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class)
 				.oauth2ResourceServer(resourceServer -> resourceServer
 						.jwt(jwt -> jwt
 								.decoder(jwtDecoder)

@@ -15,27 +15,36 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.security.infrastructure.MfaEnforcementFilter;
+import com.yigitucun.warden.security.infrastructure.UserSessionRevocationFilter;
+import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,11 +91,14 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.X509ClientCertificateAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcLogoutAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -95,6 +107,7 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.cors.CorsConfiguration;
@@ -151,6 +164,12 @@ public class AuthorizationServerConfiguration {
 	SecurityFilterChain authorizationServerSecurityFilterChain(
 			HttpSecurity http,
 			RateLimitingFilter rateLimitingFilter,
+			IpBlockEnforcementFilter ipBlockEnforcementFilter,
+			RealmService realmService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
 			GroupService groupService,
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
@@ -173,6 +192,12 @@ public class AuthorizationServerConfiguration {
 				paths.matcher("/realms/{realm}/userinfo"),
 				paths.matcher("/realms/{realm}/connect/**")
 		);
+		RequestMatcher interactiveOAuth2Endpoints = new OrRequestMatcher(
+				paths.matcher("/realms/{realm}/oauth2/authorize"),
+				paths.matcher("/realms/{realm}/oauth2/device_verification"),
+				paths.matcher("/realms/{realm}/oauth2/consent"),
+				paths.matcher("/realms/{realm}/oauth2/callback-confirmation")
+		);
 
 		WardenJwtClientAssertionDecoderFactory jwtAssertionDecoderFactory =
 				new WardenJwtClientAssertionDecoderFactory(credentialService, jwtAssertionReplayCache);
@@ -185,6 +210,23 @@ public class AuthorizationServerConfiguration {
 						credentialService,
 						Clock.systemUTC()
 				);
+
+		OidcLogoutAuthenticationSuccessHandler oidcLogoutSuccessHandler = new OidcLogoutAuthenticationSuccessHandler();
+		SecurityContextLogoutHandler securityContextLogoutHandler = new SecurityContextLogoutHandler();
+		oidcLogoutSuccessHandler.setLogoutHandler((request, response, authentication) -> {
+			if (authentication instanceof OidcLogoutAuthenticationToken oidcLogout
+					&& oidcLogout.isPrincipalAuthenticated()) {
+				String sessionId = oidcLogout.getSessionId();
+				HttpSession session = request.getSession(false);
+				if (StringUtils.hasText(sessionId)) {
+					userSessionService.revokeBySessionId(sessionId);
+				}
+				if (session != null && !session.getId().equals(sessionId)) {
+					userSessionService.revokeBySessionId(session.getId());
+				}
+				securityContextLogoutHandler.logout(request, response, (Authentication) oidcLogout.getPrincipal());
+			}
+		});
 
 		http.oauth2AuthorizationServer(authorizationServer -> {
 			authorizationServer.clientAuthentication(clientAuthentication -> clientAuthentication
@@ -319,22 +361,39 @@ public class AuthorizationServerConfiguration {
 					.userInfoEndpoint(userInfo -> userInfo
 							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, organizationLookup))
 					)
+					.logoutEndpoint(logout -> logout
+							.logoutResponseHandler(oidcLogoutSuccessHandler)
+					)
 			);
 			RequestMatcher endpointsMatcher = authorizationServer.getEndpointsMatcher();
 			RequestMatcher realmEndpointsMatcher = new AndRequestMatcher(oauth2RealmEndpoints, endpointsMatcher);
 			http.securityMatcher(realmEndpointsMatcher);
 		});
 
+		RealmPrincipalEnforcementFilter realmPrincipalEnforcementFilter =
+				new RealmPrincipalEnforcementFilter(interactiveOAuth2Endpoints, requestCache);
+		UserSessionRevocationFilter sessionRevocationFilter =
+				new UserSessionRevocationFilter(userSessionService, interactiveOAuth2Endpoints);
+		MfaEnforcementFilter mfaEnforcementFilter =
+				new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService, interactiveOAuth2Endpoints);
+		RealmConsentRedirectFilter realmConsentRedirectFilter = new RealmConsentRedirectFilter();
+		OrganizationAuthorizationContextFilter orgAuthContextFilter =
+				new OrganizationAuthorizationContextFilter(clientService, organizationAuthContextService, requestCache);
+		NonVerifiableCallbackConfirmationFilter callbackConfirmationFilter =
+				new NonVerifiableCallbackConfirmationFilter(clientService);
+
+		http.requestCache(cache -> cache.requestCache(requestCache));
 		http.cors(cors -> cors.configurationSource(wardenOAuth2CorsConfigurationSource(clientService)));
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
-		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
-		http.addFilterAfter(
-				new OrganizationAuthorizationContextFilter(clientService, organizationAuthContextService, requestCache),
-				SecurityContextHolderFilter.class
-		);
-		http.addFilterAfter(new NonVerifiableCallbackConfirmationFilter(clientService), SecurityContextHolderFilter.class);
+		http.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class);
+		http.addFilterAfter(realmPrincipalEnforcementFilter, SecurityContextHolderFilter.class);
+		http.addFilterAfter(sessionRevocationFilter, RealmPrincipalEnforcementFilter.class);
+		http.addFilterAfter(mfaEnforcementFilter, UserSessionRevocationFilter.class);
+		http.addFilterAfter(realmConsentRedirectFilter, MfaEnforcementFilter.class);
+		http.addFilterAfter(orgAuthContextFilter, RealmConsentRedirectFilter.class);
+		http.addFilterAfter(callbackConfirmationFilter, OrganizationAuthorizationContextFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/realms/{realm}/oauth2/device_verification")
+				.requestMatchers("/realms/{realm}/oauth2/authorize", "/realms/{realm}/oauth2/device_verification")
 				.access((authenticationSupplier, context) ->
 						new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
 				)
@@ -349,7 +408,7 @@ public class AuthorizationServerConfiguration {
 									.orElse(Realm.MASTER_NAME);
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login");
 						},
-						createHtmlRequestMatcher()
+						new OrRequestMatcher(createHtmlRequestMatcher(), interactiveOAuth2Endpoints)
 				)
 		);
 
@@ -753,6 +812,44 @@ public class AuthorizationServerConfiguration {
 		MediaTypeRequestMatcher requestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
 		requestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
 		return requestMatcher;
+	}
+
+	private static final class RealmPrincipalEnforcementFilter extends OncePerRequestFilter {
+
+		private final RequestMatcher interactiveEndpoints;
+		private final RequestCache requestCache;
+
+		private RealmPrincipalEnforcementFilter(RequestMatcher interactiveEndpoints, RequestCache requestCache) {
+			this.interactiveEndpoints = interactiveEndpoints;
+			this.requestCache = requestCache;
+		}
+
+		@Override
+		protected void doFilterInternal(
+				HttpServletRequest request,
+				HttpServletResponse response,
+				FilterChain filterChain
+		) throws ServletException, IOException {
+			Realm realm = RealmContext.currentOptional().orElse(null);
+			Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+			if (realm != null
+					&& authentication != null
+					&& authentication.isAuthenticated()
+					&& authentication.getPrincipal() instanceof WardenUserDetails userDetails
+					&& !realm.id().equals(userDetails.getRealmId())) {
+				// Clear thread-local context only; never invalidate the user's session in their own realm.
+				SecurityContextHolder.clearContext();
+				if (this.interactiveEndpoints.matches(request)) {
+					if ("GET".equalsIgnoreCase(request.getMethod())) {
+						this.requestCache.saveRequest(request, response);
+					}
+					response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login");
+					return;
+				}
+			}
+			filterChain.doFilter(request, response);
+		}
+
 	}
 
 	private static final class RealmConsentRedirectFilter extends OncePerRequestFilter {

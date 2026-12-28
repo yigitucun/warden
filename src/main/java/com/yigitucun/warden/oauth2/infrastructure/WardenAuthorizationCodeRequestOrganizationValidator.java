@@ -72,6 +72,17 @@ final class WardenAuthorizationCodeRequestOrganizationValidator
 						registeredClient
 				));
 
+		if (authRequest.getPrincipal() instanceof Authentication principalAuth
+				&& principalAuth.isAuthenticated()
+				&& principalAuth.getPrincipal() instanceof WardenUserDetails userDetails
+				&& !realmId.equals(userDetails.getRealmId())) {
+			throw createException(
+					OrganizationParameterSupport.accessDeniedError("Authenticated user does not belong to this realm"),
+					authRequest,
+					registeredClient
+			);
+		}
+
 		if (orgIdentifierOpt.isEmpty()) {
 			if (client.loginExperience() == ClientLoginExperience.BUSINESS_USERS) {
 				throw createException(

@@ -570,10 +570,11 @@ class OAuth2DeviceFlowIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.error").value("invalid_client"));
 
-		// 4. Cross-realm user rejected on /realms/globex/oauth2/device_verification
+		// 4. Cross-realm user treated as unauthenticated and redirected to target realm login
 		this.mockMvc.perform(get("/realms/globex/oauth2/device_verification")
 						.cookie(aliceSession))
-				.andExpect(status().isForbidden());
+				.andExpect(status().is3xxRedirection())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/realms/globex/login"));
 
 		// 5. Confidential client without device_code grant rejected
 		this.mockMvc.perform(post("/realms/acme/oauth2/device_authorization")

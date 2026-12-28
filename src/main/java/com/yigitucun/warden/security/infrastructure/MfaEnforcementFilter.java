@@ -16,8 +16,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public class MfaEnforcementFilter extends OncePerRequestFilter {
@@ -26,9 +28,10 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 	private final TotpMfaService totpMfaService;
 	private final EmailMfaService emailMfaService;
 	private final PasskeyService passkeyService;
+	private final @Nullable RequestMatcher requestMatcher;
 
 	public MfaEnforcementFilter(RealmService realmService, TotpMfaService totpMfaService) {
-		this(realmService, totpMfaService, null, null);
+		this(realmService, totpMfaService, null, null, null);
 	}
 
 	public MfaEnforcementFilter(
@@ -37,10 +40,26 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 			EmailMfaService emailMfaService,
 			PasskeyService passkeyService
 	) {
+		this(realmService, totpMfaService, emailMfaService, passkeyService, null);
+	}
+
+	public MfaEnforcementFilter(
+			RealmService realmService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
+			@Nullable RequestMatcher requestMatcher
+	) {
 		this.realmService = realmService;
 		this.totpMfaService = totpMfaService;
 		this.emailMfaService = emailMfaService;
 		this.passkeyService = passkeyService;
+		this.requestMatcher = requestMatcher;
+	}
+
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		return this.requestMatcher != null && !this.requestMatcher.matches(request);
 	}
 
 	@Override
