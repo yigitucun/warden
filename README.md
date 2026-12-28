@@ -73,6 +73,7 @@ docker compose up -d
 
 ## Features
 
+- **Admin Header/Sidebar Redesign, Command Palette & UI Polish (`v1.1.0`, schema unchanged `V1`–`V41`):** Redesigned the Admin Console header into a single compact monochrome row with a searchable **Realm Switcher** popover (`Manage Realms` inside), Basecoat **`command` palette** (`⌘K` / `Ctrl K` with client-side `Jump to` and realm-scoped HTMX live search across Users, Clients, and Organizations via `GET /admin/command/search`), **`+` Quick Create** menu, **`?` Discovery & JWKS popover** with copy buttons, and Basecoat **`dropdown-menu` Avatar** consolidating Account, Language (`EN`/`TR`), Theme (`Light`/`Dark`/`System`), and `Sign out`. Simplified the sidebar by moving the realm selector and profile block into the header while preserving all 22 routes across collapsible `Directory` and `Settings` groups (auto-expanded on active child routes). Cleaned up the Account Portal header to show only `← Admin Console` (for admins; empty right side for non-admins) and moved `Sign out` (`POST` + CSRF + `hx-boost="false"`) into a quiet bottom `Session` row in the profile body. Aligned `Disable client` and `Delete API` Danger Zone headings to `text-destructive`.
 - **`HX-Trigger` Non-ASCII Header Escaping (`v1.0.3`, schema unchanged `V1`–`V41`):** Escapes non-ASCII UTF-16 code units as lowercase `\uXXXX` in `WardenToastHeaders` so Tomcat 11 never drops localized (e.g., Turkish `ş`/`ı`/`ğ`/`İ`/`Ğ`/`Ş`) `HX-Trigger` toast headers with `UnmappableCharacterException`.
 - **Org Member Search Index Fix & 100k-User Benchmarks (`v1.0.2`, schema unchanged `V1`–`V41`):**
   - **Fixed `V40` Prefix Index Bypass (`OrganizationQueryRepository.findMemberCandidates`):** Replaced `LOWER(...) LIKE :prefix ESCAPE '\'` + `ORDER BY u.username ASC, u.id ASC` with `text_pattern_ops` range predicates (`~>=~` / `~<~` using Unicode code-point upper bounds, skipping the UTF-16 surrogate gap) and `ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC`. This eliminates both the `uq_users_realm_username` scan bypass and PgJDBC generic-plan `Parallel Seq Scan` fallback on PostgreSQL 18 (`en_US.utf8`), ensuring both `idx_users_realm_lower_username_prefix` and `idx_users_realm_lower_email_prefix` are used on every query with zero schema changes.
@@ -260,7 +261,7 @@ npm run build
 # 2. Start local PostgreSQL (compose.dev.yaml)
 docker compose -f compose.dev.yaml up -d
 
-# 3. Run the full test suite (900 tests / 133 suites, Testcontainers PostgreSQL + Spring AOT)
+# 3. Run the full test suite (902 tests / 134 suites, Testcontainers PostgreSQL + Spring AOT)
 ./gradlew test --console=plain
 
 # 4. Run locally with dev profile (hot-reloaded JTE templates, seeded admin/admin123)
