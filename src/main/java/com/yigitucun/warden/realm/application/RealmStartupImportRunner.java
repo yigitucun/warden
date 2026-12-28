@@ -4,9 +4,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -26,17 +28,30 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 	private final ResourceLoader resourceLoader;
 	private final String locations;
 	private final String mode;
+	private final Function<String, String> envResolver;
 
+	@Autowired
 	public RealmStartupImportRunner(
 			RealmImportService realmImportService,
 			ResourceLoader resourceLoader,
 			@Value("${warden.import.locations:}") String locations,
 			@Value("${warden.import.mode:skip-existing}") String mode
 	) {
+		this(realmImportService, resourceLoader, locations, mode, System::getenv);
+	}
+
+	RealmStartupImportRunner(
+			RealmImportService realmImportService,
+			ResourceLoader resourceLoader,
+			String locations,
+			String mode,
+			Function<String, String> envResolver
+	) {
 		this.realmImportService = realmImportService;
 		this.resourceLoader = resourceLoader;
 		this.locations = locations;
 		this.mode = mode;
+		this.envResolver = envResolver != null ? envResolver : System::getenv;
 	}
 
 	@Override
@@ -69,7 +84,7 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 		}
 		RealmExportFormat format = RealmExportFormat.fromFilename(location);
 		byte[] bytes = readBoundedBytes(resource, location);
-		RealmImportSummary summary = this.realmImportService.importConfig(bytes, format, strategy);
+		RealmImportSummary summary = this.realmImportService.importStartupConfig(bytes, format, strategy, this.envResolver);
 		log.info(
 				"Declarative startup import applied realm '{}' from '{}' (mode={}, created={}, updated={}, skipped={})",
 				summary.realmSlug(),

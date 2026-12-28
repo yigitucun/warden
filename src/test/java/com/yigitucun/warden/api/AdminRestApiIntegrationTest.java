@@ -795,6 +795,58 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void rejectsExternalMissingOrMultiAudienceTokensAndBlocksReservedWardenScopes() throws Exception {
+		String masterToken = obtainClientCredentialsToken(
+				"master",
+				"master-m2m-admin",
+				this.masterAdminClient.rawClientSecret(),
+				AdminApiScopes.READ + " " + AdminApiScopes.WRITE
+		);
+
+		// Legitimate Admin API token MUST carry exact system audience warden:admin-api
+		SignedJWT legitimateJwt = SignedJWT.parse(masterToken);
+		assertThat(legitimateJwt.getJWTClaimsSet().getAudience()).containsExactly("warden:admin-api");
+
+		// External Resource Server MUST NOT be allowed to register warden:* scope
+		this.mockMvc.perform(post("/api/v1/realms/acme/resource-servers")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+								  "identifier": "https://api.acme.test/orders",
+								  "name": "Orders API",
+								  "scopes": [{"name": "warden:admin:write", "description": "Spoofed"}]
+								}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+		RSAKey masterSigningKey = this.jwkKeyService.getActiveSigningJwk(this.masterRealm.id());
+		Instant now = Instant.now();
+
+		for (List<String> badAudience : List.of(
+				List.<String>of(),
+				List.of("master-m2m-admin"),
+				List.of("https://api.acme.test/orders"),
+				List.of("warden:admin-api", "https://api.acme.test/orders")
+		)) {
+			String forgedAudToken = signJwtWithAudience(
+					masterSigningKey,
+					"http://localhost/realms/master",
+					"master-m2m-admin",
+					now.minusSeconds(10),
+					now.plusSeconds(300),
+					AdminApiScopes.READ + " " + AdminApiScopes.WRITE,
+					badAudience
+			);
+			this.mockMvc.perform(get("/api/v1/realms")
+							.header(HttpHeaders.AUTHORIZATION, "Bearer " + forgedAudToken))
+					.andExpect(status().isUnauthorized())
+					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+		}
+	}
+
+	@Test
 	void openApiAndSwaggerUiReturn404WhenDisabledByDefault() throws Exception {
 		this.mockMvc.perform(get("/v3/api-docs"))
 				.andExpect(status().isNotFound())
@@ -843,6 +895,35 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 		return accessToken;
 	}
 
+	private static String signJwtWithAudience(
+			RSAKey signingKey,
+			String issuer,
+			String clientId,
+			Instant issuedAt,
+			Instant expiresAt,
+			String scope,
+			List<String> audience
+	) throws Exception {
+		JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
+				.issuer(issuer)
+				.subject(clientId)
+				.claim(AuthorizationServerConfiguration.CLIENT_ID_CLAIM, clientId)
+				.claim(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
+				.claim("scope", scope)
+				.issueTime(Date.from(issuedAt))
+				.expirationTime(Date.from(expiresAt))
+				.jwtID(UUID.randomUUID().toString());
+		if (audience != null && !audience.isEmpty()) {
+			builder.audience(audience);
+		}
+		SignedJWT jwt = new SignedJWT(
+				new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(),
+				builder.build()
+		);
+		jwt.sign(new RSASSASigner(signingKey));
+		return jwt.serialize();
+	}
+
 	private static String signJwt(
 			RSAKey signingKey,
 			String issuer,
@@ -851,22 +932,15 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 			Instant expiresAt,
 			String scope
 	) throws Exception {
-		JWTClaimsSet claims = new JWTClaimsSet.Builder()
-				.issuer(issuer)
-				.subject(clientId)
-				.claim(AuthorizationServerConfiguration.CLIENT_ID_CLAIM, clientId)
-				.claim(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
-				.claim("scope", scope)
-				.issueTime(Date.from(issuedAt))
-				.expirationTime(Date.from(expiresAt))
-				.jwtID(UUID.randomUUID().toString())
-				.build();
-		SignedJWT jwt = new SignedJWT(
-				new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(),
-				claims
+		return signJwtWithAudience(
+				signingKey,
+				issuer,
+				clientId,
+				issuedAt,
+				expiresAt,
+				scope,
+				List.of(AdminApiScopes.ADMIN_API_AUDIENCE)
 		);
-		jwt.sign(new RSASSASigner(signingKey));
-		return jwt.serialize();
 	}
 
 	private static RSAKey generateRogueRsaKey() throws Exception {

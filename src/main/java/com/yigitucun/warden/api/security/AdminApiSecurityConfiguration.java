@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -53,6 +54,7 @@ public class AdminApiSecurityConfiguration {
 			RealmService realmService,
 			JwkKeyService jwkKeyService,
 			OAuth2ClientService clientService,
+			RateLimitingFilter rateLimitingFilter,
 			IpBlockEnforcementFilter ipBlockEnforcementFilter
 	) throws Exception {
 		AdminApiJwtDecoder jwtDecoder = new AdminApiJwtDecoder(realmService, jwkKeyService, clientService);
@@ -68,6 +70,7 @@ public class AdminApiSecurityConfiguration {
 				.logout(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
+				.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class)
 				.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class)
 				.oauth2ResourceServer(resourceServer -> resourceServer
 						.jwt(jwt -> jwt

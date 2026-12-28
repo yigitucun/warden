@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -481,6 +482,10 @@ public class AuthorizationServerConfiguration {
 					&& context.getRegisteredClient() != null) {
 				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
 				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
+				if (ResourceGrantContext.current() == null
+						&& AdminApiScopes.containsAdminApiScope(context.getAuthorizedScopes())) {
+					context.getClaims().audience(List.of(AdminApiScopes.ADMIN_API_AUDIENCE));
+				}
 				if (orgGrant != null) {
 					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
 					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());

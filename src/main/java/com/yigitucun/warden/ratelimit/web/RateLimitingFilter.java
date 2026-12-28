@@ -1,6 +1,7 @@
 package com.yigitucun.warden.ratelimit.web;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -32,6 +33,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.LocaleResolver;
@@ -42,6 +44,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
 	private static final Logger log = LoggerFactory.getLogger(RateLimitingFilter.class);
 	private static final String REALMS_PREFIX = "/realms/";
+	private static final String ADMIN_API_PREFIX = "/api/v1";
+	private static final String ADMIN_API_REALMS_PREFIX = "/api/v1/realms/";
 	private static final String TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Please try again later.";
 	private static final String CONTENT_SECURITY_POLICY =
 			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -82,11 +86,14 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		if (!this.properties.isEnabled()) {
 			return true;
 		}
-		if (!"POST".equalsIgnoreCase(request.getMethod())) {
+		String path = extractNormalizedPath(request);
+		if (isSkippedPath(path)) {
 			return true;
 		}
-		String path = extractNormalizedPath(request);
-		return isSkippedPath(path);
+		if (isAdminApiPath(path)) {
+			return false;
+		}
+		return !"POST".equalsIgnoreCase(request.getMethod());
 	}
 
 	@Override
@@ -119,7 +126,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
 		applySecurityHeaders(response);
 
-		if (matched.oauth2()) {
+		if (matched.adminApi()) {
+			writeProblemDetailJson(request, response);
+		}
+		else if (matched.oauth2()) {
 			writeOAuth2ErrorJson(response);
 		}
 		else if (prefersHtml(request)) {
@@ -161,6 +171,15 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		catch (RuntimeException ex) {
 			log.warn("Failed to record rate limit audit event for bucket={}", matched.bucketName(), ex);
 		}
+	}
+
+	private void writeProblemDetailJson(HttpServletRequest request, HttpServletResponse response) throws IOException {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_REQUESTS_MESSAGE);
+		problem.setTitle(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
+		problem.setInstance(URI.create(request.getRequestURI()));
+		response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		response.getWriter().write(this.jsonMapper.writeValueAsString(problem));
 	}
 
 	private void writeOAuth2ErrorJson(HttpServletResponse response) throws IOException {
@@ -319,7 +338,23 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 				|| "/error".equals(path) || path.startsWith("/error/");
 	}
 
+	static boolean isAdminApiPath(String normalizedPath) {
+		return ADMIN_API_PREFIX.equals(normalizedPath) || normalizedPath.startsWith(ADMIN_API_PREFIX + "/");
+	}
+
 	static MatchedEndpoint resolveTarget(String normalizedPath) {
+		if (isAdminApiPath(normalizedPath)) {
+			String realmSlug = Realm.MASTER_NAME;
+			if (normalizedPath.startsWith(ADMIN_API_REALMS_PREFIX)) {
+				String remainder = normalizedPath.substring(ADMIN_API_REALMS_PREFIX.length());
+				int slashIndex = remainder.indexOf('/');
+				String candidate = slashIndex >= 0 ? remainder.substring(0, slashIndex) : remainder;
+				if (!candidate.isBlank()) {
+					realmSlug = candidate;
+				}
+			}
+			return new MatchedEndpoint(RateLimiter.BUCKET_ADMIN_API, false, true, realmSlug, normalizedPath);
+		}
 		if (!normalizedPath.startsWith(REALMS_PREFIX)) {
 			return null;
 		}
@@ -335,10 +370,10 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 			case "/login", "/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
 					"/register", "/invitations/accept", "/forgot-password", "/reset-password",
 					"/oauth2/device_verification" ->
-					new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, realmSlug, normalizedPath);
+					new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, false, realmSlug, normalizedPath);
 			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke",
 					"/oauth2/device_authorization" ->
-					new MatchedEndpoint(RateLimiter.BUCKET_TOKEN, true, realmSlug, normalizedPath);
+					new MatchedEndpoint(RateLimiter.BUCKET_TOKEN, true, false, realmSlug, normalizedPath);
 			default -> null;
 		};
 	}
@@ -346,6 +381,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	record MatchedEndpoint(
 			String bucketName,
 			boolean oauth2,
+			boolean adminApi,
 			String realmSlug,
 			String normalizedPath
 	) {

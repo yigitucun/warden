@@ -33,11 +33,12 @@ public class CaffeineRateLimiter implements RateLimiter {
 	public CaffeineRateLimiter(WardenRateLimitProperties properties, Ticker ticker) {
 		Objects.requireNonNull(properties, "WardenRateLimitProperties must not be null");
 		this.ticker = Objects.requireNonNull(ticker, "Ticker must not be null");
-		// Applied per bucket (auth + token => worst-case total budget = 2 * maxEntries).
+		// Applied per bucket (auth + token + admin_api => worst-case total budget = 3 * maxEntries).
 		long maxEntriesPerBucket = properties.getMaxEntries();
 		this.buckets = Map.of(
 				BUCKET_AUTH, createBucketState(properties.getAuth(), maxEntriesPerBucket, this.ticker),
-				BUCKET_TOKEN, createBucketState(properties.getToken(), maxEntriesPerBucket, this.ticker)
+				BUCKET_TOKEN, createBucketState(properties.getToken(), maxEntriesPerBucket, this.ticker),
+				BUCKET_ADMIN_API, createBucketState(properties.getAdminApi(), maxEntriesPerBucket, this.ticker)
 		);
 	}
 

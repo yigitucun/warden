@@ -184,9 +184,9 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 		// Retarget exported YAML to a fresh realm and provide ${ENV_VAR} placeholder for new IdP secret
 		String freshYaml = yamlExport
 				.replace("slug: acme-source", "slug: acme-clone")
-				.replace("- alias: google", "- alias: google\n    clientSecret: \"${IMPORT_IDP_SECRET}\"");
+				.replace("- alias: google", "- alias: google\n    clientSecret: \"${WARDEN_IMPORT_SECRET_IDP}\"");
 
-		Map<String, String> cloneEnv = Map.of("IMPORT_IDP_SECRET", "cloned-idp-secret-xyz");
+		Map<String, String> cloneEnv = Map.of("WARDEN_IMPORT_SECRET_IDP", "cloned-idp-secret-xyz");
 		RealmImportSummary summary = this.realmImportService.importConfig(
 				freshYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, cloneEnv::get);
 
@@ -246,7 +246,7 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 				    - clientId: backend-api
 				      clientName: Backend API
 				      enabled: true
-				      clientSecret: "${BACKEND_SECRET}"
+				      clientSecret: "${WARDEN_IMPORT_SECRET_BACKEND}"
 				      authenticationMethods:
 				        - client_secret_basic
 				      grantTypes:
@@ -266,14 +266,14 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 				      displayName: GitHub
 				      enabled: true
 				      clientId: gh-client-1
-				      clientSecret: "${GH_SECRET}"
+				      clientSecret: "${WARDEN_IMPORT_SECRET_GH}"
 				      autoCreateUsers: true
 				  smtp:
 				    enabled: true
 				    host: smtp.secret.test
 				    port: 587
 				    username: mailer
-				    password: "${SMTP_SECRET}"
+				    password: "${WARDEN_IMPORT_SECRET_SMTP}"
 				    fromAddress: no-reply@secret.test
 				    fromName: Secret Mailer
 				    starttlsEnabled: true
@@ -281,18 +281,18 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 				""";
 
 		// Missing env var fails loudly and rolls back cleanly
-		Map<String, String> incompleteEnv = Map.of("BACKEND_SECRET", "abc");
+		Map<String, String> incompleteEnv = Map.of("WARDEN_IMPORT_SECRET_BACKEND", "abc");
 		assertThatThrownBy(() -> this.realmImportService.importConfig(
 				initialYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, incompleteEnv::get))
 				.isInstanceOf(RealmConfigException.class)
-				.hasMessageContaining("SMTP_SECRET");
+				.hasMessageContaining("WARDEN_IMPORT_SECRET_SMTP");
 		assertThat(this.realmService.findByName("secret-realm")).isEmpty();
 
 		// Valid env vars succeed
 		Map<String, String> completeEnv = Map.of(
-				"BACKEND_SECRET", CLIENT_SECRET_VALUE,
-				"GH_SECRET", IDP_SECRET_VALUE,
-				"SMTP_SECRET", SMTP_PASSWORD_VALUE
+				"WARDEN_IMPORT_SECRET_BACKEND", CLIENT_SECRET_VALUE,
+				"WARDEN_IMPORT_SECRET_GH", IDP_SECRET_VALUE,
+				"WARDEN_IMPORT_SECRET_SMTP", SMTP_PASSWORD_VALUE
 		);
 		this.realmImportService.importConfig(
 				initialYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, completeEnv::get);
@@ -602,8 +602,8 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 
 		String targetJson = exportedJson
 				.replace("\"slug\" : \"org-export-src\"", "\"slug\" : \"org-export-dst\"")
-				.replace("\"clientId\" : \"google-client-org\",", "\"clientId\" : \"google-client-org\",\n      \"clientSecret\" : \"${IMPORT_IDP_SECRET}\",");
-		Map<String, String> cloneEnv = Map.of("IMPORT_IDP_SECRET", "cloned-org-idp-secret-xyz");
+				.replace("\"clientId\" : \"google-client-org\",", "\"clientId\" : \"google-client-org\",\n      \"clientSecret\" : \"${WARDEN_IMPORT_SECRET_IDP}\",");
+		Map<String, String> cloneEnv = Map.of("WARDEN_IMPORT_SECRET_IDP", "cloned-org-idp-secret-xyz");
 		this.realmImportService.importConfig(
 				targetJson, RealmExportFormat.JSON, RealmImportStrategy.CREATE_ONLY, cloneEnv::get);
 
@@ -747,6 +747,132 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 		);
 
 		return this.realmService.getById(realm.id());
+	}
+
+	@Test
+	void httpApiAndAdminUiImportsRejectSecretPlaceholdersWithoutResolvingEnvVars() throws Exception {
+		Realm target = this.realmService.create("placeholder-reject", "Placeholder Reject");
+		Cookie adminCookie = loginAsAdmin();
+
+		com.yigitucun.warden.client.application.OAuth2ClientWithSecret apiClient = this.oauth2ClientService.create(
+				this.masterRealm.id(),
+				"import-api-admin",
+				new OAuth2ClientSettings(
+						"Import API Admin",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of(com.yigitucun.warden.api.security.AdminApiScopes.READ,
+								com.yigitucun.warden.api.security.AdminApiScopes.WRITE),
+						false,
+						false,
+						900,
+						3600
+				)
+		);
+		MvcResult tokenResult = this.mockMvc.perform(post("/realms/master/oauth2/token")
+						.with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic(
+								"import-api-admin", apiClient.rawClientSecret()))
+						.contentType(org.springframework.http.MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("scope", com.yigitucun.warden.api.security.AdminApiScopes.WRITE))
+				.andExpect(status().isOk())
+				.andReturn();
+		String bearer = new tools.jackson.databind.json.JsonMapper()
+				.readTree(tokenResult.getResponse().getContentAsString())
+				.get("access_token").asString();
+
+		for (String varName : List.of("WARDEN_SECURITY_MASTER_KEY", "PATH", "WARDEN_IMPORT_SECRET_IDP")) {
+			String payload = """
+					formatVersion: 1
+					realm:
+					  slug: placeholder-reject
+					  displayName: Placeholder Reject
+					  identityProviders:
+					    - alias: github
+					      preset: github
+					      displayName: GitHub
+					      enabled: true
+					      clientId: gh-test
+					      clientSecret: "${%s}"
+					      autoCreateUsers: true
+					""".formatted(varName);
+
+			// REST API import MUST reject placeholders without resolving env vars
+			this.mockMvc.perform(post("/api/v1/realms/placeholder-reject/import")
+							.param("strategy", "UPSERT")
+							.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+							.contentType("application/yaml")
+							.content(payload.getBytes(StandardCharsets.UTF_8)))
+					.andExpect(status().isBadRequest())
+					.andExpect(content().string(containsString("not allowed")));
+
+			// Admin UI import MUST reject placeholders without resolving env vars
+			MockMultipartFile file = new MockMultipartFile(
+					"file", "import.yaml", "application/yaml", payload.getBytes(StandardCharsets.UTF_8));
+			this.mockMvc.perform(multipart("/admin/realms/placeholder-reject/import")
+							.file(file)
+							.param("strategy", "UPSERT")
+							.cookie(adminCookie)
+							.with(csrf()))
+					.andExpect(status().isUnprocessableContent())
+					.andExpect(content().string(containsString("not allowed")));
+		}
+
+		assertThat(this.identityProviderService.findByAlias(target.id(), "github")).isEmpty();
+	}
+
+	@Test
+	void startupImportRejectsNonAllowlistedEnvVarPlaceholders() {
+		Map<String, String> env = Map.of(
+				"WARDEN_SECURITY_MASTER_KEY", "super-secret-master-key-DO-NOT-EXFILTRATE",
+				"IMPORT_IDP_SECRET", "non-prefixed-secret",
+				"WARDEN_IMPORT_SECRET_IDP", "allowed-prefixed-secret"
+		);
+
+		for (String forbiddenVar : List.of("WARDEN_SECURITY_MASTER_KEY", "IMPORT_IDP_SECRET")) {
+			String yaml = """
+					formatVersion: 1
+					realm:
+					  slug: startup-forbidden
+					  displayName: Startup Forbidden
+					  identityProviders:
+					    - alias: github
+					      preset: github
+					      displayName: GitHub
+					      enabled: true
+					      clientId: gh-1
+					      clientSecret: "${%s}"
+					      autoCreateUsers: true
+					""".formatted(forbiddenVar);
+
+			assertThatThrownBy(() -> this.realmImportService.importConfig(
+					yaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, env::get))
+					.isInstanceOf(RealmConfigException.class)
+					.hasMessageContaining("WARDEN_IMPORT_SECRET_");
+			assertThat(this.realmService.findByName("startup-forbidden")).isEmpty();
+		}
+
+		String allowedYaml = """
+				formatVersion: 1
+				realm:
+				  slug: startup-allowed
+				  displayName: Startup Allowed
+				  identityProviders:
+				    - alias: github
+				      preset: github
+				      displayName: GitHub
+				      enabled: true
+				      clientId: gh-1
+				      clientSecret: "${WARDEN_IMPORT_SECRET_IDP}"
+				      autoCreateUsers: true
+				""";
+		this.realmImportService.importConfig(
+				allowedYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY, env::get);
+		Realm allowed = this.realmService.getByName("startup-allowed");
+		IdentityProvider idp = this.identityProviderService.findByAlias(allowed.id(), "github").orElseThrow();
+		assertThat(this.identityProviderService.decryptClientSecret(idp)).isEqualTo("allowed-prefixed-secret");
 	}
 
 	private Cookie loginAsAdmin() throws Exception {

@@ -1,5 +1,9 @@
 package com.yigitucun.warden.api.security;
 
+import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
+
 /**
  * Fixed OAuth2 scopes governing access to the versioned M2M Admin REST API ({@code /api/v1/**}).
  *
@@ -11,6 +15,9 @@ package com.yigitucun.warden.api.security;
  */
 public final class AdminApiScopes {
 
+	public static final String RESERVED_SCOPE_PREFIX = "warden:";
+	public static final String ADMIN_API_AUDIENCE = "warden:admin-api";
+
 	public static final String READ = "warden:admin:read";
 	public static final String WRITE = "warden:admin:write";
 
@@ -19,6 +26,13 @@ public final class AdminApiScopes {
 	public static final String AUTHORITY_WRITE = AUTHORITY_PREFIX + WRITE;
 
 	private AdminApiScopes() {
+	}
+
+	public static boolean containsAdminApiScope(@Nullable Set<String> scopes) {
+		if (scopes == null || scopes.isEmpty()) {
+			return false;
+		}
+		return scopes.contains(READ) || scopes.contains(WRITE);
 	}
 
 }
