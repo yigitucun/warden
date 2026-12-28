@@ -36,6 +36,7 @@ import com.yigitucun.warden.web.WardenLocalizer;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -211,16 +212,54 @@ public class RegistrationController {
 		}
 	}
 
+	/**
+	 * Read-only GET handler so email link scanners and prefetchers never consume an email verification token.
+	 */
 	@GetMapping("/realms/{realm}/verify-email")
+	public String verifyEmailForm(
+			@RequestParam(name = "token", defaultValue = "") String token,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		applySensitiveHeaders(response);
+		Realm realm = RealmContext.current();
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		try {
+			this.registrationService.inspectEmailVerificationToken(realm, token);
+			model.addAttribute("confirmPending", true);
+			model.addAttribute("verified", false);
+			model.addAttribute("token", token.trim());
+			model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+			model.addAttribute("csrfToken", csrfToken.getToken());
+		}
+		catch (InvalidActionTokenException ex) {
+			response.setStatus(HttpStatus.BAD_REQUEST.value());
+			model.addAttribute("confirmPending", false);
+			model.addAttribute("verified", false);
+			model.addAttribute("token", "");
+			model.addAttribute("csrfParameterName", "");
+			model.addAttribute("csrfToken", "");
+		}
+		return "pages/verify_email";
+	}
+
+	@PostMapping("/realms/{realm}/verify-email")
 	public String verifyEmail(
 			@RequestParam(name = "token", defaultValue = "") String token,
 			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
+		applySensitiveHeaders(response);
 		Realm realm = RealmContext.current();
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("confirmPending", false);
+		model.addAttribute("token", "");
+		model.addAttribute("csrfParameterName", "");
+		model.addAttribute("csrfToken", "");
 		try {
 			this.registrationService.verifyEmail(
 					realm,
@@ -241,6 +280,11 @@ public class RegistrationController {
 			model.addAttribute("verified", false);
 		}
 		return "pages/verify_email";
+	}
+
+	private static void applySensitiveHeaders(HttpServletResponse response) {
+		response.setHeader("Referrer-Policy", "no-referrer");
+		response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
 	}
 
 	private static Realm requireRegistrationEnabled() {

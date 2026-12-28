@@ -390,6 +390,44 @@ public class UserInvitationRepository {
 				.update();
 	}
 
+	public int deleteByRealmIdAndId(UUID realmId, UUID id) {
+		return this.jdbcClient.sql("""
+				DELETE FROM user_invitations
+				WHERE realm_id = :realmId AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.update();
+	}
+
+	public int restoreResendState(
+			UUID realmId,
+			UUID id,
+			String prevTokenHash,
+			Instant prevExpiresAt,
+			Instant prevLastSentAt,
+			Instant prevUpdatedAt
+	) {
+		return this.jdbcClient.sql("""
+				UPDATE user_invitations
+				SET token_hash = :tokenHash,
+				    expires_at = :expiresAt,
+				    last_sent_at = :lastSentAt,
+				    updated_at = :updatedAt
+				WHERE realm_id = :realmId
+				  AND id = :id
+				  AND accepted_at IS NULL
+				  AND revoked_at IS NULL
+				""")
+				.param("realmId", realmId)
+				.param("id", id)
+				.param("tokenHash", prevTokenHash)
+				.param("expiresAt", Timestamp.from(prevExpiresAt))
+				.param("lastSentAt", Timestamp.from(prevLastSentAt))
+				.param("updatedAt", Timestamp.from(prevUpdatedAt))
+				.update();
+	}
+
 	private UUID insertRow(UserInvitation invitation) {
 		UUID id = invitation.id() != null ? invitation.id() : UUID.randomUUID();
 		this.jdbcClient.sql("""

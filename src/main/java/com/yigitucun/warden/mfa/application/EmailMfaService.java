@@ -29,7 +29,10 @@ import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional(readOnly = true)
@@ -48,6 +51,8 @@ public class EmailMfaService {
 	private final AuditLogService auditLogService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public EmailMfaService(
@@ -57,7 +62,8 @@ public class EmailMfaService {
 			UserService userService,
 			RealmSmtpService realmSmtpService,
 			EmailTemplateService emailTemplateService,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			PlatformTransactionManager transactionManager
 	) {
 		this(
 				challengeRepository,
@@ -68,7 +74,8 @@ public class EmailMfaService {
 				emailTemplateService,
 				auditLogService,
 				new SecureRandom(),
-				Clock.systemUTC()
+				Clock.systemUTC(),
+				transactionManager
 		);
 	}
 
@@ -83,6 +90,32 @@ public class EmailMfaService {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				challengeRepository,
+				totpMfaService,
+				passkeyService,
+				userService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				secureRandom,
+				clock,
+				null
+		);
+	}
+
+	EmailMfaService(
+			EmailMfaChallengeRepository challengeRepository,
+			TotpMfaService totpMfaService,
+			PasskeyService passkeyService,
+			UserService userService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			SecureRandom secureRandom,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.challengeRepository = challengeRepository;
 		this.totpMfaService = totpMfaService;
 		this.passkeyService = passkeyService;
@@ -92,6 +125,16 @@ public class EmailMfaService {
 		this.auditLogService = auditLogService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
+		if (transactionManager != null) {
+			TransactionTemplate readTemplate = new TransactionTemplate(transactionManager);
+			readTemplate.setReadOnly(true);
+			this.readTx = readTemplate;
+			this.writeTx = new TransactionTemplate(transactionManager);
+		}
+		else {
+			this.readTx = TransactionOperations.withoutTransaction();
+			this.writeTx = TransactionOperations.withoutTransaction();
+		}
 	}
 
 	public boolean isEmailMfaUsable(Realm realm, User user) {
@@ -178,24 +221,26 @@ public class EmailMfaService {
 		return computeCooldownRemainingSeconds(latest.get().lastSentAt(), now);
 	}
 
-	@Transactional
+	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
 	public EmailMfaSendResult sendChallenge(Realm realm, User user, String ip, String userAgent) {
 		if (!isEmailMfaUsable(realm, user)) {
 			throw new IllegalStateException("Email MFA is not available for this user");
 		}
-		if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
-			throw new EmailDeliveryException("Email provider is not enabled for this realm");
-		}
-
 		Instant now = now();
 		String maskedEmail = maskEmail(user.email());
 
-		Optional<EmailMfaChallenge> latestOpt = this.challengeRepository.findLatest(realm.id(), user.id());
-		if (latestOpt.isPresent()) {
-			long remaining = computeCooldownRemainingSeconds(latestOpt.get().lastSentAt(), now);
-			if (remaining > 0) {
-				return new EmailMfaSendResult(EmailMfaSendResult.Status.COOLDOWN, remaining, maskedEmail);
+		long cooldownRemaining = this.readTx.execute(status -> {
+			if (!this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
+				throw new EmailDeliveryException("Email provider is not enabled for this realm");
 			}
+			Optional<EmailMfaChallenge> latestOpt = this.challengeRepository.findLatest(realm.id(), user.id());
+			if (latestOpt.isPresent()) {
+				return computeCooldownRemainingSeconds(latestOpt.get().lastSentAt(), now);
+			}
+			return 0L;
+		});
+		if (cooldownRemaining > 0) {
+			return new EmailMfaSendResult(EmailMfaSendResult.Status.COOLDOWN, cooldownRemaining, maskedEmail);
 		}
 
 		int codeLength = Math.clamp(
@@ -214,22 +259,7 @@ public class EmailMfaService {
 		String codeHash = hashCode(salt, code);
 		Instant expiresAt = now.plusSeconds(lifetimeMinutes * 60L);
 
-		this.challengeRepository.invalidateOpenChallenges(realm.id(), user.id(), now);
-		this.challengeRepository.insert(new EmailMfaChallenge(
-				null,
-				realm.id(),
-				user.id(),
-				codeHash,
-				salt,
-				0,
-				MAX_ATTEMPTS,
-				expiresAt,
-				null,
-				now,
-				now
-		));
-
-		// Letting EmailDeliveryException propagate rolls back invalidation and insert.
+		// Send email outside any DB transaction so slow SMTP/HTTP I/O never holds a HikariCP connection.
 		this.emailTemplateService.sendTransactionalEmailOrThrow(
 				realm,
 				EmailTemplateKey.EMAIL_MFA_CODE,
@@ -241,17 +271,33 @@ public class EmailMfaService {
 				)
 		);
 
-		this.auditLogService.record(
-				realm.id(),
-				user.id(),
-				user.username(),
-				AuditAction.EMAIL_MFA_CHALLENGE_SENT,
-				"USER",
-				user.id().toString(),
-				ip,
-				userAgent,
-				"factor=email"
-		);
+		this.writeTx.executeWithoutResult(status -> {
+			this.challengeRepository.invalidateOpenChallenges(realm.id(), user.id(), now);
+			this.challengeRepository.insert(new EmailMfaChallenge(
+					null,
+					realm.id(),
+					user.id(),
+					codeHash,
+					salt,
+					0,
+					MAX_ATTEMPTS,
+					expiresAt,
+					null,
+					now,
+					now
+			));
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.EMAIL_MFA_CHALLENGE_SENT,
+					"USER",
+					user.id().toString(),
+					ip,
+					userAgent,
+					"factor=email"
+			);
+		});
 
 		return new EmailMfaSendResult(EmailMfaSendResult.Status.SENT, RESEND_COOLDOWN_SECONDS, maskedEmail);
 	}

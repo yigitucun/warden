@@ -511,6 +511,48 @@ class OrganizationInvitationIntegrationTest extends AbstractIntegrationTest {
 		return id;
 	}
 
+	@Test
+	void existingUserOrgInvitationPasswordProofEnforcesBruteForceLockout() {
+		enableSmtp(acmeRealm);
+		realmService.updateSecurityPolicy(acmeRealm.id(), 8, false, false, false, false, true, 3, 900);
+		Realm updatedRealm = realmService.getById(acmeRealm.id());
+
+		User victim = userService.create(acmeRealm.id(), "invite.victim", "victim@acme.example", "Vic", "Tim");
+		credentialService.setPassword(acmeRealm.id(), victim.id(), EXISTING_PASSWORD);
+
+		IssuedUserInvitation issued = invitationService.createOrgInvitation(
+				updatedRealm,
+				orgAId,
+				"victim@acme.example",
+				List.of(orgARoleAdminId),
+				allowedClient.clientId(),
+				null,
+				null,
+				"admin",
+				"127.0.0.1",
+				"JUnit"
+		);
+
+		// Repeated wrong passwords increment failed login attempts and lock the account after threshold (3).
+		for (int i = 0; i < 3; i++) {
+			String wrongPassword = "WrongPassword-" + i + "!";
+			assertThatThrownBy(() -> invitationService.acceptOrgInvitationForExistingUser(
+					updatedRealm, issued.rawToken(), null, wrongPassword, "203.0.113.77", "JUnit", allowedClient.clientId()))
+					.isInstanceOf(OrganizationAccessDeniedException.class);
+		}
+
+		User lockedUser = userService.getById(acmeRealm.id(), victim.id());
+		assertThat(lockedUser.failedLoginAttempts()).isGreaterThanOrEqualTo(3);
+		assertThat(lockedUser.isLocked(Instant.now())).isTrue();
+		assertThat(auditActionsFor(acmeRealm.id(), AuditAction.LOGIN_LOCKED)).isNotEmpty();
+
+		// Even the correct password must be rejected while account is locked.
+		assertThatThrownBy(() -> invitationService.acceptOrgInvitationForExistingUser(
+				updatedRealm, issued.rawToken(), null, EXISTING_PASSWORD, "203.0.113.77", "JUnit", allowedClient.clientId()))
+				.isInstanceOf(OrganizationAccessDeniedException.class);
+		assertThat(organizationLookup.isDirectMember(acmeRealm.id(), orgAId, victim.id())).isFalse();
+	}
+
 	private UUID insertOrgRole(UUID realmId, UUID orgId, String name) {
 		UUID id = UUID.randomUUID();
 		Timestamp now = Timestamp.from(Instant.now());
