@@ -17,8 +17,41 @@ public final class WardenToastHeaders {
 	public static final String TOAST_EVENT_NAME = "warden:toast";
 
 	private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+	private static final char[] HEX_DIGITS = "0123456789abcdef".toCharArray();
 
 	private WardenToastHeaders() {
+	}
+
+	/**
+	 * Escapes every UTF-16 code unit above {@code 0x7F} as a lowercase JSON Unicode escape
+	 * ({@code \u005cuXXXX}) so serialized JSON payloads remain strictly 7-bit ASCII (RFC 8259)
+	 * and cannot be dropped by servlet containers such as Tomcat 11 enforcing ISO-8859-1 response
+	 * header encoding.
+	 */
+	public static String escapeNonAscii(String json) {
+		if (json == null || json.isEmpty()) {
+			return json;
+		}
+		StringBuilder escaped = null;
+		int length = json.length();
+		for (int i = 0; i < length; i++) {
+			char c = json.charAt(i);
+			if (c > 0x7F) {
+				if (escaped == null) {
+					escaped = new StringBuilder(length + 16);
+					escaped.append(json, 0, i);
+				}
+				escaped.append("\\u");
+				escaped.append(HEX_DIGITS[(c >>> 12) & 0xF]);
+				escaped.append(HEX_DIGITS[(c >>> 8) & 0xF]);
+				escaped.append(HEX_DIGITS[(c >>> 4) & 0xF]);
+				escaped.append(HEX_DIGITS[c & 0xF]);
+			}
+			else if (escaped != null) {
+				escaped.append(c);
+			}
+		}
+		return (escaped != null) ? escaped.toString() : json;
 	}
 
 	public static void addSuccess(HttpServletResponse response, String title) {
@@ -47,7 +80,7 @@ public final class WardenToastHeaders {
 			toastNode.put("description", description);
 		}
 		root.set(TOAST_EVENT_NAME, toastNode);
-		return JSON_MAPPER.writeValueAsString(root);
+		return escapeNonAscii(JSON_MAPPER.writeValueAsString(root));
 	}
 
 	private static ObjectNode parseExistingTriggers(String existingHeader) {

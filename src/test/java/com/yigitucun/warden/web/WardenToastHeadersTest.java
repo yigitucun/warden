@@ -58,6 +58,45 @@ class WardenToastHeadersTest {
 	}
 
 	@Test
+	void escapesTurkishCharactersAndEmojiAsLowercaseAsciiUnicodeEscapes() throws Exception {
+		String input = "ğĞıİşŞüöç 😀";
+		String escaped = WardenToastHeaders.escapeNonAscii(input);
+
+		assertThat(escaped.chars().allMatch(c -> c <= 0x7F)).isTrue();
+		assertThat(escaped).isEqualTo("\\u011f\\u011e\\u0131\\u0130\\u015f\\u015e\\u00fc\\u00f6\\u00e7 \\ud83d\\ude00");
+
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		WardenToastHeaders.addSuccess(response, input, "Güvenlik ve şifre politikası güncellendi.");
+
+		String header = response.getHeader(WardenToastHeaders.HX_TRIGGER_HEADER);
+		assertThat(header).isNotBlank();
+		assertThat(header.chars().allMatch(c -> c <= 0x7F)).isTrue();
+
+		JsonNode root = this.jsonMapper.readTree(header);
+		JsonNode toast = root.get(WardenToastHeaders.TOAST_EVENT_NAME);
+		assertThat(toast).isNotNull();
+		assertThat(toast.get("category").asString()).isEqualTo("success");
+		assertThat(toast.get("title").asString()).isEqualTo(input);
+		assertThat(toast.get("description").asString()).isEqualTo("Güvenlik ve şifre politikası güncellendi.");
+	}
+
+	@Test
+	void escapesNonAsciiValuesInExistingMergedTriggerHeader() throws Exception {
+		String merged = WardenToastHeaders.mergeTriggerHeader(
+				"{\"existingEvent\":{\"label\":\"İşlem\"}}",
+				"success",
+				"Güvenlik ve şifre politikası güncellendi.",
+				null
+		);
+
+		assertThat(merged.chars().allMatch(c -> c <= 0x7F)).isTrue();
+		JsonNode root = this.jsonMapper.readTree(merged);
+		assertThat(root.path("existingEvent").path("label").asString()).isEqualTo("İşlem");
+		assertThat(root.path(WardenToastHeaders.TOAST_EVENT_NAME).path("title").asString())
+				.isEqualTo("Güvenlik ve şifre politikası güncellendi.");
+	}
+
+	@Test
 	void ignoresBlankTitle() {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 

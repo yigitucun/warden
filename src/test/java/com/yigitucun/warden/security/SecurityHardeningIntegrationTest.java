@@ -1,5 +1,6 @@
 package com.yigitucun.warden.security;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
@@ -23,6 +24,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -361,6 +364,37 @@ class SecurityHardeningIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(header().string("Cache-Control", containsString("max-age=")))
 				.andExpect(header().string("Cache-Control", containsString("public")))
 				.andExpect(header().string("X-Content-Type-Options", "nosniff"));
+	}
+
+	@Test
+	void turkishSecurityPolicyToastHeaderIsStrictlyAsciiAndValidJson() throws Exception {
+		Cookie adminSession = loginAsMasterAdmin();
+
+		MvcResult result = mockMvc.perform(post("/admin/realms/acme/security-policy")
+						.cookie(adminSession, new Cookie("WARDEN_LANG", "tr"))
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("passwordMinLength", "12")
+						.param("passwordRequireUppercase", "true")
+						.param("passwordRequireLowercase", "true")
+						.param("passwordRequireDigit", "true")
+						.param("passwordRequireSpecial", "true")
+						.param("bruteForceEnabled", "true")
+						.param("maxLoginFailures", "4")
+						.param("lockoutDurationSeconds", "600"))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		String hxTrigger = result.getResponse().getHeader("HX-Trigger");
+		assertThat(hxTrigger).isNotBlank();
+		assertThat(hxTrigger.chars().allMatch(c -> c <= 0x7F)).isTrue();
+		assertThat(StandardCharsets.ISO_8859_1.newEncoder().canEncode(hxTrigger)).isTrue();
+
+		JsonNode root = JsonMapper.builder().build().readTree(hxTrigger);
+		JsonNode toast = root.get("warden:toast");
+		assertThat(toast).isNotNull();
+		assertThat(toast.get("category").asString()).isEqualTo("success");
+		assertThat(toast.get("title").asString()).isEqualTo("Güvenlik ve şifre politikası güncellendi.");
 	}
 
 	private Cookie loginAsMasterAdmin() throws Exception {
