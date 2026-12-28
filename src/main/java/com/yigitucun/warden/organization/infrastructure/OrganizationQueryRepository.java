@@ -693,8 +693,40 @@ public class OrganizationQueryRepository {
 	}
 
 	public List<User> findMemberCandidates(UUID realmId, UUID orgId, String searchQuery, int limit) {
-		String prefix = toPrefixLikePattern(searchQuery);
-		if (prefix != null) {
+		PrefixRange range = toPrefixRange(searchQuery);
+		if (range != null) {
+			if (range.upperBound() != null) {
+				// Use text_pattern_ops operators (~>=~, ~<~) and matching COLLATE "C" ordering so
+				// PostgreSQL uses both V40 prefix indexes on both custom and generic prepared-statement plans.
+				return this.jdbcClient.sql("""
+						SELECT u.id, u.realm_id, u.username, u.email, u.first_name, u.last_name,
+						       u.enabled, u.email_verified, u.email_mfa_enabled,
+						       u.failed_login_attempts, u.locked_until, u.last_failed_login_at,
+						       u.created_at, u.updated_at
+						FROM users u
+						WHERE u.realm_id = :realmId
+						  AND NOT EXISTS (
+						      SELECT 1
+						      FROM organization_members om
+						      WHERE om.realm_id = u.realm_id
+						        AND om.organization_id = :orgId
+						        AND om.user_id = u.id
+						  )
+						  AND (
+						      (LOWER(u.username) ~>=~ :lowerBound AND LOWER(u.username) ~<~ :upperBound)
+						      OR (u.email IS NOT NULL AND LOWER(u.email) ~>=~ :lowerBound AND LOWER(u.email) ~<~ :upperBound)
+						  )
+						ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC
+						LIMIT :limit
+						""")
+						.param("realmId", realmId)
+						.param("orgId", orgId)
+						.param("lowerBound", range.lowerBound())
+						.param("upperBound", range.upperBound())
+						.param("limit", limit)
+						.query((rs, rowNum) -> mapUserRow(rs))
+						.list();
+			}
 			return this.jdbcClient.sql("""
 					SELECT u.id, u.realm_id, u.username, u.email, u.first_name, u.last_name,
 					       u.enabled, u.email_verified, u.email_mfa_enabled,
@@ -709,14 +741,16 @@ public class OrganizationQueryRepository {
 					        AND om.organization_id = :orgId
 					        AND om.user_id = u.id
 					  )
-					  AND (LOWER(u.username) LIKE :prefix ESCAPE '\\'
-					       OR (u.email IS NOT NULL AND LOWER(u.email) LIKE :prefix ESCAPE '\\'))
-					ORDER BY u.username ASC, u.id ASC
+					  AND (
+					      LOWER(u.username) ~>=~ :lowerBound
+					      OR (u.email IS NOT NULL AND LOWER(u.email) ~>=~ :lowerBound)
+					  )
+					ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC
 					LIMIT :limit
 					""")
 					.param("realmId", realmId)
 					.param("orgId", orgId)
-					.param("prefix", prefix)
+					.param("lowerBound", range.lowerBound())
 					.param("limit", limit)
 					.query((rs, rowNum) -> mapUserRow(rs))
 					.list();
@@ -1254,15 +1288,29 @@ public class OrganizationQueryRepository {
 		return "%" + escaped + "%";
 	}
 
-	private static String toPrefixLikePattern(String searchQuery) {
+	private static PrefixRange toPrefixRange(String searchQuery) {
 		if (searchQuery == null || searchQuery.isBlank()) {
 			return null;
 		}
-		String escaped = searchQuery.trim().toLowerCase(Locale.ROOT)
-				.replace("\\", "\\\\")
-				.replace("%", "\\%")
-				.replace("_", "\\_");
-		return escaped + "%";
+		String lower = searchQuery.trim().toLowerCase(Locale.ROOT);
+		int[] codePoints = lower.codePoints().toArray();
+		for (int i = codePoints.length - 1; i >= 0; i--) {
+			int cp = codePoints[i];
+			if (cp < Character.MAX_CODE_POINT) {
+				// Skip UTF-16 surrogate code points (U+D800..U+DFFF) so upperBound remains valid UTF-8.
+				int next = (cp == 0xD7FF) ? 0xE000 : cp + 1;
+				StringBuilder sb = new StringBuilder(lower.length());
+				for (int j = 0; j < i; j++) {
+					sb.appendCodePoint(codePoints[j]);
+				}
+				sb.appendCodePoint(next);
+				return new PrefixRange(lower, sb.toString());
+			}
+		}
+		return new PrefixRange(lower, null);
+	}
+
+	private record PrefixRange(String lowerBound, String upperBound) {
 	}
 
 	public record OrganizationMemberRow(User user, Instant joinedAt) {

@@ -479,7 +479,7 @@ class OrganizationCoreIntegrationTest extends AbstractIntegrationTest {
 				.extracting(User::username)
 				.containsExactly("cand_20", "cand_21", "cand_22", "cand_23", "cand_24", "cand_25", "cand_26", "cand_27", "cand_28", "cand_29");
 
-		// Verify V40 B-Tree prefix indexes exist and EXPLAIN succeeds
+		// Verify V40 B-Tree prefix indexes exist and EXPLAIN uses the text_pattern_ops range query cleanly
 		List<String> indexNames = jdbcClient.sql("""
 				SELECT indexname
 				FROM pg_indexes
@@ -504,17 +504,69 @@ class OrganizationCoreIntegrationTest extends AbstractIntegrationTest {
 				        AND om.organization_id = :orgId
 				        AND om.user_id = u.id
 				  )
-				  AND (LOWER(u.username) LIKE :prefix ESCAPE '\\'
-				       OR (u.email IS NOT NULL AND LOWER(u.email) LIKE :prefix ESCAPE '\\'))
-				ORDER BY u.username ASC, u.id ASC
+				  AND (
+				      (LOWER(u.username) ~>=~ :lowerBound AND LOWER(u.username) ~<~ :upperBound)
+				      OR (u.email IS NOT NULL AND LOWER(u.email) ~>=~ :lowerBound AND LOWER(u.email) ~<~ :upperBound)
+				  )
+				ORDER BY LOWER(u.username) COLLATE "C" ASC, u.id ASC
 				LIMIT 26
 				""")
 				.param("realmId", acmeRealm.id())
 				.param("orgId", org.id())
-				.param("prefix", "cand_0%")
+				.param("lowerBound", "cand_0")
+				.param("upperBound", "cand_1")
 				.query(String.class)
 				.list();
 		assertThat(explainLines).isNotEmpty();
+
+		// Username-only, email-only, both-matching (no duplicate!), wildcard escaping (% and _),
+		// member exclusion, and deterministic limit+1 truncation
+		User bothMatch = userService.create(
+				acmeRealm.id(), "dupmatch_1", "dupmatch_1@acme.test", "Both", "Match");
+		User usernameOnly = userService.create(
+				acmeRealm.id(), "dupmatch_2", "other_email@acme.test", "User", "Only");
+		User emailOnly = userService.create(
+				acmeRealm.id(), "zzz_email_holder", "dupmatch_3@acme.test", "Email", "Only");
+		User excludedBoth = userService.create(
+				acmeRealm.id(), "dupmatch_0", "dupmatch_0@acme.test", "Excluded", "Member");
+		organizationService.addMember(acmeRealm.id(), org.id(), excludedBoth.id());
+
+		// Also verify SQL LIKE wildcards '_' and '%' are treated as literals
+		User underscoreMatch = userService.create(
+				acmeRealm.id(), "wild_a", "wild_a@acme.test", "Under", "Score");
+		userService.create(acmeRealm.id(), "wildxa", "wildxa@acme.test", "Wild", "X");
+		User percentMatch = userService.create(
+				acmeRealm.id(), "pcttmp1", "pcttmp1@acme.test", "Pct", "Literal");
+		jdbcClient.sql("UPDATE users SET username = 'pct%1', email = 'pct%1@acme.test' WHERE id = :id")
+				.param("id", percentMatch.id())
+				.update();
+		userService.create(acmeRealm.id(), "pctx1", "pctx1@acme.test", "Pct", "Other");
+
+		OrganizationMemberCandidateResult dedupResult = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "DUPMATCH_", 25);
+		assertThat(dedupResult.hasMore()).isFalse();
+		assertThat(dedupResult.items())
+				.extracting(User::id)
+				.containsExactly(bothMatch.id(), usernameOnly.id(), emailOnly.id());
+
+		OrganizationMemberCandidateResult truncated = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "dupmatch_", 2);
+		assertThat(truncated.hasMore()).isTrue();
+		assertThat(truncated.items())
+				.extracting(User::id)
+				.containsExactly(bothMatch.id(), usernameOnly.id());
+
+		OrganizationMemberCandidateResult literalUnderscore = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "wild_", 25);
+		assertThat(literalUnderscore.items())
+				.extracting(User::id)
+				.containsExactly(underscoreMatch.id());
+
+		OrganizationMemberCandidateResult literalPercent = organizationService.searchMemberCandidates(
+				acmeRealm.id(), org.id(), "pct%", 25);
+		assertThat(literalPercent.items())
+				.extracting(User::id)
+				.containsExactly(percentMatch.id());
 	}
 
 	@Test
