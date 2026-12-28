@@ -793,7 +793,7 @@
         }
         if (seconds >= 60) {
             const mins = Math.round(seconds / 60);
-            return `${seconds}s ≈ ${mins} min`;
+            return `${seconds}s ≈ ${mins}m`;
         }
         return `${seconds}s`;
     }
@@ -1811,8 +1811,12 @@
     document.addEventListener('htmx:confirm', function (e) {
         if (!e.detail || !e.detail.question) return;
         e.preventDefault();
+        const elt = e.detail.elt;
+        const ds = elt && elt.dataset ? elt.dataset : {};
         wardenOpenConfirmDialog({
+            title: ds.confirmTitle || '',
             message: e.detail.question,
+            confirmLabel: ds.confirmLabel || ds.confirmAction || '',
             onConfirm: () => e.detail.issueRequest(true)
         });
     });

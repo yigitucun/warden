@@ -53,11 +53,11 @@
                     `
                 )
             @else
-                <div class="rounded-xl border bg-card overflow-hidden">
+                <div class="space-y-4">
                     <form method="get"
                           action="/admin/realms/${realm.name()}/clients"
                           hx-indicator="#clients-search-spinner, #clients-list-content"
-                          class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          class="warden-table-toolbar">
                         <input type="hidden" name="size" value="${clientPage.pageSize()}">
                         <label for="clients-search" class="sr-only">${localizer.localize("admin.clients.filter.placeholder")}</label>
                         <div class="input-group w-full sm:max-w-sm">
@@ -85,67 +85,66 @@
 
                     <div id="clients-list-content" class="warden-search-target">
                     @if(clientPage.items().isEmpty())
-                        <div class="p-6">
-                            @template.components.empty_state(
-                                iconName = "clients",
-                                title = localizer.text("admin.clients.emptySearch.title"),
-                                description = localizer.text("admin.clients.emptySearch.description", searchQuery),
-                                bordered = false
-                            )
-                        </div>
+                        @template.components.empty_state(
+                            iconName = "clients",
+                            title = localizer.text("admin.clients.emptySearch.title"),
+                            description = localizer.text("admin.clients.emptySearch.description", searchQuery)
+                        )
                     @else
-                        <div class="table-container" tabindex="0">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.clients.table.client")}</th>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.clients.table.type")}</th>
-                                        <th scope="col" class="text-left hidden lg:table-cell">${localizer.localize("admin.clients.table.grants")}</th>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.clients.table.status")}</th>
-                                        <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.clients.table.createdAt")}</th>
-                                        <th scope="col" class="text-right">${localizer.localize("admin.clients.table.actions")}</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for(OAuth2Client client : clientPage.items())
-                                        @template.pages.admin.clients.row(
-                                            localizer = localizer,
-                                            layout = layout,
-                                            realm = realm,
-                                            client = client
-                                        )
-                                    @endfor
-                                </tbody>
-                            </table>
-                        </div>
+                        <div class="warden-table-card">
+                            <div class="table-container" tabindex="0">
+                                <table class="table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.clients.table.client")}</th>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.clients.table.type")}</th>
+                                            <th scope="col" class="text-left hidden lg:table-cell">${localizer.localize("admin.clients.table.grants")}</th>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.clients.table.status")}</th>
+                                            <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.clients.table.createdAt")}</th>
+                                            <th scope="col" class="text-right">${localizer.localize("admin.clients.table.actions")}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for(OAuth2Client client : clientPage.items())
+                                            @template.pages.admin.clients.row(
+                                                localizer = localizer,
+                                                layout = layout,
+                                                realm = realm,
+                                                client = client
+                                            )
+                                        @endfor
+                                    </tbody>
+                                </table>
+                            </div>
 
-                        <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <p class="text-xs text-muted-foreground tabular-nums">
-                                ${localizer.localize("admin.clients.pagination.summary", clientPage.page() + 1, Math.max(clientPage.totalPages(), 1), clientPage.totalItems())}
-                            </p>
-                            <div class="flex items-center gap-2">
-                                @if(clientPage.hasPrevious())
-                                    <a href="/admin/realms/${realm.name()}/clients?page=${clientPage.page() - 1}&size=${clientPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("admin.clients.pagination.previous")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("admin.clients.pagination.previous")}
-                                    </button>
-                                @endif
-                                @if(clientPage.hasNext())
-                                    <a href="/admin/realms/${realm.name()}/clients?page=${clientPage.page() + 1}&size=${clientPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("admin.clients.pagination.next")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("admin.clients.pagination.next")}
-                                    </button>
-                                @endif
+                            <div class="warden-table-footer">
+                                <p class="text-xs text-muted-foreground tabular-nums">
+                                    ${localizer.localize("admin.clients.pagination.summary", clientPage.page() + 1, Math.max(clientPage.totalPages(), 1), clientPage.totalItems())}
+                                </p>
+                                <div class="flex items-center gap-2">
+                                    @if(clientPage.hasPrevious())
+                                        <a href="/admin/realms/${realm.name()}/clients?page=${clientPage.page() - 1}&size=${clientPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                           class="btn"
+                                           data-variant="outline">
+                                            ${localizer.localize("admin.clients.pagination.previous")}
+                                        </a>
+                                    @else
+                                        <button type="button" class="btn" data-variant="outline" disabled>
+                                            ${localizer.localize("admin.clients.pagination.previous")}
+                                        </button>
+                                    @endif
+                                    @if(clientPage.hasNext())
+                                        <a href="/admin/realms/${realm.name()}/clients?page=${clientPage.page() + 1}&size=${clientPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                           class="btn"
+                                           data-variant="outline">
+                                            ${localizer.localize("admin.clients.pagination.next")}
+                                        </a>
+                                    @else
+                                        <button type="button" class="btn" data-variant="outline" disabled>
+                                            ${localizer.localize("admin.clients.pagination.next")}
+                                        </button>
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     @endif

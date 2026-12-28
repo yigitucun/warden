@@ -213,10 +213,18 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("hx-boost=\"false\"")))
 				.andExpect(content().string(containsString("id=\"active-realm-select\"")))
 				.andExpect(content().string(containsString("id=\"warden-command-trigger\"")))
+				.andExpect(content().string(containsString("data-sidebar-search=\"true\"")))
+				.andExpect(content().string(not(containsString("Search or jump to..."))))
 				.andExpect(content().string(containsString("id=\"warden-command-dialog\"")))
 				.andExpect(content().string(containsString("id=\"quick-create-menu\"")))
 				.andExpect(content().string(containsString("id=\"discovery-popover\"")))
 				.andExpect(content().string(containsString("id=\"user-menu\"")))
+				.andExpect(content().string(containsString("id=\"avatar-dropdown-trigger\"")))
+				.andExpect(content().string(containsString("id=\"avatar-dropdown-menu\"")))
+				.andExpect(content().string(containsString("class=\"avatar\"")))
+				.andExpect(content().string(containsString("data-variant=\"destructive\"")))
+				.andExpect(content().string(containsString("method=\"post\" action=\"/realms/master/logout\" hx-boost=\"false\"")))
+				.andExpect(content().string(containsString("name=\"_csrf\"")))
 				.andExpect(content().string(containsString("src=\"/js/command.min.js?v=")))
 				.andExpect(content().string(containsString("src=\"/js/popover.min.js?v=")))
 				.andExpect(content().string(containsString("src=\"/js/dropdown-menu.min.js?v=")))
@@ -262,9 +270,54 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Acme Corp")));
 
 		// Non-chart pages do not load chart scripts
-		mockMvc.perform(get("/admin/realms").cookie(sessionCookie))
+		String realmsHtml = mockMvc.perform(get("/admin/realms").cookie(sessionCookie))
 				.andExpect(status().isOk())
-				.andExpect(content().string(not(containsString("/js/activity-metrics.min.js"))));
+				.andExpect(content().string(not(containsString("/js/activity-metrics.min.js"))))
+				.andExpect(content().string(containsString("class=\"warden-table-card\"")))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String realmsSidebarHtml = realmsHtml.substring(realmsHtml.indexOf("<aside id=\"sidebar\""), realmsHtml.indexOf("</aside>"));
+		assertThat(realmsSidebarHtml).containsPattern("href=\"/admin/realms\"\\s+aria-current=\"page\"");
+
+		// Verify unified toolbar-outside-card layout on list views
+		mockMvc.perform(get("/admin/realms/" + acmeRealm.name() + "/users").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("class=\"warden-table-toolbar\"")))
+				.andExpect(content().string(containsString("class=\"warden-table-card\"")))
+				.andExpect(content().string(not(containsString("border-b px-4 py-3 flex flex-col gap-2"))));
+
+		mockMvc.perform(get("/admin/realms/" + acmeRealm.name() + "/clients").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("border-b px-4 py-3 flex flex-col gap-2"))));
+
+		mockMvc.perform(get("/admin/realms/" + acmeRealm.name() + "/roles").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("border-b px-4 py-3 flex flex-col gap-2"))));
+
+		mockMvc.perform(get("/admin/realms/" + acmeRealm.name() + "/groups").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("border-b px-4 py-3 flex flex-col gap-2"))));
+
+		// Verify sidebar command search is before Overview and Realms link is after Organizations
+		String overviewHtml = mockMvc.perform(get("/admin").param("realm", acmeRealm.name()).cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		int searchIdx = overviewHtml.indexOf("data-sidebar-search=\"true\"");
+		int overviewNavIdx = overviewHtml.indexOf("href=\"/admin?realm=" + acmeRealm.name() + "\"", searchIdx);
+		int orgsNavIdx = overviewHtml.indexOf("href=\"/admin/realms/" + acmeRealm.name() + "/organizations\"", overviewNavIdx);
+		int realmsNavIdx = overviewHtml.indexOf("href=\"/admin/realms\"", orgsNavIdx);
+		int directoryIdx = overviewHtml.indexOf("data-sidebar-group=\"directory\"", realmsNavIdx);
+		assertThat(searchIdx).isPositive().isLessThan(overviewNavIdx);
+		assertThat(orgsNavIdx).isPositive().isLessThan(realmsNavIdx);
+		assertThat(realmsNavIdx).isLessThan(directoryIdx);
+		int headerStart = overviewHtml.indexOf("<header class=\"relative z-10");
+		int headerEnd = overviewHtml.indexOf("</header>", headerStart);
+		String headerHtml = overviewHtml.substring(headerStart, headerEnd);
+		assertThat(headerHtml).doesNotContain("warden-command-trigger");
+		assertThat(headerHtml).doesNotContain("data-command-open");
 	}
 
 	@Test

@@ -250,7 +250,8 @@
                                                             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                                                             <button type="button"
                                                                     role="menuitem"
-                                                                    class="w-full text-left text-destructive"
+                                                                    data-variant="destructive"
+                                                                    class="w-full text-left"
                                                                     data-confirm-submit
                                                                     data-confirm-title="${localizer.text("admin.webhooks.delete.confirmTitle")}"
                                                                     data-confirm-message="${localizer.text("admin.webhooks.delete.confirmMessage", webhook.name())}"

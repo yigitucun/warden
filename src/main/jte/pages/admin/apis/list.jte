@@ -52,11 +52,11 @@
                     `
                 )
             @else
-                <div class="rounded-xl border bg-card overflow-hidden">
+                <div class="space-y-4">
                     <form method="get"
                           action="/admin/realms/${realm.name()}/apis"
                           hx-indicator="#apis-search-spinner, #apis-list-content"
-                          class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                          class="warden-table-toolbar">
                         <input type="hidden" name="size" value="${apiPage.pageSize()}">
                         <label for="apis-search" class="sr-only">${localizer.localize("admin.apis.filter.placeholder")}</label>
                         <div class="input-group w-full sm:max-w-sm">
@@ -84,67 +84,66 @@
 
                     <div id="apis-list-content" class="warden-search-target">
                     @if(apiPage.items().isEmpty())
-                        <div class="p-6">
-                            @template.components.empty_state(
-                                iconName = "server",
-                                title = localizer.text("admin.apis.emptySearch.title"),
-                                description = localizer.text("admin.apis.emptySearch.description", searchQuery),
-                                bordered = false
-                            )
-                        </div>
+                        @template.components.empty_state(
+                            iconName = "server",
+                            title = localizer.text("admin.apis.emptySearch.title"),
+                            description = localizer.text("admin.apis.emptySearch.description", searchQuery)
+                        )
                     @else
-                        <div class="table-container" tabindex="0">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.apis.table.name")}</th>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.apis.table.identifier")}</th>
-                                        <th scope="col" class="text-right">${localizer.localize("admin.apis.table.scopes")}</th>
-                                        <th scope="col" class="text-left">${localizer.localize("admin.apis.table.status")}</th>
-                                        <th scope="col" class="text-right">${localizer.localize("common.actions")}</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @for(ResourceServerSummary summary : apiPage.items())
-                                        @template.pages.admin.apis.row(
-                                            localizer = localizer,
-                                            layout = layout,
-                                            realm = realm,
-                                            resourceServer = summary.resourceServer(),
-                                            scopeCount = summary.scopeCount()
-                                        )
-                                    @endfor
-                                </tbody>
-                            </table>
-                        </div>
+                        <div class="warden-table-card">
+                            <div class="table-container" tabindex="0">
+                                <table class="table">
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.apis.table.name")}</th>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.apis.table.identifier")}</th>
+                                            <th scope="col" class="text-right">${localizer.localize("admin.apis.table.scopes")}</th>
+                                            <th scope="col" class="text-left">${localizer.localize("admin.apis.table.status")}</th>
+                                            <th scope="col" class="text-right">${localizer.localize("common.actions")}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @for(ResourceServerSummary summary : apiPage.items())
+                                            @template.pages.admin.apis.row(
+                                                localizer = localizer,
+                                                layout = layout,
+                                                realm = realm,
+                                                resourceServer = summary.resourceServer(),
+                                                scopeCount = summary.scopeCount()
+                                            )
+                                        @endfor
+                                    </tbody>
+                                </table>
+                            </div>
 
-                        <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <p class="text-xs text-muted-foreground tabular-nums">
-                                ${localizer.localize("admin.apis.pagination.summary", apiPage.page() + 1, Math.max(apiPage.totalPages(), 1), apiPage.totalItems())}
-                            </p>
-                            <div class="flex items-center gap-2">
-                                @if(apiPage.hasPrevious())
-                                    <a href="/admin/realms/${realm.name()}/apis?page=${apiPage.page() - 1}&size=${apiPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("common.previous")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("common.previous")}
-                                    </button>
-                                @endif
-                                @if(apiPage.hasNext())
-                                    <a href="/admin/realms/${realm.name()}/apis?page=${apiPage.page() + 1}&size=${apiPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                       class="btn"
-                                       data-variant="outline">
-                                        ${localizer.localize("common.next")}
-                                    </a>
-                                @else
-                                    <button type="button" class="btn" data-variant="outline" disabled>
-                                        ${localizer.localize("common.next")}
-                                    </button>
-                                @endif
+                            <div class="warden-table-footer">
+                                <p class="text-xs text-muted-foreground tabular-nums">
+                                    ${localizer.localize("admin.apis.pagination.summary", apiPage.page() + 1, Math.max(apiPage.totalPages(), 1), apiPage.totalItems())}
+                                </p>
+                                <div class="flex items-center gap-2">
+                                    @if(apiPage.hasPrevious())
+                                        <a href="/admin/realms/${realm.name()}/apis?page=${apiPage.page() - 1}&size=${apiPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                           class="btn"
+                                           data-variant="outline">
+                                            ${localizer.localize("common.previous")}
+                                        </a>
+                                    @else
+                                        <button type="button" class="btn" data-variant="outline" disabled>
+                                            ${localizer.localize("common.previous")}
+                                        </button>
+                                    @endif
+                                    @if(apiPage.hasNext())
+                                        <a href="/admin/realms/${realm.name()}/apis?page=${apiPage.page() + 1}&size=${apiPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                           class="btn"
+                                           data-variant="outline">
+                                            ${localizer.localize("common.next")}
+                                        </a>
+                                    @else
+                                        <button type="button" class="btn" data-variant="outline" disabled>
+                                            ${localizer.localize("common.next")}
+                                        </button>
+                                    @endif
+                                </div>
                             </div>
                         </div>
                     @endif

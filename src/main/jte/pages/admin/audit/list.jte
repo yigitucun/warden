@@ -27,10 +27,10 @@
                 </div>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="space-y-4">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/audit-logs"
-                      class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                      class="warden-table-toolbar">
                     <input type="hidden" name="size" value="${logPage.pageSize()}">
                     <label for="audit-action-filter" class="sr-only">${localizer.localize("admin.audit.filter.label")}</label>
                     <select id="audit-action-filter"
@@ -53,90 +53,89 @@
                 </form>
 
                 @if(logPage.items().isEmpty())
-                    <div class="p-6">
-                        @template.components.empty_state(
-                            iconName = "activity",
-                            title = localizer.text("admin.audit.empty.title"),
-                            description = localizer.text("admin.audit.empty.description"),
-                            bordered = false
-                        )
-                    </div>
+                    @template.components.empty_state(
+                        iconName = "activity",
+                        title = localizer.text("admin.audit.empty.title"),
+                        description = localizer.text("admin.audit.empty.description")
+                    )
                 @else
-                    <div class="table-container" tabindex="0">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.audit.table.timestamp")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.audit.table.action")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.audit.table.actor")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.audit.table.target")}</th>
-                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.audit.table.ip")}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @for(AuditLog entry : logPage.items())
+                    <div class="warden-table-card">
+                        <div class="table-container" tabindex="0">
+                            <table class="table">
+                                <thead>
                                     <tr>
-                                        <td class="text-left text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-                                            ${AdminLayoutModel.formatTimestamp(entry.createdAt())}
-                                        </td>
-                                        <td class="text-left whitespace-nowrap">
-                                            <span class="badge font-mono" data-variant="${AdminAuditLogController.badgeVariant(entry.action())}">
-                                                ${entry.action()}
-                                            </span>
-                                        </td>
-                                        <td class="text-left text-sm text-foreground">
-                                            ${entry.actorUsername() != null ? entry.actorUsername() : "—"}
-                                        </td>
-                                        <td class="text-left">
-                                            <div class="flex flex-col gap-0.5 min-w-0">
-                                                @if(entry.targetId() != null)
-                                                    <span class="font-mono text-xs text-foreground max-w-[18rem] truncate">
-                                                        @if(entry.targetType() != null)${entry.targetType()}: @endif${entry.targetId()}
-                                                    </span>
-                                                @else
-                                                    <span class="text-sm text-muted-foreground">—</span>
-                                                @endif
-                                                @if(entry.details() != null)
-                                                    <span class="text-xs text-muted-foreground max-w-[20rem] truncate">${entry.details()}</span>
-                                                @endif
-                                            </div>
-                                        </td>
-                                        <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap hidden lg:table-cell">
-                                            ${entry.ipAddress() != null ? entry.ipAddress() : "—"}
-                                        </td>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.audit.table.timestamp")}</th>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.audit.table.action")}</th>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.audit.table.actor")}</th>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.audit.table.target")}</th>
+                                        <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.audit.table.ip")}</th>
                                     </tr>
-                                @endfor
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody>
+                                    @for(AuditLog entry : logPage.items())
+                                        <tr>
+                                            <td class="text-left text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+                                                ${AdminLayoutModel.formatTimestamp(entry.createdAt())}
+                                            </td>
+                                            <td class="text-left whitespace-nowrap">
+                                                <span class="badge font-mono" data-variant="${AdminAuditLogController.badgeVariant(entry.action())}">
+                                                    ${entry.action()}
+                                                </span>
+                                            </td>
+                                            <td class="text-left text-sm text-foreground">
+                                                ${entry.actorUsername() != null ? entry.actorUsername() : "—"}
+                                            </td>
+                                            <td class="text-left">
+                                                <div class="flex flex-col gap-0.5 min-w-0">
+                                                    @if(entry.targetId() != null)
+                                                        <span class="font-mono text-xs text-foreground max-w-[18rem] truncate">
+                                                            @if(entry.targetType() != null)${entry.targetType()}: @endif${entry.targetId()}
+                                                        </span>
+                                                    @else
+                                                        <span class="text-sm text-muted-foreground">—</span>
+                                                    @endif
+                                                    @if(entry.details() != null)
+                                                        <span class="text-xs text-muted-foreground max-w-[20rem] truncate">${entry.details()}</span>
+                                                    @endif
+                                                </div>
+                                            </td>
+                                            <td class="text-right font-mono text-xs text-muted-foreground whitespace-nowrap hidden lg:table-cell">
+                                                ${entry.ipAddress() != null ? entry.ipAddress() : "—"}
+                                            </td>
+                                        </tr>
+                                    @endfor
+                                </tbody>
+                            </table>
+                        </div>
 
-                    <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p class="text-xs text-muted-foreground tabular-nums">
-                            ${localizer.localize("admin.audit.pagination.summary", logPage.page() + 1, Math.max(logPage.totalPages(), 1), logPage.totalItems())}
-                        </p>
-                        <div class="flex items-center gap-2">
-                            @if(logPage.hasPrevious())
-                                <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
-                                   class="btn"
-                                   data-variant="outline">
-                                    ${localizer.localize("admin.audit.pagination.previous")}
-                                </a>
-                            @else
-                                <button type="button" class="btn" data-variant="outline" disabled>
-                                    ${localizer.localize("admin.audit.pagination.previous")}
-                                </button>
-                            @endif
-                            @if(logPage.hasNext())
-                                <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
-                                   class="btn"
-                                   data-variant="outline">
-                                    ${localizer.localize("admin.audit.pagination.next")}
-                                </a>
-                            @else
-                                <button type="button" class="btn" data-variant="outline" disabled>
-                                    ${localizer.localize("admin.audit.pagination.next")}
-                                </button>
-                            @endif
+                        <div class="warden-table-footer">
+                            <p class="text-xs text-muted-foreground tabular-nums">
+                                ${localizer.localize("admin.audit.pagination.summary", logPage.page() + 1, Math.max(logPage.totalPages(), 1), logPage.totalItems())}
+                            </p>
+                            <div class="flex items-center gap-2">
+                                @if(logPage.hasPrevious())
+                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                       class="btn"
+                                       data-variant="outline">
+                                        ${localizer.localize("admin.audit.pagination.previous")}
+                                    </a>
+                                @else
+                                    <button type="button" class="btn" data-variant="outline" disabled>
+                                        ${localizer.localize("admin.audit.pagination.previous")}
+                                    </button>
+                                @endif
+                                @if(logPage.hasNext())
+                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                       class="btn"
+                                       data-variant="outline">
+                                        ${localizer.localize("admin.audit.pagination.next")}
+                                    </a>
+                                @else
+                                    <button type="button" class="btn" data-variant="outline" disabled>
+                                        ${localizer.localize("admin.audit.pagination.next")}
+                                    </button>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 @endif

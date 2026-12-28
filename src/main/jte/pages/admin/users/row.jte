@@ -16,16 +16,16 @@
 <tr id="user-row-${userId}">
     <td class="text-left">
         <div class="flex flex-col gap-0.5 min-w-0">
-            <div class="flex items-center gap-2">
-                <a href="${baseUrl}" class="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs">
+            <div class="flex items-center gap-2 min-w-0">
+                <a href="${baseUrl}" class="font-medium text-foreground hover:underline max-w-[11rem] truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xs" title="${user.username()}">
                     ${user.username()}
                 </a>
                 @if(!fullName.isEmpty())
-                    <span class="text-xs text-muted-foreground">${fullName}</span>
+                    <span class="text-xs text-muted-foreground max-w-[8rem] truncate hidden xl:inline" title="${fullName}">${fullName}</span>
                 @endif
             </div>
             <div class="flex items-center gap-1 min-w-0">
-                <span class="font-mono text-xs text-muted-foreground max-w-[14rem] truncate">${userId}</span>
+                <span class="font-mono text-xs text-muted-foreground max-w-[10rem] truncate" title="${userId}">${userId}</span>
                 <button type="button"
                         class="btn shrink-0"
                         data-variant="ghost"
@@ -39,7 +39,7 @@
             </div>
         </div>
     </td>
-    <td class="text-left text-sm text-muted-foreground max-w-[16rem] truncate"
+    <td class="text-left text-sm text-muted-foreground max-w-[12rem] truncate"
         title="${user.email() != null ? user.email() : ""}">
         ${user.email() != null ? user.email() : "—"}
     </td>
@@ -108,6 +108,8 @@
                           action="${baseUrl}/delete"
                           hx-delete="${baseUrl}"
                           hx-confirm="${localizer.text("admin.users.danger.confirm", user.username())}"
+                          data-confirm-title="${localizer.text("admin.users.detail.danger.deleteTitle")}"
+                          data-confirm-label="${localizer.text("common.delete")}"
                           class="w-full">
                         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                         <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">

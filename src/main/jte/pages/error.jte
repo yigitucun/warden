@@ -8,6 +8,7 @@
 @param String realmName = null
 @param RealmBranding realmBranding = null
 @param String accountPortalUrl = null
+@param boolean isAdmin = false
 
 !{
     String customFavicon = realmBranding != null ? realmBranding.faviconUrl() : null;
@@ -32,18 +33,23 @@
                 <div class="space-y-2">
                     <h1 class="text-2xl font-semibold tracking-tight text-foreground">${errorTitle}</h1>
                     <p class="text-sm text-muted-foreground leading-relaxed">${errorDescription}</p>
-                    @if(statusCode == 404)
+                    @if(statusCode == 404 && isAdmin)
                         <p class="text-sm font-medium text-foreground">${localizer.localize("error.404.hint")}</p>
                     @endif
                 </div>
 
                 <div class="pt-2">
-                    @if(statusCode == 403 && accountPortalUrl != null && !accountPortalUrl.isBlank())
+                    @if((statusCode == 403 || statusCode == 404) && accountPortalUrl != null && !accountPortalUrl.isBlank())
                         <a href="${accountPortalUrl}" class="btn" data-variant="primary" data-size="default">
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("error.action.backToAccount")}</span>
                         </a>
-                    @elseif(statusCode != 404 && realmName != null && !realmName.isBlank())
+                    @elseif(isAdmin)
+                        <a href="/admin" class="btn" data-variant="primary" data-size="default">
+                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                            <span>${localizer.localize("error.action.backToAdmin")}</span>
+                        </a>
+                    @elseif(realmName != null && !realmName.isBlank())
                         <a href="/realms/${realmName}/login" class="btn" data-variant="primary" data-size="default">
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("forgotPassword.action.backToLogin")}</span>

@@ -271,7 +271,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 		assertStylesheetOrder(brandedRegister.getResponse().getContentAsString(), "/realms/acme/branding.css");
 		assertNoInlineScriptsOrStyles(brandedRegister.getResponse().getContentAsString());
 
-		// Branded realm error page (404 renders frameless layout with realm branding stylesheet and Admin Console action)
+		// Branded realm error page (404 renders frameless layout with realm branding stylesheet and Back to Sign In action for unauthenticated users)
 		MvcResult brandedError = this.mockMvc.perform(get("/error")
 						.accept(MediaType.TEXT_HTML)
 						.requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404)
@@ -279,7 +279,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isNotFound())
 				.andExpect(content().string(containsString("Page Not Found")))
 				.andExpect(content().string(containsString("href=\"/realms/acme/branding.css\"")))
-				.andExpect(content().string(containsString("href=\"/admin\"")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/login\"")))
 				.andReturn();
 		assertStylesheetOrder(brandedError.getResponse().getContentAsString(), "/realms/acme/branding.css");
 		assertNoInlineScriptsOrStyles(brandedError.getResponse().getContentAsString());

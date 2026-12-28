@@ -89,14 +89,10 @@
                                         @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}`)
                                     @else
                                         <div class="space-y-1.5 min-w-[9rem]">
-                                            <div class="progress w-28"
-                                                 role="progressbar"
-                                                 aria-valuenow="${userPct}"
-                                                 aria-valuemin="0"
-                                                 aria-valuemax="100"
-                                                 aria-label="${localizer.text("admin.clients.apiAccess.table.userDelegated")}">
-                                                <span class="block" style="width: ${userPct}%"></span>
-                                            </div>
+                                            <progress class="warden-progress w-28"
+                                                      value="${userPct}"
+                                                      max="100"
+                                                      aria-label="${localizer.text("admin.clients.apiAccess.table.userDelegated")}"></progress>
                                             <p class="text-xs text-muted-foreground tabular-nums">
                                                 ${localizer.localize("admin.clients.apiAccess.scopesCount", view.userDelegatedScopes().size(), totalScopes)}
                                             </p>
@@ -112,14 +108,10 @@
                                         @template.tag.statusBadge(variant = "warning", label = @`${localizer.localize("admin.clients.apiAccess.channel.enabledNoScopes")}`)
                                     @else
                                         <div class="space-y-1.5 min-w-[9rem]">
-                                            <div class="progress w-28"
-                                                 role="progressbar"
-                                                 aria-valuenow="${m2mPct}"
-                                                 aria-valuemin="0"
-                                                 aria-valuemax="100"
-                                                 aria-label="${localizer.text("admin.clients.apiAccess.table.clientM2m")}">
-                                                <span class="block" style="width: ${m2mPct}%"></span>
-                                            </div>
+                                            <progress class="warden-progress w-28"
+                                                      value="${m2mPct}"
+                                                      max="100"
+                                                      aria-label="${localizer.text("admin.clients.apiAccess.table.clientM2m")}"></progress>
                                             <p class="text-xs text-muted-foreground tabular-nums">
                                                 ${localizer.localize("admin.clients.apiAccess.scopesCount", view.clientM2mScopes().size(), totalScopes)}
                                             </p>

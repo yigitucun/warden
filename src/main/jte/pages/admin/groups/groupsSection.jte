@@ -39,7 +39,7 @@
         <form method="get"
               action="/admin/realms/${realm.name()}/groups"
               hx-indicator="#groups-search-spinner, #groups-list-content"
-              class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              class="warden-table-toolbar">
             <input type="hidden" name="size" value="${groupPage.pageSize()}">
             <label for="groups-search" class="sr-only">${localizer.localize("admin.groups.filter.placeholder")}</label>
             <div class="input-group w-full sm:max-w-sm">
@@ -73,7 +73,7 @@
                 description = localizer.text("admin.groups.emptySearch.description", searchQuery)
             )
         @else
-            <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="warden-table-card">
                 <div class="table-container" tabindex="0">
                     <table class="table">
                         <thead>
@@ -99,7 +99,7 @@
                     </table>
                 </div>
 
-                <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="warden-table-footer">
                     <p class="text-xs text-muted-foreground tabular-nums">
                         ${localizer.localize("admin.groups.pagination.summary", groupPage.page() + 1, Math.max(groupPage.totalPages(), 1), groupPage.totalItems())}
                     </p>

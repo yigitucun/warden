@@ -319,7 +319,7 @@
             <p class="text-xs text-muted-foreground">${localizer.localize("admin.organizations.danger.sectionDescription")}</p>
         </div>
 
-        <section class="rounded-xl border border-destructive/35 bg-destructive/[0.03] dark:bg-destructive/[0.06] p-5 sm:p-6">
+        <section class="rounded-xl border border-destructive/50 bg-card p-5 sm:p-6">
             <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="space-y-1 min-w-0">
                     <h3 class="text-sm font-semibold text-destructive">${localizer.localize("admin.organizations.danger.deleteTitle")}</h3>

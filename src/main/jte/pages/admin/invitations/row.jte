@@ -24,7 +24,7 @@
 <tr id="invitation-row-${invitationId}">
     <td class="text-left">
         <div class="flex flex-col gap-0.5 min-w-0">
-            <span class="font-medium text-foreground max-w-[18rem] truncate" title="${invitation.email()}">
+            <span class="font-medium text-foreground max-w-[13rem] truncate" title="${invitation.email()}">
                 ${invitation.email()}
             </span>
             @if(invitation.clientId() != null && !invitation.clientId().isBlank())
@@ -52,7 +52,7 @@
     <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden md:table-cell">
         ${AdminLayoutModel.formatTimestamp(invitation.expiresAt())}
     </td>
-    <td class="text-left text-sm text-muted-foreground max-w-[12rem] truncate hidden xl:table-cell"
+    <td class="text-left text-sm text-muted-foreground max-w-[10rem] truncate hidden 2xl:table-cell"
         title="${invitation.inviterName() != null ? invitation.inviterName() : ""}">
         ${invitation.inviterName() != null && !invitation.inviterName().isBlank() ? invitation.inviterName() : "—"}
     </td>
@@ -70,7 +70,7 @@
                     <button type="submit"
                             class="btn"
                             data-variant="outline"
-                            data-size="sm"
+                            data-size="xs"
                             aria-label="${localizer.text("admin.invitations.action.resendAria", invitation.email())}">
                         @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start", className = "size-3.5 shrink-0")
                         <span>${localizer.localize("admin.invitations.action.resend")}</span>
@@ -87,7 +87,7 @@
                     <button type="submit"
                             class="btn"
                             data-variant="ghost"
-                            data-size="sm"
+                            data-size="xs"
                             aria-label="${localizer.text("admin.invitations.action.revokeAria", invitation.email())}">
                         @template.tag.icon(name = "ban", dataIcon = "inline-start", className = "size-3.5 shrink-0")
                         <span>${localizer.localize("admin.invitations.action.revoke")}</span>

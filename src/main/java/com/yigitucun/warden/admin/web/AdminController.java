@@ -1,8 +1,5 @@
 package com.yigitucun.warden.admin.web;
 
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
-
 import com.yigitucun.warden.audit.application.ActivityRange;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.application.DailyActivityPoint;
@@ -13,8 +10,6 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.web.WardenLocalizer;
-import org.springframework.context.i18n.LocaleContext;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -93,9 +88,6 @@ public class AdminController {
 	}
 
 	private String buildActivityChartJson(RealmActivityReport report) {
-		Locale locale = resolveLocale();
-		DateTimeFormatter labelFormatter = DateTimeFormatter.ofPattern("MMM d", locale);
-
 		ObjectNode root = this.jsonMapper.createObjectNode();
 		root.put("range", report.range().paramValue());
 
@@ -114,7 +106,10 @@ public class AdminController {
 				.putArray("points");
 
 		for (DailyActivityPoint point : report.dailyPoints()) {
-			String label = point.date().format(labelFormatter);
+			String monthShort = this.localizer.text("common.month.short." + point.date().getMonthValue());
+			String label = "tr".equalsIgnoreCase(this.localizer.languageCode())
+					? point.date().getDayOfMonth() + " " + monthShort
+					: monthShort + " " + point.date().getDayOfMonth();
 			String isoDate = point.date().toString();
 			dauPoints.addObject().put("date", isoDate).put("label", label).put("value", point.dailyActiveUsers());
 			successfulLoginPoints.addObject().put("date", isoDate).put("label", label).put("value", point.successfulLogins());
@@ -123,14 +118,6 @@ public class AdminController {
 		}
 
 		return this.jsonMapper.writeValueAsString(root).replace("</", "<\\/");
-	}
-
-	private static Locale resolveLocale() {
-		LocaleContext context = LocaleContextHolder.getLocaleContext();
-		if (context != null && context.getLocale() != null) {
-			return context.getLocale();
-		}
-		return Locale.ENGLISH;
 	}
 
 }

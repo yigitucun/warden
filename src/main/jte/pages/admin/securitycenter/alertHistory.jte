@@ -52,7 +52,7 @@
             <form method="get" action="${pageUrl}" class="flex flex-wrap items-center gap-2">
                 <input type="hidden" name="size" value="${alertPage.pageSize()}">
                 <label for="sc-alert-status" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.status")}</label>
-                <select id="sc-alert-status" name="status" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
+                <select id="sc-alert-status" name="status" class="select w-auto text-sm h-8" data-auto-submit="true">
                     <option value="ALL" selected="${"ALL".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.all")}</option>
                     <option value="OPEN" selected="${"OPEN".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.open")}</option>
                     <option value="ACKNOWLEDGED" selected="${"ACKNOWLEDGED".equals(selectedStatus)}">${localizer.localize("admin.securityCenter.alerts.status.acknowledged")}</option>
@@ -60,7 +60,7 @@
                 </select>
 
                 <label for="sc-alert-severity" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.severity")}</label>
-                <select id="sc-alert-severity" name="severity" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
+                <select id="sc-alert-severity" name="severity" class="select w-auto text-sm h-8" data-auto-submit="true">
                     <option value="ALL" selected="${"ALL".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.all")}</option>
                     <option value="CRITICAL" selected="${"CRITICAL".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.critical")}</option>
                     <option value="HIGH" selected="${"HIGH".equals(selectedSeverity)}">${localizer.localize("admin.securityCenter.alerts.severity.high")}</option>
@@ -70,7 +70,7 @@
 
                 @if(!availableAlertTypes.isEmpty())
                     <label for="sc-alert-type" class="sr-only">${localizer.localize("admin.securityCenter.alerts.filter.type")}</label>
-                    <select id="sc-alert-type" name="alertType" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
+                    <select id="sc-alert-type" name="alertType" class="select w-auto text-sm h-8" data-auto-submit="true">
                         <option value="" selected="${selectedAlertType.isEmpty()}">${localizer.localize("admin.securityCenter.alerts.type.all")}</option>
                         @for(String t : availableAlertTypes)
                             <option value="${t}" selected="${t.equals(selectedAlertType)}">${t}</option>
@@ -97,7 +97,7 @@
                 @endif
             </form>
 
-            <div class="rounded-xl border border-border bg-card overflow-hidden">
+            <div class="warden-table-card">
                 @if(alertPage.items().isEmpty())
                     <div class="p-10">
                         @template.components.empty_state(
@@ -134,10 +134,10 @@
                                                 @template.tag.statusBadge(variant = "info", text = alert.severity().name())
                                             @endif
                                         </td>
-                                        <td class="text-left max-w-[20rem]">
+                                        <td class="text-left max-w-[14rem]">
                                             <div class="flex flex-col gap-0.5 min-w-0">
-                                                <span class="text-sm font-medium text-foreground truncate">${alert.title()}</span>
-                                                <span class="text-xs text-muted-foreground truncate">
+                                                <span class="text-sm font-medium text-foreground truncate" title="${alert.title()}">${alert.title()}</span>
+                                                <span class="text-xs text-muted-foreground truncate" title="${alert.summary() != null && !alert.summary().isBlank() ? alert.summary() : alert.alertType()}">
                                                     ${alert.summary() != null && !alert.summary().isBlank() ? alert.summary() : alert.alertType()}
                                                 </span>
                                             </div>
@@ -216,7 +216,7 @@
                     </div>
 
                     @if(alertPage.totalPages() > 1)
-                        <div class="border-t border-border px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="warden-table-footer">
                             <p class="text-xs text-muted-foreground tabular-nums">
                                 ${localizer.localize("admin.audit.pagination.summary", alertPage.page() + 1, Math.max(alertPage.totalPages(), 1), alertPage.totalItems())}
                             </p>

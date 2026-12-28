@@ -15,7 +15,7 @@
 
 <header class="relative z-10 h-14 shrink-0 border-b px-3 sm:px-6 flex items-center gap-1.5 sm:gap-3 bg-background">
     <!-- Left: Sidebar toggle + divider + Realm Switcher + page title -->
-    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 md:flex-initial">
+    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
         <button type="button"
                 class="btn shrink-0"
                 data-variant="ghost"
@@ -90,7 +90,7 @@
             </div>
         </div>
 
-        <nav aria-label="Breadcrumb" class="hidden sm:flex items-center min-w-0 overflow-hidden text-sm">
+        <nav aria-label="${localizer.text("admin.header.breadcrumbAria")}" class="hidden sm:flex items-center min-w-0 overflow-hidden text-sm">
             <ol class="flex items-center gap-1.5 flex-nowrap overflow-hidden min-w-0">
                 @if(hasBreadcrumbs)
                     @for(int i = 0; i < layout.breadcrumbs().size(); i++)
@@ -125,35 +125,8 @@
         </nav>
     </div>
 
-    <!-- Center: Command palette trigger -->
-    <div class="hidden md:flex flex-1 justify-center px-2 min-w-0">
-        <button type="button"
-                id="warden-command-trigger"
-                data-command-open="true"
-                aria-haspopup="dialog"
-                aria-controls="warden-command-dialog"
-                aria-label="${localizer.text("admin.header.command.ariaLabel")}"
-                class="flex h-8 w-full max-w-sm items-center justify-between gap-2 rounded-md border border-input bg-muted/40 px-2.5 text-xs text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span class="flex items-center gap-2 min-w-0">
-                @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
-                <span class="truncate">${localizer.localize("admin.header.command.trigger")}</span>
-            </span>
-            <kbd data-command-shortcut class="inline-flex h-5 shrink-0 items-center rounded border border-border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground">⌘K</kbd>
-        </button>
-    </div>
-
     <!-- Right: Quick create, Discovery popover, Avatar dropdown -->
     <div class="ml-auto flex items-center gap-1 shrink-0">
-        <button type="button"
-                data-command-open="true"
-                aria-haspopup="dialog"
-                aria-controls="warden-command-dialog"
-                aria-label="${localizer.text("admin.header.command.ariaLabel")}"
-                class="btn md:hidden shrink-0"
-                data-variant="ghost"
-                data-size="icon-sm">
-            @template.tag.icon(name = "search")
-        </button>
 
         <!-- Quick Create (+) -->
         <div id="quick-create-menu" class="dropdown-menu">
@@ -253,22 +226,21 @@
             </div>
         </div>
 
-        <!-- Avatar Dropdown Menu (Basecoat dropdown-menu Avatar pattern) -->
+        <!-- Avatar Dropdown Menu (Basecoat avatar + dropdown-menu) -->
         <div id="user-menu" class="dropdown-menu">
             <button type="button"
-                    id="user-menu-trigger"
-                    class="btn rounded-full p-0 shrink-0"
-                    data-variant="ghost"
-                    data-size="icon-sm"
+                    id="avatar-dropdown-trigger"
+                    aria-label="${localizer.text("admin.header.userMenu.label")}"
                     aria-haspopup="menu"
+                    aria-controls="avatar-dropdown-menu"
                     aria-expanded="false"
-                    aria-controls="user-menu-menu"
-                    aria-label="${localizer.text("admin.header.userMenu.label")}">
-                <span class="inline-flex size-7 items-center justify-center rounded-full border border-border bg-muted text-[11px] font-semibold uppercase text-foreground select-none"
-                      aria-hidden="true">${layout.userInitials()}</span>
+                    class="btn rounded-full"
+                    data-variant="ghost"
+                    data-size="icon">
+                <span class="avatar" data-size="sm"><span>${layout.userInitials()}</span></span>
             </button>
-            <div data-popover data-align="end" aria-hidden="true" class="w-64">
-                <div role="menu" id="user-menu-menu" aria-labelledby="user-menu-trigger">
+            <div data-popover aria-hidden="true" data-align="end" class="w-56">
+                <div role="menu" id="avatar-dropdown-menu" aria-labelledby="avatar-dropdown-trigger">
                     <div class="px-2 py-2 space-y-0.5">
                         <p class="text-sm font-medium text-foreground truncate">${layout.userDisplayName()}</p>
                         @if(layout.userEmail() != null && !layout.userEmail().isBlank())

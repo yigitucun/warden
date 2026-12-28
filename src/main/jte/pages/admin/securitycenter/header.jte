@@ -19,7 +19,7 @@
         <div class="space-y-1 min-w-0">
             <h1 class="text-2xl font-semibold tracking-tight text-foreground">${localizer.localize("admin.securityCenter.title")}</h1>
             <p class="text-sm text-muted-foreground tabular-nums">
-                ${localizer.localize("admin.securityCenter.lastUpdated", AdminLayoutModel.formatUtcTimestampVerbose(lastUpdated))}
+                ${localizer.localize("admin.securityCenter.lastUpdated", AdminLayoutModel.formatUtcTimestampVerbose(lastUpdated, localizer))}
             </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0 self-start">

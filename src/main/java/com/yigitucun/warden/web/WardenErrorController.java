@@ -73,14 +73,15 @@ public class WardenErrorController implements ErrorController {
 			model.addAttribute("realmName", null);
 		}
 
+		boolean isAuthenticated = authentication != null && authentication.isAuthenticated()
+				&& !"anonymousUser".equals(authentication.getPrincipal());
+		boolean isAdmin = isAuthenticated && this.loginCompletionService.isMasterAdmin(authentication);
 		String accountPortalUrl = null;
-		if (status == HttpStatus.FORBIDDEN
-				&& authentication != null
-				&& authentication.isAuthenticated()
-				&& !this.loginCompletionService.isMasterAdmin(authentication)) {
+		if (isAuthenticated && !isAdmin && (status == HttpStatus.FORBIDDEN || status == HttpStatus.NOT_FOUND)) {
 			accountPortalUrl = this.loginCompletionService.resolveAccountPath(authentication);
 		}
 		model.addAttribute("accountPortalUrl", accountPortalUrl);
+		model.addAttribute("isAdmin", isAdmin);
 		return "pages/error";
 	}
 

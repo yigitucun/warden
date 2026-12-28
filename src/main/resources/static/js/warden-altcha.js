@@ -107,7 +107,7 @@
         if (!window.crypto || !window.crypto.subtle) {
             const warn = document.createElement('div');
             warn.setAttribute('role', 'alert');
-            warn.className = 'rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200';
+            warn.className = 'alert text-xs border-destructive/40 bg-destructive/10 text-destructive';
             warn.textContent = labelInsecure;
             root.appendChild(warn);
             return;
@@ -158,7 +158,7 @@
                 text.textContent = labelVerifying;
                 btn.disabled = true;
             } else if (state === 'verified') {
-                box.className = 'flex size-5 shrink-0 items-center justify-center rounded border border-green-600 bg-green-600 text-white';
+                box.className = 'flex size-5 shrink-0 items-center justify-center rounded warden-altcha-verified';
                 box.appendChild(createCheckIcon());
                 text.textContent = labelVerified;
                 btn.disabled = true;

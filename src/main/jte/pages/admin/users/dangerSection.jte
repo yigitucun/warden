@@ -10,7 +10,7 @@
 @param String deleteErrorMessage = null
 
 <section id="user-danger-section" class="rounded-xl border border-destructive/50 bg-card p-5 sm:p-6 space-y-4">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="space-y-1 min-w-0">
             <h2 class="text-base font-semibold tracking-tight text-destructive">${localizer.localize("admin.users.detail.danger.title")}</h2>
             <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.danger.description")}</p>
@@ -23,6 +23,8 @@
               hx-swap="outerHTML"
               hx-disinherit="hx-target hx-swap"
               hx-confirm="${localizer.text("admin.users.detail.danger.confirm", user.username())}"
+              data-confirm-title="${localizer.text("admin.users.detail.danger.deleteTitle")}"
+              data-confirm-label="${localizer.text("common.delete")}"
               class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
             <button type="submit" class="btn" data-variant="destructive">

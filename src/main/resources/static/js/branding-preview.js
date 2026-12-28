@@ -170,9 +170,13 @@
             if (val && !validHex(val)) return 'colors';
         }
 
-        const errorText = (form.querySelector('[data-branding-error-message]')?.textContent || '').toLowerCase();
-        if (errorText.includes('color') || errorText.includes('hex')) return 'colors';
-        if (errorText.includes('radius')) return 'radius';
+        for (const panel of form.querySelectorAll('[data-branding-tab-panel]')) {
+            const tabName = panel.dataset.brandingTabPanel;
+            if (!tabName) continue;
+            if (panel.querySelector('[aria-invalid="true"], :invalid, .text-destructive, [data-field-error]')) {
+                return tabName;
+            }
+        }
         return 'identity';
     }
 

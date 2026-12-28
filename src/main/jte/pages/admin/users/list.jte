@@ -31,11 +31,11 @@
                 </a>
             </div>
 
-            <div class="rounded-xl border bg-card overflow-hidden">
+            <div class="space-y-4">
                 <form method="get"
                       action="/admin/realms/${realm.name()}/users"
                       hx-indicator="#users-search-spinner, #users-list-content"
-                      class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                      class="warden-table-toolbar">
                     <input type="hidden" name="size" value="${userPage.pageSize()}">
                     <label for="users-search" class="sr-only">${localizer.localize("admin.users.filter.placeholder")}</label>
                     <div class="input-group w-full sm:max-w-sm">
@@ -63,72 +63,72 @@
 
                 <div id="users-list-content" class="warden-search-target">
                 @if(userPage.items().isEmpty())
-                    <div class="p-6">
-                        @template.components.empty_state(
-                            iconName = "users",
-                            title = localizer.text("admin.users.empty.title"),
-                            description = localizer.text("admin.users.empty.description"),
-                            action = @`
-                                <a href="/admin/realms/${realm.name()}/users/new" class="btn" data-variant="outline">
-                                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                                    <span>${localizer.localize("admin.users.action.create")}</span>
-                                </a>
-                            `
-                        )
-                    </div>
+                    @template.components.empty_state(
+                        iconName = "users",
+                        title = localizer.text("admin.users.empty.title"),
+                        description = localizer.text("admin.users.empty.description"),
+                        action = @`
+                            <a href="/admin/realms/${realm.name()}/users/new" class="btn" data-variant="outline">
+                                @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                                <span>${localizer.localize("admin.users.action.create")}</span>
+                            </a>
+                        `
+                    )
                 @else
-                    <div class="table-container" tabindex="0">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.users.table.user")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.users.table.email")}</th>
-                                    <th scope="col" class="text-left">${localizer.localize("admin.users.table.status")}</th>
-                                    <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.users.table.createdAt")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("admin.users.table.actions")}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @for(User user : userPage.items())
-                                    @template.pages.admin.users.row(
-                                        localizer = localizer,
-                                        layout = layout,
-                                        realm = realm,
-                                        user = user,
-                                        smtpEnabled = smtpEnabled
-                                    )
-                                @endfor
-                            </tbody>
-                        </table>
-                    </div>
+                    <div class="warden-table-card">
+                        <div class="table-container" tabindex="0">
+                            <table class="table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.users.table.user")}</th>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.users.table.email")}</th>
+                                        <th scope="col" class="text-left">${localizer.localize("admin.users.table.status")}</th>
+                                        <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.users.table.createdAt")}</th>
+                                        <th scope="col" class="text-right">${localizer.localize("admin.users.table.actions")}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for(User user : userPage.items())
+                                        @template.pages.admin.users.row(
+                                            localizer = localizer,
+                                            layout = layout,
+                                            realm = realm,
+                                            user = user,
+                                            smtpEnabled = smtpEnabled
+                                        )
+                                    @endfor
+                                </tbody>
+                            </table>
+                        </div>
 
-                    <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p class="text-xs text-muted-foreground tabular-nums">
-                            ${localizer.localize("admin.users.pagination.summary", userPage.page() + 1, Math.max(userPage.totalPages(), 1), userPage.totalItems())}
-                        </p>
-                        <div class="flex items-center gap-2">
-                            @if(userPage.hasPrevious())
-                                <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() - 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                   class="btn"
-                                   data-variant="outline">
-                                    ${localizer.localize("admin.users.pagination.previous")}
-                                </a>
-                            @else
-                                <button type="button" class="btn" data-variant="outline" disabled>
-                                    ${localizer.localize("admin.users.pagination.previous")}
-                                </button>
-                            @endif
-                            @if(userPage.hasNext())
-                                <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() + 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
-                                   class="btn"
-                                   data-variant="outline">
-                                    ${localizer.localize("admin.users.pagination.next")}
-                                </a>
-                            @else
-                                <button type="button" class="btn" data-variant="outline" disabled>
-                                    ${localizer.localize("admin.users.pagination.next")}
-                                </button>
-                            @endif
+                        <div class="warden-table-footer">
+                            <p class="text-xs text-muted-foreground tabular-nums">
+                                ${localizer.localize("admin.users.pagination.summary", userPage.page() + 1, Math.max(userPage.totalPages(), 1), userPage.totalItems())}
+                            </p>
+                            <div class="flex items-center gap-2">
+                                @if(userPage.hasPrevious())
+                                    <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() - 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                       class="btn"
+                                       data-variant="outline">
+                                        ${localizer.localize("admin.users.pagination.previous")}
+                                    </a>
+                                @else
+                                    <button type="button" class="btn" data-variant="outline" disabled>
+                                        ${localizer.localize("admin.users.pagination.previous")}
+                                    </button>
+                                @endif
+                                @if(userPage.hasNext())
+                                    <a href="/admin/realms/${realm.name()}/users?page=${userPage.page() + 1}&size=${userPage.pageSize()}${searchQuery.isEmpty() ? "" : "&q=" + URLEncoder.encode(searchQuery, StandardCharsets.UTF_8)}"
+                                       class="btn"
+                                       data-variant="outline">
+                                        ${localizer.localize("admin.users.pagination.next")}
+                                    </a>
+                                @else
+                                    <button type="button" class="btn" data-variant="outline" disabled>
+                                        ${localizer.localize("admin.users.pagination.next")}
+                                    </button>
+                                @endif
+                            </div>
                         </div>
                     </div>
                 @endif

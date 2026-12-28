@@ -25,7 +25,7 @@
 
     <div data-passkey-feedback class="hidden"></div>
 
-    <div data-passkey-empty class="empty border border-dashed p-5 ${passkeys.isEmpty() ? "" : "hidden"}">
+    <div data-passkey-empty class="empty py-5 ${passkeys.isEmpty() ? "" : "hidden"}">
         <header>
             <p>${localizer.localize("admin.users.detail.passkeys.empty")}</p>
         </header>

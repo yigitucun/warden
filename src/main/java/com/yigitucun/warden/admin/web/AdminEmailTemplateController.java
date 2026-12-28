@@ -33,7 +33,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdminEmailTemplateController {
 
 	private static final String ACTIVE_NAV = "email-templates";
-	private static final String CRUMB_CONFIGURATION = "admin.nav.section.branding";
+	private static final String CRUMB_CONFIGURATION = "admin.nav.section.settings";
 	private static final String CRUMB_EMAIL_TEMPLATES = "admin.nav.emailTemplates";
 
 	private final RealmService realmService;

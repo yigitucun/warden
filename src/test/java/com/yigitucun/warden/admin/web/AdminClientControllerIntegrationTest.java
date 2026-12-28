@@ -592,7 +592,7 @@ class AdminClientControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(not(containsString("data-quickstart-tabs"))))
 				.andExpect(content().string(containsString("id=\"client-status-section\"")))
 				.andExpect(content().string(containsString("id=\"client-danger-section\"")))
-				.andExpect(content().string(containsString("border-destructive/35")))
+				.andExpect(content().string(containsString("border-destructive/50")))
 				.andExpect(content().string(containsString("<h3 class=\"text-sm font-semibold text-destructive\">")))
 				.andExpect(content().string(not(containsString(acmeConfidentialInitialSecret))))
 				.andExpect(content().string(not(containsString("<div class=\"border-t pt-4 space-y-2 max-w-md\">"))))

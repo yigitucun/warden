@@ -24,21 +24,25 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.keys.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.keys.description", realm.name())}</p>
                 </div>
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/keys/rotate"
-                      hx-post="/admin/realms/${realm.name()}/keys/rotate"
-                      hx-target="#keys-section"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      hx-disabled-elt="find button[type='submit']"
-                      hx-confirm="${localizer.text("admin.keys.action.rotateConfirm", realm.name())}"
-                      class="shrink-0 self-start sm:self-auto">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <button type="submit" class="btn" data-variant="primary">
-                        @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
-                        <span>${localizer.localize("admin.keys.action.rotate")}</span>
-                    </button>
-                </form>
+                @if(!keys.isEmpty())
+                    <form method="post"
+                          action="/admin/realms/${realm.name()}/keys/rotate"
+                          hx-post="/admin/realms/${realm.name()}/keys/rotate"
+                          hx-target="#keys-section"
+                          hx-swap="outerHTML"
+                          hx-disinherit="hx-target hx-swap"
+                          hx-disabled-elt="find button[type='submit']"
+                          hx-confirm="${localizer.text("admin.keys.action.rotateConfirm", realm.name())}"
+                          data-confirm-title="${localizer.text("admin.keys.action.rotate")}"
+                          data-confirm-label="${localizer.text("admin.keys.action.rotate")}"
+                          class="shrink-0 self-start sm:self-auto">
+                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                        <button type="submit" class="btn" data-variant="primary">
+                            @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.keys.action.rotate")}</span>
+                        </button>
+                    </form>
+                @endif
             </div>
 
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">

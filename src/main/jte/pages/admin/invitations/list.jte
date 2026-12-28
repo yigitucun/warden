@@ -74,7 +74,7 @@
                     `
                 )
             @else
-                <div class="rounded-xl border bg-card overflow-hidden">
+                <div class="warden-table-card">
                     <div class="table-container" tabindex="0">
                         <table class="table">
                             <thead>
@@ -84,7 +84,7 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.invitations.table.roles")}</th>
                                     <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.invitations.table.createdAt")}</th>
                                     <th scope="col" class="text-right hidden md:table-cell">${localizer.localize("admin.invitations.table.expiresAt")}</th>
-                                    <th scope="col" class="text-left hidden xl:table-cell">${localizer.localize("admin.invitations.table.createdBy")}</th>
+                                    <th scope="col" class="text-left hidden 2xl:table-cell">${localizer.localize("admin.invitations.table.createdBy")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.invitations.table.actions")}</th>
                                 </tr>
                             </thead>
@@ -101,7 +101,7 @@
                         </table>
                     </div>
 
-                    <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="warden-table-footer">
                         <p class="text-xs text-muted-foreground tabular-nums">
                             ${localizer.localize("admin.invitations.pagination.summary", invitationPage.page() + 1, Math.max(invitationPage.totalPages(), 1), invitationPage.totalItems())}
                         </p>

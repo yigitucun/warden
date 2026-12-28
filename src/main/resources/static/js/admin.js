@@ -154,6 +154,7 @@ function closeHeaderPopovers(source) {
 function openWardenCommandPalette() {
     const dialog = document.getElementById('warden-command-dialog');
     if (!dialog || typeof dialog.showModal !== 'function') return;
+    enforceMobileSidebarClosed();
     closeHeaderPopovers(dialog);
     const input = dialog.querySelector('#warden-command-input');
     const results = dialog.querySelector('#warden-command-results');

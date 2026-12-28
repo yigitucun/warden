@@ -9,7 +9,7 @@
 @param OAuth2Client client
 @param String deleteErrorMessage = null
 
-<section id="client-danger-section" class="rounded-xl border border-destructive/35 bg-destructive/[0.03] dark:bg-destructive/[0.06] p-5 sm:p-6 space-y-4">
+<section id="client-danger-section" class="rounded-xl border border-destructive/50 bg-card p-5 sm:p-6 space-y-4">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div class="space-y-1 min-w-0">
             <h3 class="text-sm font-semibold text-destructive">${localizer.localize("admin.clients.detail.danger.deleteTitle")}</h3>
@@ -23,6 +23,8 @@
               hx-swap="outerHTML"
               hx-disinherit="hx-target hx-swap"
               hx-confirm="${localizer.text("admin.clients.detail.danger.confirm", client.clientId())}"
+              data-confirm-title="${localizer.text("admin.clients.detail.danger.deleteTitle")}"
+              data-confirm-label="${localizer.text("admin.clients.detail.danger.deleteAction")}"
               class="shrink-0">
             <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
             <button type="submit" class="btn" data-variant="destructive">

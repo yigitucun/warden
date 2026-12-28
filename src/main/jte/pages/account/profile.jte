@@ -63,8 +63,8 @@
             @if("general".equals(profileTab))
                 <div class="w-full space-y-6">
                     @if(!mfaEnabled)
-                        <div role="status" class="alert border-amber-500/40 bg-amber-500/10">
-                            @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 text-amber-600 dark:text-amber-400")
+                        <div role="status" class="alert warden-alert-warning">
+                            @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 warden-alert-warning-icon")
                             <h2>${localizer.localize("account.mfa.noticeTitle")}</h2>
                             <section class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                                 <p>${localizer.localize("account.mfa.noticeDescription")}</p>
@@ -117,15 +117,15 @@
                                     aria-pressed="false"
                                     class="group rounded-xl border p-3 text-left transition-all hover:border-foreground/40 data-[selected=true]:border-foreground data-[selected=true]:ring-2 data-[selected=true]:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                                 <div class="mb-2.5 h-20 rounded-lg border overflow-hidden grid grid-cols-2" aria-hidden="true">
-                                    <div class="bg-white p-2 space-y-1.5">
-                                        <div class="h-2 w-10 rounded bg-zinc-200"></div>
-                                        <div class="h-2 w-14 rounded bg-zinc-100"></div>
-                                        <div class="h-5 w-full rounded bg-zinc-100 border border-zinc-200"></div>
+                                    <div class="warden-theme-thumb-light p-2 space-y-1.5">
+                                        <div class="h-2 w-10 rounded warden-theme-thumb-light-bar"></div>
+                                        <div class="h-2 w-14 rounded warden-theme-thumb-light-muted"></div>
+                                        <div class="h-5 w-full rounded warden-theme-thumb-light-muted border"></div>
                                     </div>
-                                    <div class="bg-zinc-950 p-2 space-y-1.5">
-                                        <div class="h-2 w-10 rounded bg-zinc-700"></div>
-                                        <div class="h-2 w-14 rounded bg-zinc-800"></div>
-                                        <div class="h-5 w-full rounded bg-zinc-900 border border-zinc-800"></div>
+                                    <div class="warden-theme-thumb-dark p-2 space-y-1.5">
+                                        <div class="h-2 w-10 rounded warden-theme-thumb-dark-bar"></div>
+                                        <div class="h-2 w-14 rounded warden-theme-thumb-dark-muted"></div>
+                                        <div class="h-5 w-full rounded warden-theme-thumb-dark-muted border"></div>
                                     </div>
                                 </div>
                                 <span class="text-sm font-medium text-foreground">${localizer.localize("account.theme.system")}</span>
@@ -136,10 +136,10 @@
                                     data-selected="false"
                                     aria-pressed="false"
                                     class="group rounded-xl border p-3 text-left transition-all hover:border-foreground/40 data-[selected=true]:border-foreground data-[selected=true]:ring-2 data-[selected=true]:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                                <div class="mb-2.5 h-20 rounded-lg border bg-white p-2.5 space-y-1.5" aria-hidden="true">
-                                    <div class="h-2 w-14 rounded bg-zinc-300"></div>
-                                    <div class="h-2 w-24 rounded bg-zinc-200"></div>
-                                    <div class="h-6 w-full rounded bg-zinc-100 border border-zinc-200"></div>
+                                <div class="mb-2.5 h-20 rounded-lg border warden-theme-thumb-light p-2.5 space-y-1.5" aria-hidden="true">
+                                    <div class="h-2 w-14 rounded warden-theme-thumb-light-bar"></div>
+                                    <div class="h-2 w-24 rounded warden-theme-thumb-light-muted"></div>
+                                    <div class="h-6 w-full rounded warden-theme-thumb-light-muted border"></div>
                                 </div>
                                 <span class="text-sm font-medium text-foreground">${localizer.localize("account.theme.light")}</span>
                             </button>
@@ -149,10 +149,10 @@
                                     data-selected="false"
                                     aria-pressed="false"
                                     class="group rounded-xl border p-3 text-left transition-all hover:border-foreground/40 data-[selected=true]:border-foreground data-[selected=true]:ring-2 data-[selected=true]:ring-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                                <div class="mb-2.5 h-20 rounded-lg border border-zinc-800 bg-zinc-950 p-2.5 space-y-1.5" aria-hidden="true">
-                                    <div class="h-2 w-14 rounded bg-zinc-700"></div>
-                                    <div class="h-2 w-24 rounded bg-zinc-800"></div>
-                                    <div class="h-6 w-full rounded bg-zinc-900 border border-zinc-800"></div>
+                                <div class="mb-2.5 h-20 rounded-lg border warden-theme-thumb-dark p-2.5 space-y-1.5" aria-hidden="true">
+                                    <div class="h-2 w-14 rounded warden-theme-thumb-dark-bar"></div>
+                                    <div class="h-2 w-24 rounded warden-theme-thumb-dark-muted"></div>
+                                    <div class="h-6 w-full rounded warden-theme-thumb-dark-muted border"></div>
                                 </div>
                                 <span class="text-sm font-medium text-foreground">${localizer.localize("account.theme.dark")}</span>
                             </button>

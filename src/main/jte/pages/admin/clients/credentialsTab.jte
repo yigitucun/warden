@@ -492,7 +492,7 @@
                         <label for="cred-type-jwk" class="flex">
                             <span class="field" data-orientation="horizontal">
                                 <span class="min-w-0">
-                                    <strong id="cred-type-jwk-label">Public Key JWK</strong>
+                                    <strong id="cred-type-jwk-label">${localizer.localize("admin.clients.credentials.type.publicKeyJwk")}</strong>
                                     <span id="cred-type-jwk-description">RSA / EC (private_key_jwt)</span>
                                 </span>
                                 <input type="radio" class="input" id="cred-type-jwk" name="credentialType" value="PUBLIC_KEY_JWK"

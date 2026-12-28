@@ -94,7 +94,7 @@
                             `
                         )
                     @else
-                        <div class="rounded-xl border bg-card overflow-hidden">
+                        <div class="warden-table-card">
                             <div class="table-container" tabindex="0">
                                 <table class="table">
                                     <thead>
@@ -170,7 +170,7 @@
                     @else
                         <form method="get"
                               action="${baseUrl}"
-                              class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                              class="warden-table-toolbar">
                             <input type="hidden" name="tab" value="organizations">
                             <input type="hidden" name="size" value="${organizationPage.pageSize()}">
                             <label for="organizations-search" class="sr-only">${localizer.localize("admin.organizations.filter.placeholder")}</label>
@@ -180,9 +180,6 @@
                                        name="q"
                                        value="${searchQuery}"
                                        placeholder="${localizer.text("admin.organizations.filter.placeholder")}">
-                                <span data-align="start" aria-hidden="true">
-                                    @template.tag.icon(name = "search", className = "size-4 shrink-0")
-                                </span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.organizations.filter.apply")}</button>
@@ -201,7 +198,7 @@
                                 description = localizer.text("admin.organizations.emptySearch.description", searchQuery)
                             )
                         @else
-                            <div class="rounded-xl border bg-card overflow-hidden">
+                            <div class="warden-table-card">
                                 <div class="table-container" tabindex="0">
                                     <table class="table">
                                         <thead>
@@ -289,7 +286,7 @@
                                     </table>
                                 </div>
 
-                                <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                <div class="warden-table-footer">
                                     !{
                                         int orgFrom = organizationPage.totalItems() == 0 ? 0 : (organizationPage.page() * organizationPage.pageSize()) + 1;
                                         int orgTo = organizationPage.totalItems() == 0 ? 0 : orgFrom + organizationPage.items().size() - 1;

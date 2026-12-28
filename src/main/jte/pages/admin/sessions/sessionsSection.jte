@@ -16,47 +16,44 @@
 @param String statusMessage = null
 
 <div id="sessions-section" class="space-y-4">
-    <div class="rounded-xl border bg-card overflow-hidden">
-        <form method="get"
-              action="/admin/realms/${realm.name()}/sessions"
-              hx-indicator="#sessions-search-spinner, #sessions-list-content"
-              class="border-b px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input type="hidden" name="size" value="${sessionPage.pageSize()}">
-            <label for="sessions-search" class="sr-only">${localizer.localize("admin.sessions.filter.placeholder")}</label>
-            <div class="input-group w-full sm:max-w-sm">
-                <input id="sessions-search"
-                       type="search"
-                       name="q"
-                       value="${searchQuery}"
-                       placeholder="${localizer.text("admin.sessions.filter.placeholder")}">
-                <span id="sessions-search-spinner"
-                      data-align="inline-end"
-                      class="warden-search-spinner text-muted-foreground"
-                      aria-hidden="true">
-                    @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
-                </span>
-            </div>
-            <div class="flex items-center gap-2">
-                <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.sessions.filter.apply")}</button>
-                @if(!searchQuery.isEmpty())
-                    <a href="/admin/realms/${realm.name()}/sessions?size=${sessionPage.pageSize()}" class="btn" data-variant="ghost">
-                        ${localizer.localize("admin.sessions.filter.clear")}
-                    </a>
-                @endif
-            </div>
-        </form>
+    <form method="get"
+          action="/admin/realms/${realm.name()}/sessions"
+          hx-indicator="#sessions-search-spinner, #sessions-list-content"
+          class="warden-table-toolbar">
+        <input type="hidden" name="size" value="${sessionPage.pageSize()}">
+        <label for="sessions-search" class="sr-only">${localizer.localize("admin.sessions.filter.placeholder")}</label>
+        <div class="input-group w-full sm:max-w-sm">
+            <input id="sessions-search"
+                   type="search"
+                   name="q"
+                   value="${searchQuery}"
+                   placeholder="${localizer.text("admin.sessions.filter.placeholder")}">
+            <span id="sessions-search-spinner"
+                  data-align="inline-end"
+                  class="warden-search-spinner text-muted-foreground"
+                  aria-hidden="true">
+                @template.tag.icon(name = "loader-circle", className = "size-4 shrink-0 motion-safe:animate-spin")
+            </span>
+        </div>
+        <div class="flex items-center gap-2">
+            <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.sessions.filter.apply")}</button>
+            @if(!searchQuery.isEmpty())
+                <a href="/admin/realms/${realm.name()}/sessions?size=${sessionPage.pageSize()}" class="btn" data-variant="ghost">
+                    ${localizer.localize("admin.sessions.filter.clear")}
+                </a>
+            @endif
+        </div>
+    </form>
 
-        <div id="sessions-list-content" class="warden-search-target">
-        @if(sessions.isEmpty())
-            <div class="p-6">
-                @template.components.empty_state(
-                    iconName = "monitor",
-                    title = localizer.text("admin.sessions.empty.title"),
-                    description = localizer.text("admin.sessions.empty.description"),
-                    bordered = false
-                )
-            </div>
-        @else
+    <div id="sessions-list-content" class="warden-search-target">
+    @if(sessions.isEmpty())
+        @template.components.empty_state(
+            iconName = "monitor",
+            title = localizer.text("admin.sessions.empty.title"),
+            description = localizer.text("admin.sessions.empty.description")
+        )
+    @else
+        <div class="warden-table-card">
             <div class="table-container" tabindex="0">
                 <table class="table">
                     <thead>
@@ -130,7 +127,7 @@
                 </table>
             </div>
 
-            <div class="border-t px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="warden-table-footer">
                 <p class="text-xs text-muted-foreground tabular-nums">
                     ${localizer.localize("admin.sessions.pagination.summary", sessionPage.page() + 1, Math.max(sessionPage.totalPages(), 1), sessionPage.totalItems())}
                 </p>
@@ -159,7 +156,7 @@
                     @endif
                 </div>
             </div>
-        @endif
         </div>
+    @endif
     </div>
 </div>

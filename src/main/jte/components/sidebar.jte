@@ -30,6 +30,22 @@
         </header>
 
         <section class="sidebar-compact min-h-0 flex-1 overflow-y-auto py-2">
+            <div class="px-2 pt-1 pb-1.5" data-sidebar-search="true">
+                <button type="button"
+                        id="warden-command-trigger"
+                        data-command-open="true"
+                        aria-haspopup="dialog"
+                        aria-controls="warden-command-dialog"
+                        aria-label="${localizer.text("admin.header.command.ariaLabel")}"
+                        class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input bg-background/60 px-2.5 text-xs text-muted-foreground hover:bg-sidebar-accent hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span class="flex items-center gap-2 min-w-0">
+                        @template.tag.icon(name = "search", className = "size-3.5 shrink-0")
+                        <span class="truncate">${localizer.localize("admin.sidebar.command.trigger")}</span>
+                    </span>
+                    <kbd data-command-shortcut class="inline-flex h-5 shrink-0 items-center rounded border border-border bg-muted/60 px-1.5 font-mono text-[10px] font-medium text-muted-foreground">⌘K</kbd>
+                </button>
+            </div>
+
             <div role="group">
                 <ul>
                     <li>
@@ -46,6 +62,15 @@
                             <span>${localizer.localize("admin.nav.organizations")}</span>
                         </a>
                     </li>
+                    @if(layout.canManageRealms())
+                        <li>
+                            <a href="/admin/realms"
+                               aria-current="${"realms".equals(nav) ? "page" : null}">
+                                @template.tag.icon(name = "globe")
+                                <span>${localizer.localize("admin.nav.realms")}</span>
+                            </a>
+                        </li>
+                    @endif
                 </ul>
             </div>
 

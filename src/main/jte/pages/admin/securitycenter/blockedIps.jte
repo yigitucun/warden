@@ -53,8 +53,8 @@
             )
 
             @if(allowlistWarning != null && !allowlistWarning.isBlank())
-                <div role="status" class="alert border-amber-500/40 bg-amber-500/10">
-                    @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 text-amber-600 dark:text-amber-400")
+                <div role="status" class="alert warden-alert-warning">
+                    @template.tag.icon(name = "alert-triangle", className = "size-4 shrink-0 warden-alert-warning-icon")
                     <h2>${localizer.localize("admin.securityCenter.blockedIps.allowlistWarningTitle")}</h2>
                     <section>${allowlistWarning}</section>
                 </div>
@@ -76,7 +76,7 @@
                                class="text-sm">
                     </div>
                     <label for="sc-ip-source" class="sr-only">${localizer.localize("admin.securityCenter.blockedIps.sourceFilter")}</label>
-                    <select id="sc-ip-source" name="source" class="select w-auto text-sm" data-size="sm" data-auto-submit="true">
+                    <select id="sc-ip-source" name="source" class="select w-auto text-sm h-8" data-auto-submit="true">
                         <option value="ALL" selected="${"ALL".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.all")}</option>
                         <option value="AUTO" selected="${"AUTO".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.auto")}</option>
                         <option value="MANUAL" selected="${"MANUAL".equals(selectedSource)}">${localizer.localize("admin.securityCenter.blockedIps.source.manual")}</option>
@@ -106,7 +106,7 @@
                 </button>
             </div>
 
-            <div class="rounded-xl border border-border bg-card overflow-hidden">
+            <div class="warden-table-card">
                 @if(blockPage.items().isEmpty())
                     <div class="p-8">
                         @template.components.empty_state(
@@ -162,7 +162,7 @@
                                             ${block.expiresAt() != null ? AdminLayoutModel.formatTimestamp(block.expiresAt()) : localizer.text("admin.securityCenter.blockedIps.permanent")}
                                         </td>
                                         <td class="text-left text-xs text-muted-foreground whitespace-nowrap hidden lg:table-cell">
-                                            ${block.createdBy() != null && !block.createdBy().isBlank() ? block.createdBy() : "system"}
+                                            ${block.createdBy() != null && !block.createdBy().isBlank() ? block.createdBy() : localizer.text("admin.securityCenter.blockedIps.system")}
                                         </td>
                                         <td class="text-right whitespace-nowrap">
                                             <form method="post" action="${pageUrl}/${block.id().toString()}/delete" class="inline-block">
@@ -191,7 +191,7 @@
                     </div>
 
                     @if(blockPage.totalPages() > 1)
-                        <div class="border-t border-border px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div class="warden-table-footer">
                             <p class="text-xs text-muted-foreground tabular-nums">
                                 ${localizer.localize("admin.audit.pagination.summary", blockPage.page() + 1, Math.max(blockPage.totalPages(), 1), blockPage.totalItems())}
                             </p>

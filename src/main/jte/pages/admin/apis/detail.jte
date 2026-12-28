@@ -159,7 +159,7 @@
                 scopeErrorMessage = scopeErrorMessage
             )
 
-            <section class="rounded-xl border border-destructive/40 bg-card p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <section class="rounded-xl border border-destructive/50 bg-card p-5 sm:p-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div class="space-y-1 min-w-0">
                     <h2 class="text-base font-semibold tracking-tight text-destructive">${localizer.localize("admin.apis.danger.title")}</h2>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.apis.danger.description")}</p>

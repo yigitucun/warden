@@ -694,7 +694,7 @@ class ResourceServerApiAccessIntegrationTest extends AbstractIntegrationTest {
 		String tabHtml = this.mockMvc.perform(get("/admin/realms/acme/clients/" + m2m.client().id() + "?tab=api-access")
 						.cookie(adminSession))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("class=\"progress")))
+				.andExpect(content().string(containsString("<progress class=\"warden-progress")))
 				.andExpect(content().string(containsString("1 / 2 scopes")))
 				.andExpect(content().string(containsString("hx-boost=\"true\"")))
 				.andReturn().getResponse().getContentAsString();

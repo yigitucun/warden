@@ -116,9 +116,7 @@
                                         <span class="truncate font-medium text-foreground" title="${row.key()}">${row.label()}</span>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="progress" role="presentation">
-                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: var(--warden-chart-1);"></span>
-                                    </div>
+                                    <progress class="warden-progress w-full" value="${row.sharePercent()}" max="100" aria-hidden="true"></progress>
                                 </li>
                             @endfor
                         </ul>
@@ -134,12 +132,10 @@
                             @for(TopEntityRow row : report.topConnections())
                                 <li class="space-y-1.5 min-w-0">
                                     <div class="flex items-center justify-between gap-2 text-xs">
-                                        <span class="truncate font-medium text-foreground" title="${row.key()}">${row.label()}</span>
+                                        <span class="truncate font-medium text-foreground" title="${row.key()}">${"password".equals(row.key()) ? localizer.text("admin.securityCenter.connection.password") : ("passkey".equals(row.key()) ? localizer.text("admin.securityCenter.connection.passkey") : row.label())}</span>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="progress" role="presentation">
-                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: var(--warden-chart-1);"></span>
-                                    </div>
+                                    <progress class="warden-progress w-full" value="${row.sharePercent()}" max="100" aria-hidden="true"></progress>
                                 </li>
                             @endfor
                         </ul>
@@ -167,9 +163,7 @@
                                         </div>
                                         <span class="tabular-nums text-muted-foreground shrink-0">${row.count()}</span>
                                     </div>
-                                    <div class="progress" role="presentation">
-                                        <span class="rounded-full" style="width: ${row.sharePercent()}%; background-color: ${row.activelyBlocked() ? "var(--warden-chart-danger)" : "var(--warden-chart-1)"};"></span>
-                                    </div>
+                                    <progress class="warden-progress w-full" value="${row.sharePercent()}" max="100" data-tone="${row.activelyBlocked() ? "danger" : "default"}" aria-hidden="true"></progress>
                                 </li>
                             @endfor
                         </ul>

@@ -2,11 +2,13 @@ package com.yigitucun.warden.admin.web;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.web.WardenLocalizer;
 
 public record AdminLayoutModel(
 		String activeNav,
@@ -139,6 +141,48 @@ public record AdminLayoutModel(
 			return "-";
 		}
 		return VERBOSE_UTC_FORMATTER.format(instant) + " UTC";
+	}
+
+	public static String formatUtcTimestampVerbose(Instant instant, WardenLocalizer localizer) {
+		if (instant == null) {
+			return "-";
+		}
+		if (localizer == null) {
+			return formatUtcTimestampVerbose(instant);
+		}
+		ZonedDateTime zdt = instant.atZone(ZoneOffset.UTC);
+		String month = localizer.text("common.month.short." + zdt.getMonthValue());
+		return String.format(Locale.ROOT, "%02d %s %04d %02d:%02d UTC",
+				zdt.getDayOfMonth(), month, zdt.getYear(), zdt.getHour(), zdt.getMinute());
+	}
+
+	private static final String[] ENGLISH_SHORT_MONTHS = {
+			"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+			"Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+	};
+
+	public static List<String> localizeChartLabels(List<String> labels, WardenLocalizer localizer) {
+		if (labels == null || labels.isEmpty() || localizer == null || !"tr".equalsIgnoreCase(localizer.languageCode())) {
+			return labels;
+		}
+		return labels.stream()
+				.map(label -> localizeMonthToken(label, localizer))
+				.toList();
+	}
+
+	private static String localizeMonthToken(String label, WardenLocalizer localizer) {
+		if (label == null || label.isEmpty()) {
+			return label;
+		}
+		String result = label;
+		for (int i = 0; i < ENGLISH_SHORT_MONTHS.length; i++) {
+			String en = ENGLISH_SHORT_MONTHS[i];
+			if (result.contains(en)) {
+				String localized = localizer.text("common.month.short." + (i + 1));
+				result = result.replaceAll("\\b" + en + "\\b", localized);
+			}
+		}
+		return result;
 	}
 
 }

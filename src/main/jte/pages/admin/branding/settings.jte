@@ -100,7 +100,6 @@
 
                             <div class="flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground max-w-[180px] shrink-0">
                                 <img data-preview-favicon
-                                     src=""
                                      alt=""
                                      class="hidden size-3.5 shrink-0 object-contain">
                                 <span data-preview-default-favicon class="shrink-0">
@@ -122,7 +121,6 @@
                              class="branding-preview-surface flex-1 flex flex-col items-center justify-center p-6 sm:p-10 gap-6 transition-colors">
                             <div class="flex items-center justify-center gap-2.5">
                                 <img data-preview-logo
-                                     src=""
                                      alt=""
                                      class="hidden h-8 w-auto max-w-[160px] object-contain">
                                 <span data-preview-default-logo class="shrink-0">
