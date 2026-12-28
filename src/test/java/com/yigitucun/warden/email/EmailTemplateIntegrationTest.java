@@ -590,7 +590,9 @@ class EmailTemplateIntegrationTest extends AbstractIntegrationTest {
 		assertThat(mainEnd).as("Expected </main> element").isGreaterThan(mainStart);
 		String mainHtml = html.substring(mainStart, mainEnd);
 		assertThat(mainHtml).contains("hx-boost=\"true\"");
-		assertThat(mainHtml).doesNotContain("hx-boost=\"false\"");
+		int contentStart = mainHtml.indexOf("id=\"main-content\"");
+		assertThat(contentStart).as("Expected #main-content container").isGreaterThanOrEqualTo(0);
+		assertThat(mainHtml.substring(contentStart)).doesNotContain("hx-boost=\"false\"");
 	}
 
 }

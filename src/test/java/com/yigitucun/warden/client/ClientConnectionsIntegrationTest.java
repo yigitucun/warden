@@ -673,14 +673,14 @@ class ClientConnectionsIntegrationTest extends AbstractIntegrationTest {
 		String exportedYaml = this.realmExportService.export(this.acmeRealm.id(), RealmExportFormat.YAML);
 		String clonedYaml = exportedYaml
 				.replace("slug: acme", "slug: acme-clone")
-				.replace("- alias: discord", "- alias: discord\n    clientSecret: \"${IDP_S}\"")
-				.replace("- alias: github", "- alias: github\n    clientSecret: \"${IDP_S}\"")
-				.replace("- alias: google", "- alias: google\n    clientSecret: \"${IDP_S}\"");
+				.replace("- alias: discord", "- alias: discord\n    clientSecret: \"${WARDEN_IMPORT_SECRET_IDP}\"")
+				.replace("- alias: github", "- alias: github\n    clientSecret: \"${WARDEN_IMPORT_SECRET_IDP}\"")
+				.replace("- alias: google", "- alias: google\n    clientSecret: \"${WARDEN_IMPORT_SECRET_IDP}\"");
 		this.realmImportService.importConfig(
 				clonedYaml,
 				RealmExportFormat.YAML,
 				RealmImportStrategy.CREATE_ONLY,
-				name -> "IDP_S".equals(name) ? "cloned-secret-xyz" : null
+				name -> "WARDEN_IMPORT_SECRET_IDP".equals(name) ? "cloned-secret-xyz" : null
 		);
 		Realm clonedRealm = this.realmService.getByName("acme-clone");
 		OAuth2Client clonedWeb = this.clientService.findByClientId(clonedRealm.id(), "acme-web").orElseThrow();

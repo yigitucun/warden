@@ -31,6 +31,7 @@ public record Realm(
 		int emailMfaCodeLength,
 		int emailMfaCodeLifetimeMinutes,
 		MfaPolicy mfaPolicy,
+		SubFormat subFormat,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -64,6 +65,8 @@ public record Realm(
 	public static final int MIN_EMAIL_MFA_CODE_LIFETIME_MINUTES = 5;
 	public static final int MAX_EMAIL_MFA_CODE_LIFETIME_MINUTES = 60;
 	public static final MfaPolicy DEFAULT_MFA_POLICY = MfaPolicy.NEVER;
+	public static final SubFormat DEFAULT_NEW_REALM_SUB_FORMAT = SubFormat.UUID;
+	public static final SubFormat LEGACY_SUB_FORMAT = SubFormat.USERNAME;
 
 	@PersistenceCreator
 	public Realm {
@@ -76,6 +79,64 @@ public record Realm(
 		if (mfaPolicy == null) {
 			mfaPolicy = mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER;
 		}
+		if (subFormat == null) {
+			subFormat = LEGACY_SUB_FORMAT;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				LEGACY_SUB_FORMAT,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -123,6 +184,7 @@ public record Realm(
 				DEFAULT_EMAIL_MFA_CODE_LENGTH,
 				DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES,
 				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
+				LEGACY_SUB_FORMAT,
 				createdAt,
 				updatedAt
 		);
@@ -287,7 +349,7 @@ public record Realm(
 	}
 
 	public static Realm create(String name, String displayName, Instant now) {
-		return new Realm(null, name, displayName, true, now, now);
+		return new Realm(null, name, displayName, true, now, now).withSubFormat(DEFAULT_NEW_REALM_SUB_FORMAT, now);
 	}
 
 	public boolean isMaster() {
@@ -322,6 +384,7 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
+				this.subFormat,
 				this.createdAt,
 				now
 		);
@@ -351,6 +414,7 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
+				this.subFormat,
 				this.createdAt,
 				now
 		);
@@ -449,6 +513,7 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
+				this.subFormat,
 				this.createdAt,
 				now
 		);
@@ -483,6 +548,7 @@ public record Realm(
 				emailMfaCodeLength,
 				emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
+				this.subFormat,
 				this.createdAt,
 				now
 		);
@@ -513,6 +579,38 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				effective,
+				this.subFormat,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withSubFormat(SubFormat subFormat, Instant now) {
+		SubFormat effective = subFormat != null ? subFormat : LEGACY_SUB_FORMAT;
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				effective,
 				this.createdAt,
 				now
 		);
@@ -542,6 +640,7 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
+				this.subFormat,
 				this.createdAt,
 				now
 		);
@@ -576,6 +675,7 @@ public record Realm(
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
+				this.subFormat,
 				this.createdAt,
 				now
 		);

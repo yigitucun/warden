@@ -198,6 +198,7 @@ public class UserSessionService {
 				this.userSessionRepository.save(session.withRevoked(now));
 			}
 		});
+		this.userSessionQueryRepository.deleteSpringSessionBySessionId(sessionId);
 	}
 
 	@Transactional
@@ -208,10 +209,11 @@ public class UserSessionService {
 		}
 		UserSession existing = this.userSessionRepository.findByRealmIdAndId(realmId, sessionRecordId)
 				.orElseThrow(() -> new UserSessionNotFoundException("Session not found: " + sessionRecordId));
-		if (existing.isRevoked()) {
-			return existing;
-		}
-		return this.userSessionRepository.save(existing.withRevoked(now()));
+		UserSession result = existing.isRevoked()
+				? existing
+				: this.userSessionRepository.save(existing.withRevoked(now()));
+		this.userSessionQueryRepository.deleteSpringSessionBySessionId(existing.sessionId());
+		return result;
 	}
 
 	@Transactional
@@ -224,10 +226,11 @@ public class UserSessionService {
 		UserSession existing = this.userSessionRepository.findByRealmIdAndId(realmId, sessionRecordId)
 				.filter(session -> userId.equals(session.userId()))
 				.orElseThrow(() -> new UserSessionNotFoundException("Session not found: " + sessionRecordId));
-		if (existing.isRevoked()) {
-			return existing;
-		}
-		return this.userSessionRepository.save(existing.withRevoked(now()));
+		UserSession result = existing.isRevoked()
+				? existing
+				: this.userSessionRepository.save(existing.withRevoked(now()));
+		this.userSessionQueryRepository.deleteSpringSessionBySessionId(existing.sessionId());
+		return result;
 	}
 
 	@Transactional
@@ -236,6 +239,7 @@ public class UserSessionService {
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
 		int revokedCount = this.userSessionQueryRepository.revokeAllActiveForUser(realmId, user.id(), now());
+		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
 		this.oauth2AuthorizationCleanupService.revokeAllForUser(realmId, user.username());
 		return revokedCount;
 	}
@@ -245,7 +249,9 @@ public class UserSessionService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
-		return this.userSessionQueryRepository.revokeOtherActiveForUser(realmId, user.id(), keepSessionId, now());
+		int revokedCount = this.userSessionQueryRepository.revokeOtherActiveForUser(realmId, user.id(), keepSessionId, now());
+		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
+		return revokedCount;
 	}
 
 	private Instant now() {

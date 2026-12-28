@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -47,12 +48,15 @@ import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenPublicUrl;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class UserInvitationService {
 
 	public static final int DEFAULT_TTL_SECONDS = 604_800;
@@ -75,6 +79,9 @@ public class UserInvitationService {
 	private final AuditLogService auditLogService;
 	private final WardenPublicUrl publicUrl;
 	private final OrganizationLookup organizationLookup;
+	private final @Nullable AttackProtectionPolicyService attackProtectionPolicyService;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -89,7 +96,9 @@ public class UserInvitationService {
 			EmailTemplateService emailTemplateService,
 			AuditLogService auditLogService,
 			WardenPublicUrl publicUrl,
-			OrganizationLookup organizationLookup
+			OrganizationLookup organizationLookup,
+			@Nullable AttackProtectionPolicyService attackProtectionPolicyService,
+			PlatformTransactionManager transactionManager
 	) {
 		this(
 				repository,
@@ -102,6 +111,8 @@ public class UserInvitationService {
 				auditLogService,
 				publicUrl,
 				organizationLookup,
+				attackProtectionPolicyService,
+				transactionManager,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -131,6 +142,8 @@ public class UserInvitationService {
 				auditLogService,
 				publicUrl,
 				null,
+				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -150,6 +163,40 @@ public class UserInvitationService {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				repository,
+				userService,
+				credentialService,
+				roleService,
+				oauth2ClientService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				publicUrl,
+				organizationLookup,
+				null,
+				null,
+				secureRandom,
+				clock
+		);
+	}
+
+	public UserInvitationService(
+			UserInvitationRepository repository,
+			UserService userService,
+			CredentialService credentialService,
+			RoleService roleService,
+			OAuth2ClientService oauth2ClientService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			WardenPublicUrl publicUrl,
+			OrganizationLookup organizationLookup,
+			@Nullable AttackProtectionPolicyService attackProtectionPolicyService,
+			@Nullable PlatformTransactionManager transactionManager,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.repository = repository;
 		this.userService = userService;
 		this.credentialService = credentialService;
@@ -160,6 +207,17 @@ public class UserInvitationService {
 		this.auditLogService = auditLogService;
 		this.publicUrl = publicUrl;
 		this.organizationLookup = organizationLookup;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		if (transactionManager != null) {
+			TransactionTemplate readTemplate = new TransactionTemplate(transactionManager);
+			readTemplate.setReadOnly(true);
+			this.readTx = readTemplate;
+			this.writeTx = new TransactionTemplate(transactionManager);
+		}
+		else {
+			this.readTx = TransactionOperations.withoutTransaction();
+			this.writeTx = TransactionOperations.withoutTransaction();
+		}
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -234,7 +292,6 @@ public class UserInvitationService {
 		return toViews(realmId, List.of(invitation), now()).getFirst();
 	}
 
-	@Transactional
 	public IssuedUserInvitation createInvitation(
 			Realm realm,
 			String email,
@@ -248,7 +305,6 @@ public class UserInvitationService {
 		return createInvitation(realm, email, roleIds, clientId, inviterUserId, inviterName, ipAddress, userAgent, true);
 	}
 
-	@Transactional
 	public IssuedUserInvitation createInvitation(
 			Realm realm,
 			String email,
@@ -262,63 +318,88 @@ public class UserInvitationService {
 	) {
 		requireRealm(realm);
 		String normalizedEmail = normalizeAndValidateEmail(email);
-		requireEmailDeliveryReady(realm.id());
-		String validatedClientId = validateClientId(realm.id(), clientId);
-		List<Role> validatedRoles = resolveRoles(realm.id(), roleIds);
-
 		Instant now = now();
-		if (this.userService.findByEmail(realm.id(), normalizedEmail).isPresent()) {
-			throw new UserInvitationConflictException("A user with this email address already exists in the realm");
-		}
-		if (this.repository.existsActivePendingByRealmIdAndEmail(realm.id(), normalizedEmail, now)) {
-			throw new UserInvitationConflictException("An active invitation already exists for this email address");
-		}
-
-		int ttlSeconds = resolveTtlSeconds(realm.id());
+		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
 		String rawToken = generateRawToken();
 		String tokenHash = sha256Hex(rawToken);
-		Instant expiresAt = now.plusSeconds(ttlSeconds);
-		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
-		UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
 
-		List<UUID> validatedRoleIds = validatedRoles.stream().map(Role::id).toList();
-		List<String> validatedRoleNames = validatedRoles.stream().map(Role::name).toList();
+		record PreparedInvitation(
+				UserInvitation saved,
+				String validatedClientId,
+				List<UUID> roleIds,
+				List<String> roleNames,
+				int ttlSeconds
+		) {
+		}
 
-		UserInvitation saved = this.repository.insert(
-				UserInvitation.create(
-						realm.id(),
-						normalizedEmail,
-						tokenHash,
-						validatedClientId,
-						validInviterUserId,
-						safeInviterName,
-						expiresAt,
-						now
-				),
-				validatedRoleIds
-		);
+		PreparedInvitation prepared = this.writeTx.execute(status -> {
+			requireEmailDeliveryReady(realm.id());
+			String validatedClientId = validateClientId(realm.id(), clientId);
+			List<Role> validatedRoles = resolveRoles(realm.id(), roleIds);
+			if (this.userService.findByEmail(realm.id(), normalizedEmail).isPresent()) {
+				throw new UserInvitationConflictException("A user with this email address already exists in the realm");
+			}
+			if (this.repository.existsActivePendingByRealmIdAndEmail(realm.id(), normalizedEmail, now)) {
+				throw new UserInvitationConflictException("An active invitation already exists for this email address");
+			}
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			Instant expiresAt = now.plusSeconds(ttlSeconds);
+			UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
+			List<UUID> validatedRoleIds = validatedRoles.stream().map(Role::id).toList();
+			List<String> validatedRoleNames = validatedRoles.stream().map(Role::name).toList();
+			UserInvitation saved = this.repository.insert(
+					UserInvitation.create(
+							realm.id(),
+							normalizedEmail,
+							tokenHash,
+							validatedClientId,
+							validInviterUserId,
+							safeInviterName,
+							expiresAt,
+							now
+					),
+					validatedRoleIds
+			);
+			return new PreparedInvitation(saved, validatedClientId, validatedRoleIds, validatedRoleNames, ttlSeconds);
+		});
 
-		sendInvitationEmail(realm, null, normalizedEmail, validatedClientId, safeInviterName, validatedRoleNames, rawToken, ttlSeconds);
+		// Deliver email outside the DB transaction so SMTP/HTTP I/O never holds a HikariCP connection.
+		try {
+			sendInvitationEmail(
+					realm,
+					null,
+					normalizedEmail,
+					prepared.validatedClientId(),
+					safeInviterName,
+					prepared.roleNames(),
+					rawToken,
+					prepared.ttlSeconds()
+			);
+		}
+		catch (RuntimeException ex) {
+			this.writeTx.executeWithoutResult(
+					status -> this.repository.deleteByRealmIdAndId(realm.id(), prepared.saved().id()));
+			throw ex;
+		}
 
 		if (recordAudit) {
-			this.auditLogService.record(
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					inviterUserId,
 					safeInviterName,
 					AuditAction.USER_INVITED,
 					TARGET_TYPE,
-					saved.id().toString(),
+					prepared.saved().id().toString(),
 					ipAddress,
 					userAgent,
 					normalizedEmail
-			);
+			));
 		}
 
-		UserInvitationView view = UserInvitationView.from(saved, validatedRoleIds, validatedRoleNames, now);
+		UserInvitationView view = UserInvitationView.from(prepared.saved(), prepared.roleIds(), prepared.roleNames(), now);
 		return new IssuedUserInvitation(view, rawToken);
 	}
 
-	@Transactional
 	public List<IssuedUserInvitation> createInvitationsBatch(
 			Realm realm,
 			List<InvitationRequest> requests,
@@ -335,62 +416,98 @@ public class UserInvitationService {
 		if (requests.size() > MAX_BATCH_SIZE) {
 			throw new IllegalArgumentException("A maximum of " + MAX_BATCH_SIZE + " invitations can be sent at once");
 		}
-		requireEmailDeliveryReady(realm.id());
-		String validatedClientId = validateClientId(realm.id(), clientId);
-
-		Set<String> seenEmails = new LinkedHashSet<>();
-		List<NormalizedBatchItem> normalizedItems = new ArrayList<>(requests.size());
-		for (InvitationRequest request : requests) {
-			if (request == null) {
-				throw new IllegalArgumentException("Invitation entry must not be null");
-			}
-			String normalizedEmail = normalizeAndValidateEmail(request.email());
-			if (!seenEmails.add(normalizedEmail)) {
-				throw new UserInvitationConflictException("Duplicate email address in invitation batch: " + normalizedEmail);
-			}
-			List<Role> roles = resolveRoles(realm.id(), request.roleIds());
-			normalizedItems.add(new NormalizedBatchItem(normalizedEmail, roles));
-		}
-
 		Instant now = now();
-		for (NormalizedBatchItem item : normalizedItems) {
-			if (this.userService.findByEmail(realm.id(), item.email()).isPresent()) {
-				throw new UserInvitationConflictException("A user with email " + item.email() + " already exists in the realm");
-			}
-			if (this.repository.existsActivePendingByRealmIdAndEmail(realm.id(), item.email(), now)) {
-				throw new UserInvitationConflictException("An active invitation already exists for " + item.email());
-			}
+		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
+
+		record PreparedBatch(
+				String validatedClientId,
+				int ttlSeconds,
+				List<UserInvitation> savedRows,
+				List<NormalizedBatchItem> items,
+				List<String> rawTokens
+		) {
 		}
 
-		int ttlSeconds = resolveTtlSeconds(realm.id());
-		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
-		UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
-		List<IssuedUserInvitation> issued = new ArrayList<>(normalizedItems.size());
+		PreparedBatch prepared = this.writeTx.execute(status -> {
+			requireEmailDeliveryReady(realm.id());
+			String validatedClientId = validateClientId(realm.id(), clientId);
+			Set<String> seenEmails = new LinkedHashSet<>();
+			List<NormalizedBatchItem> normalizedItems = new ArrayList<>(requests.size());
+			for (InvitationRequest request : requests) {
+				if (request == null) {
+					throw new IllegalArgumentException("Invitation entry must not be null");
+				}
+				String normalizedEmail = normalizeAndValidateEmail(request.email());
+				if (!seenEmails.add(normalizedEmail)) {
+					throw new UserInvitationConflictException("Duplicate email address in invitation batch: " + normalizedEmail);
+				}
+				List<Role> roles = resolveRoles(realm.id(), request.roleIds());
+				normalizedItems.add(new NormalizedBatchItem(normalizedEmail, roles));
+			}
+			for (NormalizedBatchItem item : normalizedItems) {
+				if (this.userService.findByEmail(realm.id(), item.email()).isPresent()) {
+					throw new UserInvitationConflictException("A user with email " + item.email() + " already exists in the realm");
+				}
+				if (this.repository.existsActivePendingByRealmIdAndEmail(realm.id(), item.email(), now)) {
+					throw new UserInvitationConflictException("An active invitation already exists for " + item.email());
+				}
+			}
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
+			List<UserInvitation> savedRows = new ArrayList<>(normalizedItems.size());
+			List<String> rawTokens = new ArrayList<>(normalizedItems.size());
+			for (NormalizedBatchItem item : normalizedItems) {
+				String rawToken = generateRawToken();
+				String tokenHash = sha256Hex(rawToken);
+				Instant expiresAt = now.plusSeconds(ttlSeconds);
+				List<UUID> roleIds = item.roles().stream().map(Role::id).toList();
+				UserInvitation saved = this.repository.insert(
+						UserInvitation.create(
+								realm.id(),
+								item.email(),
+								tokenHash,
+								validatedClientId,
+								validInviterUserId,
+								safeInviterName,
+								expiresAt,
+								now
+						),
+						roleIds
+				);
+				savedRows.add(saved);
+				rawTokens.add(rawToken);
+			}
+			return new PreparedBatch(validatedClientId, ttlSeconds, savedRows, normalizedItems, rawTokens);
+		});
 
-		for (NormalizedBatchItem item : normalizedItems) {
-			String rawToken = generateRawToken();
-			String tokenHash = sha256Hex(rawToken);
-			Instant expiresAt = now.plusSeconds(ttlSeconds);
+		List<IssuedUserInvitation> issued = new ArrayList<>(prepared.items().size());
+		for (int i = 0; i < prepared.items().size(); i++) {
+			NormalizedBatchItem item = prepared.items().get(i);
+			UserInvitation saved = prepared.savedRows().get(i);
+			String rawToken = prepared.rawTokens().get(i);
 			List<UUID> roleIds = item.roles().stream().map(Role::id).toList();
 			List<String> roleNames = item.roles().stream().map(Role::name).toList();
-
-			UserInvitation saved = this.repository.insert(
-					UserInvitation.create(
-							realm.id(),
-							item.email(),
-							tokenHash,
-							validatedClientId,
-							validInviterUserId,
-							safeInviterName,
-							expiresAt,
-							now
-					),
-					roleIds
-			);
-
-			sendInvitationEmail(realm, null, item.email(), validatedClientId, safeInviterName, roleNames, rawToken, ttlSeconds);
-
-			this.auditLogService.record(
+			try {
+				sendInvitationEmail(
+						realm,
+						null,
+						item.email(),
+						prepared.validatedClientId(),
+						safeInviterName,
+						roleNames,
+						rawToken,
+						prepared.ttlSeconds()
+				);
+			}
+			catch (RuntimeException ex) {
+				this.writeTx.executeWithoutResult(status -> {
+					for (UserInvitation row : prepared.savedRows()) {
+						this.repository.deleteByRealmIdAndId(realm.id(), row.id());
+					}
+				});
+				throw ex;
+			}
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					inviterUserId,
 					safeInviterName,
@@ -400,18 +517,13 @@ public class UserInvitationService {
 					ipAddress,
 					userAgent,
 					item.email()
-			);
-
-			issued.add(new IssuedUserInvitation(
-					UserInvitationView.from(saved, roleIds, roleNames, now),
-					rawToken
 			));
+			issued.add(new IssuedUserInvitation(UserInvitationView.from(saved, roleIds, roleNames, now), rawToken));
 		}
 
 		return List.copyOf(issued);
 	}
 
-	@Transactional
 	public IssuedUserInvitation createOrgInvitation(
 			Realm realm,
 			UUID orgId,
@@ -428,7 +540,6 @@ public class UserInvitationService {
 				realm, orgId, email, orgRoleIds, clientId, connectionKey, inviterUserId, inviterName, ipAddress, userAgent, true);
 	}
 
-	@Transactional
 	public IssuedUserInvitation createOrgInvitation(
 			Realm realm,
 			UUID orgId,
@@ -444,65 +555,90 @@ public class UserInvitationService {
 	) {
 		requireRealm(realm);
 		requireOrgId(orgId);
-		OrganizationLookup orgLookup = requireOrganizationLookup();
-		Organization org = orgLookup.getById(realm.id(), orgId);
 		String normalizedEmail = normalizeAndValidateEmail(email);
-		requireEmailDeliveryReady(realm.id());
-		String validatedClientId = validateOrgClientId(realm.id(), orgId, clientId);
-		String validatedConnectionKey = validateConnectionKey(realm.id(), orgId, connectionKey);
-		List<OrganizationRole> validatedRoles = resolveOrgRoles(realm.id(), orgId, orgRoleIds);
-
 		Instant now = now();
-		if (this.repository.existsActivePendingByOrganizationAndEmail(realm.id(), orgId, normalizedEmail, now)) {
-			throw new UserInvitationConflictException("An active invitation already exists for this email address in this organization");
-		}
-
-		int ttlSeconds = resolveTtlSeconds(realm.id());
+		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
 		String rawToken = generateRawToken();
 		String tokenHash = sha256Hex(rawToken);
-		Instant expiresAt = now.plusSeconds(ttlSeconds);
-		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
-		UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
 
-		List<UUID> roleIds = validatedRoles.stream().map(OrganizationRole::id).toList();
-		List<String> roleNames = validatedRoles.stream().map(OrganizationRole::name).toList();
+		record PreparedOrgInvitation(
+				Organization org,
+				UserInvitation saved,
+				String validatedClientId,
+				List<UUID> roleIds,
+				List<String> roleNames,
+				int ttlSeconds
+		) {
+		}
 
-		UserInvitation saved = this.repository.insertForOrganization(
-				UserInvitation.createForOrganization(
-						realm.id(),
-						orgId,
-						normalizedEmail,
-						tokenHash,
-						validatedClientId,
-						validatedConnectionKey,
-						validInviterUserId,
-						safeInviterName,
-						expiresAt,
-						now
-				),
-				roleIds
-		);
+		PreparedOrgInvitation prepared = this.writeTx.execute(status -> {
+			OrganizationLookup orgLookup = requireOrganizationLookup();
+			Organization org = orgLookup.getById(realm.id(), orgId);
+			requireEmailDeliveryReady(realm.id());
+			String validatedClientId = validateOrgClientId(realm.id(), orgId, clientId);
+			String validatedConnectionKey = validateConnectionKey(realm.id(), orgId, connectionKey);
+			List<OrganizationRole> validatedRoles = resolveOrgRoles(realm.id(), orgId, orgRoleIds);
+			if (this.repository.existsActivePendingByOrganizationAndEmail(realm.id(), orgId, normalizedEmail, now)) {
+				throw new UserInvitationConflictException("An active invitation already exists for this email address in this organization");
+			}
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			Instant expiresAt = now.plusSeconds(ttlSeconds);
+			UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
+			List<UUID> roleIds = validatedRoles.stream().map(OrganizationRole::id).toList();
+			List<String> roleNames = validatedRoles.stream().map(OrganizationRole::name).toList();
+			UserInvitation saved = this.repository.insertForOrganization(
+					UserInvitation.createForOrganization(
+							realm.id(),
+							orgId,
+							normalizedEmail,
+							tokenHash,
+							validatedClientId,
+							validatedConnectionKey,
+							validInviterUserId,
+							safeInviterName,
+							expiresAt,
+							now
+					),
+					roleIds
+			);
+			return new PreparedOrgInvitation(org, saved, validatedClientId, roleIds, roleNames, ttlSeconds);
+		});
 
-		sendInvitationEmail(realm, org, normalizedEmail, validatedClientId, safeInviterName, roleNames, rawToken, ttlSeconds);
+		try {
+			sendInvitationEmail(
+					realm,
+					prepared.org(),
+					normalizedEmail,
+					prepared.validatedClientId(),
+					safeInviterName,
+					prepared.roleNames(),
+					rawToken,
+					prepared.ttlSeconds()
+			);
+		}
+		catch (RuntimeException ex) {
+			this.writeTx.executeWithoutResult(
+					status -> this.repository.deleteByRealmIdAndId(realm.id(), prepared.saved().id()));
+			throw ex;
+		}
 
 		if (recordAudit) {
-			this.auditLogService.record(
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					inviterUserId,
 					safeInviterName,
 					AuditAction.USER_INVITED,
 					TARGET_TYPE,
-					saved.id().toString(),
+					prepared.saved().id().toString(),
 					ipAddress,
 					userAgent,
-					"org=" + org.publicId() + " email=" + normalizedEmail
-			);
+					"org=" + prepared.org().publicId() + " email=" + normalizedEmail
+			));
 		}
 
-		return new IssuedUserInvitation(UserInvitationView.from(saved, roleIds, roleNames, now), rawToken);
+		return new IssuedUserInvitation(UserInvitationView.from(prepared.saved(), prepared.roleIds(), prepared.roleNames(), now), rawToken);
 	}
 
-	@Transactional
 	public List<IssuedUserInvitation> createOrgInvitationsBatch(
 			Realm realm,
 			UUID orgId,
@@ -522,71 +658,111 @@ public class UserInvitationService {
 		if (requests.size() > MAX_BATCH_SIZE) {
 			throw new IllegalArgumentException("A maximum of " + MAX_BATCH_SIZE + " invitations can be sent at once");
 		}
-		OrganizationLookup orgLookup = requireOrganizationLookup();
-		Organization org = orgLookup.getById(realm.id(), orgId);
-		requireEmailDeliveryReady(realm.id());
-		String validatedClientId = validateOrgClientId(realm.id(), orgId, clientId);
-		String defaultConnectionKey = validateConnectionKey(realm.id(), orgId, connectionKey);
-
-		Set<String> seenEmails = new LinkedHashSet<>();
-		List<NormalizedOrgBatchItem> normalizedItems = new ArrayList<>(requests.size());
-		for (InvitationRequest request : requests) {
-			if (request == null) {
-				throw new IllegalArgumentException("Invitation entry must not be null");
-			}
-			String normalizedEmail = normalizeAndValidateEmail(request.email());
-			if (!seenEmails.add(normalizedEmail)) {
-				throw new UserInvitationConflictException("Duplicate email address in invitation batch: " + normalizedEmail);
-			}
-			String itemConnectionKey = (request.connectionKey() != null && !request.connectionKey().isBlank())
-					? validateConnectionKey(realm.id(), orgId, request.connectionKey())
-					: defaultConnectionKey;
-			Collection<UUID> requestedRoleIds = !request.orgRoleIds().isEmpty()
-					? request.orgRoleIds()
-					: request.roleIds();
-			List<OrganizationRole> roles = resolveOrgRoles(realm.id(), orgId, requestedRoleIds);
-			normalizedItems.add(new NormalizedOrgBatchItem(normalizedEmail, itemConnectionKey, roles));
-		}
-
 		Instant now = now();
-		for (NormalizedOrgBatchItem item : normalizedItems) {
-			if (this.repository.existsActivePendingByOrganizationAndEmail(realm.id(), orgId, item.email(), now)) {
-				throw new UserInvitationConflictException(
-						"An active invitation already exists for " + item.email() + " in this organization");
-			}
+		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
+
+		record PreparedOrgBatch(
+				Organization org,
+				String validatedClientId,
+				int ttlSeconds,
+				List<UserInvitation> savedRows,
+				List<NormalizedOrgBatchItem> items,
+				List<String> rawTokens
+		) {
 		}
 
-		int ttlSeconds = resolveTtlSeconds(realm.id());
-		String safeInviterName = trimToNull(inviterName, MAX_INVITER_NAME_LENGTH);
-		UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
-		List<IssuedUserInvitation> issued = new ArrayList<>(normalizedItems.size());
+		PreparedOrgBatch prepared = this.writeTx.execute(status -> {
+			OrganizationLookup orgLookup = requireOrganizationLookup();
+			Organization org = orgLookup.getById(realm.id(), orgId);
+			requireEmailDeliveryReady(realm.id());
+			String validatedClientId = validateOrgClientId(realm.id(), orgId, clientId);
+			String defaultConnectionKey = validateConnectionKey(realm.id(), orgId, connectionKey);
 
-		for (NormalizedOrgBatchItem item : normalizedItems) {
-			String rawToken = generateRawToken();
-			String tokenHash = sha256Hex(rawToken);
-			Instant expiresAt = now.plusSeconds(ttlSeconds);
+			Set<String> seenEmails = new LinkedHashSet<>();
+			List<NormalizedOrgBatchItem> normalizedItems = new ArrayList<>(requests.size());
+			for (InvitationRequest request : requests) {
+				if (request == null) {
+					throw new IllegalArgumentException("Invitation entry must not be null");
+				}
+				String normalizedEmail = normalizeAndValidateEmail(request.email());
+				if (!seenEmails.add(normalizedEmail)) {
+					throw new UserInvitationConflictException("Duplicate email address in invitation batch: " + normalizedEmail);
+				}
+				String itemConnectionKey = (request.connectionKey() != null && !request.connectionKey().isBlank())
+						? validateConnectionKey(realm.id(), orgId, request.connectionKey())
+						: defaultConnectionKey;
+				Collection<UUID> requestedRoleIds = !request.orgRoleIds().isEmpty()
+						? request.orgRoleIds()
+						: request.roleIds();
+				List<OrganizationRole> roles = resolveOrgRoles(realm.id(), orgId, requestedRoleIds);
+				normalizedItems.add(new NormalizedOrgBatchItem(normalizedEmail, itemConnectionKey, roles));
+			}
+
+			for (NormalizedOrgBatchItem item : normalizedItems) {
+				if (this.repository.existsActivePendingByOrganizationAndEmail(realm.id(), orgId, item.email(), now)) {
+					throw new UserInvitationConflictException(
+							"An active invitation already exists for " + item.email() + " in this organization");
+				}
+			}
+
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			UUID validInviterUserId = resolveInviterUserIdInRealm(realm.id(), inviterUserId);
+			List<UserInvitation> savedRows = new ArrayList<>(normalizedItems.size());
+			List<String> rawTokens = new ArrayList<>(normalizedItems.size());
+			for (NormalizedOrgBatchItem item : normalizedItems) {
+				String rawToken = generateRawToken();
+				String tokenHash = sha256Hex(rawToken);
+				Instant expiresAt = now.plusSeconds(ttlSeconds);
+				List<UUID> roleIds = item.roles().stream().map(OrganizationRole::id).toList();
+				UserInvitation saved = this.repository.insertForOrganization(
+						UserInvitation.createForOrganization(
+								realm.id(),
+								orgId,
+								item.email(),
+								tokenHash,
+								validatedClientId,
+								item.connectionKey(),
+								validInviterUserId,
+								safeInviterName,
+								expiresAt,
+								now
+						),
+						roleIds
+				);
+				savedRows.add(saved);
+				rawTokens.add(rawToken);
+			}
+			return new PreparedOrgBatch(org, validatedClientId, ttlSeconds, savedRows, normalizedItems, rawTokens);
+		});
+
+		List<IssuedUserInvitation> issued = new ArrayList<>(prepared.items().size());
+		for (int i = 0; i < prepared.items().size(); i++) {
+			NormalizedOrgBatchItem item = prepared.items().get(i);
+			UserInvitation saved = prepared.savedRows().get(i);
+			String rawToken = prepared.rawTokens().get(i);
 			List<UUID> roleIds = item.roles().stream().map(OrganizationRole::id).toList();
 			List<String> roleNames = item.roles().stream().map(OrganizationRole::name).toList();
-
-			UserInvitation saved = this.repository.insertForOrganization(
-					UserInvitation.createForOrganization(
-							realm.id(),
-							orgId,
-							item.email(),
-							tokenHash,
-							validatedClientId,
-							item.connectionKey(),
-							validInviterUserId,
-							safeInviterName,
-							expiresAt,
-							now
-					),
-					roleIds
-			);
-
-			sendInvitationEmail(realm, org, item.email(), validatedClientId, safeInviterName, roleNames, rawToken, ttlSeconds);
-
-			this.auditLogService.record(
+			try {
+				sendInvitationEmail(
+						realm,
+						prepared.org(),
+						item.email(),
+						prepared.validatedClientId(),
+						safeInviterName,
+						roleNames,
+						rawToken,
+						prepared.ttlSeconds()
+				);
+			}
+			catch (RuntimeException ex) {
+				this.writeTx.executeWithoutResult(status -> {
+					for (UserInvitation row : prepared.savedRows()) {
+						this.repository.deleteByRealmIdAndId(realm.id(), row.id());
+					}
+				});
+				throw ex;
+			}
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					inviterUserId,
 					safeInviterName,
@@ -595,16 +771,14 @@ public class UserInvitationService {
 					saved.id().toString(),
 					ipAddress,
 					userAgent,
-					"org=" + org.publicId() + " email=" + item.email()
-			);
-
+					"org=" + prepared.org().publicId() + " email=" + item.email()
+			));
 			issued.add(new IssuedUserInvitation(UserInvitationView.from(saved, roleIds, roleNames, now), rawToken));
 		}
 
 		return List.copyOf(issued);
 	}
 
-	@Transactional
 	public IssuedUserInvitation resendInvitation(
 			Realm realm,
 			UUID invitationId,
@@ -616,7 +790,6 @@ public class UserInvitationService {
 		return resendInvitation(realm, invitationId, actorUserId, actorUsername, ipAddress, userAgent, true);
 	}
 
-	@Transactional
 	public IssuedUserInvitation resendInvitation(
 			Realm realm,
 			UUID invitationId,
@@ -630,64 +803,89 @@ public class UserInvitationService {
 		if (invitationId == null) {
 			throw new IllegalArgumentException("Invitation ID must not be null");
 		}
-		UserInvitation existing = this.repository.findByRealmIdAndId(realm.id(), invitationId)
-				.filter(inv -> !inv.isOrganizationInvitation())
-				.orElseThrow(() -> new UserInvitationNotFoundException("Invitation not found: " + invitationId));
-		if (existing.isAccepted()) {
-			throw new UserInvitationConflictException("Accepted invitations cannot be resent");
-		}
-		if (existing.isRevoked()) {
-			throw new UserInvitationConflictException("Revoked invitations cannot be resent");
-		}
-
 		Instant now = now();
-		enforceResendCooldown(existing, now);
-		requireEmailDeliveryReady(realm.id());
-
-		int ttlSeconds = resolveTtlSeconds(realm.id());
 		String rawToken = generateRawToken();
 		String newTokenHash = sha256Hex(rawToken);
-		Instant newExpiresAt = now.plusSeconds(ttlSeconds);
 
-		if (!this.repository.updateForResend(realm.id(), invitationId, newTokenHash, newExpiresAt, now)) {
-			throw new UserInvitationConflictException("Invitation can no longer be resent");
+		record PreparedResend(
+				UserInvitation existing,
+				Instant newExpiresAt,
+				List<UUID> roleIds,
+				List<String> roleNames,
+				String effectiveInviterName,
+				int ttlSeconds
+		) {
 		}
 
-		List<InvitationRoleRef> roleRefs = this.repository
-				.findRolesByInvitationIds(realm.id(), List.of(invitationId))
-				.getOrDefault(invitationId, List.of());
-		List<UUID> roleIds = roleRefs.stream().map(InvitationRoleRef::roleId).toList();
-		List<String> roleNames = roleRefs.stream().map(InvitationRoleRef::roleName).toList();
+		PreparedResend prepared = this.writeTx.execute(status -> {
+			UserInvitation existing = this.repository.findByRealmIdAndId(realm.id(), invitationId)
+					.filter(inv -> !inv.isOrganizationInvitation())
+					.orElseThrow(() -> new UserInvitationNotFoundException("Invitation not found: " + invitationId));
+			if (existing.isAccepted()) {
+				throw new UserInvitationConflictException("Accepted invitations cannot be resent");
+			}
+			if (existing.isRevoked()) {
+				throw new UserInvitationConflictException("Revoked invitations cannot be resent");
+			}
+			enforceResendCooldown(existing, now);
+			requireEmailDeliveryReady(realm.id());
 
-		String effectiveInviterName = existing.inviterName() != null && !existing.inviterName().isBlank()
-				? existing.inviterName()
-				: trimToNull(actorUsername, MAX_INVITER_NAME_LENGTH);
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			Instant newExpiresAt = now.plusSeconds(ttlSeconds);
+			if (!this.repository.updateForResend(realm.id(), invitationId, newTokenHash, newExpiresAt, now)) {
+				throw new UserInvitationConflictException("Invitation can no longer be resent");
+			}
+			List<InvitationRoleRef> roleRefs = this.repository
+					.findRolesByInvitationIds(realm.id(), List.of(invitationId))
+					.getOrDefault(invitationId, List.of());
+			List<UUID> roleIds = roleRefs.stream().map(InvitationRoleRef::roleId).toList();
+			List<String> roleNames = roleRefs.stream().map(InvitationRoleRef::roleName).toList();
+			String effectiveInviterName = existing.inviterName() != null && !existing.inviterName().isBlank()
+					? existing.inviterName()
+					: trimToNull(actorUsername, MAX_INVITER_NAME_LENGTH);
+			return new PreparedResend(existing, newExpiresAt, roleIds, roleNames, effectiveInviterName, ttlSeconds);
+		});
 
-		sendInvitationEmail(
-				realm,
-				null,
-				existing.email(),
-				existing.clientId(),
-				effectiveInviterName,
-				roleNames,
-				rawToken,
-				ttlSeconds
-		);
+		try {
+			sendInvitationEmail(
+					realm,
+					null,
+					prepared.existing().email(),
+					prepared.existing().clientId(),
+					prepared.effectiveInviterName(),
+					prepared.roleNames(),
+					rawToken,
+					prepared.ttlSeconds()
+			);
+		}
+		catch (RuntimeException ex) {
+			UserInvitation prev = prepared.existing();
+			this.writeTx.executeWithoutResult(status -> this.repository.restoreResendState(
+					realm.id(),
+					prev.id(),
+					prev.tokenHash(),
+					prev.expiresAt(),
+					prev.lastSentAt(),
+					prev.updatedAt()
+			));
+			throw ex;
+		}
 
 		if (recordAudit) {
-			this.auditLogService.record(
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					actorUserId,
 					trimToNull(actorUsername, 128),
 					AuditAction.USER_INVITATION_RESENT,
 					TARGET_TYPE,
-					existing.id().toString(),
+					prepared.existing().id().toString(),
 					ipAddress,
 					userAgent,
-					existing.email()
-			);
+					prepared.existing().email()
+			));
 		}
 
+		UserInvitation existing = prepared.existing();
 		UserInvitation updated = new UserInvitation(
 				existing.id(),
 				existing.realmId(),
@@ -696,7 +894,7 @@ public class UserInvitationService {
 				existing.clientId(),
 				existing.inviterUserId(),
 				existing.inviterName(),
-				newExpiresAt,
+				prepared.newExpiresAt(),
 				null,
 				null,
 				now,
@@ -705,10 +903,9 @@ public class UserInvitationService {
 				null,
 				null
 		);
-		return new IssuedUserInvitation(UserInvitationView.from(updated, roleIds, roleNames, now), rawToken);
+		return new IssuedUserInvitation(UserInvitationView.from(updated, prepared.roleIds(), prepared.roleNames(), now), rawToken);
 	}
 
-	@Transactional
 	public IssuedUserInvitation resendOrgInvitation(
 			Realm realm,
 			UUID orgId,
@@ -721,7 +918,6 @@ public class UserInvitationService {
 		return resendOrgInvitation(realm, orgId, invitationId, actorUserId, actorUsername, ipAddress, userAgent, true);
 	}
 
-	@Transactional
 	public IssuedUserInvitation resendOrgInvitation(
 			Realm realm,
 			UUID orgId,
@@ -737,64 +933,90 @@ public class UserInvitationService {
 		if (invitationId == null) {
 			throw new IllegalArgumentException("Invitation ID must not be null");
 		}
-		Organization org = requireOrganizationLookup().getById(realm.id(), orgId);
-		UserInvitation existing = this.repository.findByRealmIdAndOrganizationIdAndId(realm.id(), orgId, invitationId)
-				.orElseThrow(() -> new UserInvitationNotFoundException("Organization invitation not found: " + invitationId));
-		if (existing.isAccepted()) {
-			throw new UserInvitationConflictException("Accepted invitations cannot be resent");
-		}
-		if (existing.isRevoked()) {
-			throw new UserInvitationConflictException("Revoked invitations cannot be resent");
-		}
-
 		Instant now = now();
-		enforceResendCooldown(existing, now);
-		requireEmailDeliveryReady(realm.id());
-
-		int ttlSeconds = resolveTtlSeconds(realm.id());
 		String rawToken = generateRawToken();
 		String newTokenHash = sha256Hex(rawToken);
-		Instant newExpiresAt = now.plusSeconds(ttlSeconds);
 
-		if (!this.repository.updateForResendInOrganization(realm.id(), orgId, invitationId, newTokenHash, newExpiresAt, now)) {
-			throw new UserInvitationConflictException("Invitation can no longer be resent");
+		record PreparedOrgResend(
+				Organization org,
+				UserInvitation existing,
+				Instant newExpiresAt,
+				List<UUID> roleIds,
+				List<String> roleNames,
+				String effectiveInviterName,
+				int ttlSeconds
+		) {
 		}
 
-		List<InvitationRoleRef> roleRefs = this.repository
-				.findOrgRolesByInvitationIds(realm.id(), List.of(invitationId))
-				.getOrDefault(invitationId, List.of());
-		List<UUID> roleIds = roleRefs.stream().map(InvitationRoleRef::roleId).toList();
-		List<String> roleNames = roleRefs.stream().map(InvitationRoleRef::roleName).toList();
+		PreparedOrgResend prepared = this.writeTx.execute(status -> {
+			Organization org = requireOrganizationLookup().getById(realm.id(), orgId);
+			UserInvitation existing = this.repository.findByRealmIdAndOrganizationIdAndId(realm.id(), orgId, invitationId)
+					.orElseThrow(() -> new UserInvitationNotFoundException("Organization invitation not found: " + invitationId));
+			if (existing.isAccepted()) {
+				throw new UserInvitationConflictException("Accepted invitations cannot be resent");
+			}
+			if (existing.isRevoked()) {
+				throw new UserInvitationConflictException("Revoked invitations cannot be resent");
+			}
+			enforceResendCooldown(existing, now);
+			requireEmailDeliveryReady(realm.id());
 
-		String effectiveInviterName = existing.inviterName() != null && !existing.inviterName().isBlank()
-				? existing.inviterName()
-				: trimToNull(actorUsername, MAX_INVITER_NAME_LENGTH);
+			int ttlSeconds = resolveTtlSeconds(realm.id());
+			Instant newExpiresAt = now.plusSeconds(ttlSeconds);
+			if (!this.repository.updateForResendInOrganization(realm.id(), orgId, invitationId, newTokenHash, newExpiresAt, now)) {
+				throw new UserInvitationConflictException("Invitation can no longer be resent");
+			}
+			List<InvitationRoleRef> roleRefs = this.repository
+					.findOrgRolesByInvitationIds(realm.id(), List.of(invitationId))
+					.getOrDefault(invitationId, List.of());
+			List<UUID> roleIds = roleRefs.stream().map(InvitationRoleRef::roleId).toList();
+			List<String> roleNames = roleRefs.stream().map(InvitationRoleRef::roleName).toList();
+			String effectiveInviterName = existing.inviterName() != null && !existing.inviterName().isBlank()
+					? existing.inviterName()
+					: trimToNull(actorUsername, MAX_INVITER_NAME_LENGTH);
+			return new PreparedOrgResend(org, existing, newExpiresAt, roleIds, roleNames, effectiveInviterName, ttlSeconds);
+		});
 
-		sendInvitationEmail(
-				realm,
-				org,
-				existing.email(),
-				existing.clientId(),
-				effectiveInviterName,
-				roleNames,
-				rawToken,
-				ttlSeconds
-		);
+		try {
+			sendInvitationEmail(
+					realm,
+					prepared.org(),
+					prepared.existing().email(),
+					prepared.existing().clientId(),
+					prepared.effectiveInviterName(),
+					prepared.roleNames(),
+					rawToken,
+					prepared.ttlSeconds()
+			);
+		}
+		catch (RuntimeException ex) {
+			UserInvitation prev = prepared.existing();
+			this.writeTx.executeWithoutResult(status -> this.repository.restoreResendState(
+					realm.id(),
+					prev.id(),
+					prev.tokenHash(),
+					prev.expiresAt(),
+					prev.lastSentAt(),
+					prev.updatedAt()
+			));
+			throw ex;
+		}
 
 		if (recordAudit) {
-			this.auditLogService.record(
+			this.writeTx.executeWithoutResult(status -> this.auditLogService.record(
 					realm.id(),
 					actorUserId,
 					trimToNull(actorUsername, 128),
 					AuditAction.USER_INVITATION_RESENT,
 					TARGET_TYPE,
-					existing.id().toString(),
+					prepared.existing().id().toString(),
 					ipAddress,
 					userAgent,
-					"org=" + org.publicId() + " email=" + existing.email()
-			);
+					"org=" + prepared.org().publicId() + " email=" + prepared.existing().email()
+			));
 		}
 
+		UserInvitation existing = prepared.existing();
 		UserInvitation updated = new UserInvitation(
 				existing.id(),
 				existing.realmId(),
@@ -803,7 +1025,7 @@ public class UserInvitationService {
 				existing.clientId(),
 				existing.inviterUserId(),
 				existing.inviterName(),
-				newExpiresAt,
+				prepared.newExpiresAt(),
 				null,
 				null,
 				now,
@@ -812,7 +1034,7 @@ public class UserInvitationService {
 				existing.organizationId(),
 				existing.connectionKey()
 		);
-		return new IssuedUserInvitation(UserInvitationView.from(updated, roleIds, roleNames, now), rawToken);
+		return new IssuedUserInvitation(UserInvitationView.from(updated, prepared.roleIds(), prepared.roleNames(), now), rawToken);
 	}
 
 	@Transactional
@@ -1037,7 +1259,6 @@ public class UserInvitationService {
 		);
 	}
 
-	@Transactional
 	public AcceptInvitationResult acceptInvitation(
 			Realm realm,
 			String rawToken,
@@ -1050,68 +1271,79 @@ public class UserInvitationService {
 	) {
 		requireRealm(realm);
 		String tokenHash = hashRawTokenOrThrow(rawToken);
-		UserInvitation invitation = this.repository.findByRealmIdAndTokenHash(realm.id(), tokenHash)
-				.orElseThrow(() -> new InvalidInvitationTokenException("Invitation link is invalid"));
 		Instant now = now();
-		validateUsableInvitation(invitation, now);
-		if (this.userService.findByEmail(realm.id(), invitation.email()).isPresent()) {
-			throw new UserInvitationConflictException("An account with this email address already exists");
-		}
 
-		this.credentialService.validatePassword(realm.id(), password);
-
-		int updatedRows = this.repository.consumeAtomically(realm.id(), tokenHash, now);
-		if (updatedRows != 1) {
-			throw new InvalidInvitationTokenException("Invitation link is no longer valid");
-		}
-
-		User createdUser = this.userService.create(
-				realm.id(),
-				username,
-				invitation.email(),
-				firstName,
-				lastName
-		);
-		createdUser = this.userService.setEmailVerified(realm.id(), createdUser.id(), true);
-		this.credentialService.setPassword(realm.id(), createdUser.id(), password);
-
-		String auditDetails;
-		String orgPublicId = null;
-		if (invitation.isOrganizationInvitation()) {
-			OrganizationLookup orgLookup = requireOrganizationLookup();
-			Organization org = orgLookup.getById(realm.id(), invitation.organizationId());
-			orgPublicId = org.publicId();
-			List<InvitationRoleRef> orgRoleRefs = this.repository
-					.findOrgRolesByInvitationIds(realm.id(), List.of(invitation.id()))
-					.getOrDefault(invitation.id(), List.of());
-			List<UUID> orgRoleIds = orgRoleRefs.stream().map(InvitationRoleRef::roleId).toList();
-			orgLookup.ensureMemberWithOrgRoles(realm.id(), org.id(), createdUser.id(), orgRoleIds);
-			auditDetails = "org=" + org.publicId() + " email=" + invitation.email();
-		}
-		else {
-			List<InvitationRoleRef> roleRefs = this.repository
-					.findRolesByInvitationIds(realm.id(), List.of(invitation.id()))
-					.getOrDefault(invitation.id(), List.of());
-			for (InvitationRoleRef roleRef : roleRefs) {
-				this.roleService.assignRoleToUser(realm.id(), createdUser.id(), roleRef.roleId());
+		UserInvitation invitation = this.readTx.execute(status -> {
+			UserInvitation found = this.repository.findByRealmIdAndTokenHash(realm.id(), tokenHash)
+					.orElseThrow(() -> new InvalidInvitationTokenException("Invitation link is invalid"));
+			validateUsableInvitation(found, now);
+			if (this.userService.findByEmail(realm.id(), found.email()).isPresent()) {
+				throw new UserInvitationConflictException("An account with this email address already exists");
 			}
-			auditDetails = invitation.email();
+			return found;
+		});
+
+		// Hash password outside the DB transaction so Argon2 never holds a HikariCP connection.
+		String encodedPassword = this.credentialService.encodeValidatedPassword(realm.id(), password);
+
+		record AcceptOutcome(User user, String orgPublicId) {
 		}
 
-		this.auditLogService.record(
-				realm.id(),
-				createdUser.id(),
-				createdUser.username(),
-				AuditAction.USER_INVITATION_ACCEPTED,
-				TARGET_TYPE,
-				invitation.id().toString(),
-				ipAddress,
-				userAgent,
-				auditDetails
-		);
+		AcceptOutcome outcome = this.writeTx.execute(status -> {
+			int updatedRows = this.repository.consumeAtomically(realm.id(), tokenHash, now);
+			if (updatedRows != 1) {
+				throw new InvalidInvitationTokenException("Invitation link is no longer valid");
+			}
 
-		String redirectUrl = resolvePostAcceptRedirect(realm, invitation.clientId(), orgPublicId);
-		return new AcceptInvitationResult(createdUser, redirectUrl);
+			User createdUser = this.userService.create(
+					realm.id(),
+					username,
+					invitation.email(),
+					firstName,
+					lastName
+			);
+			createdUser = this.userService.setEmailVerified(realm.id(), createdUser.id(), true);
+			this.credentialService.setEncodedPassword(realm.id(), createdUser.id(), encodedPassword);
+
+			String auditDetails;
+			String orgPublicId = null;
+			if (invitation.isOrganizationInvitation()) {
+				OrganizationLookup orgLookup = requireOrganizationLookup();
+				Organization org = orgLookup.getById(realm.id(), invitation.organizationId());
+				orgPublicId = org.publicId();
+				List<InvitationRoleRef> orgRoleRefs = this.repository
+						.findOrgRolesByInvitationIds(realm.id(), List.of(invitation.id()))
+						.getOrDefault(invitation.id(), List.of());
+				List<UUID> orgRoleIds = orgRoleRefs.stream().map(InvitationRoleRef::roleId).toList();
+				orgLookup.ensureMemberWithOrgRoles(realm.id(), org.id(), createdUser.id(), orgRoleIds);
+				auditDetails = "org=" + org.publicId() + " email=" + invitation.email();
+			}
+			else {
+				List<InvitationRoleRef> roleRefs = this.repository
+						.findRolesByInvitationIds(realm.id(), List.of(invitation.id()))
+						.getOrDefault(invitation.id(), List.of());
+				for (InvitationRoleRef roleRef : roleRefs) {
+					this.roleService.assignRoleToUser(realm.id(), createdUser.id(), roleRef.roleId());
+				}
+				auditDetails = invitation.email();
+			}
+
+			this.auditLogService.record(
+					realm.id(),
+					createdUser.id(),
+					createdUser.username(),
+					AuditAction.USER_INVITATION_ACCEPTED,
+					TARGET_TYPE,
+					invitation.id().toString(),
+					ipAddress,
+					userAgent,
+					auditDetails
+			);
+			return new AcceptOutcome(createdUser, orgPublicId);
+		});
+
+		String redirectUrl = resolvePostAcceptRedirect(realm, invitation.clientId(), outcome.orgPublicId());
+		return new AcceptInvitationResult(outcome.user(), redirectUrl);
 	}
 
 	/**
@@ -1119,7 +1351,6 @@ public class UserInvitationService {
 	 * or profile. Requires either an authenticated session matching the invited user in the same realm
 	 * OR a valid password verified via {@link CredentialService#verifyPassword(UUID, UUID, String)}.
 	 */
-	@Transactional
 	public AcceptInvitationResult acceptOrgInvitationForExistingUser(
 			Realm realm,
 			String rawToken,
@@ -1128,62 +1359,100 @@ public class UserInvitationService {
 			String ipAddress,
 			String userAgent
 	) {
+		return acceptOrgInvitationForExistingUser(realm, rawToken, authenticatedUserId, password, ipAddress, userAgent, "");
+	}
+
+	public AcceptInvitationResult acceptOrgInvitationForExistingUser(
+			Realm realm,
+			String rawToken,
+			UUID authenticatedUserId,
+			String password,
+			String ipAddress,
+			String userAgent,
+			String clientKey
+	) {
 		requireRealm(realm);
 		String tokenHash = hashRawTokenOrThrow(rawToken);
-		UserInvitation invitation = this.repository.findByRealmIdAndTokenHash(realm.id(), tokenHash)
-				.orElseThrow(() -> new InvalidInvitationTokenException("Invitation link is invalid"));
 		Instant now = now();
-		validateUsableInvitation(invitation, now);
-		if (!invitation.isOrganizationInvitation()) {
-			throw new UserInvitationConflictException("Only organization invitations can be accepted by an existing account");
+
+		record ExistingTarget(UserInvitation invitation, Organization org, User existingUser) {
 		}
 
-		OrganizationLookup orgLookup = requireOrganizationLookup();
-		Organization org = orgLookup.getById(realm.id(), invitation.organizationId());
-		User existingUser = this.userService.findByEmail(realm.id(), invitation.email())
-				.orElseThrow(() -> new InvalidInvitationTokenException("Invitation target account does not exist"));
+		ExistingTarget target = this.readTx.execute(status -> {
+			UserInvitation invitation = this.repository.findByRealmIdAndTokenHash(realm.id(), tokenHash)
+					.orElseThrow(() -> new InvalidInvitationTokenException("Invitation link is invalid"));
+			validateUsableInvitation(invitation, now);
+			if (!invitation.isOrganizationInvitation()) {
+				throw new UserInvitationConflictException("Only organization invitations can be accepted by an existing account");
+			}
+			OrganizationLookup orgLookup = requireOrganizationLookup();
+			Organization org = orgLookup.getById(realm.id(), invitation.organizationId());
+			User existingUser = this.userService.findByEmail(realm.id(), invitation.email())
+					.orElseThrow(() -> new InvalidInvitationTokenException("Invitation target account does not exist"));
+			if (!existingUser.enabled()) {
+				throw new OrganizationAccessDeniedException("Account is disabled");
+			}
+			boolean locked = this.attackProtectionPolicyService != null
+					? this.attackProtectionPolicyService.isAccountLocked(realm.id(), existingUser)
+					: existingUser.isLocked(now);
+			if (locked) {
+				throw new OrganizationAccessDeniedException("Account is temporarily locked");
+			}
+			return new ExistingTarget(invitation, org, existingUser);
+		});
 
-		if (!existingUser.enabled()) {
-			throw new OrganizationAccessDeniedException("Account is disabled");
-		}
-		if (existingUser.isLocked(now)) {
-			throw new OrganizationAccessDeniedException("Account is temporarily locked");
-		}
-
-		boolean authenticatedMatch = authenticatedUserId != null && authenticatedUserId.equals(existingUser.id());
+		boolean authenticatedMatch = authenticatedUserId != null && authenticatedUserId.equals(target.existingUser().id());
 		if (!authenticatedMatch) {
-			if (password == null || password.isEmpty()
-					|| !this.credentialService.verifyPassword(realm.id(), existingUser.id(), password)) {
+			// Verify Argon2 password outside any DB transaction to avoid holding a HikariCP connection.
+			boolean validPassword = password != null
+					&& !password.isEmpty()
+					&& this.credentialService.verifyPassword(realm.id(), target.existingUser().id(), password);
+			if (!validPassword) {
+				if (this.attackProtectionPolicyService != null) {
+					this.attackProtectionPolicyService.recordLoginFailure(
+							realm.id(),
+							target.existingUser().username(),
+							ipAddress,
+							userAgent,
+							true,
+							clientKey
+					);
+				}
 				throw new OrganizationAccessDeniedException("Invalid account credentials");
 			}
 		}
 
-		// Only consume the invitation token AFTER identity proof succeeds.
-		int updatedRows = this.repository.consumeAtomically(realm.id(), tokenHash, now);
-		if (updatedRows != 1) {
-			throw new InvalidInvitationTokenException("Invitation link is no longer valid");
-		}
+		this.writeTx.executeWithoutResult(status -> {
+			// Only consume the invitation token AFTER identity proof succeeds.
+			int updatedRows = this.repository.consumeAtomically(realm.id(), tokenHash, now);
+			if (updatedRows != 1) {
+				throw new InvalidInvitationTokenException("Invitation link is no longer valid");
+			}
+			if (!authenticatedMatch) {
+				this.userService.resetFailedLoginAttempts(realm.id(), target.existingUser().id());
+			}
+			List<InvitationRoleRef> orgRoleRefs = this.repository
+					.findOrgRolesByInvitationIds(realm.id(), List.of(target.invitation().id()))
+					.getOrDefault(target.invitation().id(), List.of());
+			List<UUID> orgRoleIds = orgRoleRefs.stream().map(InvitationRoleRef::roleId).toList();
+			requireOrganizationLookup().ensureMemberWithOrgRoles(
+					realm.id(), target.org().id(), target.existingUser().id(), orgRoleIds);
 
-		List<InvitationRoleRef> orgRoleRefs = this.repository
-				.findOrgRolesByInvitationIds(realm.id(), List.of(invitation.id()))
-				.getOrDefault(invitation.id(), List.of());
-		List<UUID> orgRoleIds = orgRoleRefs.stream().map(InvitationRoleRef::roleId).toList();
-		orgLookup.ensureMemberWithOrgRoles(realm.id(), org.id(), existingUser.id(), orgRoleIds);
+			this.auditLogService.record(
+					realm.id(),
+					target.existingUser().id(),
+					target.existingUser().username(),
+					AuditAction.USER_INVITATION_ACCEPTED,
+					TARGET_TYPE,
+					target.invitation().id().toString(),
+					ipAddress,
+					userAgent,
+					"org=" + target.org().publicId() + " email=" + target.invitation().email() + " existing=true"
+			);
+		});
 
-		this.auditLogService.record(
-				realm.id(),
-				existingUser.id(),
-				existingUser.username(),
-				AuditAction.USER_INVITATION_ACCEPTED,
-				TARGET_TYPE,
-				invitation.id().toString(),
-				ipAddress,
-				userAgent,
-				"org=" + org.publicId() + " email=" + invitation.email() + " existing=true"
-		);
-
-		String redirectUrl = resolvePostAcceptRedirect(realm, invitation.clientId(), org.publicId());
-		return new AcceptInvitationResult(existingUser, redirectUrl);
+		String redirectUrl = resolvePostAcceptRedirect(realm, target.invitation().clientId(), target.org().publicId());
+		return new AcceptInvitationResult(target.existingUser(), redirectUrl);
 	}
 
 	public static String sha256Hex(String rawToken) {

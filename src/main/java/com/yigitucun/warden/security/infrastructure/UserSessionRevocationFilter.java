@@ -9,16 +9,29 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 public class UserSessionRevocationFilter extends OncePerRequestFilter {
 
 	private final UserSessionService userSessionService;
+	private final @Nullable RequestMatcher requestMatcher;
 
 	public UserSessionRevocationFilter(UserSessionService userSessionService) {
+		this(userSessionService, null);
+	}
+
+	public UserSessionRevocationFilter(UserSessionService userSessionService, @Nullable RequestMatcher requestMatcher) {
 		this.userSessionService = userSessionService;
+		this.requestMatcher = requestMatcher;
+	}
+
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		return this.requestMatcher != null && !this.requestMatcher.matches(request);
 	}
 
 	@Override

@@ -70,6 +70,10 @@ public class SecurityConfiguration {
 			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
 					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
+	public static final String OAUTH2_CONTENT_SECURITY_POLICY =
+			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
+					+ "base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
 	public static final String PERMISSIONS_POLICY =
 			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
 

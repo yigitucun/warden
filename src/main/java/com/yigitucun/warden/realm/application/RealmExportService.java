@@ -38,6 +38,7 @@ import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ClientApiAccess;
 import com.yigitucun.warden.resourceserver.domain.ResourceServer;
@@ -231,7 +232,8 @@ public class RealmExportService {
 				realm.emailMfaEnabled(),
 				realm.emailMfaCodeLength(),
 				realm.emailMfaCodeLifetimeMinutes(),
-				realm.mfaPolicy() != null ? realm.mfaPolicy().name() : null
+				realm.mfaPolicy() != null ? realm.mfaPolicy().name() : null,
+				realm.subFormat() != null ? realm.subFormat().name() : SubFormat.USERNAME.name()
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(

@@ -45,6 +45,7 @@ import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.resourceserver.domain.ResourceServer;
@@ -57,6 +58,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RealmImportService {
+
+	public static final String STARTUP_SECRET_ENV_PREFIX = "WARDEN_IMPORT_SECRET_";
 
 	private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\$\\{([^}]*)\\}");
 	private static final Pattern ENV_VAR_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
@@ -210,13 +213,13 @@ public class RealmImportService {
 	@Transactional
 	public RealmImportSummary importConfig(byte[] payload, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(payload, format);
-		return importDocument(document, strategy, this.envResolver);
+		return importDocument(document, strategy, null);
 	}
 
 	@Transactional
 	public RealmImportSummary importConfig(String content, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(content, format);
-		return importDocument(document, strategy, this.envResolver);
+		return importDocument(document, strategy, null);
 	}
 
 	@Transactional
@@ -231,8 +234,24 @@ public class RealmImportService {
 	}
 
 	@Transactional
+	public RealmImportSummary importStartupConfig(byte[] payload, RealmExportFormat format, RealmImportStrategy strategy) {
+		return importStartupConfig(payload, format, strategy, this.envResolver);
+	}
+
+	@Transactional
+	public RealmImportSummary importStartupConfig(
+			byte[] payload,
+			RealmExportFormat format,
+			RealmImportStrategy strategy,
+			Function<String, String> customEnvResolver
+	) {
+		RealmConfigDocument document = this.codec.parse(payload, format);
+		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver);
+	}
+
+	@Transactional
 	public RealmImportSummary importDocument(RealmConfigDocument document, RealmImportStrategy strategy) {
-		return importDocument(document, strategy, this.envResolver);
+		return importDocument(document, strategy, null);
 	}
 
 	private RealmImportSummary importDocument(
@@ -627,6 +646,13 @@ public class RealmImportService {
 		if (rawValue == null || rawValue.isBlank()) {
 			return null;
 		}
+		if (activeEnvResolver == null) {
+			if (rawValue.contains("${")) {
+				throw new RealmConfigException(
+						"Environment variable placeholders (${...}) are not allowed in HTTP or Admin UI realm imports");
+			}
+			return rawValue;
+		}
 		Matcher matcher = PLACEHOLDER_PATTERN.matcher(rawValue);
 		StringBuilder resolved = new StringBuilder();
 		int lastEnd = 0;
@@ -638,6 +664,11 @@ public class RealmImportService {
 			String varName = matcher.group(1);
 			if (!ENV_VAR_NAME_PATTERN.matcher(varName).matches()) {
 				throw new RealmConfigException("Invalid environment variable placeholder: ${" + varName + "}");
+			}
+			if (!varName.startsWith(STARTUP_SECRET_ENV_PREFIX)) {
+				throw new RealmConfigException(
+						"Environment variable placeholder '${" + varName + "}' is not allowed; startup import placeholders must start with '"
+								+ STARTUP_SECRET_ENV_PREFIX + "'");
 			}
 			String envValue = activeEnvResolver.apply(varName);
 			if (envValue == null || envValue.isBlank()) {
@@ -692,6 +723,16 @@ public class RealmImportService {
 			if (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank()) {
 				current = this.realmService.updateMfaPolicy(current.id(), MfaPolicy.parse(sp.mfaPolicy()));
 			}
+			if (sp.subFormat() != null && !sp.subFormat().isBlank()) {
+				current = this.realmService.updateSubFormat(current.id(), SubFormat.parse(sp.subFormat()));
+			}
+			else if (!existing) {
+				// Preserve backward compatibility for pre-V41 exports omitting subFormat.
+				current = this.realmService.updateSubFormat(current.id(), SubFormat.USERNAME);
+			}
+		}
+		else if (!existing) {
+			current = this.realmService.updateSubFormat(current.id(), SubFormat.USERNAME);
 		}
 		if (cfg.selfService() != null) {
 			RealmConfigDocument.SelfServiceConfig ss = cfg.selfService();

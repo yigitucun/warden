@@ -15,27 +15,39 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.yigitucun.warden.api.security.AdminApiScopes;
+import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.security.infrastructure.MfaEnforcementFilter;
+import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
+import com.yigitucun.warden.security.infrastructure.UserSessionRevocationFilter;
+import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
+import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpServletResponseWrapper;
+import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +62,7 @@ import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -82,12 +95,16 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.X509ClientCertificateAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcLogoutAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcUserInfoAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.oidc.web.authentication.OidcLogoutAuthenticationSuccessHandler;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.RedirectUrlBuilder;
@@ -95,6 +112,7 @@ import org.springframework.security.web.util.matcher.AndRequestMatcher;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.cors.CorsConfiguration;
@@ -151,6 +169,12 @@ public class AuthorizationServerConfiguration {
 	SecurityFilterChain authorizationServerSecurityFilterChain(
 			HttpSecurity http,
 			RateLimitingFilter rateLimitingFilter,
+			IpBlockEnforcementFilter ipBlockEnforcementFilter,
+			RealmService realmService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
 			GroupService groupService,
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
@@ -173,6 +197,12 @@ public class AuthorizationServerConfiguration {
 				paths.matcher("/realms/{realm}/userinfo"),
 				paths.matcher("/realms/{realm}/connect/**")
 		);
+		RequestMatcher interactiveOAuth2Endpoints = new OrRequestMatcher(
+				paths.matcher("/realms/{realm}/oauth2/authorize"),
+				paths.matcher("/realms/{realm}/oauth2/device_verification"),
+				paths.matcher("/realms/{realm}/oauth2/consent"),
+				paths.matcher("/realms/{realm}/oauth2/callback-confirmation")
+		);
 
 		WardenJwtClientAssertionDecoderFactory jwtAssertionDecoderFactory =
 				new WardenJwtClientAssertionDecoderFactory(credentialService, jwtAssertionReplayCache);
@@ -185,6 +215,23 @@ public class AuthorizationServerConfiguration {
 						credentialService,
 						Clock.systemUTC()
 				);
+
+		OidcLogoutAuthenticationSuccessHandler oidcLogoutSuccessHandler = new OidcLogoutAuthenticationSuccessHandler();
+		SecurityContextLogoutHandler securityContextLogoutHandler = new SecurityContextLogoutHandler();
+		oidcLogoutSuccessHandler.setLogoutHandler((request, response, authentication) -> {
+			if (authentication instanceof OidcLogoutAuthenticationToken oidcLogout
+					&& oidcLogout.isPrincipalAuthenticated()) {
+				String sessionId = oidcLogout.getSessionId();
+				HttpSession session = request.getSession(false);
+				if (StringUtils.hasText(sessionId)) {
+					userSessionService.revokeBySessionId(sessionId);
+				}
+				if (session != null && !session.getId().equals(sessionId)) {
+					userSessionService.revokeBySessionId(session.getId());
+				}
+				securityContextLogoutHandler.logout(request, response, (Authentication) oidcLogout.getPrincipal());
+			}
+		});
 
 		http.oauth2AuthorizationServer(authorizationServer -> {
 			authorizationServer.clientAuthentication(clientAuthentication -> clientAuthentication
@@ -303,6 +350,12 @@ public class AuthorizationServerConfiguration {
 											ignored -> new ArrayList<>(List.of(StandardClaimNames.SUB))
 									);
 									for (String supportedClaim : List.of(
+											StandardClaimNames.EMAIL,
+											StandardClaimNames.EMAIL_VERIFIED,
+											StandardClaimNames.NAME,
+											StandardClaimNames.GIVEN_NAME,
+											StandardClaimNames.FAMILY_NAME,
+											StandardClaimNames.PREFERRED_USERNAME,
 											ROLES_CLAIM,
 											GROUPS_CLAIM,
 											ORG_ID_CLAIM,
@@ -319,22 +372,47 @@ public class AuthorizationServerConfiguration {
 					.userInfoEndpoint(userInfo -> userInfo
 							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, organizationLookup))
 					)
+					.logoutEndpoint(logout -> logout
+							.logoutResponseHandler(oidcLogoutSuccessHandler)
+					)
 			);
 			RequestMatcher endpointsMatcher = authorizationServer.getEndpointsMatcher();
 			RequestMatcher realmEndpointsMatcher = new AndRequestMatcher(oauth2RealmEndpoints, endpointsMatcher);
 			http.securityMatcher(realmEndpointsMatcher);
 		});
 
+		RealmPrincipalEnforcementFilter realmPrincipalEnforcementFilter =
+				new RealmPrincipalEnforcementFilter(interactiveOAuth2Endpoints, requestCache);
+		UserSessionRevocationFilter sessionRevocationFilter =
+				new UserSessionRevocationFilter(userSessionService, interactiveOAuth2Endpoints);
+		MfaEnforcementFilter mfaEnforcementFilter =
+				new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService, interactiveOAuth2Endpoints);
+		RealmConsentRedirectFilter realmConsentRedirectFilter = new RealmConsentRedirectFilter();
+		OrganizationAuthorizationContextFilter orgAuthContextFilter =
+				new OrganizationAuthorizationContextFilter(clientService, organizationAuthContextService, requestCache);
+		NonVerifiableCallbackConfirmationFilter callbackConfirmationFilter =
+				new NonVerifiableCallbackConfirmationFilter(clientService);
+
+		http.requestCache(cache -> cache.requestCache(requestCache));
 		http.cors(cors -> cors.configurationSource(wardenOAuth2CorsConfigurationSource(clientService)));
-		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
-		http.addFilterAfter(new RealmConsentRedirectFilter(), SecurityContextHolderFilter.class);
-		http.addFilterAfter(
-				new OrganizationAuthorizationContextFilter(clientService, organizationAuthContextService, requestCache),
-				SecurityContextHolderFilter.class
+		http.headers(headers -> headers
+				.contentSecurityPolicy(csp -> csp.policyDirectives(SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
+				.referrerPolicy(referrer -> referrer
+						.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
+				.contentTypeOptions(Customizer.withDefaults())
+				.frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
+				.permissionsPolicyHeader(permissions -> permissions.policy(SecurityConfiguration.PERMISSIONS_POLICY))
 		);
-		http.addFilterAfter(new NonVerifiableCallbackConfirmationFilter(clientService), SecurityContextHolderFilter.class);
+		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
+		http.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class);
+		http.addFilterAfter(realmPrincipalEnforcementFilter, SecurityContextHolderFilter.class);
+		http.addFilterAfter(sessionRevocationFilter, RealmPrincipalEnforcementFilter.class);
+		http.addFilterAfter(mfaEnforcementFilter, UserSessionRevocationFilter.class);
+		http.addFilterAfter(realmConsentRedirectFilter, MfaEnforcementFilter.class);
+		http.addFilterAfter(orgAuthContextFilter, RealmConsentRedirectFilter.class);
+		http.addFilterAfter(callbackConfirmationFilter, OrganizationAuthorizationContextFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/realms/{realm}/oauth2/device_verification")
+				.requestMatchers("/realms/{realm}/oauth2/authorize", "/realms/{realm}/oauth2/device_verification")
 				.access((authenticationSupplier, context) ->
 						new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
 				)
@@ -349,7 +427,7 @@ public class AuthorizationServerConfiguration {
 									.orElse(Realm.MASTER_NAME);
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login");
 						},
-						createHtmlRequestMatcher()
+						new OrRequestMatcher(createHtmlRequestMatcher(), interactiveOAuth2Endpoints)
 				)
 		);
 
@@ -390,12 +468,20 @@ public class AuthorizationServerConfiguration {
 	}
 
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(GroupService groupService) {
-		return jwtTokenCustomizer(groupService, null);
+		return jwtTokenCustomizer(groupService, null, null);
+	}
+
+	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
+			GroupService groupService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
+		return jwtTokenCustomizer(groupService, null, organizationLookup);
 	}
 
 	@Bean
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
 			GroupService groupService,
+			@Nullable UserService userService,
 			@Nullable OrganizationLookup organizationLookup
 	) {
 		return context -> {
@@ -422,6 +508,10 @@ public class AuthorizationServerConfiguration {
 					&& context.getRegisteredClient() != null) {
 				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
 				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
+				if (ResourceGrantContext.current() == null
+						&& AdminApiScopes.containsAdminApiScope(context.getAuthorizedScopes())) {
+					context.getClaims().audience(List.of(AdminApiScopes.ADMIN_API_AUDIENCE));
+				}
 				if (orgGrant != null) {
 					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
 					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());
@@ -430,8 +520,20 @@ public class AuthorizationServerConfiguration {
 			}
 			if (context.getPrincipal() != null
 					&& context.getPrincipal().getPrincipal() instanceof WardenUserDetails userDetails) {
-				boolean hasGroupsScope = context.getAuthorizedScopes() != null
-						&& context.getAuthorizedScopes().contains(GROUPS_SCOPE);
+				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()
+						.map(Realm::subFormat)
+						.orElse(com.yigitucun.warden.realm.domain.SubFormat.USERNAME);
+				if (subFormat == com.yigitucun.warden.realm.domain.SubFormat.UUID) {
+					context.getClaims().subject(userDetails.getUserId().toString());
+				}
+				Set<String> authorizedScopes = context.getAuthorizedScopes();
+				boolean hasGroupsScope = authorizedScopes != null
+						&& authorizedScopes.contains(GROUPS_SCOPE);
+				boolean hasEmailScope = authorizedScopes != null
+						&& authorizedScopes.contains(OidcScopes.EMAIL);
+				boolean hasProfileScope = authorizedScopes != null
+						&& authorizedScopes.contains(OidcScopes.PROFILE);
+				boolean needUser = userService != null && (hasEmailScope || hasProfileScope);
 				boolean clientIncludesGroups = context.getRegisteredClient() != null
 						&& Boolean.TRUE.equals(context.getRegisteredClient().getClientSettings()
 								.getSetting(WardenRegisteredClientRepository.SETTING_INCLUDE_GROUPS_CLAIM));
@@ -439,10 +541,20 @@ public class AuthorizationServerConfiguration {
 
 				TokenClaimsSnapshot claimsSnapshot = resolveRequestScopedTokenClaims(
 						groupService,
+						userService,
 						userDetails.getRealmId(),
 						userDetails.getUserId(),
-						includeGroups
+						includeGroups,
+						needUser
 				);
+				if (needUser && claimsSnapshot.user() != null) {
+					applyStandardUserClaims(
+							claimsSnapshot.user(),
+							hasEmailScope,
+							hasProfileScope,
+							context.getClaims()::claim
+					);
+				}
 				context.getClaims().claim(ROLES_CLAIM, new ArrayList<>(claimsSnapshot.roles()));
 				if (includeGroups && claimsSnapshot.groups() != null) {
 					context.getClaims().claim(GROUPS_CLAIM, new ArrayList<>(claimsSnapshot.groups()));
@@ -458,15 +570,18 @@ public class AuthorizationServerConfiguration {
 
 	private static TokenClaimsSnapshot resolveRequestScopedTokenClaims(
 			GroupService groupService,
+			@Nullable UserService userService,
 			UUID realmId,
 			UUID userId,
-			boolean includeGroups
+			boolean includeGroups,
+			boolean includeUser
 	) {
 		RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
 		if (requestAttributes == null) {
 			List<String> roles = groupService.findEffectiveRoleNamesByUser(realmId, userId);
 			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
-			return new TokenClaimsSnapshot(roles, groups);
+			User user = (includeUser && userService != null) ? userService.findById(realmId, userId).orElse(null) : null;
+			return new TokenClaimsSnapshot(roles, groups, includeUser && userService != null, user);
 		}
 		@SuppressWarnings("unchecked")
 		Map<ResolvedUserPrincipal, TokenClaimsSnapshot> cache = (Map<ResolvedUserPrincipal, TokenClaimsSnapshot>)
@@ -480,19 +595,77 @@ public class AuthorizationServerConfiguration {
 		if (cached == null) {
 			List<String> roles = groupService.findEffectiveRoleNamesByUser(realmId, userId);
 			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
-			cached = new TokenClaimsSnapshot(roles, groups);
+			boolean loadUser = includeUser && userService != null;
+			User user = loadUser ? userService.findById(realmId, userId).orElse(null) : null;
+			cached = new TokenClaimsSnapshot(roles, groups, loadUser, user);
 			cache.put(key, cached);
 			return cached;
 		}
-		if (includeGroups && cached.groups() == null) {
-			List<String> groups = groupService.findGroupNamesByUser(realmId, userId);
-			cached = new TokenClaimsSnapshot(cached.roles(), groups);
+		boolean updated = false;
+		List<String> groups = cached.groups();
+		boolean userLoaded = cached.userLoaded();
+		User user = cached.user();
+		if (includeGroups && groups == null) {
+			groups = groupService.findGroupNamesByUser(realmId, userId);
+			updated = true;
+		}
+		if (includeUser && userService != null && !userLoaded) {
+			user = userService.findById(realmId, userId).orElse(null);
+			userLoaded = true;
+			updated = true;
+		}
+		if (updated) {
+			cached = new TokenClaimsSnapshot(cached.roles(), groups, userLoaded, user);
 			cache.put(key, cached);
 		}
 		return cached;
 	}
 
-	private record TokenClaimsSnapshot(List<String> roles, @Nullable List<String> groups) {
+	private static void applyStandardUserClaims(
+			User user,
+			boolean includeEmail,
+			boolean includeProfile,
+			java.util.function.BiConsumer<String, Object> target
+	) {
+		if (includeEmail) {
+			if (StringUtils.hasText(user.email())) {
+				target.accept(StandardClaimNames.EMAIL, user.email());
+			}
+			target.accept(StandardClaimNames.EMAIL_VERIFIED, user.emailVerified());
+		}
+		if (includeProfile) {
+			String firstName = StringUtils.hasText(user.firstName()) ? user.firstName().trim() : null;
+			String lastName = StringUtils.hasText(user.lastName()) ? user.lastName().trim() : null;
+			String fullName;
+			if (firstName != null && lastName != null) {
+				fullName = firstName + " " + lastName;
+			}
+			else if (firstName != null) {
+				fullName = firstName;
+			}
+			else if (lastName != null) {
+				fullName = lastName;
+			}
+			else {
+				fullName = user.username();
+			}
+			target.accept(StandardClaimNames.NAME, fullName);
+			target.accept(StandardClaimNames.PREFERRED_USERNAME, user.username());
+			if (firstName != null) {
+				target.accept(StandardClaimNames.GIVEN_NAME, firstName);
+			}
+			if (lastName != null) {
+				target.accept(StandardClaimNames.FAMILY_NAME, lastName);
+			}
+		}
+	}
+
+	private record TokenClaimsSnapshot(
+			List<String> roles,
+			@Nullable List<String> groups,
+			boolean userLoaded,
+			@Nullable User user
+	) {
 	}
 
 	private static Function<OidcUserInfoAuthenticationContext, OidcUserInfo> oidcUserInfoMapper(
@@ -506,14 +679,17 @@ public class AuthorizationServerConfiguration {
 			Map<String, Object> claims = new LinkedHashMap<>();
 
 			OAuth2Authorization.Token<OAuth2AccessToken> accessToken = authorization.getAccessToken();
+			Set<String> grantedScopes = context.getAccessToken().getScopes();
+			OAuth2Authorization.Token<OidcIdToken> idToken = authorization.getToken(OidcIdToken.class);
 			if (accessToken != null && accessToken.getClaims() != null
 					&& accessToken.getClaims().get(StandardClaimNames.SUB) != null) {
 				claims.put(StandardClaimNames.SUB, accessToken.getClaims().get(StandardClaimNames.SUB));
 			}
-			claims.putIfAbsent(StandardClaimNames.SUB, authorization.getPrincipalName());
+			else if (idToken != null && idToken.getClaims() != null
+					&& idToken.getClaims().get(StandardClaimNames.SUB) != null) {
+				claims.put(StandardClaimNames.SUB, idToken.getClaims().get(StandardClaimNames.SUB));
+			}
 
-			Set<String> grantedScopes = context.getAccessToken().getScopes();
-			OAuth2Authorization.Token<OidcIdToken> idToken = authorization.getToken(OidcIdToken.class);
 			if (idToken != null && idToken.getClaims() != null) {
 				copyStandardScopeClaims(idToken.getClaims(), grantedScopes, claims);
 			}
@@ -522,7 +698,29 @@ public class AuthorizationServerConfiguration {
 			}
 
 			ResolvedUserPrincipal resolvedUser = resolveUserPrincipal(authorization, userService);
+			if (!claims.containsKey(StandardClaimNames.SUB)) {
+				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()
+						.map(Realm::subFormat)
+						.orElse(com.yigitucun.warden.realm.domain.SubFormat.USERNAME);
+				if (resolvedUser != null && subFormat == com.yigitucun.warden.realm.domain.SubFormat.UUID) {
+					claims.put(StandardClaimNames.SUB, resolvedUser.userId().toString());
+				}
+				else {
+					claims.put(StandardClaimNames.SUB, authorization.getPrincipalName());
+				}
+			}
 			if (resolvedUser != null) {
+				boolean needEmail = grantedScopes.contains(OidcScopes.EMAIL)
+						&& (!claims.containsKey(StandardClaimNames.EMAIL)
+								|| !claims.containsKey(StandardClaimNames.EMAIL_VERIFIED));
+				boolean needProfile = grantedScopes.contains(OidcScopes.PROFILE)
+						&& (!claims.containsKey(StandardClaimNames.NAME)
+								|| !claims.containsKey(StandardClaimNames.PREFERRED_USERNAME));
+				if (needEmail || needProfile) {
+					userService.findById(resolvedUser.realmId(), resolvedUser.userId())
+							.ifPresent(user -> applyStandardUserClaims(user, needEmail, needProfile, claims::putIfAbsent));
+				}
+
 				List<String> roles = groupService.findEffectiveRoleNamesByUser(
 						resolvedUser.realmId(),
 						resolvedUser.userId()
@@ -753,6 +951,44 @@ public class AuthorizationServerConfiguration {
 		MediaTypeRequestMatcher requestMatcher = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
 		requestMatcher.setIgnoredMediaTypes(Set.of(MediaType.ALL));
 		return requestMatcher;
+	}
+
+	private static final class RealmPrincipalEnforcementFilter extends OncePerRequestFilter {
+
+		private final RequestMatcher interactiveEndpoints;
+		private final RequestCache requestCache;
+
+		private RealmPrincipalEnforcementFilter(RequestMatcher interactiveEndpoints, RequestCache requestCache) {
+			this.interactiveEndpoints = interactiveEndpoints;
+			this.requestCache = requestCache;
+		}
+
+		@Override
+		protected void doFilterInternal(
+				HttpServletRequest request,
+				HttpServletResponse response,
+				FilterChain filterChain
+		) throws ServletException, IOException {
+			Realm realm = RealmContext.currentOptional().orElse(null);
+			Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+			if (realm != null
+					&& authentication != null
+					&& authentication.isAuthenticated()
+					&& authentication.getPrincipal() instanceof WardenUserDetails userDetails
+					&& !realm.id().equals(userDetails.getRealmId())) {
+				// Clear thread-local context only; never invalidate the user's session in their own realm.
+				SecurityContextHolder.clearContext();
+				if (this.interactiveEndpoints.matches(request)) {
+					if ("GET".equalsIgnoreCase(request.getMethod())) {
+						this.requestCache.saveRequest(request, response);
+					}
+					response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login");
+					return;
+				}
+			}
+			filterChain.doFilter(request, response);
+		}
+
 	}
 
 	private static final class RealmConsentRedirectFilter extends OncePerRequestFilter {

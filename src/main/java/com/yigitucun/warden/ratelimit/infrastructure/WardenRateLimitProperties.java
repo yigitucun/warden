@@ -11,17 +11,19 @@ public class WardenRateLimitProperties {
 	public static final long DEFAULT_SUSPICIOUS_IP_MAX_ENTRIES = 50_000L;
 	public static final long DEFAULT_AUTH_CAPACITY = 10L;
 	public static final long DEFAULT_TOKEN_CAPACITY = 60L;
+	public static final long DEFAULT_ADMIN_API_CAPACITY = 120L;
 	public static final Duration DEFAULT_WINDOW = Duration.ofSeconds(60);
 
 	private boolean enabled = true;
 	/**
-	 * Maximum tracked IP entries per bucket ({@code auth} and {@code token} each have their own
-	 * bounded cache, so the total worst-case memory budget is {@code 2 * maxEntries}).
+	 * Maximum tracked IP entries per bucket ({@code auth}, {@code token}, and {@code admin_api} each
+	 * have their own bounded cache, so the total worst-case memory budget is {@code 3 * maxEntries}).
 	 */
 	private long maxEntries = DEFAULT_MAX_ENTRIES;
 	private long suspiciousIpMaxEntries = DEFAULT_SUSPICIOUS_IP_MAX_ENTRIES;
 	private final Bucket auth = new Bucket(DEFAULT_AUTH_CAPACITY, DEFAULT_WINDOW);
 	private final Bucket token = new Bucket(DEFAULT_TOKEN_CAPACITY, DEFAULT_WINDOW);
+	private final Bucket adminApi = new Bucket(DEFAULT_ADMIN_API_CAPACITY, DEFAULT_WINDOW);
 
 	public boolean isEnabled() {
 		return this.enabled;
@@ -59,6 +61,10 @@ public class WardenRateLimitProperties {
 
 	public Bucket getToken() {
 		return this.token;
+	}
+
+	public Bucket getAdminApi() {
+		return this.adminApi;
 	}
 
 	public static final class Bucket {

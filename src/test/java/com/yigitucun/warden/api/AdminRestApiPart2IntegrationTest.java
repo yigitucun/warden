@@ -709,10 +709,10 @@ class AdminRestApiPart2IntegrationTest extends AbstractIntegrationTest {
 				"/api/v1/realms/{realm}/import"
 		);
 
-		// Verify login page still enforces strict script-src 'self' CSP (never loosened)
+		// Verify login page still enforces strict script-src 'self' CSP (never loosened; omits form-action 'self' for OAuth2 redirects)
 		this.mockMvc.perform(get("/realms/master/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
 				.andExpect(header().string("Content-Security-Policy", not(containsString("script-src 'self' 'unsafe-inline'"))));
 	}
 

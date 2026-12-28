@@ -522,8 +522,8 @@
     }
 
     function performConfirmedAction(title, message, confirmLabel, onConfirm) {
-        if (typeof window.openConfirmDialog === "function") {
-            window.openConfirmDialog({
+        if (typeof window.wardenOpenConfirmDialog === "function") {
+            window.wardenOpenConfirmDialog({
                 title: title,
                 message: message,
                 confirmLabel: confirmLabel,

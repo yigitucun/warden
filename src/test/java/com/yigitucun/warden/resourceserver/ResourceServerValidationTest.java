@@ -40,6 +40,10 @@ class ResourceServerValidationTest {
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> ResourceServerService.validateIdentifier("https:///no-host"))
 				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateIdentifier("warden:admin-api"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateIdentifier("urn:warden:admin-api"))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test
@@ -55,6 +59,14 @@ class ResourceServerValidationTest {
 		assertThatThrownBy(() -> ResourceServerService.validateScopeName("orders/*"))
 				.isInstanceOf(IllegalArgumentException.class);
 		assertThatThrownBy(() -> ResourceServerService.validateScopeName("openid"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateScopeName("warden:admin:read"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateScopeName("warden:admin:write"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateScopeName("warden:custom"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> ResourceServerService.validateScopeName("WARDEN:admin:write"))
 				.isInstanceOf(IllegalArgumentException.class);
 	}
 

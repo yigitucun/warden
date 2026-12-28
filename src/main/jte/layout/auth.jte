@@ -73,7 +73,10 @@
         @endif
     `,
     content = @`
-        <main class="min-h-screen bg-background flex flex-col items-center justify-center px-4 py-12">
+        <main class="relative min-h-screen bg-background flex flex-col items-center justify-center px-4 py-12">
+            <div class="absolute top-4 right-4 z-10">
+                @template.tag.localeSwitcher(localizer = localizer)
+            </div>
             <div class="w-full ${maxWidthClass} space-y-6">
                 <div class="flex items-center justify-center gap-2.5 text-foreground">
                     @if(lightLogo != null && darkLogo != null)

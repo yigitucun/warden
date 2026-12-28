@@ -19,12 +19,14 @@
         <p class="text-xs font-medium text-muted-foreground">${localizer.localize("admin.realms.export.label")}</p>
         <div class="flex flex-wrap items-center gap-2">
             <a href="/admin/realms/${realm.name()}/export?format=json"
+               hx-boost="false"
                class="btn"
                data-variant="outline">
                 @template.tag.icon(name = "download", dataIcon = "inline-start")
                 <span>${localizer.localize("admin.realms.export.json")}</span>
             </a>
             <a href="/admin/realms/${realm.name()}/export?format=yaml"
+               hx-boost="false"
                class="btn"
                data-variant="outline">
                 @template.tag.icon(name = "download", dataIcon = "inline-start")
@@ -39,6 +41,7 @@
     <form id="import-realm-form"
           method="post"
           action="/admin/realms/${realm.name()}/import"
+          hx-boost="false"
           enctype="multipart/form-data"
           class="space-y-4">
         <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">

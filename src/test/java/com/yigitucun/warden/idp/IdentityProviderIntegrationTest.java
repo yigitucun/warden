@@ -907,14 +907,18 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 
 		try {
 			String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-			IdentityProvider xProvider = identityProviderService.create(
+			Instant now = Instant.now();
+			IdentityProvider xProvider = new IdentityProvider(
+					java.util.UUID.randomUUID(),
 					acmeRealm.id(),
-					IdentityProviderPreset.X,
+					IdentityProviderType.X,
+					IdentityProviderPreset.X.key(),
+					IdentityProviderProtocol.OAUTH2,
 					"x-local",
 					"X Local",
 					true,
 					"x-test-client",
-					"x-test-secret",
+					"enc-secret",
 					null,
 					baseUrl + "/i/oauth2/authorize",
 					baseUrl + "/2/oauth2/token",
@@ -924,10 +928,13 @@ class IdentityProviderIntegrationTest extends AbstractIntegrationTest {
 					"data.id",
 					"email",
 					"data.name",
-					true
+					true,
+					now,
+					now
 			);
 
-			HttpExternalOAuthClient realClient = new HttpExternalOAuthClient();
+			HttpExternalOAuthClient realClient = new HttpExternalOAuthClient(
+					new com.yigitucun.warden.outbound.OutboundUrlValidator(true));
 			String verifier = "pkce-verifier-value-0123456789abcdef0123456789abcdef";
 			ExternalUserProfile profile = realClient.exchangeCodeForProfile(
 					xProvider,

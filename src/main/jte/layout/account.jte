@@ -40,20 +40,32 @@
                         </a>
                         <span class="badge font-mono truncate" data-variant="secondary">${realmName}</span>
                     </div>
-                    @if(canAccessAdminConsole)
-                        <a href="${adminConsoleUrl}"
-                           hx-boost="false"
-                           class="btn shrink-0 whitespace-nowrap"
-                           data-variant="ghost">
-                            @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
-                            <span>${localizer.localize("account.header.adminConsole")}</span>
-                        </a>
-                    @endif
+                    <div class="flex items-center gap-2 shrink-0">
+                        @if(canAccessAdminConsole)
+                            <a href="${adminConsoleUrl}"
+                               hx-boost="false"
+                               class="btn shrink-0 whitespace-nowrap"
+                               data-variant="ghost">
+                                @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
+                                <span>${localizer.localize("account.header.adminConsole")}</span>
+                            </a>
+                        @endif
+                        @template.tag.localeSwitcher(localizer = localizer)
+                        <form method="post" action="/realms/${realmName}/logout" hx-boost="false" class="shrink-0">
+                            <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                            <button type="submit" class="btn whitespace-nowrap" data-variant="outline">
+                                @template.tag.icon(name = "log-out", dataIcon = "inline-start")
+                                <span>${localizer.localize("admin.header.signOut")}</span>
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </header>
 
             <main class="flex-1 w-full min-w-0 max-w-4xl mx-auto px-6 py-6 space-y-6"
                   hx-boost="true"
+                  data-csrf-header="${csrfHeaderName}"
+                  data-csrf-token="${csrfToken}"
                   hx-headers='{"${csrfHeaderName}": "${csrfToken}"}'>
                 ${content}
             </main>

@@ -85,9 +85,13 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 		if (authentication == null
 				|| !authentication.isAuthenticated()
-				|| !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)
-				|| !realm.id().equals(userDetails.getRealmId())) {
+				|| !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
 			filterChain.doFilter(request, response);
+			return;
+		}
+		if (!realm.id().equals(userDetails.getRealmId())) {
+			SecurityContextHolder.clearContext();
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login");
 			return;
 		}
 

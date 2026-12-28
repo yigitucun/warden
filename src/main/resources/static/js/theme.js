@@ -74,7 +74,8 @@
     }
 
     document.addEventListener('click', (event) => {
-        const setBtn = event.target?.closest?.('[data-theme-set]');
+        const target = event.target instanceof Element ? event.target : event.target?.parentElement;
+        const setBtn = target?.closest?.('[data-theme-set]');
         if (setBtn) {
             const nextPref = setBtn.getAttribute('data-theme-set');
             if (nextPref === 'system' || nextPref === 'light' || nextPref === 'dark') {
@@ -83,22 +84,10 @@
             return;
         }
 
-        const toggleBtn = event.target?.closest?.('[data-theme-toggle]');
+        const toggleBtn = target?.closest?.('[data-theme-toggle]');
         if (!toggleBtn) return;
 
         const nextMode = root.classList.contains('dark') ? 'light' : 'dark';
         applyPreference(nextMode, true);
-    });
-
-    document.addEventListener('change', (event) => {
-        const select = event.target?.closest?.('[data-auto-submit]');
-        if (!select) return;
-        const form = select.closest('form');
-        if (!form) return;
-        if (typeof form.requestSubmit === 'function') {
-            form.requestSubmit();
-        } else {
-            form.submit();
-        }
     });
 })();

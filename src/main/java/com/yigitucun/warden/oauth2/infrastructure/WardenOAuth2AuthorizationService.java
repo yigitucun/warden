@@ -1,16 +1,21 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +55,8 @@ import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 @Service
 public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationService {
 
+	private static final String ENCRYPTED_VALUE_PREFIX = "v1:";
+
 	private static final String COLUMNS = """
 			id,
 			realm_id,
@@ -59,29 +66,36 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			authorized_scopes,
 			attributes,
 			state,
+			state_hash,
 			authorization_code_value,
+			authorization_code_hash,
 			authorization_code_issued_at,
 			authorization_code_expires_at,
 			authorization_code_metadata,
 			access_token_value,
+			access_token_hash,
 			access_token_issued_at,
 			access_token_expires_at,
 			access_token_metadata,
 			access_token_type,
 			access_token_scopes,
 			oidc_id_token_value,
+			oidc_id_token_hash,
 			oidc_id_token_issued_at,
 			oidc_id_token_expires_at,
 			oidc_id_token_metadata,
 			refresh_token_value,
+			refresh_token_hash,
 			refresh_token_issued_at,
 			refresh_token_expires_at,
 			refresh_token_metadata,
 			user_code_value,
+			user_code_hash,
 			user_code_issued_at,
 			user_code_expires_at,
 			user_code_metadata,
 			device_code_value,
+			device_code_hash,
 			device_code_issued_at,
 			device_code_expires_at,
 			device_code_metadata
@@ -90,23 +104,23 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	private static final String SELECT_BASE = "SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND ";
 
 	private static final String FIND_BY_ANY_TOKEN_SQL = "SELECT " + COLUMNS + " FROM ("
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND state = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND state_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND authorization_code_value = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND authorization_code_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND access_token_value = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND access_token_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND oidc_id_token_value = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND oidc_id_token_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND refresh_token_value = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND refresh_token_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND user_code_value = ? LIMIT 1) "
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND user_code_hash = ? LIMIT 1) "
 			+ "UNION ALL "
-			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND device_code_value = ? LIMIT 1)"
+			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND device_code_hash = ? LIMIT 1)"
 			+ ") AS matched_authorization LIMIT 1";
 
 	private static final String UPSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") VALUES ("
-			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
 			+ """
 			ON CONFLICT (id) DO UPDATE SET
 				registered_client_id = EXCLUDED.registered_client_id,
@@ -115,29 +129,36 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				authorized_scopes = EXCLUDED.authorized_scopes,
 				attributes = EXCLUDED.attributes,
 				state = EXCLUDED.state,
+				state_hash = EXCLUDED.state_hash,
 				authorization_code_value = EXCLUDED.authorization_code_value,
+				authorization_code_hash = EXCLUDED.authorization_code_hash,
 				authorization_code_issued_at = EXCLUDED.authorization_code_issued_at,
 				authorization_code_expires_at = EXCLUDED.authorization_code_expires_at,
 				authorization_code_metadata = EXCLUDED.authorization_code_metadata,
 				access_token_value = EXCLUDED.access_token_value,
+				access_token_hash = EXCLUDED.access_token_hash,
 				access_token_issued_at = EXCLUDED.access_token_issued_at,
 				access_token_expires_at = EXCLUDED.access_token_expires_at,
 				access_token_metadata = EXCLUDED.access_token_metadata,
 				access_token_type = EXCLUDED.access_token_type,
 				access_token_scopes = EXCLUDED.access_token_scopes,
 				oidc_id_token_value = EXCLUDED.oidc_id_token_value,
+				oidc_id_token_hash = EXCLUDED.oidc_id_token_hash,
 				oidc_id_token_issued_at = EXCLUDED.oidc_id_token_issued_at,
 				oidc_id_token_expires_at = EXCLUDED.oidc_id_token_expires_at,
 				oidc_id_token_metadata = EXCLUDED.oidc_id_token_metadata,
 				refresh_token_value = EXCLUDED.refresh_token_value,
+				refresh_token_hash = EXCLUDED.refresh_token_hash,
 				refresh_token_issued_at = EXCLUDED.refresh_token_issued_at,
 				refresh_token_expires_at = EXCLUDED.refresh_token_expires_at,
 				refresh_token_metadata = EXCLUDED.refresh_token_metadata,
 				user_code_value = EXCLUDED.user_code_value,
+				user_code_hash = EXCLUDED.user_code_hash,
 				user_code_issued_at = EXCLUDED.user_code_issued_at,
 				user_code_expires_at = EXCLUDED.user_code_expires_at,
 				user_code_metadata = EXCLUDED.user_code_metadata,
 				device_code_value = EXCLUDED.device_code_value,
+				device_code_hash = EXCLUDED.device_code_hash,
 				device_code_issued_at = EXCLUDED.device_code_issued_at,
 				device_code_expires_at = EXCLUDED.device_code_expires_at,
 				device_code_metadata = EXCLUDED.device_code_metadata
@@ -150,16 +171,19 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	};
 
 	private final JdbcTemplate jdbcTemplate;
+	private final KeyEncryptionService keyEncryptionService;
 	private final JsonMapper jsonMapper;
 	private final RowMapper<OAuth2Authorization> rowMapper;
 
 	public WardenOAuth2AuthorizationService(
 			JdbcTemplate jdbcTemplate,
-			RegisteredClientRepository registeredClientRepository
+			RegisteredClientRepository registeredClientRepository,
+			KeyEncryptionService keyEncryptionService
 	) {
 		this.jdbcTemplate = jdbcTemplate;
+		this.keyEncryptionService = keyEncryptionService;
 		this.jsonMapper = createJsonMapper();
-		this.rowMapper = new AuthorizationRowMapper(registeredClientRepository, this.jsonMapper);
+		this.rowMapper = new AuthorizationRowMapper(registeredClientRepository, keyEncryptionService, this.jsonMapper);
 	}
 
 	@Override
@@ -197,41 +221,42 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	public @Nullable OAuth2Authorization findByToken(String token, @Nullable OAuth2TokenType tokenType) {
 		Assert.hasText(token, "token cannot be empty");
 		UUID realmId = RealmContext.current().id();
+		String tokenHash = sha256Hex(token);
 
 		List<OAuth2Authorization> results;
 		if (tokenType == null) {
 			results = jdbcTemplate.query(
 					FIND_BY_ANY_TOKEN_SQL,
 					this.rowMapper,
-					realmId, token,
-					realmId, token,
-					realmId, token,
-					realmId, token,
-					realmId, token,
-					realmId, token,
-					realmId, token
+					realmId, tokenHash,
+					realmId, tokenHash,
+					realmId, tokenHash,
+					realmId, tokenHash,
+					realmId, tokenHash,
+					realmId, tokenHash,
+					realmId, tokenHash
 			);
 		}
 		else if (OAuth2ParameterNames.STATE.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "state = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "state_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2ParameterNames.CODE.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "authorization_code_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "authorization_code_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2TokenType.ACCESS_TOKEN.equals(tokenType)) {
-			results = jdbcTemplate.query(SELECT_BASE + "access_token_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "access_token_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OidcParameterNames.ID_TOKEN.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "oidc_id_token_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "oidc_id_token_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2TokenType.REFRESH_TOKEN.equals(tokenType)) {
-			results = jdbcTemplate.query(SELECT_BASE + "refresh_token_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "refresh_token_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2ParameterNames.USER_CODE.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "user_code_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "user_code_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2ParameterNames.DEVICE_CODE.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "device_code_value = ?", this.rowMapper, realmId, token);
+			results = jdbcTemplate.query(SELECT_BASE + "device_code_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else {
 			return null;
@@ -240,6 +265,8 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	}
 
 	private void upsert(UUID realmId, OAuth2Authorization authorization) {
+		String rawState = authorization.getAttribute(OAuth2ParameterNames.STATE);
+		ProtectedValue state = protectValue(rawState);
 		TokenFields authCode = extractTokenFields(authorization.getToken(OAuth2AuthorizationCode.class));
 		TokenFields accessToken = extractTokenFields(authorization.getAccessToken());
 		TokenFields oidcIdToken = extractTokenFields(authorization.getToken(OidcIdToken.class));
@@ -267,14 +294,14 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				authorization.getAuthorizationGrantType().getValue(),
 				authorizedScopes,
 				writeMap(authorization.getAttributes()),
-				authorization.getAttribute(OAuth2ParameterNames.STATE),
-				authCode.value(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
-				accessToken.value(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
+				state.encryptedValue(), state.hash(),
+				authCode.value(), authCode.hash(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
+				accessToken.value(), accessToken.hash(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
 				accessTokenType, accessTokenScopes,
-				oidcIdToken.value(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
-				refreshToken.value(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
-				userCode.value(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
-				deviceCode.value(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata()
+				oidcIdToken.value(), oidcIdToken.hash(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
+				refreshToken.value(), refreshToken.hash(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
+				userCode.value(), userCode.hash(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
+				deviceCode.value(), deviceCode.hash(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata()
 		);
 		if (affected == 0) {
 			throw new DataRetrievalFailureException(
@@ -287,12 +314,31 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			return TokenFields.EMPTY;
 		}
 		OAuth2Token value = token.getToken();
+		ProtectedValue protectedValue = protectValue(value.getTokenValue());
 		return new TokenFields(
-				value.getTokenValue(),
+				protectedValue.encryptedValue(),
+				protectedValue.hash(),
 				toTimestamp(value.getIssuedAt()),
 				toTimestamp(value.getExpiresAt()),
 				writeMap(token.getMetadata())
 		);
+	}
+
+	private ProtectedValue protectValue(@Nullable String rawValue) {
+		if (!StringUtils.hasText(rawValue)) {
+			return ProtectedValue.EMPTY;
+		}
+		return new ProtectedValue(this.keyEncryptionService.encrypt(rawValue), sha256Hex(rawValue));
+	}
+
+	public static String sha256Hex(String value) {
+		try {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IllegalStateException("SHA-256 algorithm not available", ex);
+		}
 	}
 
 	private String writeMap(Map<String, Object> data) {
@@ -333,24 +379,37 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				.build();
 	}
 
+	private record ProtectedValue(@Nullable String encryptedValue, @Nullable String hash) {
+
+		private static final ProtectedValue EMPTY = new ProtectedValue(null, null);
+
+	}
+
 	private record TokenFields(
 			@Nullable String value,
+			@Nullable String hash,
 			@Nullable Timestamp issuedAt,
 			@Nullable Timestamp expiresAt,
 			@Nullable String metadata
 	) {
 
-		private static final TokenFields EMPTY = new TokenFields(null, null, null, null);
+		private static final TokenFields EMPTY = new TokenFields(null, null, null, null, null);
 
 	}
 
 	private static final class AuthorizationRowMapper implements RowMapper<OAuth2Authorization> {
 
 		private final RegisteredClientRepository registeredClientRepository;
+		private final KeyEncryptionService keyEncryptionService;
 		private final JsonMapper jsonMapper;
 
-		private AuthorizationRowMapper(RegisteredClientRepository registeredClientRepository, JsonMapper jsonMapper) {
+		private AuthorizationRowMapper(
+				RegisteredClientRepository registeredClientRepository,
+				KeyEncryptionService keyEncryptionService,
+				JsonMapper jsonMapper
+		) {
 			this.registeredClientRepository = registeredClientRepository;
+			this.keyEncryptionService = keyEncryptionService;
 			this.jsonMapper = jsonMapper;
 		}
 
@@ -377,12 +436,12 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			Map<String, Object> attributes = parseMap(rs.getString("attributes"));
 			builder.attributes(attrs -> attrs.putAll(attributes));
 
-			String state = rs.getString("state");
+			String state = decryptIfEncrypted(rs.getString("state"));
 			if (StringUtils.hasText(state)) {
 				builder.attribute(OAuth2ParameterNames.STATE, state);
 			}
 
-			String authCodeValue = rs.getString("authorization_code_value");
+			String authCodeValue = decryptIfEncrypted(rs.getString("authorization_code_value"));
 			if (StringUtils.hasText(authCodeValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("authorization_code_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("authorization_code_expires_at"));
@@ -391,7 +450,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				builder.token(authCode, m -> m.putAll(metadata));
 			}
 
-			String accessTokenValue = rs.getString("access_token_value");
+			String accessTokenValue = decryptIfEncrypted(rs.getString("access_token_value"));
 			if (StringUtils.hasText(accessTokenValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("access_token_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("access_token_expires_at"));
@@ -407,7 +466,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				builder.token(accessToken, m -> m.putAll(metadata));
 			}
 
-			String oidcIdTokenValue = rs.getString("oidc_id_token_value");
+			String oidcIdTokenValue = decryptIfEncrypted(rs.getString("oidc_id_token_value"));
 			if (StringUtils.hasText(oidcIdTokenValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("oidc_id_token_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("oidc_id_token_expires_at"));
@@ -421,7 +480,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				builder.token(oidcIdToken, m -> m.putAll(metadata));
 			}
 
-			String refreshTokenValue = rs.getString("refresh_token_value");
+			String refreshTokenValue = decryptIfEncrypted(rs.getString("refresh_token_value"));
 			if (StringUtils.hasText(refreshTokenValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("refresh_token_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("refresh_token_expires_at"));
@@ -430,7 +489,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				builder.token(refreshToken, m -> m.putAll(metadata));
 			}
 
-			String userCodeValue = rs.getString("user_code_value");
+			String userCodeValue = decryptIfEncrypted(rs.getString("user_code_value"));
 			if (StringUtils.hasText(userCodeValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("user_code_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("user_code_expires_at"));
@@ -439,7 +498,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				builder.token(userCode, m -> m.putAll(metadata));
 			}
 
-			String deviceCodeValue = rs.getString("device_code_value");
+			String deviceCodeValue = decryptIfEncrypted(rs.getString("device_code_value"));
 			if (StringUtils.hasText(deviceCodeValue)) {
 				Instant issuedAt = toInstant(rs.getTimestamp("device_code_issued_at"));
 				Instant expiresAt = toInstant(rs.getTimestamp("device_code_expires_at"));
@@ -449,6 +508,17 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			}
 
 			return builder.build();
+		}
+
+		private @Nullable String decryptIfEncrypted(@Nullable String storedValue) {
+			if (!StringUtils.hasText(storedValue)) {
+				return null;
+			}
+			// Gracefully read pre-V41 plaintext rows until existing tokens expire.
+			if (storedValue.startsWith(ENCRYPTED_VALUE_PREFIX)) {
+				return this.keyEncryptionService.decrypt(storedValue);
+			}
+			return storedValue;
 		}
 
 		private Map<String, Object> parseMap(@Nullable String data) {

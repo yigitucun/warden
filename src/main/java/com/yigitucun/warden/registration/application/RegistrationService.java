@@ -161,6 +161,20 @@ public class RegistrationService {
 		return outcome.user();
 	}
 
+	/**
+	 * Read-only inspection of an email verification token so link scanners/prefetchers never consume it.
+	 */
+	public void inspectEmailVerificationToken(Realm realm, String rawToken) {
+		if (realm == null) {
+			throw new IllegalArgumentException("Realm must not be null");
+		}
+		this.actionTokenService.verifyToken(
+				realm.id(),
+				ActionTokenType.EMAIL_VERIFICATION,
+				rawToken
+		);
+	}
+
 	@Transactional
 	public User verifyEmail(Realm realm, String rawToken, String ipAddress, String userAgent) {
 		if (realm == null) {

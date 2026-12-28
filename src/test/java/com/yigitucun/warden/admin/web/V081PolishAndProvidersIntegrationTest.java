@@ -235,7 +235,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 
 		MvcResult loginAltcha = this.mockMvc.perform(get("/realms/v081-qa/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
 				.andExpect(content().string(containsString("data-warden-altcha=\"true\"")))
 				.andExpect(content().string(containsString("/js/warden-altcha.js")))
 				.andReturn();
@@ -262,7 +262,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 		);
 		this.mockMvc.perform(get("/realms/v081-qa/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", WardenCspHeaderWriter.RECAPTCHA_V2_CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", WardenCspHeaderWriter.withoutFormAction(WardenCspHeaderWriter.RECAPTCHA_V2_CONTENT_SECURITY_POLICY)))
 				.andExpect(content().string(containsString("class=\"g-recaptcha\"")));
 
 		// 3. hCaptcha widens CSP strictly to hcaptcha domains
@@ -273,7 +273,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 		);
 		this.mockMvc.perform(get("/realms/v081-qa/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", WardenCspHeaderWriter.HCAPTCHA_CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", WardenCspHeaderWriter.withoutFormAction(WardenCspHeaderWriter.HCAPTCHA_CONTENT_SECURITY_POLICY)))
 				.andExpect(content().string(containsString("class=\"h-captcha\"")));
 	}
 

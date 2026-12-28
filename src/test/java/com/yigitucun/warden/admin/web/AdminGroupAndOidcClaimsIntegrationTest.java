@@ -392,7 +392,7 @@ class AdminGroupAndOidcClaimsIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andReturn();
 		JsonNode userInfoJson1 = OBJECT_MAPPER.readTree(userInfoWithScope.getResponse().getContentAsString());
-		assertThat(userInfoJson1.get("sub").asString()).isEqualTo("alice");
+		assertThat(userInfoJson1.get("sub").asString()).isEqualTo(alice.id().toString());
 		assertThat(toStringList(userInfoJson1.get("roles"))).containsExactly("auditor", "deployer", "viewer");
 		assertThat(toStringList(userInfoJson1.get("groups"))).containsExactly("devops", "security");
 

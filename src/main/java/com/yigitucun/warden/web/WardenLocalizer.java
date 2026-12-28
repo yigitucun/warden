@@ -26,6 +26,10 @@ public class WardenLocalizer implements LocalizationSupport {
 		return this.messageSource.getMessage(key, args, key, resolveLocale());
 	}
 
+	public String languageCode() {
+		return "tr".equalsIgnoreCase(resolveLocale().getLanguage()) ? "tr" : "en";
+	}
+
 	private Locale resolveLocale() {
 		LocaleContext context = LocaleContextHolder.getLocaleContext();
 		if (context != null && context.getLocale() != null) {

@@ -62,11 +62,18 @@
             </div>
 
             @if(activeOrganization != null)
+                !{
+                    String effectiveOrgName = (orgDisplayName != null && !orgDisplayName.isBlank())
+                            ? orgDisplayName
+                            : ((activeOrganization.displayName() != null && !activeOrganization.displayName().isBlank())
+                                    ? activeOrganization.displayName()
+                                    : activeOrganization.name());
+                }
                 <div class="rounded-lg border border-border bg-muted/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="flex items-center gap-2 min-w-0">
-                        @template.tag.icon(name = "building-2", className = "size-4 shrink-0 text-muted-foreground")
-                        <span class="text-muted-foreground truncate">
-                            ${localizer.localize("login.org.signingInTo", orgDisplayName != null && !orgDisplayName.isBlank() ? orgDisplayName : activeOrganization.displayName())}
+                        @template.tag.icon(name = "building-2", className = "size-4 shrink-0 text-foreground/80")
+                        <span class="text-foreground font-medium truncate">
+                            ${localizer.localize("login.org.signingInTo", effectiveOrgName)}
                         </span>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
@@ -254,7 +261,7 @@
                     </div>
                 @endif
 
-                @if(registrationEnabled)
+                @if(registrationEnabled && activeOrganization == null)
                     <div class="border-t pt-4 text-center text-sm text-muted-foreground">
                         <span>${localizer.localize("login.prompt.noAccount")}</span>
                         <a href="/realms/${realmName}/register"

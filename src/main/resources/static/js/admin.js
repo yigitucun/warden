@@ -91,21 +91,26 @@ document.addEventListener('click', function (e) {
 
 let isMobileViewport = window.innerWidth < 768;
 
+function enforceMobileSidebarClosed() {
+    if (window.innerWidth >= 768) return;
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar && sidebar.getAttribute('aria-hidden') !== 'true') {
+        if (typeof sidebar.close === 'function') {
+            sidebar.close();
+        } else {
+            sidebar.setAttribute('aria-hidden', 'true');
+            sidebar.setAttribute('inert', '');
+            document.querySelectorAll('button[aria-controls~="sidebar"]').forEach(btn => {
+                btn.setAttribute('aria-expanded', 'false');
+            });
+        }
+    }
+}
+
 window.addEventListener('resize', function () {
     const nowMobile = window.innerWidth < 768;
     if (!isMobileViewport && nowMobile) {
-        const sidebar = document.getElementById('sidebar');
-        if (sidebar && sidebar.getAttribute('aria-hidden') !== 'true') {
-            if (typeof sidebar.close === 'function') {
-                sidebar.close();
-            } else {
-                sidebar.setAttribute('aria-hidden', 'true');
-                sidebar.setAttribute('inert', '');
-                document.querySelectorAll('button[aria-controls~="sidebar"]').forEach(btn => {
-                    btn.setAttribute('aria-expanded', 'false');
-                });
-            }
-        }
+        enforceMobileSidebarClosed();
     }
     isMobileViewport = nowMobile;
 }, { passive: true });
@@ -319,9 +324,7 @@ function openWardenDialog(dialog) {
     const searchInput = dialog.querySelector('[data-multiselect-search]');
     if (searchInput) {
         searchInput.focus();
-        if (window.htmx && typeof window.htmx.trigger === 'function') {
-            window.htmx.trigger(searchInput, 'warden:load');
-        }
+        searchInput.dispatchEvent(new CustomEvent('warden:load', { bubbles: true }));
         return;
     }
     const varSearchInput = dialog.querySelector('[data-var-search-input]');
@@ -331,6 +334,7 @@ function openWardenDialog(dialog) {
 }
 
 document.addEventListener('DOMContentLoaded', function () {
+    enforceMobileSidebarClosed();
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     syncClientCreateConstraints(document.getElementById('create-client-form'));
 });
@@ -344,6 +348,7 @@ document.addEventListener('htmx:beforeSwap', function (e) {
 });
 
 document.addEventListener('htmx:afterSwap', function (e) {
+    enforceMobileSidebarClosed();
     syncClientTypeFields(document.querySelector('[data-client-type-toggle]'));
     syncClientCreateConstraints(document.getElementById('create-client-form'));
     initLazyAdminModules();

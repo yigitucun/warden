@@ -298,14 +298,14 @@ class OAuth2AuthorizationServerIntegrationTest extends AbstractIntegrationTest {
 		assertThat(accessPublicKey).isNotNull();
 		assertThat(accessJwt.verify(new RSASSAVerifier(accessPublicKey))).isTrue();
 		assertThat(accessJwt.getJWTClaimsSet().getIssuer()).isEqualTo("http://localhost/realms/acme");
-		assertThat(accessJwt.getJWTClaimsSet().getSubject()).isEqualTo("alice");
+		assertThat(accessJwt.getJWTClaimsSet().getSubject()).isEqualTo(alice.id().toString());
 
 		SignedJWT idJwt = SignedJWT.parse(idToken);
 		RSAKey idPublicKey = (RSAKey) acmeJwkSet.getKeyByKeyId(idJwt.getHeader().getKeyID());
 		assertThat(idPublicKey).isNotNull();
 		assertThat(idJwt.verify(new RSASSAVerifier(idPublicKey))).isTrue();
 		assertThat(idJwt.getJWTClaimsSet().getIssuer()).isEqualTo("http://localhost/realms/acme");
-		assertThat(idJwt.getJWTClaimsSet().getSubject()).isEqualTo("alice");
+		assertThat(idJwt.getJWTClaimsSet().getSubject()).isEqualTo(alice.id().toString());
 		assertThat(idJwt.getJWTClaimsSet().getAudience()).contains("acme-web");
 
 		// 5. Refresh token rotation

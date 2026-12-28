@@ -329,22 +329,45 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 				.extracting(AuditLog::details)
 				.contains("Invalid credentials", "Email not verified");
 
-		// Cross-realm verification attempt is rejected and does not consume token
+		// Cross-realm verification attempt is rejected, does not echo token, and does not consume token
 		mockMvc.perform(get("/realms/globex/verify-email").param("token", rawVerifyToken))
 				.andExpect(status().isBadRequest())
-				.andExpect(content().string(containsString("invalid or has expired")));
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(content().string(containsString("invalid or has expired")))
+				.andExpect(content().string(not(containsString(rawVerifyToken))));
 		assertThat(userService.getById(acmeRealm.id(), charlie.id()).emailVerified()).isFalse();
 
-		// Valid verification marks email verified and records EMAIL_VERIFIED audit log
+		// Calling GET twice is strictly read-only (link-scanner safe): never marks email_verified=true or consumes token
 		mockMvc.perform(get("/realms/acme/verify-email").param("token", rawVerifyToken))
 				.andExpect(status().isOk())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
+				.andExpect(content().string(containsString("Confirm your email address")))
+				.andExpect(content().string(containsString("method=\"post\"")));
+		mockMvc.perform(get("/realms/acme/verify-email").param("token", rawVerifyToken))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Verify email")));
+		assertThat(userService.getById(acmeRealm.id(), charlie.id()).emailVerified()).isFalse();
+
+		// Valid POST consumes token once, marks email verified, and records EMAIL_VERIFIED audit log
+		mockMvc.perform(post("/realms/acme/verify-email")
+						.with(csrf())
+						.param("token", rawVerifyToken))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(content().string(containsString("Your email address has been verified.")));
 
 		assertThat(userService.getById(acmeRealm.id(), charlie.id()).emailVerified()).isTrue();
 		assertThat(auditLogService.findPageByRealm(acmeRealm.id(), AuditAction.EMAIL_VERIFIED.name(), 0, 10).items())
 				.hasSize(1);
 
-		// Replaying the consumed verification token fails (single-use)
+		// Replaying the consumed verification token fails (single-use) on both POST and GET
+		mockMvc.perform(post("/realms/acme/verify-email")
+						.with(csrf())
+						.param("token", rawVerifyToken))
+				.andExpect(status().isBadRequest());
 		mockMvc.perform(get("/realms/acme/verify-email").param("token", rawVerifyToken))
 				.andExpect(status().isBadRequest());
 

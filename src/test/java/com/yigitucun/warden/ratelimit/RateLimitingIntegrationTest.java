@@ -48,7 +48,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 		"warden.rate-limit.auth.capacity=3",
 		"warden.rate-limit.auth.window=60s",
 		"warden.rate-limit.token.capacity=4",
-		"warden.rate-limit.token.window=60s"
+		"warden.rate-limit.token.window=60s",
+		"warden.rate-limit.admin-api.capacity=3",
+		"warden.rate-limit.admin-api.window=60s"
 })
 class RateLimitingIntegrationTest extends AbstractIntegrationTest {
 
@@ -322,6 +324,29 @@ class RateLimitingIntegrationTest extends AbstractIntegrationTest {
 				.findPageByRealm(acmeRealm.id(), AuditAction.LOGIN_FAILURE.name(), 0, 50)
 				.items();
 		assertThat(failureLogs).hasSize(3);
+	}
+
+	@Test
+	void adminApiReturnsProblemDetail429WithRetryAfterWhenLimitExceeded() throws Exception {
+		String clientIp = "198.51.100.55";
+
+		// 3 requests allowed (GET and POST both count against admin-api bucket)
+		for (int i = 0; i < 3; i++) {
+			mockMvc.perform(get("/api/v1/realms/acme").with(remoteAddr(clientIp)))
+					.andExpect(status().isUnauthorized());
+		}
+
+		// 4th request returns 429 ProblemDetail with Retry-After
+		MvcResult blocked = mockMvc.perform(get("/api/v1/realms/acme").with(remoteAddr(clientIp)))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status").value(429))
+				.andExpect(jsonPath("$.title").value("Too Many Requests"))
+				.andReturn();
+
+		long retryAfter = Long.parseLong(blocked.getResponse().getHeader(HttpHeaders.RETRY_AFTER));
+		assertThat(retryAfter).isBetween(1L, 60L);
 	}
 
 	private static RequestPostProcessor remoteAddr(String ip) {

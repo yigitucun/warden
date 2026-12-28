@@ -11,6 +11,9 @@ import javax.sql.DataSource;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.invitation.application.IssuedUserInvitation;
+import com.yigitucun.warden.invitation.application.UserInvitationService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.recovery.application.PasswordRecoveryService;
@@ -67,6 +70,12 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 	private WebhookService webhookService;
 
 	@Autowired
+	private UserInvitationService userInvitationService;
+
+	@Autowired
+	private EmailMfaService emailMfaService;
+
+	@Autowired
 	private DataSource dataSource;
 
 	@Autowired
@@ -96,6 +105,8 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 
 	@AfterEach
 	void tearDown() {
+		this.jdbcClient.sql("DELETE FROM email_mfa_challenges WHERE realm_id = :id").param("id", this.acme.id()).update();
+		this.jdbcClient.sql("DELETE FROM user_invitations WHERE realm_id = :id").param("id", this.acme.id()).update();
 		this.jdbcClient.sql("DELETE FROM webhook_deliveries WHERE realm_id = :id").param("id", this.acme.id()).update();
 		this.jdbcClient.sql("DELETE FROM realm_webhooks WHERE realm_id = :id").param("id", this.acme.id()).update();
 		this.jdbcClient.sql("DELETE FROM user_action_tokens WHERE realm_id = :id").param("id", this.acme.id()).update();
@@ -189,6 +200,51 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 				List.of("USER_UPDATED")
 		);
 		assertThat(dnsSawActiveTx.get()).isFalse();
+	}
+
+	@Test
+	void invitationsAndEmailMfaRunArgon2AndSmtpOutsideDbTransactions() {
+		AtomicBoolean smtpSawActiveTx = new AtomicBoolean(true);
+		AtomicInteger smtpActiveConnections = new AtomicInteger(-1);
+		AtomicBoolean encodeSawActiveTx = new AtomicBoolean(true);
+
+		doAnswer(inv -> {
+			smtpSawActiveTx.set(TransactionSynchronizationManager.isActualTransactionActive());
+			if (this.dataSource instanceof HikariDataSource hikari) {
+				smtpActiveConnections.set(hikari.getHikariPoolMXBean().getActiveConnections());
+			}
+			return null;
+		}).when(this.emailSender).send(any(), anyString(), anyString(), anyString(), anyString());
+
+		doAnswer(inv -> {
+			encodeSawActiveTx.set(TransactionSynchronizationManager.isActualTransactionActive());
+			return inv.callRealMethod();
+		}).when(this.passwordEncoder).encode(any(CharSequence.class));
+
+		// 1. UserInvitationService.createInvitation: SMTP runs outside DB transaction (0 active connections)
+		IssuedUserInvitation issued = this.userInvitationService.createInvitation(
+				this.acme, "bob@nontx.test", List.of(), null, null, "admin", "127.0.0.1", "JUnit");
+		assertThat(smtpSawActiveTx.get()).isFalse();
+		if (this.dataSource instanceof HikariDataSource) {
+			assertThat(smtpActiveConnections.get()).isZero();
+		}
+
+		// 2. UserInvitationService.acceptInvitation: Argon2 encode runs outside DB transaction
+		encodeSawActiveTx.set(true);
+		var accepted = this.userInvitationService.acceptInvitation(
+				this.acme, issued.rawToken(), "bob", "Bob", "Tester", "StrongPass123!", "127.0.0.1", "JUnit");
+		assertThat(encodeSawActiveTx.get()).isFalse();
+
+		// 3. EmailMfaService.sendChallenge: SMTP runs outside DB transaction (0 active connections)
+		Realm emailMfaRealm = this.realmService.updateEmailMfaConfig(this.acme.id(), true, 6, 5);
+		User enrolledUser = this.userService.setEmailMfaEnabled(emailMfaRealm.id(), accepted.user().id(), true);
+		smtpSawActiveTx.set(true);
+		smtpActiveConnections.set(-1);
+		this.emailMfaService.sendChallenge(emailMfaRealm, enrolledUser, "127.0.0.1", "JUnit");
+		assertThat(smtpSawActiveTx.get()).isFalse();
+		if (this.dataSource instanceof HikariDataSource) {
+			assertThat(smtpActiveConnections.get()).isZero();
+		}
 	}
 
 }

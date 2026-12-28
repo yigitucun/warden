@@ -2,6 +2,7 @@ package com.yigitucun.warden.api.security;
 
 import java.text.ParseException;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -143,6 +144,10 @@ public class AdminApiJwtDecoder implements JwtDecoder {
 	}
 
 	private void validateServiceAccountToken(Realm realm, Jwt jwt) {
+		List<String> audience = jwt.getAudience();
+		if (audience == null || audience.size() != 1 || !AdminApiScopes.ADMIN_API_AUDIENCE.equals(audience.getFirst())) {
+			throw new BadJwtException("JWT audience is not authorized for the Warden Admin API");
+		}
 		String grantType = jwt.getClaimAsString(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM);
 		if (!OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS.equals(grantType)) {
 			throw new BadJwtException("Admin API requires a client_credentials service-account token");

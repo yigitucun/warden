@@ -3,7 +3,6 @@ package com.yigitucun.warden.webhook.infrastructure;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -80,10 +79,7 @@ class WebhookHttpClientTest {
 
 		this.client = new WebhookHttpClient(
 				new WebhookUrlValidator(true),
-				HttpClient.newBuilder()
-						.connectTimeout(Duration.ofSeconds(2))
-						.followRedirects(HttpClient.Redirect.NEVER)
-						.build(),
+				Duration.ofSeconds(2),
 				Duration.ofSeconds(5),
 				Duration.ofMillis(250)
 		);
@@ -127,6 +123,32 @@ class WebhookHttpClientTest {
 		assertThat(result.errorMessage()).containsIgnoringCase("timed out");
 		assertThat(elapsedMs).isLessThan(3_000L);
 		assertThat(Thread.currentThread().isInterrupted()).isFalse();
+	}
+
+	@Test
+	void usesPinnedResolvedIpWithoutPerformingSecondDnsLookup() {
+		java.util.concurrent.atomic.AtomicInteger dnsCalls = new java.util.concurrent.atomic.AtomicInteger();
+		WebhookUrlValidator pinnedValidator = new WebhookUrlValidator(true, host -> {
+			dnsCalls.incrementAndGet();
+			if ("pinned-proof.invalid".equals(host)) {
+				return new java.net.InetAddress[] { java.net.InetAddress.getByName("127.0.0.1") };
+			}
+			throw new java.net.UnknownHostException(host);
+		});
+		WebhookHttpClient pinnedClient = new WebhookHttpClient(pinnedValidator);
+		int port = this.server.getAddress().getPort();
+
+		WebhookHttpClient.DeliveryHttpResult result = pinnedClient.send(
+				"http://pinned-proof.invalid:" + port + "/ok",
+				"USER_CREATED",
+				UUID.randomUUID(),
+				"t=1,v1=sig",
+				"{\"ok\":true}"
+		);
+
+		assertThat(result.succeeded()).isTrue();
+		assertThat(result.httpStatus()).isEqualTo(200);
+		assertThat(dnsCalls.get()).isEqualTo(1);
 	}
 
 	@Test

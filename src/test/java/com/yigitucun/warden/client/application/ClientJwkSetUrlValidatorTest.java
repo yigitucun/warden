@@ -52,6 +52,8 @@ class ClientJwkSetUrlValidatorTest {
 			"https://192.168.1.1/jwks.json",
 			"https://[fc00::1]/jwks.json",
 			"https://[fe80::1]/jwks.json",
+			"https://[2002:a9fe:a9fe::1]/jwks.json",
+			"https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/jwks.json",
 			"https://2130706433/jwks.json",
 			"https://0x7f000001/jwks.json",
 			"https://0177.0.0.1/jwks.json",

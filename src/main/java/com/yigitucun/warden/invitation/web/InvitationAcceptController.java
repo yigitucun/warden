@@ -361,8 +361,9 @@ public class InvitationAcceptController {
 					token,
 					authenticatedUserId,
 					password,
-					request.getRemoteAddr(),
-					request.getHeader("User-Agent")
+					ClientIpResolver.resolve(request),
+					request.getHeader("User-Agent"),
+					clientKey
 			);
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, clientKey, "invitation-existing");
 			return "redirect:" + result.redirectUrl();

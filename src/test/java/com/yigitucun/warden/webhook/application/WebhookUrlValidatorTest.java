@@ -26,7 +26,9 @@ class WebhookUrlValidatorTest {
 			"224.0.0.1",
 			"fc00::1",
 			"fd12:3456:789a::1",
-			"fe80::1"
+			"fe80::1",
+			"2002:a9fe:a9fe::1",
+			"2001:0000:4136:e378:8000:63bf:3fff:fdd2"
 	})
 	void blocksPrivateLoopbackLinkLocalAndMetadataAddressesByDefault(String ip) throws Exception {
 		InetAddress resolved = InetAddress.getByName(ip);
