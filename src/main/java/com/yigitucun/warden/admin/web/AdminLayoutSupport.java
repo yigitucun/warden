@@ -3,13 +3,16 @@ package com.yigitucun.warden.admin.web;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -29,15 +32,21 @@ class AdminLayoutSupport {
 
 	private final RealmService realmService;
 	private final UserService userService;
+	private final @Nullable AdminAccessService adminAccessService;
 
 	@Autowired
-	AdminLayoutSupport(RealmService realmService, UserService userService) {
+	AdminLayoutSupport(RealmService realmService, UserService userService, AdminAccessService adminAccessService) {
 		this.realmService = realmService;
 		this.userService = userService;
+		this.adminAccessService = adminAccessService;
+	}
+
+	AdminLayoutSupport(RealmService realmService, UserService userService) {
+		this(realmService, userService, null);
 	}
 
 	AdminLayoutSupport(RealmService realmService) {
-		this(realmService, null);
+		this(realmService, null, null);
 	}
 
 	AdminLayoutModel createLayout(
@@ -57,8 +66,10 @@ class AdminLayoutSupport {
 			List<AdminBreadcrumbItem> breadcrumbs
 	) {
 		Realm userRealm = resolveUserRealm(authentication);
-		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm);
-		List<Realm> fetched = this.realmService.search(null, REALM_SWITCHER_LIMIT + 1);
+		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm, authentication);
+		List<Realm> fetched = (this.adminAccessService != null)
+				? this.adminAccessService.searchAccessibleRealms(authentication, null, REALM_SWITCHER_LIMIT + 1)
+				: this.realmService.search(null, REALM_SWITCHER_LIMIT + 1);
 		boolean hasMoreRealms = fetched.size() > REALM_SWITCHER_LIMIT;
 		List<Realm> switcherRealms = buildSwitcherRealms(fetched, activeRealm);
 
@@ -80,8 +91,15 @@ class AdminLayoutSupport {
 		}
 
 		String realmBaseUrl = resolveRealmBaseUrl(activeRealm.name());
-		boolean canManageRealms = userRealm.isMaster() && authentication.getAuthorities().stream()
-				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+		boolean canManageRealms = (this.adminAccessService != null)
+				? this.adminAccessService.isSuperAdmin(authentication)
+				: (userRealm.isMaster() && authentication.getAuthorities().stream()
+						.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority())));
+		boolean readOnly = (this.adminAccessService != null)
+				&& !canManageRealms
+				&& this.adminAccessService.getAccessLevel(authentication, activeRealm.name())
+						.map(level -> level == DelegatedAdminAccessLevel.REALM_VIEWER)
+						.orElse(true);
 
 		return new AdminLayoutModel(
 				activeNav,
@@ -95,11 +113,42 @@ class AdminLayoutSupport {
 				realmBaseUrl + "/.well-known/openid-configuration",
 				realmBaseUrl + "/oauth2/jwks",
 				canManageRealms,
+				readOnly,
 				csrfToken.getHeaderName(),
 				csrfToken.getParameterName(),
 				csrfToken.getToken(),
 				breadcrumbs
 		);
+	}
+
+	boolean isSuperAdmin(Authentication authentication) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.isSuperAdmin(authentication);
+		}
+		return resolveUserRealm(authentication).isMaster()
+				&& authentication.getAuthorities().stream()
+						.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+	}
+
+	java.util.Optional<String> findFirstAssignedRealmSlug(Authentication authentication) {
+		if (this.adminAccessService == null) {
+			return java.util.Optional.empty();
+		}
+		return this.adminAccessService.findFirstAssignedRealmSlug(authentication);
+	}
+
+	List<Realm> listAccessibleRealms(Authentication authentication) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.listAccessibleRealms(authentication);
+		}
+		return this.realmService.findAll();
+	}
+
+	List<Realm> searchAccessibleRealms(Authentication authentication, String query, int limit) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.searchAccessibleRealms(authentication, query, limit);
+		}
+		return this.realmService.search(query, limit);
 	}
 
 	private String resolveRealmBaseUrl(String realmName) {
@@ -114,7 +163,7 @@ class AdminLayoutSupport {
 
 	String resolveActiveRealmName(Authentication authentication) {
 		Realm userRealm = resolveUserRealm(authentication);
-		return resolveActiveRealm(null, userRealm).name();
+		return resolveActiveRealm(null, userRealm, authentication).name();
 	}
 
 	private List<Realm> buildSwitcherRealms(List<Realm> fetched, Realm activeRealm) {
@@ -146,7 +195,7 @@ class AdminLayoutSupport {
 		return defaultRealm();
 	}
 
-	private Realm resolveActiveRealm(String requestedRealmName, Realm fallbackRealm) {
+	private Realm resolveActiveRealm(String requestedRealmName, Realm fallbackRealm, Authentication authentication) {
 		if (requestedRealmName != null && !requestedRealmName.isBlank()) {
 			String trimmed = requestedRealmName.trim();
 			Realm activeRealm = this.realmService.findByName(trimmed)
@@ -157,11 +206,18 @@ class AdminLayoutSupport {
 		HttpSession session = currentSession(false);
 		if (session != null && session.getAttribute(ACTIVE_REALM_SESSION_ATTRIBUTE) instanceof String storedRealm
 				&& !storedRealm.isBlank()) {
-			Realm matched = this.realmService.findByName(storedRealm).orElse(null);
+			boolean allowed = this.adminAccessService == null
+					|| this.adminAccessService.canAccessRealm(authentication, storedRealm);
+			Realm matched = allowed ? this.realmService.findByName(storedRealm).orElse(null) : null;
 			if (matched != null) {
 				return matched;
 			}
 			session.removeAttribute(ACTIVE_REALM_SESSION_ATTRIBUTE);
+		}
+		if (this.adminAccessService != null && !this.adminAccessService.isSuperAdmin(authentication)) {
+			return this.adminAccessService.findFirstAssignedRealmSlug(authentication)
+					.flatMap(this.realmService::findByName)
+					.orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "No accessible realms assigned"));
 		}
 		return fallbackRealm;
 	}

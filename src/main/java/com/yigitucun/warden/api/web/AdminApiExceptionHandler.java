@@ -12,6 +12,9 @@ import com.yigitucun.warden.client.application.ClientConnectionValidationExcepti
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
+import com.yigitucun.warden.delegatedadmin.application.DelegatedAdminConflictException;
+import com.yigitucun.warden.delegatedadmin.application.DelegatedAdminNotFoundException;
+import com.yigitucun.warden.delegatedadmin.application.DelegatedAdminValidationException;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
@@ -108,7 +111,8 @@ public class AdminApiExceptionHandler {
 			ClientConnectionValidationException.class,
 			OrganizationValidationException.class,
 			UserMetadataValidationException.class,
-			ClaimTemplateValidationException.class
+			ClaimTemplateValidationException.class,
+			DelegatedAdminValidationException.class
 	})
 	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
 			RuntimeException ex,
@@ -162,7 +166,8 @@ public class AdminApiExceptionHandler {
 			OrganizationRoleNotFoundException.class,
 			OrganizationDomainNotFoundException.class,
 			WaitlistNotFoundException.class,
-			AccessRuleNotFoundException.class
+			AccessRuleNotFoundException.class,
+			DelegatedAdminNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -194,6 +199,7 @@ public class AdminApiExceptionHandler {
 			WaitlistConflictException.class,
 			AccessRuleConflictException.class,
 			SystemRoleProtectedException.class,
+			DelegatedAdminConflictException.class,
 			IllegalStateException.class
 	})
 	public ResponseEntity<ProblemDetail> handleConflict(RuntimeException ex, HttpServletRequest request) {

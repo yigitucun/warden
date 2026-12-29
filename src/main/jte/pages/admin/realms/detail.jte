@@ -137,29 +137,33 @@
                 )
             </section>
 
-            @template.pages.admin.realms.exportImportSection(
-                localizer = localizer,
-                layout = layout,
-                realm = realm,
-                importErrorMessage = importErrorMessage,
-                importStatusMessage = importStatusMessage,
-                selectedImportStrategy = selectedImportStrategy
-            )
+            @if(layout.canEditActiveRealm())
+                @template.pages.admin.realms.exportImportSection(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    importErrorMessage = importErrorMessage,
+                    importStatusMessage = importStatusMessage,
+                    selectedImportStrategy = selectedImportStrategy
+                )
+            @endif
 
-            @template.pages.admin.realms.statusSection(
-                localizer = localizer,
-                layout = layout,
-                realm = realm,
-                statusErrorMessage = statusErrorMessage,
-                statusUpdateMessage = statusUpdateMessage
-            )
+            @if(layout.canManageRealms())
+                @template.pages.admin.realms.statusSection(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    statusErrorMessage = statusErrorMessage,
+                    statusUpdateMessage = statusUpdateMessage
+                )
 
-            @template.pages.admin.realms.dangerSection(
-                localizer = localizer,
-                layout = layout,
-                realm = realm,
-                deleteErrorMessage = deleteErrorMessage
-            )
+                @template.pages.admin.realms.dangerSection(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    deleteErrorMessage = deleteErrorMessage
+                )
+            @endif
         </div>
     `
 )

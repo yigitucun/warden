@@ -76,18 +76,26 @@
             </div>
             <div class="space-y-2">
                 <label for="user-private-metadata" class="label">${localizer.localize("admin.users.metadata.jsonLabel")}</label>
-                <textarea id="user-private-metadata"
-                          name="privateMetadata"
-                          rows="8"
-                          spellcheck="false"
-                          aria-describedby="user-private-metadata-help"
-                          class="textarea w-full font-mono text-xs">${privateMetadataJson}</textarea>
-                <p id="user-private-metadata-help" class="text-xs text-muted-foreground">${localizer.localize("admin.users.metadata.private.auditHelp")}</p>
+                @if(layout.readOnly())
+                    <p class="text-sm text-muted-foreground rounded-md border border-border bg-muted/40 px-3 py-2.5">
+                        ${localizer.localize("admin.users.metadata.private.redacted")}
+                    </p>
+                @else
+                    <textarea id="user-private-metadata"
+                              name="privateMetadata"
+                              rows="8"
+                              spellcheck="false"
+                              aria-describedby="user-private-metadata-help"
+                              class="textarea w-full font-mono text-xs">${privateMetadataJson}</textarea>
+                    <p id="user-private-metadata-help" class="text-xs text-muted-foreground">${localizer.localize("admin.users.metadata.private.auditHelp")}</p>
+                @endif
             </div>
         </section>
 
-        <div class="flex items-center justify-end">
-            <button id="user-metadata-submit" type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
-        </div>
+        @if(layout.canEditActiveRealm())
+            <div class="flex items-center justify-end">
+                <button id="user-metadata-submit" type="submit" class="btn" data-variant="primary">${localizer.localize("common.save")}</button>
+            </div>
+        @endif
     </form>
 </div>

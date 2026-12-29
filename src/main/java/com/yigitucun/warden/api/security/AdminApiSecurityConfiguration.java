@@ -101,6 +101,19 @@ public class AdminApiSecurityConfiguration {
 						// Realm deletion: master realm token only
 						.requestMatchers(HttpMethod.DELETE, "/api/v1/realms/{realm}")
 						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_WRITE))
+						// Delegated realm admin management: master realm token only
+						.requestMatchers(HttpMethod.GET, "/api/v1/realms/{realm}/delegated-admins", "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_READ))
+						.requestMatchers(HttpMethod.HEAD, "/api/v1/realms/{realm}/delegated-admins", "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_READ))
+						.requestMatchers(HttpMethod.POST, "/api/v1/realms/{realm}/delegated-admins", "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_WRITE))
+						.requestMatchers(HttpMethod.PUT, "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_WRITE))
+						.requestMatchers(HttpMethod.PATCH, "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_WRITE))
+						.requestMatchers(HttpMethod.DELETE, "/api/v1/realms/{realm}/delegated-admins/**")
+						.access((auth, ctx) -> authorizeMasterOnly(auth, AdminApiScopes.AUTHORITY_WRITE))
 						// Realm-scoped read operations
 						.requestMatchers(HttpMethod.GET, "/api/v1/realms/{realm}", "/api/v1/realms/{realm}/**")
 						.access((auth, ctx) -> authorizeRealmScoped(auth, ctx, AdminApiScopes.AUTHORITY_READ))

@@ -35,12 +35,12 @@
             iconName = "key-round",
             title = localizer.text("admin.permissions.empty.title"),
             description = localizer.text("admin.permissions.empty.description"),
-            action = @`
+            action = layout.canEditActiveRealm() ? @`
                 <button type="button" class="btn" data-variant="outline" data-dialog-open="create-permission-dialog">
                     @template.tag.icon(name = "plus", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.permissions.action.create")}</span>
                 </button>
-            `
+            ` : null
         )
     @else
         <form method="get"
@@ -89,7 +89,9 @@
                                     <th scope="col" class="text-left">${localizer.localize("admin.permissions.table.description")}</th>
                                     <th scope="col" class="text-right">${localizer.localize("admin.permissions.table.roles")}</th>
                                     <th scope="col" class="text-right hidden lg:table-cell">${localizer.localize("admin.permissions.table.createdAt")}</th>
-                                    <th scope="col" class="text-right">${localizer.localize("common.actions")}</th>
+                                    @if(layout.canEditActiveRealm())
+                                        <th scope="col" class="text-right">${localizer.localize("common.actions")}</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody>
@@ -114,47 +116,49 @@
                                         <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden lg:table-cell">
                                             ${AdminLayoutModel.formatTimestamp(permission.createdAt())}
                                         </td>
-                                        <td class="text-right whitespace-nowrap">
-                                            <div id="permission-actions-${permId}" class="dropdown-menu">
-                                                <button type="button"
-                                                        id="permission-actions-${permId}-trigger"
-                                                        class="btn"
-                                                        data-variant="ghost"
-                                                        data-size="icon-sm"
-                                                        aria-haspopup="menu"
-                                                        aria-controls="permission-actions-${permId}-menu"
-                                                        aria-expanded="false"
-                                                        aria-label="${localizer.text("common.actions")}">
-                                                    @template.tag.icon(name = "more-horizontal")
-                                                </button>
-                                                <div id="permission-actions-${permId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[10rem]">
-                                                    <div role="menu" id="permission-actions-${permId}-menu" aria-labelledby="permission-actions-${permId}-trigger">
-                                                        <button type="button"
-                                                                role="menuitem"
-                                                                data-dialog-open="${editDialogId}"
-                                                                class="w-full text-left">
-                                                            <span>${localizer.localize("admin.permissions.action.edit")}</span>
-                                                        </button>
-                                                        <form method="post"
-                                                              action="${permUrl}/delete"
-                                                              hx-delete="${permUrl}"
-                                                              hx-target="#permissions-section"
-                                                              hx-swap="outerHTML"
-                                                              hx-disinherit="hx-target hx-swap"
-                                                              hx-confirm="${localizer.text("admin.permissions.delete.confirm", permission.name())}"
-                                                              class="w-full">
-                                                            <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                                                            <input type="hidden" name="q" value="${searchQuery}">
-                                                            <input type="hidden" name="page" value="${permissionPage.page()}">
-                                                            <input type="hidden" name="size" value="${permissionPage.pageSize()}">
-                                                            <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
-                                                                <span>${localizer.localize("common.delete")}</span>
+                                        @if(layout.canEditActiveRealm())
+                                            <td class="text-right whitespace-nowrap">
+                                                <div id="permission-actions-${permId}" class="dropdown-menu">
+                                                    <button type="button"
+                                                            id="permission-actions-${permId}-trigger"
+                                                            class="btn"
+                                                            data-variant="ghost"
+                                                            data-size="icon-sm"
+                                                            aria-haspopup="menu"
+                                                            aria-controls="permission-actions-${permId}-menu"
+                                                            aria-expanded="false"
+                                                            aria-label="${localizer.text("common.actions")}">
+                                                        @template.tag.icon(name = "more-horizontal")
+                                                    </button>
+                                                    <div id="permission-actions-${permId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[10rem]">
+                                                        <div role="menu" id="permission-actions-${permId}-menu" aria-labelledby="permission-actions-${permId}-trigger">
+                                                            <button type="button"
+                                                                    role="menuitem"
+                                                                    data-dialog-open="${editDialogId}"
+                                                                    class="w-full text-left">
+                                                                <span>${localizer.localize("admin.permissions.action.edit")}</span>
                                                             </button>
-                                                        </form>
+                                                            <form method="post"
+                                                                  action="${permUrl}/delete"
+                                                                  hx-delete="${permUrl}"
+                                                                  hx-target="#permissions-section"
+                                                                  hx-swap="outerHTML"
+                                                                  hx-disinherit="hx-target hx-swap"
+                                                                  hx-confirm="${localizer.text("admin.permissions.delete.confirm", permission.name())}"
+                                                                  class="w-full">
+                                                                <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                                                <input type="hidden" name="q" value="${searchQuery}">
+                                                                <input type="hidden" name="page" value="${permissionPage.page()}">
+                                                                <input type="hidden" name="size" value="${permissionPage.pageSize()}">
+                                                                <button type="submit" role="menuitem" data-variant="destructive" class="w-full text-left">
+                                                                    <span>${localizer.localize("common.delete")}</span>
+                                                                </button>
+                                                            </form>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        </td>
+                                            </td>
+                                        @endif
                                     </tr>
                                 @endfor
                             </tbody>

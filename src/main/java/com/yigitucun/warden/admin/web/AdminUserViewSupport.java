@@ -186,7 +186,8 @@ class AdminUserViewSupport {
 		switch (activeTab) {
 			case "metadata" -> {
 				model.addAttribute("publicMetadataJson", UserMetadataValidator.formatPretty(user.publicMetadata()));
-				model.addAttribute("privateMetadataJson", UserMetadataValidator.formatPretty(user.privateMetadata()));
+				model.addAttribute("privateMetadataJson",
+						layout.readOnly() ? "{}" : UserMetadataValidator.formatPretty(user.privateMetadata()));
 			}
 			case "sessions" -> {
 				model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
@@ -205,7 +206,7 @@ class AdminUserViewSupport {
 				model.addAttribute("mfaEnabled", mfaEnabled);
 				model.addAttribute("connectedAccounts", connectedAccounts);
 				model.addAttribute("rawJson", buildRawUserJson(
-						realm, user, hasPassword, mfaEnabled, effectiveRoleNames, groupNames, connectedAccounts));
+						realm, user, hasPassword, mfaEnabled, effectiveRoleNames, groupNames, connectedAccounts, layout.readOnly()));
 			}
 			case "groups" -> populateGroupAttributes(model, realm, user, groupQuery, groupPage, groupSize);
 			case "roles" -> populateRoleAttributes(model, realm, user, roleQuery, rolePage, roleSize);
@@ -476,7 +477,8 @@ class AdminUserViewSupport {
 			boolean mfaEnabled,
 			List<String> effectiveRoleNames,
 			List<String> assignedGroupNames,
-			List<AdminConnectedAccountView> connectedAccounts
+			List<AdminConnectedAccountView> connectedAccounts,
+			boolean redactPrivateMetadata
 	) {
 		StringBuilder sb = new StringBuilder(512);
 		sb.append("{\n");
@@ -542,7 +544,12 @@ class AdminUserViewSupport {
 		}
 		sb.append("],\n");
 		sb.append("  \"public_metadata\": ").append(indentRawJson(user.publicMetadata(), 2)).append(",\n");
-		sb.append("  \"private_metadata\": ").append(indentRawJson(user.privateMetadata(), 2)).append(",\n");
+		if (redactPrivateMetadata) {
+			sb.append("  \"private_metadata\": \"[REDACTED]\",\n");
+		}
+		else {
+			sb.append("  \"private_metadata\": ").append(indentRawJson(user.privateMetadata(), 2)).append(",\n");
+		}
 		appendJsonField(sb, "created_at", user.createdAt().toString(), true);
 		appendJsonField(sb, "updated_at", user.updatedAt().toString(), false);
 		sb.append('}');

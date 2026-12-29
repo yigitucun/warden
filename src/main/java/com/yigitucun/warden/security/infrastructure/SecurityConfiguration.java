@@ -17,7 +17,7 @@ import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
@@ -65,7 +65,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 @ImportRuntimeHints(WardenRuntimeHints.class)
 public class SecurityConfiguration {
 
-	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 	public static final String CONTENT_SECURITY_POLICY =
 			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
 					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
@@ -180,6 +179,7 @@ public class SecurityConfiguration {
 			EmailMfaService emailMfaService,
 			PasskeyService passkeyService,
 			LoginCompletionService loginCompletionService,
+			AdminAccessService adminAccessService,
 			RateLimitingFilter rateLimitingFilter,
 			IpBlockEnforcementFilter ipBlockEnforcementFilter,
 			TurnstileLoginFilter turnstileLoginFilter,
@@ -227,7 +227,8 @@ public class SecurityConfiguration {
 								"/realms/{realm}/reset-password"
 						).permitAll()
 						.requestMatchers("/admin", "/admin/**").access((authenticationSupplier, context) ->
-								new AuthorizationDecision(isMasterAdmin(authenticationSupplier.get(), realmService))
+								new AuthorizationDecision(adminAccessService.authorizeAdminRequest(
+										authenticationSupplier.get(), context.getRequest()))
 						)
 						.requestMatchers(
 								"/realms/{realm}/account",
@@ -297,7 +298,7 @@ public class SecurityConfiguration {
 						TurnstileLoginFilter.class
 				)
 				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
-				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService), UserSessionRevocationFilter.class)
+				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService, adminAccessService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
 							String realmName = currentRealmNameOrMaster();
@@ -317,23 +318,6 @@ public class SecurityConfiguration {
 				);
 
 		return http.build();
-	}
-
-	private static boolean isMasterAdmin(Authentication authentication, RealmService realmService) {
-		if (authentication == null || !authentication.isAuthenticated()) {
-			return false;
-		}
-		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			return false;
-		}
-		boolean hasAdminRole = authentication.getAuthorities().stream()
-				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
-		if (!hasAdminRole) {
-			return false;
-		}
-		return realmService.findByName(Realm.MASTER_NAME)
-				.map(master -> master.id().equals(userDetails.getRealmId()))
-				.orElse(false);
 	}
 
 	private static boolean matchesCurrentRealm(Authentication authentication) {

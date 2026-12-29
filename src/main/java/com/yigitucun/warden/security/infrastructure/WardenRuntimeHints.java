@@ -61,6 +61,7 @@ import com.yigitucun.warden.accesscontrol.domain.AccessRuleType;
 import com.yigitucun.warden.accesscontrol.domain.WaitlistStatus;
 import com.yigitucun.warden.api.web.dto.AccessControlApiDtos;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
+import com.yigitucun.warden.api.web.dto.DelegatedAdminApiDtos;
 import com.yigitucun.warden.api.web.dto.KeyApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationDomainApiDtos;
@@ -78,6 +79,7 @@ import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
+import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
 import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
@@ -170,6 +172,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				AccessRuleMatchType.class,
 				WaitlistStatus.class,
 				InvitationStatus.class,
+				DelegatedAdminAccessLevel.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
@@ -438,6 +441,9 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PermissionApiDtos.CreatePermissionRequest.class,
 				PermissionApiDtos.UpdatePermissionRequest.class,
 				PermissionApiDtos.AssignPermissionsRequest.class,
+				DelegatedAdminApiDtos.DelegatedAdminResponse.class,
+				DelegatedAdminApiDtos.GrantDelegatedAdminRequest.class,
+				DelegatedAdminApiDtos.UpdateDelegatedAdminRequest.class,
 				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
 				WellKnownAppLinksDtos.AppleAppLinks.class,
 				WellKnownAppLinksDtos.AppleAppLinkDetail.class,

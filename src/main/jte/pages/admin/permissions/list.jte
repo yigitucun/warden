@@ -26,13 +26,15 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.permissions.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.permissions.description", realm.name())}</p>
                 </div>
-                <button type="button"
-                        class="btn shrink-0 self-start sm:self-auto"
-                        data-variant="primary"
-                        data-dialog-open="create-permission-dialog">
-                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                    <span>${localizer.localize("admin.permissions.action.create")}</span>
-                </button>
+                @if(layout.canEditActiveRealm())
+                    <button type="button"
+                            class="btn shrink-0 self-start sm:self-auto"
+                            data-variant="primary"
+                            data-dialog-open="create-permission-dialog">
+                        @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.permissions.action.create")}</span>
+                    </button>
+                @endif
             </div>
 
             @template.pages.admin.permissions.permissionsSection(

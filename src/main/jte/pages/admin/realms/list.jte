@@ -19,10 +19,12 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.realms.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.realms.description")}</p>
                 </div>
-                <a href="/admin/realms/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
-                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                    <span>${localizer.localize("admin.realms.action.create")}</span>
-                </a>
+                @if(layout.canManageRealms())
+                    <a href="/admin/realms/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
+                        @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.realms.action.create")}</span>
+                    </a>
+                @endif
             </div>
 
             @if(realms.isEmpty())
@@ -30,12 +32,12 @@
                     iconName = "realms",
                     title = localizer.text("admin.realms.empty.title"),
                     description = localizer.text("admin.realms.empty.description"),
-                    action = @`
+                    action = layout.canManageRealms() ? @`
                         <a href="/admin/realms/new" class="btn" data-variant="outline">
                             @template.tag.icon(name = "plus", dataIcon = "inline-start")
                             <span>${localizer.localize("admin.realms.action.create")}</span>
                         </a>
-                    `
+                    ` : null
                 )
             @else
                 <div class="warden-table-card">

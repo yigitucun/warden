@@ -65,6 +65,12 @@ public class AdminController {
 			CsrfToken csrfToken,
 			Model model
 	) {
+		if ((realmName == null || realmName.isBlank()) && !this.layoutSupport.isSuperAdmin(authentication)) {
+			String assignedSlug = this.layoutSupport.findFirstAssignedRealmSlug(authentication)
+					.orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+							org.springframework.http.HttpStatus.FORBIDDEN, "No accessible realms assigned"));
+			return "redirect:/admin/realms/" + assignedSlug;
+		}
 		AdminLayoutModel layout = this.layoutSupport.createLayout("overview", realmName, authentication, csrfToken);
 		Realm activeRealm = layout.activeRealm();
 		ActivityRange range = ActivityRange.parse(rangeParam);

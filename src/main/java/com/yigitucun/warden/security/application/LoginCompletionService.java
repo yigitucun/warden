@@ -73,6 +73,7 @@ public class LoginCompletionService {
 	private final @Nullable AuditLogService auditLogService;
 	private final @Nullable TrustedDeviceService trustedDeviceService;
 	private final @Nullable PasskeyService passkeyService;
+	private final @Nullable AdminAccessService adminAccessService;
 
 	public LoginCompletionService(
 			RealmService realmService,
@@ -113,7 +114,8 @@ public class LoginCompletionService {
 			@Nullable OrganizationAuthContextService organizationAuthContextService,
 			@Nullable AuditLogService auditLogService,
 			@Nullable TrustedDeviceService trustedDeviceService,
-			@Nullable PasskeyService passkeyService
+			@Nullable PasskeyService passkeyService,
+			@Nullable AdminAccessService adminAccessService
 	) {
 		this(
 				realmService,
@@ -132,7 +134,39 @@ public class LoginCompletionService {
 				organizationAuthContextService,
 				auditLogService,
 				trustedDeviceService,
-				passkeyService
+				passkeyService,
+				adminAccessService
+		);
+	}
+
+	public LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			RequestCache requestCache,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable AuditLogService auditLogService,
+			@Nullable TrustedDeviceService trustedDeviceService,
+			@Nullable PasskeyService passkeyService
+	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				emailMfaService,
+				realmForwardAuthService,
+				requestCache,
+				organizationAuthContextService,
+				auditLogService,
+				trustedDeviceService,
+				passkeyService,
+				null
 		);
 	}
 
@@ -243,6 +277,42 @@ public class LoginCompletionService {
 			@Nullable TrustedDeviceService trustedDeviceService,
 			@Nullable PasskeyService passkeyService
 	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				emailMfaService,
+				realmForwardAuthService,
+				securityContextRepository,
+				requestCache,
+				clock,
+				organizationAuthContextService,
+				auditLogService,
+				trustedDeviceService,
+				passkeyService,
+				null
+		);
+	}
+
+	public LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			SecurityContextRepository securityContextRepository,
+			RequestCache requestCache,
+			Clock clock,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable AuditLogService auditLogService,
+			@Nullable TrustedDeviceService trustedDeviceService,
+			@Nullable PasskeyService passkeyService,
+			@Nullable AdminAccessService adminAccessService
+	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.groupService = groupService;
@@ -257,6 +327,7 @@ public class LoginCompletionService {
 		this.auditLogService = auditLogService;
 		this.trustedDeviceService = trustedDeviceService;
 		this.passkeyService = passkeyService;
+		this.adminAccessService = adminAccessService;
 	}
 
 	/**
@@ -343,7 +414,7 @@ public class LoginCompletionService {
 				request.getHeader("User-Agent")
 		);
 
-		if (checkMfaEnrollment && realm.isMfaRequiredForRoles(roles)) {
+		if (checkMfaEnrollment && isMfaRequiredForUser(realm, user.id(), roles)) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired",
@@ -464,7 +535,7 @@ public class LoginCompletionService {
 			List<String> roleNames = authentication.getAuthorities().stream()
 					.map(org.springframework.security.core.GrantedAuthority::getAuthority)
 					.toList();
-			if (realm.isMfaRequiredForRoles(roleNames)) {
+			if (isMfaRequiredForUser(realm, userDetails.getUserId(), roleNames)) {
 				return new LoginCompletionResult(
 						LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 						request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired",
@@ -648,13 +719,21 @@ public class LoginCompletionService {
 		return resolveDefaultLandingPath(authentication, resolvedRealm, request.getContextPath());
 	}
 
+	private boolean isMfaRequiredForUser(Realm realm, UUID userId, List<String> roleNames) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.isMfaRequiredForUser(realm, userId, roleNames);
+		}
+		return realm.isMfaRequiredForRoles(roleNames);
+	}
+
 	private String resolveDefaultLandingPath(
 			Authentication authentication,
 			Realm resolvedRealm,
 			String contextPath
 	) {
 		String prefix = contextPath != null ? contextPath : "";
-		if (isMasterAdmin(authentication, resolvedRealm)) {
+		if (isMasterAdmin(authentication, resolvedRealm)
+				|| (this.adminAccessService != null && this.adminAccessService.hasAdminConsoleAccess(authentication))) {
 			return SafeRedirectValidator.sanitizeRelativePath(prefix + "/admin", "/admin");
 		}
 		String realmSlug = resolveSessionRealmSlug(authentication, resolvedRealm);

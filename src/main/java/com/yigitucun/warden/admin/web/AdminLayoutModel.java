@@ -22,6 +22,7 @@ public record AdminLayoutModel(
 		String discoveryUrl,
 		String jwksUrl,
 		boolean canManageRealms,
+		boolean readOnly,
 		String csrfHeaderName,
 		String csrfParameterName,
 		String csrfToken,
@@ -36,6 +37,34 @@ public record AdminLayoutModel(
 		userEmail = userEmail != null ? userEmail : "";
 		discoveryUrl = discoveryUrl != null ? discoveryUrl : "";
 		jwksUrl = jwksUrl != null ? jwksUrl : "";
+	}
+
+	public AdminLayoutModel(
+			String activeNav,
+			Realm activeRealm,
+			List<Realm> realms,
+			boolean hasMoreRealms,
+			String username,
+			String userDisplayName,
+			String userEmail,
+			String logoutRealmName,
+			String discoveryUrl,
+			String jwksUrl,
+			boolean canManageRealms,
+			String csrfHeaderName,
+			String csrfParameterName,
+			String csrfToken,
+			List<AdminBreadcrumbItem> breadcrumbs
+	) {
+		this(activeNav, activeRealm, realms, hasMoreRealms, username, userDisplayName, userEmail, logoutRealmName, discoveryUrl, jwksUrl, canManageRealms, false, csrfHeaderName, csrfParameterName, csrfToken, breadcrumbs);
+	}
+
+	public boolean canEditActiveRealm() {
+		return !this.readOnly;
+	}
+
+	public boolean isDelegatedAdmin() {
+		return !this.canManageRealms;
 	}
 
 	public AdminLayoutModel(
@@ -125,6 +154,7 @@ public record AdminLayoutModel(
 			case "webhooks" -> "admin.nav.webhooks";
 			case "sessions" -> "admin.nav.sessions";
 			case "audit-logs" -> "admin.nav.auditLogs";
+			case "delegated-admins" -> "admin.nav.delegatedAdmins";
 			default -> "admin.nav.overview";
 		};
 	}

@@ -9,6 +9,7 @@ import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.FilterChain;
@@ -28,10 +29,11 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 	private final TotpMfaService totpMfaService;
 	private final EmailMfaService emailMfaService;
 	private final PasskeyService passkeyService;
+	private final @Nullable AdminAccessService adminAccessService;
 	private final @Nullable RequestMatcher requestMatcher;
 
 	public MfaEnforcementFilter(RealmService realmService, TotpMfaService totpMfaService) {
-		this(realmService, totpMfaService, null, null, null);
+		this(realmService, totpMfaService, null, null, null, null);
 	}
 
 	public MfaEnforcementFilter(
@@ -40,7 +42,17 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 			EmailMfaService emailMfaService,
 			PasskeyService passkeyService
 	) {
-		this(realmService, totpMfaService, emailMfaService, passkeyService, null);
+		this(realmService, totpMfaService, emailMfaService, passkeyService, null, null);
+	}
+
+	public MfaEnforcementFilter(
+			RealmService realmService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
+			@Nullable AdminAccessService adminAccessService
+	) {
+		this(realmService, totpMfaService, emailMfaService, passkeyService, adminAccessService, null);
 	}
 
 	public MfaEnforcementFilter(
@@ -50,10 +62,22 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 			PasskeyService passkeyService,
 			@Nullable RequestMatcher requestMatcher
 	) {
+		this(realmService, totpMfaService, emailMfaService, passkeyService, null, requestMatcher);
+	}
+
+	public MfaEnforcementFilter(
+			RealmService realmService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			PasskeyService passkeyService,
+			@Nullable AdminAccessService adminAccessService,
+			@Nullable RequestMatcher requestMatcher
+	) {
 		this.realmService = realmService;
 		this.totpMfaService = totpMfaService;
 		this.emailMfaService = emailMfaService;
 		this.passkeyService = passkeyService;
+		this.adminAccessService = adminAccessService;
 		this.requestMatcher = requestMatcher;
 	}
 
@@ -82,7 +106,10 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 					java.util.List<String> roleNames = authentication.getAuthorities().stream()
 							.map(org.springframework.security.core.GrantedAuthority::getAuthority)
 							.toList();
-					if (userRealm.isMfaRequiredForRoles(roleNames)) {
+					boolean mfaRequired = this.adminAccessService != null
+							? this.adminAccessService.isMfaRequiredForUser(userRealm, userDetails.getUserId(), roleNames)
+							: userRealm.isMfaRequiredForRoles(roleNames);
+					if (mfaRequired) {
 						HttpSession session = request.getSession(false);
 						boolean mfaSatisfiedInSession = session != null
 								&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));

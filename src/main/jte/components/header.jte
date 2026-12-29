@@ -125,9 +125,17 @@
         </nav>
     </div>
 
-    <!-- Right: Quick create, Discovery popover, Avatar dropdown -->
+    <!-- Right: Read-only badge, Quick create, Discovery popover, Avatar dropdown -->
     <div class="ml-auto flex items-center gap-1 shrink-0">
 
+        @if(layout.readOnly())
+            <span class="badge mr-1" data-variant="outline">
+                @template.tag.icon(name = "eye", className = "size-3 shrink-0")
+                <span>${localizer.localize("admin.badge.readOnly")}</span>
+            </span>
+        @endif
+
+        @if(layout.canEditActiveRealm())
         <!-- Quick Create (+) -->
         <div id="quick-create-menu" class="dropdown-menu">
             <button type="button"
@@ -166,6 +174,7 @@
                 </div>
             </div>
         </div>
+        @endif
 
         <!-- Developer / Discovery Popover (?) -->
         <div id="discovery-popover" class="popover hidden sm:inline-flex">

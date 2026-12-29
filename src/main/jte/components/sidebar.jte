@@ -18,6 +18,7 @@
             || "access-rules".equals(nav)
             || "keys".equals(nav)
             || "sessions".equals(nav)
+            || "delegated-admins".equals(nav)
             || "realm-settings".equals(nav);
 }
 
@@ -260,6 +261,15 @@
                             <span>${localizer.localize("admin.nav.sessions")}</span>
                         </a>
                     </li>
+                    @if(layout.canManageRealms() && !layout.activeRealm().isMaster())
+                        <li>
+                            <a href="/admin/realms/${realmName}/delegated-admins"
+                               aria-current="${"delegated-admins".equals(nav) ? "page" : null}">
+                                @template.tag.icon(name = "user-check")
+                                <span>${localizer.localize("admin.nav.delegatedAdmins")}</span>
+                            </a>
+                        </li>
+                    @endif
                     <li>
                         <a href="/admin/realms/${realmName}"
                            aria-current="${"realm-settings".equals(nav) ? "page" : null}">

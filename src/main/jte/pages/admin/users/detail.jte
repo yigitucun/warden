@@ -112,6 +112,7 @@
                         </div>
                     </div>
 
+                    @if(layout.canEditActiveRealm())
                     <div id="user-detail-actions" class="dropdown-menu shrink-0 self-start">
                         <button type="button"
                                 id="user-detail-actions-trigger"
@@ -162,6 +163,7 @@
                             </div>
                         </div>
                     </div>
+                    @endif
                 </div>
             </div>
 

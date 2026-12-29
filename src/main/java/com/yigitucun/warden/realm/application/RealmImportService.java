@@ -263,6 +263,24 @@ public class RealmImportService {
 	}
 
 	@Transactional
+	public RealmImportSummary importConfigForRealm(
+			String expectedRealmSlug,
+			byte[] payload,
+			RealmExportFormat format,
+			RealmImportStrategy strategy
+	) {
+		RealmConfigDocument document = this.codec.parse(payload, format);
+		validateDocumentStructure(document);
+		String documentSlug = document.realm().slug().trim();
+		if (expectedRealmSlug == null || !expectedRealmSlug.equals(documentSlug)) {
+			throw new RealmConfigException(
+					"Imported configuration slug '" + documentSlug
+							+ "' does not match target realm '" + expectedRealmSlug + "'");
+		}
+		return importDocument(document, strategy, null);
+	}
+
+	@Transactional
 	public RealmImportSummary importConfig(String content, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(content, format);
 		return importDocument(document, strategy, null);

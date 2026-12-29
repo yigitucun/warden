@@ -67,11 +67,13 @@ public class AdminAuditLogController {
 		if (action.endsWith("_DELETED")
 				|| action.equals(AuditAction.LOGIN_FAILURE.name())
 				|| action.equals(AuditAction.JWK_REVOKED.name())
+				|| action.equals(AuditAction.DELEGATED_ADMIN_REVOKED.name())
 				|| action.equals(AuditAction.REFRESH_TOKEN_REUSE_DETECTED.name())
 				|| action.equals(AuditAction.RATE_LIMIT_EXCEEDED.name())) {
 			return "destructive";
 		}
-		if (action.contains("ROTATED")
+		if (action.equals(AuditAction.DELEGATED_ADMIN_UPDATED.name())
+				|| action.contains("ROTATED")
 				|| action.contains("RESET")
 				|| action.contains("REVOKED")
 				|| action.endsWith("_REMOVED")
