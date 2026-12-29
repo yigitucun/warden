@@ -24,6 +24,7 @@ class ClaimTemplateValidatorTest {
 				new ClaimTemplateRule("tenant_type", ClaimTemplateSource.STATIC, null, "b2b", ClaimTemplateTarget.ACCESS_TOKEN),
 				new ClaimTemplateRule("is_internal", ClaimTemplateSource.STATIC, null, Boolean.TRUE, ClaimTemplateTarget.ID_TOKEN),
 				new ClaimTemplateRule("app_roles", ClaimTemplateSource.USER_ROLES, null, null, ClaimTemplateTarget.ACCESS_TOKEN),
+				new ClaimTemplateRule("app_perms", ClaimTemplateSource.USER_PERMISSIONS, null, null, ClaimTemplateTarget.BOTH),
 				new ClaimTemplateRule("app_groups", ClaimTemplateSource.USER_GROUPS, null, null, ClaimTemplateTarget.ID_TOKEN),
 				new ClaimTemplateRule("contact_email", ClaimTemplateSource.USER_EMAIL, null, null, ClaimTemplateTarget.BOTH),
 				new ClaimTemplateRule("handle", ClaimTemplateSource.USER_USERNAME, null, null, ClaimTemplateTarget.ID_TOKEN),

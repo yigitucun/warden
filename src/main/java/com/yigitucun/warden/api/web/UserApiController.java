@@ -19,6 +19,7 @@ import com.yigitucun.warden.group.application.InheritedUserRole;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
+import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
@@ -57,6 +58,7 @@ public class UserApiController {
 	private final TrustedDeviceService trustedDeviceService;
 	private final RoleService roleService;
 	private final GroupService groupService;
+	private final PermissionService permissionService;
 	private final UserSessionService userSessionService;
 	private final AdminApiAuditHelper auditHelper;
 
@@ -68,6 +70,7 @@ public class UserApiController {
 			TrustedDeviceService trustedDeviceService,
 			RoleService roleService,
 			GroupService groupService,
+			PermissionService permissionService,
 			UserSessionService userSessionService,
 			AdminApiAuditHelper auditHelper
 	) {
@@ -78,6 +81,7 @@ public class UserApiController {
 		this.trustedDeviceService = trustedDeviceService;
 		this.roleService = roleService;
 		this.groupService = groupService;
+		this.permissionService = permissionService;
 		this.userSessionService = userSessionService;
 		this.auditHelper = auditHelper;
 	}
@@ -403,6 +407,16 @@ public class UserApiController {
 		return ResponseEntity.noContent().build();
 	}
 
+	@GetMapping("/{userId}/permissions")
+	public List<String> getEffectivePermissions(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		return this.permissionService.findEffectivePermissionNamesByUser(realm.id(), user.id());
+	}
+
 	private UserResponse toUserResponse(Realm realm, User user) {
 		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
 		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
@@ -414,7 +428,8 @@ public class UserApiController {
 			effectiveRoleSet.add(inherited.role().name());
 		}
 		List<String> effectiveRoles = List.copyOf(effectiveRoleSet);
-		return UserResponse.from(user, hasPassword, mfaEnabled, roles, groups, effectiveRoles);
+		List<String> effectivePermissions = this.permissionService.findEffectivePermissionNamesByUser(realm.id(), user.id());
+		return UserResponse.from(user, hasPassword, mfaEnabled, roles, groups, effectiveRoles, effectivePermissions);
 	}
 
 }

@@ -65,6 +65,7 @@ import com.yigitucun.warden.api.web.dto.KeyApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationDomainApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
+import com.yigitucun.warden.api.web.dto.PermissionApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
@@ -432,6 +433,11 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				RealmConfigDocument.OrganizationRoleConfig.class,
 				RealmConfigDocument.OrganizationGroupConfig.class,
 				RealmConfigDocument.OrganizationConnectionConfig.class,
+				RealmConfigDocument.PermissionConfig.class,
+				PermissionApiDtos.PermissionResponse.class,
+				PermissionApiDtos.CreatePermissionRequest.class,
+				PermissionApiDtos.UpdatePermissionRequest.class,
+				PermissionApiDtos.AssignPermissionsRequest.class,
 				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
 				WellKnownAppLinksDtos.AppleAppLinks.class,
 				WellKnownAppLinksDtos.AppleAppLinkDetail.class,

@@ -32,7 +32,8 @@ public record RealmConfigDocument(
 			SmtpConfig smtp,
 			List<ResourceServerConfig> resourceServers,
 			BotDetectionConfig botDetection,
-			List<OrganizationConfig> organizations
+			List<OrganizationConfig> organizations,
+			List<PermissionConfig> permissions
 	) {
 
 		public RealmConfig {
@@ -42,6 +43,44 @@ public record RealmConfigDocument(
 			identityProviders = identityProviders == null ? List.of() : List.copyOf(identityProviders);
 			resourceServers = resourceServers == null ? List.of() : List.copyOf(resourceServers);
 			organizations = organizations == null ? List.of() : List.copyOf(organizations);
+			permissions = permissions == null ? List.of() : List.copyOf(permissions);
+		}
+
+		public RealmConfig(
+				String slug,
+				String displayName,
+				Boolean enabled,
+				SecurityPolicyConfig securityPolicy,
+				SelfServiceConfig selfService,
+				BrandingConfig branding,
+				ForwardAuthConfig forwardAuth,
+				List<RoleConfig> roles,
+				List<GroupConfig> groups,
+				List<ClientConfig> clients,
+				List<IdentityProviderConfig> identityProviders,
+				SmtpConfig smtp,
+				List<ResourceServerConfig> resourceServers,
+				BotDetectionConfig botDetection,
+				List<OrganizationConfig> organizations
+		) {
+			this(
+					slug,
+					displayName,
+					enabled,
+					securityPolicy,
+					selfService,
+					branding,
+					forwardAuth,
+					roles,
+					groups,
+					clients,
+					identityProviders,
+					smtp,
+					resourceServers,
+					botDetection,
+					organizations,
+					List.of()
+			);
 		}
 
 		public RealmConfig(
@@ -450,10 +489,27 @@ public record RealmConfigDocument(
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record RoleConfig(
+	public record PermissionConfig(
 			String name,
 			String description
 	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record RoleConfig(
+			String name,
+			String description,
+			List<String> permissions
+	) {
+
+		public RoleConfig {
+			permissions = permissions == null ? List.of() : List.copyOf(permissions);
+		}
+
+		public RoleConfig(String name, String description) {
+			this(name, description, List.of());
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

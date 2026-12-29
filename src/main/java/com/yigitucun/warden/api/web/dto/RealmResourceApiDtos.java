@@ -127,11 +127,24 @@ public final class RealmResourceApiDtos {
 	public record RoleResponse(
 			String name,
 			String description,
-			Instant createdAt
+			Instant createdAt,
+			List<String> permissions
 	) {
 
+		public RoleResponse {
+			permissions = permissions == null ? List.of() : List.copyOf(permissions);
+		}
+
+		public RoleResponse(String name, String description, Instant createdAt) {
+			this(name, description, createdAt, List.of());
+		}
+
 		public static RoleResponse from(Role role) {
-			return new RoleResponse(role.name(), role.description(), role.createdAt());
+			return new RoleResponse(role.name(), role.description(), role.createdAt(), List.of());
+		}
+
+		public static RoleResponse from(Role role, List<String> permissions) {
+			return new RoleResponse(role.name(), role.description(), role.createdAt(), permissions);
 		}
 
 	}

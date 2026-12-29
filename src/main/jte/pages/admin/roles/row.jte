@@ -18,7 +18,7 @@
 <tr id="role-row-${roleId}">
     <td class="text-left">
         <div class="flex items-center gap-2">
-            <span class="font-mono text-xs font-medium text-foreground">${role.name()}</span>
+            <a href="${baseUrl}" class="font-mono text-xs font-medium text-foreground hover:underline">${role.name()}</a>
             @if(isProtected)
                 <span class="badge" data-variant="secondary">
                     @template.tag.icon(name = "lock", dataIcon = "inline-start")
@@ -49,6 +49,9 @@
             </button>
             <div id="role-actions-${roleId}-popover" data-popover data-align="end" aria-hidden="true" class="min-w-[10rem]">
                 <div role="menu" id="role-actions-${roleId}-menu" aria-labelledby="role-actions-${roleId}-trigger">
+                    <a href="${baseUrl}" role="menuitem" class="w-full text-left">
+                        <span>${localizer.localize("admin.roles.action.managePermissions")}</span>
+                    </a>
                     @if(isProtected)
                         <button type="button" role="menuitem" disabled title="${localizer.text("admin.roles.system.protected")}">
                             <span>${localizer.localize("common.delete")}</span>

@@ -46,6 +46,8 @@ import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
+import com.yigitucun.warden.permission.application.PermissionService;
+import com.yigitucun.warden.permission.domain.Permission;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -80,6 +82,7 @@ public class RealmImportService {
 	private final ResourceServerService resourceServerService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final OrganizationService organizationService;
+	private final PermissionService permissionService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
 
@@ -97,6 +100,7 @@ public class RealmImportService {
 			ResourceServerService resourceServerService,
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			OrganizationService organizationService,
+			PermissionService permissionService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -112,6 +116,7 @@ public class RealmImportService {
 				resourceServerService,
 				attackProtectionSettingsService,
 				organizationService,
+				permissionService,
 				codec,
 				System::getenv
 		);
@@ -198,6 +203,42 @@ public class RealmImportService {
 			RealmConfigCodec codec,
 			Function<String, String> envResolver
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				organizationService,
+				null,
+				codec,
+				envResolver
+		);
+	}
+
+	public RealmImportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			PermissionService permissionService,
+			RealmConfigCodec codec,
+			Function<String, String> envResolver
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -210,6 +251,7 @@ public class RealmImportService {
 		this.resourceServerService = resourceServerService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.organizationService = organizationService;
+		this.permissionService = permissionService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
 	}
@@ -299,6 +341,7 @@ public class RealmImportService {
 
 		UUID realmId = realm.id();
 
+		validateRolePermissionReferences(realmId, cfg);
 		validateGroupRoleReferences(realmId, cfg);
 		validateClientApiAccessReferences(realmId, cfg);
 		validateClientConnectionReferences(realmId, cfg);
@@ -413,18 +456,60 @@ public class RealmImportService {
 			}
 		}
 
+		if (this.permissionService != null) {
+			for (RealmConfigDocument.PermissionConfig permCfg : cfg.permissions()) {
+				String permName;
+				try {
+					permName = PermissionService.normalizeName(permCfg.name());
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException("Invalid permission name in configuration: " + ex.getMessage(), ex);
+				}
+				Optional<Permission> existingPerm = this.permissionService.findByName(realmId, permName);
+				if (existingPerm.isEmpty()) {
+					this.permissionService.create(realmId, permName, permCfg.description());
+					created++;
+				}
+				else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
+					skipped++;
+				}
+				else {
+					this.permissionService.updateDescription(realmId, existingPerm.get().id(), permCfg.description());
+					updated++;
+				}
+			}
+		}
+
+		Map<String, Permission> permissionsByName = new LinkedHashMap<>();
+		if (this.permissionService != null) {
+			for (Permission permission : this.permissionService.findAllByRealm(realmId)) {
+				permissionsByName.put(permission.name(), permission);
+			}
+		}
+
 		for (RealmConfigDocument.RoleConfig roleCfg : cfg.roles()) {
 			String roleName = roleCfg.name().trim();
 			Optional<Role> existingRole = this.roleService.findByName(realmId, roleName);
 			if (existingRole.isEmpty()) {
-				this.roleService.create(realmId, roleName, roleCfg.description());
+				Role createdRole = this.roleService.create(realmId, roleName, roleCfg.description());
+				if (this.permissionService != null && !roleCfg.permissions().isEmpty()) {
+					for (String rawPermName : roleCfg.permissions()) {
+						Permission perm = permissionsByName.get(PermissionService.normalizeName(rawPermName));
+						if (perm != null) {
+							this.permissionService.assignPermissionToRole(realmId, createdRole.id(), perm.id());
+						}
+					}
+				}
 				created++;
 			}
 			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
 				skipped++;
 			}
 			else {
-				this.roleService.updateDescription(realmId, existingRole.get().id(), roleCfg.description());
+				Role updatedRole = this.roleService.updateDescription(realmId, existingRole.get().id(), roleCfg.description());
+				if (this.permissionService != null) {
+					syncRolePermissions(realmId, updatedRole.id(), roleCfg.permissions(), permissionsByName);
+				}
 				updated++;
 			}
 		}
@@ -1227,7 +1312,24 @@ public class RealmImportService {
 			if (org.thirdPartyAccessPolicy() != null && !org.thirdPartyAccessPolicy().isBlank()) {
 				ThirdPartyAccessPolicy.parse(org.thirdPartyAccessPolicy());
 			}
-			Set<String> roleNames = new HashSet<>();
+			Set<String> permissionNames = new HashSet<>();
+		for (RealmConfigDocument.PermissionConfig permission : cfg.permissions()) {
+			if (permission == null || permission.name() == null || permission.name().isBlank()) {
+				throw new RealmConfigException("Permission name must not be blank");
+			}
+			String normalized;
+			try {
+				normalized = PermissionService.normalizeName(permission.name());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid permission name in configuration: " + ex.getMessage(), ex);
+			}
+			if (!permissionNames.add(normalized)) {
+				throw new RealmConfigException("Duplicate permission name in configuration: " + normalized);
+			}
+		}
+
+		Set<String> roleNames = new HashSet<>();
 			for (RealmConfigDocument.OrganizationRoleConfig rc : org.roles()) {
 				if (rc == null || rc.name() == null || rc.name().isBlank()) {
 					throw new RealmConfigException("Organization role name must not be blank for: " + normalizedName);
@@ -1290,6 +1392,75 @@ public class RealmImportService {
 		}
 	}
 
+	private void syncRolePermissions(
+			UUID realmId,
+			UUID roleId,
+			List<String> desiredPermissionNames,
+			Map<String, Permission> permissionsByName
+	) {
+		Set<String> desired = new LinkedHashSet<>();
+		for (String rawName : desiredPermissionNames) {
+			desired.add(PermissionService.normalizeName(rawName));
+		}
+		List<Permission> currentPermissions = this.permissionService.findPermissionsByRole(realmId, roleId);
+		Set<String> currentNames = new HashSet<>();
+		for (Permission current : currentPermissions) {
+			currentNames.add(current.name());
+			if (!desired.contains(current.name())) {
+				this.permissionService.revokePermissionFromRole(realmId, roleId, current.id());
+			}
+		}
+		for (String permName : desired) {
+			if (!currentNames.contains(permName)) {
+				Permission perm = permissionsByName.get(permName);
+				if (perm != null) {
+					this.permissionService.assignPermissionToRole(realmId, roleId, perm.id());
+				}
+			}
+		}
+	}
+
+	private void validateRolePermissionReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
+		boolean anyRoleHasPermissions = cfg.roles().stream().anyMatch(r -> !r.permissions().isEmpty());
+		if (!anyRoleHasPermissions) {
+			return;
+		}
+		Set<String> knownPermissionNames = new HashSet<>();
+		if (this.permissionService != null) {
+			for (Permission existing : this.permissionService.findAllByRealm(realmId)) {
+				knownPermissionNames.add(existing.name());
+			}
+		}
+		for (RealmConfigDocument.PermissionConfig permCfg : cfg.permissions()) {
+			try {
+				knownPermissionNames.add(PermissionService.normalizeName(permCfg.name()));
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid permission name in configuration: " + ex.getMessage(), ex);
+			}
+		}
+		for (RealmConfigDocument.RoleConfig roleCfg : cfg.roles()) {
+			for (String rawPermName : roleCfg.permissions()) {
+				if (rawPermName == null || rawPermName.isBlank()) {
+					throw new RealmConfigException(
+							"Role '" + roleCfg.name() + "' contains a blank permission reference");
+				}
+				String normalizedPerm;
+				try {
+					normalizedPerm = PermissionService.normalizeName(rawPermName);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Role '" + roleCfg.name() + "' contains invalid permission reference '" + rawPermName + "'", ex);
+				}
+				if (!knownPermissionNames.contains(normalizedPerm)) {
+					throw new RealmConfigException(
+							"Role '" + roleCfg.name() + "' references unknown permission: " + normalizedPerm);
+				}
+			}
+		}
+	}
+
 	private void validateGroupRoleReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
 		Set<String> knownRoleNames = new HashSet<>();
 		for (Role existingRole : this.roleService.findAllByRealm(realmId)) {
@@ -1328,6 +1499,23 @@ public class RealmImportService {
 		RealmConfigDocument.RealmConfig cfg = document.realm();
 		if (cfg.slug() == null || cfg.slug().isBlank()) {
 			throw new RealmConfigException("Realm slug is required");
+		}
+
+		Set<String> permissionNames = new HashSet<>();
+		for (RealmConfigDocument.PermissionConfig permission : cfg.permissions()) {
+			if (permission == null || permission.name() == null || permission.name().isBlank()) {
+				throw new RealmConfigException("Permission name must not be blank");
+			}
+			String normalized;
+			try {
+				normalized = PermissionService.normalizeName(permission.name());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid permission name in configuration: " + ex.getMessage(), ex);
+			}
+			if (!permissionNames.add(normalized)) {
+				throw new RealmConfigException("Duplicate permission name in configuration: " + normalized);
+			}
 		}
 
 		Set<String> roleNames = new HashSet<>();

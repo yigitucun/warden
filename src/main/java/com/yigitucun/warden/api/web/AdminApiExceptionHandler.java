@@ -30,6 +30,8 @@ import com.yigitucun.warden.organization.application.OrganizationNotFoundExcepti
 import com.yigitucun.warden.organization.application.OrganizationRoleAlreadyExistsException;
 import com.yigitucun.warden.organization.application.OrganizationRoleNotFoundException;
 import com.yigitucun.warden.organization.application.OrganizationValidationException;
+import com.yigitucun.warden.permission.application.PermissionAlreadyExistsException;
+import com.yigitucun.warden.permission.application.PermissionNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
@@ -145,6 +147,7 @@ public class AdminApiExceptionHandler {
 	@ExceptionHandler({
 			RealmNotFoundException.class,
 			RoleNotFoundException.class,
+			PermissionNotFoundException.class,
 			GroupNotFoundException.class,
 			OAuth2ClientNotFoundException.class,
 			UserNotFoundException.class,
@@ -177,6 +180,7 @@ public class AdminApiExceptionHandler {
 	@ExceptionHandler({
 			RealmAlreadyExistsException.class,
 			RoleAlreadyExistsException.class,
+			PermissionAlreadyExistsException.class,
 			GroupAlreadyExistsException.class,
 			OAuth2ClientAlreadyExistsException.class,
 			UserAlreadyExistsException.class,

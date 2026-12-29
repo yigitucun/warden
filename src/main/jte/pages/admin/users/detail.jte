@@ -31,6 +31,7 @@
 @param String roleSearchQuery = ""
 @param List<InheritedUserRole> inheritedOnlyRoles = List.of()
 @param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
+@param List<String> effectivePermissions = List.of()
 @param List<UserSession> activeSessions = List.of()
 @param List<UserTrustedDevice> trustedDevices = List.of()
 @param List<AdminConnectedAccountView> connectedAccounts = List.of()
@@ -458,6 +459,7 @@
                         roleSearchQuery = roleSearchQuery,
                         inheritedOnlyRoles = inheritedOnlyRoles,
                         inheritedSourcesByRoleId = inheritedSourcesByRoleId,
+                        effectivePermissions = effectivePermissions,
                         rolesErrorMessage = rolesErrorMessage,
                         rolesStatusMessage = rolesStatusMessage
                     )

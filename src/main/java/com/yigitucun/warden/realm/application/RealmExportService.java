@@ -38,6 +38,8 @@ import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
+import com.yigitucun.warden.permission.application.PermissionService;
+import com.yigitucun.warden.permission.domain.Permission;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
@@ -66,6 +68,7 @@ public class RealmExportService {
 	private final ResourceServerService resourceServerService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final OrganizationService organizationService;
+	private final PermissionService permissionService;
 	private final RealmConfigCodec codec;
 	private final Clock clock;
 
@@ -83,6 +86,7 @@ public class RealmExportService {
 			ResourceServerService resourceServerService,
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			OrganizationService organizationService,
+			PermissionService permissionService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -98,6 +102,7 @@ public class RealmExportService {
 				resourceServerService,
 				attackProtectionSettingsService,
 				organizationService,
+				permissionService,
 				codec,
 				Clock.systemUTC()
 		);
@@ -184,6 +189,42 @@ public class RealmExportService {
 			RealmConfigCodec codec,
 			Clock clock
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				organizationService,
+				null,
+				codec,
+				clock
+		);
+	}
+
+	RealmExportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			PermissionService permissionService,
+			RealmConfigCodec codec,
+			Clock clock
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -196,6 +237,7 @@ public class RealmExportService {
 		this.resourceServerService = resourceServerService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.organizationService = organizationService;
+		this.permissionService = permissionService;
 		this.codec = codec;
 		this.clock = clock;
 	}
@@ -264,9 +306,27 @@ public class RealmExportService {
 				.map(RealmExportService::toForwardAuthConfig)
 				.orElse(null);
 
-		List<RealmConfigDocument.RoleConfig> roles = this.roleService.findAllByRealm(realmId).stream()
+		List<RealmConfigDocument.PermissionConfig> permissions = this.permissionService == null
+				? List.of()
+				: this.permissionService.findAllByRealm(realmId).stream()
+						.sorted(Comparator.comparing(Permission::name))
+						.map(p -> new RealmConfigDocument.PermissionConfig(p.name(), p.description()))
+						.toList();
+
+		List<Role> realmRoles = this.roleService.findAllByRealm(realmId);
+		Map<UUID, List<String>> permissionNamesByRole = (realmRoles.isEmpty() || this.permissionService == null)
+				? Map.of()
+				: this.permissionService.findPermissionNamesByRoleForRealm(realmId);
+		List<RealmConfigDocument.RoleConfig> roles = realmRoles.stream()
 				.sorted(Comparator.comparing(Role::name))
-				.map(role -> new RealmConfigDocument.RoleConfig(role.name(), role.description()))
+				.map(role -> {
+					List<String> rolePerms = permissionNamesByRole.getOrDefault(role.id(), List.of());
+					return new RealmConfigDocument.RoleConfig(
+							role.name(),
+							role.description(),
+							rolePerms.isEmpty() ? null : rolePerms
+					);
+				})
 				.toList();
 
 		List<Group> realmGroups = this.groupService.findAllByRealm(realmId);
@@ -393,7 +453,8 @@ public class RealmExportService {
 				smtp,
 				resourceServers.isEmpty() ? null : resourceServers,
 				botDetection,
-				organizations.isEmpty() ? null : organizations
+				organizations.isEmpty() ? null : organizations,
+				permissions.isEmpty() ? null : permissions
 		);
 
 		return new RealmConfigDocument(

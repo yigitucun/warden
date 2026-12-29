@@ -89,6 +89,7 @@ public final class UserApiDtos {
 			List<String> roles,
 			List<String> groups,
 			List<String> effectiveRoles,
+			List<String> effectivePermissions,
 			Map<String, Object> publicMetadata,
 			Map<String, Object> privateMetadata,
 			Instant createdAt,
@@ -99,6 +100,7 @@ public final class UserApiDtos {
 			roles = roles == null ? List.of() : List.copyOf(roles);
 			groups = groups == null ? List.of() : List.copyOf(groups);
 			effectiveRoles = effectiveRoles == null ? List.of() : List.copyOf(effectiveRoles);
+			effectivePermissions = effectivePermissions == null ? List.of() : List.copyOf(effectivePermissions);
 			publicMetadata = publicMetadata == null ? Map.of() : publicMetadata;
 			privateMetadata = privateMetadata == null ? Map.of() : privateMetadata;
 		}
@@ -110,6 +112,18 @@ public final class UserApiDtos {
 				List<String> roles,
 				List<String> groups,
 				List<String> effectiveRoles
+		) {
+			return from(user, hasPassword, mfaEnabled, roles, groups, effectiveRoles, List.of());
+		}
+
+		public static UserResponse from(
+				User user,
+				boolean hasPassword,
+				boolean mfaEnabled,
+				List<String> roles,
+				List<String> groups,
+				List<String> effectiveRoles,
+				List<String> effectivePermissions
 		) {
 			return new UserResponse(
 					user.id(),
@@ -126,6 +140,7 @@ public final class UserApiDtos {
 					roles,
 					groups,
 					effectiveRoles,
+					effectivePermissions,
 					UserMetadataValidator.parseObject(user.publicMetadata()),
 					UserMetadataValidator.parseObject(user.privateMetadata()),
 					user.createdAt(),

@@ -6,6 +6,7 @@ public enum ClaimTemplateSource {
 	USER_PUBLIC_METADATA,
 	USER_PRIVATE_METADATA,
 	USER_ROLES,
+	USER_PERMISSIONS,
 	USER_GROUPS,
 	USER_EMAIL,
 	USER_USERNAME,
@@ -26,6 +27,7 @@ public enum ClaimTemplateSource {
 		return this == USER_PUBLIC_METADATA
 				|| this == USER_PRIVATE_METADATA
 				|| this == USER_ROLES
+				|| this == USER_PERMISSIONS
 				|| this == USER_GROUPS
 				|| this == USER_EMAIL
 				|| this == USER_USERNAME;

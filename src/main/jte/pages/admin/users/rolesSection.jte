@@ -19,6 +19,7 @@
 @param String roleSearchQuery = ""
 @param List<InheritedUserRole> inheritedOnlyRoles = List.of()
 @param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
+@param List<String> effectivePermissions = List.of()
 @param String rolesErrorMessage = null
 @param String rolesStatusMessage = null
 
@@ -231,6 +232,25 @@
                     </div>
                 </div>
             @endif
+        @endif
+    </div>
+
+    <div class="rounded-xl border bg-card p-5 space-y-3">
+        <div class="flex items-center gap-2">
+            <h3 class="text-sm font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.detail.permissions.title")}</h3>
+            @if(!effectivePermissions.isEmpty())
+                <span class="badge tabular-nums" data-variant="secondary">${effectivePermissions.size()}</span>
+            @endif
+        </div>
+        <p class="text-xs text-muted-foreground">${localizer.localize("admin.users.detail.permissions.description")}</p>
+        @if(effectivePermissions.isEmpty())
+            <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.detail.permissions.empty")}</p>
+        @else
+            <div class="flex flex-wrap items-center gap-1.5" data-effective-permissions>
+                @for(String perm : effectivePermissions)
+                    <span class="badge font-mono" data-variant="secondary">${perm}</span>
+                @endfor
+            </div>
         @endif
     </div>
 

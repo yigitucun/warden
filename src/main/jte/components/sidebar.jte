@@ -7,7 +7,7 @@
 !{
     String nav = layout.activeNav() != null ? layout.activeNav() : "";
     String realmName = layout.activeRealm().name();
-    boolean isDirectoryActive = "users".equals(nav) || "invitations".equals(nav) || "waitlist".equals(nav) || "groups".equals(nav) || "roles".equals(nav);
+    boolean isDirectoryActive = "users".equals(nav) || "invitations".equals(nav) || "waitlist".equals(nav) || "groups".equals(nav) || "roles".equals(nav) || "permissions".equals(nav);
     boolean isSettingsActive = "email".equals(nav)
             || "email-templates".equals(nav)
             || "branding".equals(nav)
@@ -123,6 +123,13 @@
                            aria-current="${"roles".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "shield")
                             <span>${localizer.localize("admin.nav.roles")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/permissions"
+                           aria-current="${"permissions".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "key-round")
+                            <span>${localizer.localize("admin.nav.permissions")}</span>
                         </a>
                     </li>
                 </ul>

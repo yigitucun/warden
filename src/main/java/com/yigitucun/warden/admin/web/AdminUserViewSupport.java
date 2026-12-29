@@ -22,6 +22,7 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
+import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RolePage;
@@ -55,6 +56,7 @@ class AdminUserViewSupport {
 	private final CredentialService credentialService;
 	private final RoleService roleService;
 	private final GroupService groupService;
+	private final PermissionService permissionService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
 	private final TrustedDeviceService trustedDeviceService;
@@ -72,6 +74,7 @@ class AdminUserViewSupport {
 			CredentialService credentialService,
 			RoleService roleService,
 			GroupService groupService,
+			PermissionService permissionService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
 			TrustedDeviceService trustedDeviceService,
@@ -88,6 +91,7 @@ class AdminUserViewSupport {
 		this.credentialService = credentialService;
 		this.roleService = roleService;
 		this.groupService = groupService;
+		this.permissionService = permissionService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
 		this.trustedDeviceService = trustedDeviceService;
@@ -167,6 +171,7 @@ class AdminUserViewSupport {
 		model.addAttribute("roleSearchQuery", "");
 		model.addAttribute("inheritedOnlyRoles", List.of());
 		model.addAttribute("inheritedSourcesByRoleId", Map.of());
+		model.addAttribute("effectivePermissions", List.of());
 		model.addAttribute("activeSessions", List.of());
 		model.addAttribute("trustedDevices", List.of());
 		model.addAttribute("connectedAccounts", List.of());
@@ -256,6 +261,7 @@ class AdminUserViewSupport {
 		model.addAttribute("roleSearchQuery", "");
 		model.addAttribute("inheritedOnlyRoles", List.of());
 		model.addAttribute("inheritedSourcesByRoleId", Map.of());
+		model.addAttribute("effectivePermissions", List.of());
 		model.addAttribute("groupsErrorMessage", null);
 		model.addAttribute("groupsStatusMessage", null);
 		model.addAttribute("rolesErrorMessage", null);
@@ -306,6 +312,8 @@ class AdminUserViewSupport {
 		model.addAttribute("roleSearchQuery", trimmedQuery);
 		model.addAttribute("inheritedOnlyRoles", inheritedOnlyRoles);
 		model.addAttribute("inheritedSourcesByRoleId", inheritedSourcesByRoleId);
+		model.addAttribute("effectivePermissions",
+				this.permissionService.findEffectivePermissionNamesByUser(realm.id(), user.id()));
 	}
 
 	void populateGroupAttributes(

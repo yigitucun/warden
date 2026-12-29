@@ -40,6 +40,7 @@ import com.yigitucun.warden.organization.application.OrganizationAuthContextServ
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.passkey.application.PasskeyService;
+import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -149,6 +150,7 @@ public class AuthorizationServerConfiguration {
 	public static final String GROUPS_SCOPE = "groups";
 	public static final String GROUPS_CLAIM = "groups";
 	public static final String ROLES_CLAIM = "roles";
+	public static final String PERMISSIONS_CLAIM = "permissions";
 	public static final String ORG_ID_CLAIM = "org_id";
 	public static final String ORG_NAME_CLAIM = "org_name";
 	public static final String ORG_ROLES_CLAIM = "org_roles";
@@ -199,6 +201,7 @@ public class AuthorizationServerConfiguration {
 			OAuth2ClientCredentialService credentialService,
 			ResourceServerService resourceServerService,
 			UserService userService,
+			PermissionService permissionService,
 			RegisteredClientRepository registeredClientRepository,
 			OAuth2AuthorizationService authorizationService,
 			OAuth2AuthorizationConsentService authorizationConsentService,
@@ -413,7 +416,7 @@ public class AuthorizationServerConfiguration {
 							})
 					)
 					.userInfoEndpoint(userInfo -> userInfo
-							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, organizationLookup))
+							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, permissionService, organizationLookup))
 					)
 					.logoutEndpoint(logout -> logout
 							.authenticationProviders(providers -> {
@@ -543,20 +546,29 @@ public class AuthorizationServerConfiguration {
 	}
 
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(GroupService groupService) {
-		return jwtTokenCustomizer(groupService, null, null);
+		return jwtTokenCustomizer(groupService, null, null, null);
 	}
 
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
 			GroupService groupService,
 			@Nullable OrganizationLookup organizationLookup
 	) {
-		return jwtTokenCustomizer(groupService, null, organizationLookup);
+		return jwtTokenCustomizer(groupService, null, null, organizationLookup);
+	}
+
+	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
+			GroupService groupService,
+			@Nullable UserService userService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
+		return jwtTokenCustomizer(groupService, userService, null, organizationLookup);
 	}
 
 	@Bean
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(
 			GroupService groupService,
 			@Nullable UserService userService,
+			@Nullable PermissionService permissionService,
 			@Nullable OrganizationLookup organizationLookup
 	) {
 		return context -> {
@@ -654,20 +666,25 @@ public class AuthorizationServerConfiguration {
 						&& ClaimTemplateEvaluator.needsUser(claimTemplates, isAccessToken, isIdToken);
 				boolean templateNeedsGroups = !claimTemplates.isEmpty()
 						&& ClaimTemplateEvaluator.needsGroups(claimTemplates, isAccessToken, isIdToken);
+				boolean templateNeedsPermissions = !claimTemplates.isEmpty()
+						&& ClaimTemplateEvaluator.needsPermissions(claimTemplates, isAccessToken, isIdToken);
 				boolean needUser = userService != null && (hasEmailScope || hasProfileScope || templateNeedsUser);
 				boolean clientIncludesGroups = context.getRegisteredClient() != null
 						&& Boolean.TRUE.equals(context.getRegisteredClient().getClientSettings()
 								.getSetting(WardenRegisteredClientRepository.SETTING_INCLUDE_GROUPS_CLAIM));
 				boolean includeGroups = hasGroupsScope || clientIncludesGroups;
 				boolean loadGroups = includeGroups || templateNeedsGroups;
+				boolean loadPermissions = permissionService != null && (isAccessToken || templateNeedsPermissions);
 
 				TokenClaimsSnapshot claimsSnapshot = resolveRequestScopedTokenClaims(
 						groupService,
 						userService,
+						permissionService,
 						userDetails.getRealmId(),
 						userDetails.getUserId(),
 						loadGroups,
-						needUser
+						needUser,
+						loadPermissions
 				);
 				if ((hasEmailScope || hasProfileScope) && claimsSnapshot.user() != null) {
 					applyStandardUserClaims(
@@ -678,6 +695,11 @@ public class AuthorizationServerConfiguration {
 					);
 				}
 				context.getClaims().claim(ROLES_CLAIM, new ArrayList<>(claimsSnapshot.roles()));
+				// Include "permissions" on Access Tokens ONLY when the user has at least 1 effective permission.
+				// Never add "permissions" to ID Tokens by default.
+				if (isAccessToken && claimsSnapshot.permissions() != null && !claimsSnapshot.permissions().isEmpty()) {
+					context.getClaims().claim(PERMISSIONS_CLAIM, new ArrayList<>(claimsSnapshot.permissions()));
+				}
 				if (includeGroups && claimsSnapshot.groups() != null) {
 					context.getClaims().claim(GROUPS_CLAIM, new ArrayList<>(claimsSnapshot.groups()));
 				}
@@ -693,6 +715,7 @@ public class AuthorizationServerConfiguration {
 									claimsSnapshot.user(),
 									claimsSnapshot.roles(),
 									claimsSnapshot.groups(),
+									claimsSnapshot.permissions(),
 									orgGrant
 							);
 					ClaimTemplateEvaluator.applyRules(
@@ -710,17 +733,22 @@ public class AuthorizationServerConfiguration {
 	private static TokenClaimsSnapshot resolveRequestScopedTokenClaims(
 			GroupService groupService,
 			@Nullable UserService userService,
+			@Nullable PermissionService permissionService,
 			UUID realmId,
 			UUID userId,
 			boolean includeGroups,
-			boolean includeUser
+			boolean includeUser,
+			boolean includePermissions
 	) {
 		RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
 		if (requestAttributes == null) {
 			List<String> roles = groupService.findEffectiveRoleNamesByUser(realmId, userId);
 			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
 			User user = (includeUser && userService != null) ? userService.findById(realmId, userId).orElse(null) : null;
-			return new TokenClaimsSnapshot(roles, groups, includeUser && userService != null, user);
+			List<String> permissions = (includePermissions && permissionService != null)
+					? permissionService.findEffectivePermissionNamesByUser(realmId, userId)
+					: null;
+			return new TokenClaimsSnapshot(roles, groups, includeUser && userService != null, user, permissions);
 		}
 		@SuppressWarnings("unchecked")
 		Map<ResolvedUserPrincipal, TokenClaimsSnapshot> cache = (Map<ResolvedUserPrincipal, TokenClaimsSnapshot>)
@@ -736,7 +764,10 @@ public class AuthorizationServerConfiguration {
 			List<String> groups = includeGroups ? groupService.findGroupNamesByUser(realmId, userId) : null;
 			boolean loadUser = includeUser && userService != null;
 			User user = loadUser ? userService.findById(realmId, userId).orElse(null) : null;
-			cached = new TokenClaimsSnapshot(roles, groups, loadUser, user);
+			List<String> permissions = (includePermissions && permissionService != null)
+					? permissionService.findEffectivePermissionNamesByUser(realmId, userId)
+					: null;
+			cached = new TokenClaimsSnapshot(roles, groups, loadUser, user, permissions);
 			cache.put(key, cached);
 			return cached;
 		}
@@ -744,6 +775,7 @@ public class AuthorizationServerConfiguration {
 		List<String> groups = cached.groups();
 		boolean userLoaded = cached.userLoaded();
 		User user = cached.user();
+		List<String> permissions = cached.permissions();
 		if (includeGroups && groups == null) {
 			groups = groupService.findGroupNamesByUser(realmId, userId);
 			updated = true;
@@ -753,8 +785,12 @@ public class AuthorizationServerConfiguration {
 			userLoaded = true;
 			updated = true;
 		}
+		if (includePermissions && permissionService != null && permissions == null) {
+			permissions = permissionService.findEffectivePermissionNamesByUser(realmId, userId);
+			updated = true;
+		}
 		if (updated) {
-			cached = new TokenClaimsSnapshot(cached.roles(), groups, userLoaded, user);
+			cached = new TokenClaimsSnapshot(cached.roles(), groups, userLoaded, user, permissions);
 			cache.put(key, cached);
 		}
 		return cached;
@@ -803,7 +839,8 @@ public class AuthorizationServerConfiguration {
 			List<String> roles,
 			@Nullable List<String> groups,
 			boolean userLoaded,
-			@Nullable User user
+			@Nullable User user,
+			@Nullable List<String> permissions
 	) {
 	}
 
@@ -811,6 +848,7 @@ public class AuthorizationServerConfiguration {
 			GroupService groupService,
 			OAuth2ClientService clientService,
 			UserService userService,
+			@Nullable PermissionService permissionService,
 			@Nullable OrganizationLookup organizationLookup
 	) {
 		return context -> {
@@ -938,12 +976,18 @@ public class AuthorizationServerConfiguration {
 					User templateUser = templateNeedsUser
 							? userService.findById(resolvedUser.realmId(), resolvedUser.userId()).orElse(null)
 							: null;
+					boolean templateNeedsPermissions = permissionService != null
+							&& ClaimTemplateEvaluator.needsPermissions(claimTemplates, false, true);
+					List<String> templatePermissions = templateNeedsPermissions
+							? permissionService.findEffectivePermissionNamesByUser(resolvedUser.realmId(), resolvedUser.userId())
+							: null;
 					ClaimTemplateEvaluator.ClaimResolutionContext resolutionContext =
 							new ClaimTemplateEvaluator.ClaimResolutionContext(
 									true,
 									templateUser,
 									roles,
 									groups,
+									templatePermissions,
 									orgGrant
 							);
 					ClaimTemplateEvaluator.applyRules(

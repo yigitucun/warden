@@ -44,6 +44,18 @@ final class ClaimTemplateEvaluator {
 		return false;
 	}
 
+	static boolean needsPermissions(List<ClaimTemplateRule> rules, boolean accessToken, boolean idToken) {
+		for (ClaimTemplateRule rule : rules) {
+			if (!matchesTokenType(rule, accessToken, idToken)) {
+				continue;
+			}
+			if (rule.source() == ClaimTemplateSource.USER_PERMISSIONS) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	static void applyRules(
 			List<ClaimTemplateRule> rules,
 			boolean accessToken,
@@ -89,6 +101,9 @@ final class ClaimTemplateEvaluator {
 					? UserMetadataValidator.resolveDottedPath(context.user().privateMetadata(), rule.path())
 					: Optional.empty();
 			case USER_ROLES -> Optional.of(new ArrayList<>(context.roles()));
+			case USER_PERMISSIONS -> context.permissions() != null
+					? Optional.of(new ArrayList<>(context.permissions()))
+					: Optional.empty();
 			case USER_GROUPS -> context.groups() != null
 					? Optional.of(new ArrayList<>(context.groups()))
 					: Optional.empty();
@@ -120,6 +135,7 @@ final class ClaimTemplateEvaluator {
 			@Nullable User user,
 			List<String> roles,
 			@Nullable List<String> groups,
+			@Nullable List<String> permissions,
 			OrganizationGrantContext.@Nullable ResolvedOrganizationGrant orgGrant
 	) {
 
@@ -127,10 +143,20 @@ final class ClaimTemplateEvaluator {
 			roles = roles == null ? List.of() : List.copyOf(roles);
 		}
 
+		ClaimResolutionContext(
+				boolean hasUserPrincipal,
+				@Nullable User user,
+				List<String> roles,
+				@Nullable List<String> groups,
+				OrganizationGrantContext.@Nullable ResolvedOrganizationGrant orgGrant
+		) {
+			this(hasUserPrincipal, user, roles, groups, null, orgGrant);
+		}
+
 		static ClaimResolutionContext forClientCredentials(
 				OrganizationGrantContext.@Nullable ResolvedOrganizationGrant orgGrant
 		) {
-			return new ClaimResolutionContext(false, null, List.of(), null, orgGrant);
+			return new ClaimResolutionContext(false, null, List.of(), null, null, orgGrant);
 		}
 
 	}
