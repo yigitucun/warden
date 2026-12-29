@@ -54,6 +54,9 @@ public class LoginCompletionService {
 
 	public static final String FORWARD_AUTH_REDIRECT_PARAM = "rd";
 	public static final String MFA_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_MFA_SATISFIED";
+	public static final String AUTH_TIME_SESSION_ATTRIBUTE = "WARDEN_AUTH_TIME";
+	public static final String OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE = "WARDEN_OIDC_REAUTH_PENDING";
+	public static final String OIDC_REAUTH_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_OIDC_REAUTH_SATISFIED";
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 
 	private final RealmService realmService;
@@ -306,6 +309,7 @@ public class LoginCompletionService {
 		else {
 			activeSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 		}
+		recordInteractiveAuthentication(activeSession, now);
 		if (user.failedLoginAttempts() > 0 || user.lockedUntil() != null) {
 			this.userService.resetFailedLoginAttempts(realm.id(), user.id());
 		}
@@ -446,6 +450,7 @@ public class LoginCompletionService {
 			else {
 				session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 			}
+			recordInteractiveAuthentication(session, Instant.now(this.clock));
 			this.userSessionService.recordSession(
 					userDetails.getRealmId(),
 					userDetails.getUserId(),
@@ -657,6 +662,15 @@ public class LoginCompletionService {
 			return SafeRedirectValidator.sanitizeRelativePath(prefix + "/realms/" + realmSlug + "/account", "/");
 		}
 		return SafeRedirectValidator.sanitizeRelativePath(prefix + "/", "/");
+	}
+
+	private static void recordInteractiveAuthentication(HttpSession session, Instant authTime) {
+		session.setAttribute(AUTH_TIME_SESSION_ATTRIBUTE, authTime);
+		Object pendingReauth = session.getAttribute(OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE);
+		if (pendingReauth instanceof String pendingKey && !pendingKey.isBlank()) {
+			session.removeAttribute(OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE);
+			session.setAttribute(OIDC_REAUTH_SATISFIED_SESSION_ATTRIBUTE, pendingKey);
+		}
 	}
 
 	private record ResolvedRedirect(String url, boolean external) {

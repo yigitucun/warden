@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import jakarta.servlet.http.HttpSession;
@@ -63,6 +65,7 @@ import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationService {
 
 	public static final String OIDC_SID_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_SID";
+	public static final String OIDC_AUTH_TIME_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_AUTH_TIME";
 
 	private static final String ENCRYPTED_VALUE_PREFIX = "v1:";
 
@@ -355,6 +358,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 		OAuth2Authorization.Token<OidcIdToken> idTokenWrapper = authorization.getToken(OidcIdToken.class);
 		String oidcIssuer = extractIdTokenClaimAsString(idTokenWrapper, "iss");
 		String oidcSubject = extractIdTokenClaimAsString(idTokenWrapper, "sub");
+		Map<String, Object> attributesToPersist = enrichAttributesWithAuthTime(authorization.getAttributes());
 
 		UUID clientId = UUID.fromString(authorization.getRegisteredClientId());
 		int affected = jdbcTemplate.update(
@@ -365,7 +369,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				authorization.getPrincipalName(),
 				authorization.getAuthorizationGrantType().getValue(),
 				authorizedScopes,
-				writeMap(authorization.getAttributes()),
+				writeMap(attributesToPersist),
 				state.encryptedValue(), state.hash(),
 				authCode.value(), authCode.hash(), authCode.issuedAt(), authCode.expiresAt(), authCode.metadata(),
 				accessToken.value(), accessToken.hash(), accessToken.issuedAt(), accessToken.expiresAt(), accessToken.metadata(),
@@ -403,6 +407,35 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			HttpSession httpSession = attrs.getRequest().getSession(false);
 			if (httpSession != null) {
 				return this.userSessionService.findActiveOidcSid(realmId, httpSession.getId()).orElse(null);
+			}
+		}
+		return null;
+	}
+
+	private static Map<String, Object> enrichAttributesWithAuthTime(Map<String, Object> attributes) {
+		if (attributes.containsKey(OIDC_AUTH_TIME_ATTRIBUTE)) {
+			return attributes;
+		}
+		Long authTimeEpochSecond = resolveSessionAuthTimeEpochSecond();
+		if (authTimeEpochSecond == null) {
+			return attributes;
+		}
+		Map<String, Object> enriched = new LinkedHashMap<>(attributes);
+		enriched.put(OIDC_AUTH_TIME_ATTRIBUTE, Long.toString(authTimeEpochSecond));
+		return enriched;
+	}
+
+	private static @Nullable Long resolveSessionAuthTimeEpochSecond() {
+		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+			HttpSession httpSession = attrs.getRequest().getSession(false);
+			if (httpSession != null) {
+				Object value = httpSession.getAttribute(LoginCompletionService.AUTH_TIME_SESSION_ATTRIBUTE);
+				if (value instanceof Instant instant) {
+					return instant.getEpochSecond();
+				}
+				if (value instanceof Number number) {
+					return number.longValue();
+				}
 			}
 		}
 		return null;
