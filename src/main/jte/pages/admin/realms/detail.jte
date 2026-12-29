@@ -11,6 +11,8 @@
 @param String policyErrorMessage = null
 @param String policyStatusMessage = null
 @param String selfServiceStatusMessage = null
+@param String selfServiceErrorMessage = null
+@param boolean emailProviderEnabled = true
 @param String statusErrorMessage = null
 @param String statusUpdateMessage = null
 @param String deleteErrorMessage = null
@@ -129,7 +131,9 @@
                     localizer = localizer,
                     layout = layout,
                     realm = realm,
-                    selfServiceStatusMessage = selfServiceStatusMessage
+                    emailProviderEnabled = emailProviderEnabled,
+                    selfServiceStatusMessage = selfServiceStatusMessage,
+                    selfServiceErrorMessage = selfServiceErrorMessage
                 )
             </section>
 

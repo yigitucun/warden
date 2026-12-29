@@ -34,6 +34,10 @@ public record Realm(
 		SubFormat subFormat,
 		AccessMode accessMode,
 		boolean allowlistEnabled,
+		boolean emailVerificationLinkEnabled,
+		boolean emailVerificationCodeEnabled,
+		boolean passwordlessEmailOtpEnabled,
+		boolean passwordlessMagicLinkEnabled,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -71,6 +75,10 @@ public record Realm(
 	public static final SubFormat LEGACY_SUB_FORMAT = SubFormat.USERNAME;
 	public static final AccessMode DEFAULT_ACCESS_MODE = AccessMode.INVITE_ONLY;
 	public static final boolean DEFAULT_ALLOWLIST_ENABLED = false;
+	public static final boolean DEFAULT_EMAIL_VERIFICATION_LINK_ENABLED = true;
+	public static final boolean DEFAULT_EMAIL_VERIFICATION_CODE_ENABLED = false;
+	public static final boolean DEFAULT_PASSWORDLESS_EMAIL_OTP_ENABLED = false;
+	public static final boolean DEFAULT_PASSWORDLESS_MAGIC_LINK_ENABLED = false;
 
 	@PersistenceCreator
 	public Realm {
@@ -89,6 +97,73 @@ public record Realm(
 		if (accessMode == null) {
 			accessMode = AccessMode.fromRegistrationEnabled(registrationEnabled);
 		}
+		if (emailVerificationRequired && !emailVerificationLinkEnabled && !emailVerificationCodeEnabled) {
+			emailVerificationLinkEnabled = DEFAULT_EMAIL_VERIFICATION_LINK_ENABLED;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				accessMode,
+				allowlistEnabled,
+				DEFAULT_EMAIL_VERIFICATION_LINK_ENABLED,
+				DEFAULT_EMAIL_VERIFICATION_CODE_ENABLED,
+				DEFAULT_PASSWORDLESS_EMAIL_OTP_ENABLED,
+				DEFAULT_PASSWORDLESS_MAGIC_LINK_ENABLED,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -425,6 +500,10 @@ public record Realm(
 		return this.mfaPolicy == MfaPolicy.ALWAYS || this.mfaRequired;
 	}
 
+	public boolean isPasswordlessEmailEnabled() {
+		return this.passwordlessEmailOtpEnabled || this.passwordlessMagicLinkEnabled;
+	}
+
 	public Realm withDisplayName(String displayName, Instant now) {
 		return new Realm(
 				this.id,
@@ -452,6 +531,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -484,6 +567,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -585,6 +672,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -622,6 +713,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -655,6 +750,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -688,6 +787,10 @@ public record Realm(
 				effective,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -720,6 +823,10 @@ public record Realm(
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -760,6 +867,10 @@ public record Realm(
 				this.subFormat,
 				effectiveAccessMode,
 				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);
@@ -798,6 +909,52 @@ public record Realm(
 				this.subFormat,
 				effective,
 				allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withEmailAuthSettings(
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled,
+			Instant now
+	) {
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
+				emailVerificationLinkEnabled,
+				emailVerificationCodeEnabled,
+				passwordlessEmailOtpEnabled,
+				passwordlessMagicLinkEnabled,
 				this.createdAt,
 				now
 		);

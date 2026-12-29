@@ -75,6 +75,7 @@ import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
 import com.yigitucun.warden.email.domain.EmailProviderType;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.invitation.domain.InvitationStatus;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
@@ -86,6 +87,8 @@ import com.yigitucun.warden.organization.domain.PendingOrganizationAuthContext;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
+import com.yigitucun.warden.passwordless.domain.PasswordlessChallengePurpose;
+import com.yigitucun.warden.passwordless.domain.PendingPasswordlessLogin;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
@@ -134,6 +137,9 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		registerSessionSerializable(hints,
 				WardenUserDetails.class,
 				PendingMfaAuthentication.class,
+				PendingPasswordlessLogin.class,
+				PasswordlessChallengePurpose.class,
+				EmailTemplateKey.class,
 				PendingPasskeyChallenge.class,
 				PendingCallbackConfirmation.class,
 				ApprovedCallbackConfirmation.class,

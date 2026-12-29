@@ -189,11 +189,27 @@ public class RealmApiController {
 		boolean targetRegistration = targetMode != null
 				? targetMode == AccessMode.OPEN
 				: (patch.registrationEnabled() != null ? patch.registrationEnabled() : realm.registrationEnabled());
-		Realm updated = this.realmService.updateSelfServiceSettings(
+		boolean targetVerifyLink = patch.emailVerificationLinkEnabled() != null
+				? patch.emailVerificationLinkEnabled()
+				: realm.emailVerificationLinkEnabled();
+		boolean targetVerifyCode = patch.emailVerificationCodeEnabled() != null
+				? patch.emailVerificationCodeEnabled()
+				: realm.emailVerificationCodeEnabled();
+		boolean targetOtpEnabled = patch.passwordlessEmailOtpEnabled() != null
+				? patch.passwordlessEmailOtpEnabled()
+				: realm.passwordlessEmailOtpEnabled();
+		boolean targetMagicEnabled = patch.passwordlessMagicLinkEnabled() != null
+				? patch.passwordlessMagicLinkEnabled()
+				: realm.passwordlessMagicLinkEnabled();
+		Realm updated = this.realmService.updateSelfServiceAndEmailAuthSettings(
 				realm.id(),
 				targetRegistration,
 				patch.emailVerificationRequired() != null ? patch.emailVerificationRequired() : realm.emailVerificationRequired(),
-				patch.passwordResetEnabled() != null ? patch.passwordResetEnabled() : realm.passwordResetEnabled()
+				patch.passwordResetEnabled() != null ? patch.passwordResetEnabled() : realm.passwordResetEnabled(),
+				targetVerifyLink,
+				targetVerifyCode,
+				targetOtpEnabled,
+				targetMagicEnabled
 		);
 		if (targetMode != null || patch.allowlistEnabled() != null) {
 			updated = this.realmService.updateAccessSettings(

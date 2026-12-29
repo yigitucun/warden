@@ -6,6 +6,7 @@ public record DataRetentionResult(
 		int oauth2AuthorizationsDeleted,
 		int oauth2RefreshTokenHistoryDeleted,
 		int actionTokensDeleted,
+		int passwordlessChallengesDeleted,
 		int userSessionsDeleted,
 		int springSessionsDeleted,
 		int securityIpBlocksDeleted,
@@ -13,6 +14,35 @@ public record DataRetentionResult(
 		int securityAlertsDeleted,
 		boolean lockAcquired
 ) {
+
+	public DataRetentionResult(
+			int auditLogsDeleted,
+			int webhookDeliveriesDeleted,
+			int oauth2AuthorizationsDeleted,
+			int oauth2RefreshTokenHistoryDeleted,
+			int actionTokensDeleted,
+			int userSessionsDeleted,
+			int springSessionsDeleted,
+			int securityIpBlocksDeleted,
+			int securityMetricBucketsDeleted,
+			int securityAlertsDeleted,
+			boolean lockAcquired
+	) {
+		this(
+				auditLogsDeleted,
+				webhookDeliveriesDeleted,
+				oauth2AuthorizationsDeleted,
+				oauth2RefreshTokenHistoryDeleted,
+				actionTokensDeleted,
+				0,
+				userSessionsDeleted,
+				springSessionsDeleted,
+				securityIpBlocksDeleted,
+				securityMetricBucketsDeleted,
+				securityAlertsDeleted,
+				lockAcquired
+		);
+	}
 
 	public DataRetentionResult(
 			int auditLogsDeleted,
@@ -32,6 +62,7 @@ public record DataRetentionResult(
 				oauth2AuthorizationsDeleted,
 				0,
 				actionTokensDeleted,
+				0,
 				userSessionsDeleted,
 				springSessionsDeleted,
 				securityIpBlocksDeleted,
@@ -56,6 +87,7 @@ public record DataRetentionResult(
 				oauth2AuthorizationsDeleted,
 				0,
 				actionTokensDeleted,
+				0,
 				userSessionsDeleted,
 				springSessionsDeleted,
 				0,
@@ -66,7 +98,7 @@ public record DataRetentionResult(
 	}
 
 	public static DataRetentionResult skipped() {
-		return new DataRetentionResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+		return new DataRetentionResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
 	}
 
 	public int totalDeleted() {
@@ -75,6 +107,7 @@ public record DataRetentionResult(
 				+ this.oauth2AuthorizationsDeleted
 				+ this.oauth2RefreshTokenHistoryDeleted
 				+ this.actionTokensDeleted
+				+ this.passwordlessChallengesDeleted
 				+ this.userSessionsDeleted
 				+ this.springSessionsDeleted
 				+ this.securityIpBlocksDeleted

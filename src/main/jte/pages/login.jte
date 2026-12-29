@@ -34,6 +34,10 @@
 @param boolean waitlistEnabled = false
 @param boolean passwordResetEnabled = false
 @param boolean passkeysEnabled = false
+@param boolean passwordlessEmailEnabled = false
+@param boolean passwordlessEmailOtpEnabled = false
+@param boolean passwordlessMagicLinkEnabled = false
+@param boolean emailVerificationCodeEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
 @param String forwardAuthRedirect = null
 @param boolean turnstileRequired = false
@@ -136,6 +140,12 @@
                     <section>
                         @if(registeredVerifyRequired)
                             ${localizer.localize("login.status.registeredVerify")}
+                            @if(emailVerificationCodeEnabled)
+                                <a href="/realms/${realmName}/verify-email/code"
+                                   class="ms-1 font-medium underline underline-offset-4">
+                                    ${localizer.localize("verifyEmail.code.action.enterCode")}
+                                </a>
+                            @endif
                         @else
                             ${localizer.localize("login.status.registered")}
                         @endif
@@ -207,7 +217,7 @@
                     </form>
                 @endif
 
-                @if(passkeysEnabled || !identityProviders.isEmpty())
+                @if(passwordlessEmailEnabled || passkeysEnabled || !identityProviders.isEmpty())
                     <div class="space-y-4">
                         @if(passwordEnabled)
                             <div class="marker text-xs" data-variant="separator">
@@ -216,6 +226,15 @@
                         @endif
 
                         <div class="space-y-2">
+                            @if(passwordlessEmailEnabled)
+                                <a href="/realms/${realmName}/login/email"
+                                   class="btn w-full"
+                                   data-variant="outline"
+                                   data-size="default">
+                                    @template.tag.icon(name = "mail", dataIcon = "inline-start")
+                                    <span>${localizer.localize("login.action.signInWithEmail")}</span>
+                                </a>
+                            @endif
                             @if(passkeysEnabled)
                                 <div data-passkey-login
                                      data-options-url="/realms/${realmName}/login/passkey/options"

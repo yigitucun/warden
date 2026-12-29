@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmConfigCodec;
 import com.yigitucun.warden.realm.application.RealmConfigException;
@@ -20,6 +21,8 @@ import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -55,6 +58,26 @@ public class AdminRealmController {
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
+	private final @Nullable RealmSmtpService realmSmtpService;
+
+	@Autowired
+	public AdminRealmController(
+			RealmService realmService,
+			RealmExportService realmExportService,
+			RealmImportService realmImportService,
+			AuditLogService auditLogService,
+			AdminLayoutSupport layoutSupport,
+			WardenLocalizer localizer,
+			@Nullable RealmSmtpService realmSmtpService
+	) {
+		this.realmService = realmService;
+		this.realmExportService = realmExportService;
+		this.realmImportService = realmImportService;
+		this.auditLogService = auditLogService;
+		this.layoutSupport = layoutSupport;
+		this.localizer = localizer;
+		this.realmSmtpService = realmSmtpService;
+	}
 
 	public AdminRealmController(
 			RealmService realmService,
@@ -64,12 +87,7 @@ public class AdminRealmController {
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
 	) {
-		this.realmService = realmService;
-		this.realmExportService = realmExportService;
-		this.realmImportService = realmImportService;
-		this.auditLogService = auditLogService;
-		this.layoutSupport = layoutSupport;
-		this.localizer = localizer;
+		this(realmService, realmExportService, realmImportService, auditLogService, layoutSupport, localizer, null);
 	}
 
 	@GetMapping
@@ -182,6 +200,10 @@ public class AdminRealmController {
 		if (!model.containsAttribute("selfServiceStatusMessage")) {
 			model.addAttribute("selfServiceStatusMessage", null);
 		}
+		if (!model.containsAttribute("selfServiceErrorMessage")) {
+			model.addAttribute("selfServiceErrorMessage", null);
+		}
+		model.addAttribute("emailProviderEnabled", isEmailProviderEnabled(realm));
 		if (!model.containsAttribute("statusErrorMessage")) {
 			model.addAttribute("statusErrorMessage", null);
 		}
@@ -481,10 +503,16 @@ public class AdminRealmController {
 			@RequestParam(name = "registrationEnabled", defaultValue = "false") boolean registrationEnabled,
 			@RequestParam(name = "emailVerificationRequired", defaultValue = "false") boolean emailVerificationRequired,
 			@RequestParam(name = "passwordResetEnabled", defaultValue = "false") boolean passwordResetEnabled,
+			@RequestParam(name = "emailVerificationLinkEnabled", defaultValue = "false") boolean emailVerificationLinkEnabled,
+			@RequestParam(name = "emailVerificationCodeEnabled", defaultValue = "false") boolean emailVerificationCodeEnabled,
+			@RequestParam(name = "passwordlessEmailOtpEnabled", defaultValue = "false") boolean passwordlessEmailOtpEnabled,
+			@RequestParam(name = "passwordlessMagicLinkEnabled", defaultValue = "false") boolean passwordlessMagicLinkEnabled,
+			@RequestParam(name = "emailAuthFieldsPresent", defaultValue = "false") boolean emailAuthFieldsPresent,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
+			HttpServletResponse response,
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
@@ -495,12 +523,49 @@ public class AdminRealmController {
 				? effectiveAccessMode == AccessMode.OPEN
 				: registrationEnabled;
 
-		Realm updated = this.realmService.updateSelfServiceSettings(
-				realm.id(),
-				effectiveRegistration,
-				emailVerificationRequired,
-				passwordResetEnabled
-		);
+		boolean effectiveVerifyLink = emailAuthFieldsPresent
+				? emailVerificationLinkEnabled
+				: realm.emailVerificationLinkEnabled();
+		boolean effectiveVerifyCode = emailAuthFieldsPresent
+				? emailVerificationCodeEnabled
+				: realm.emailVerificationCodeEnabled();
+		boolean effectiveOtpEnabled = emailAuthFieldsPresent
+				? passwordlessEmailOtpEnabled
+				: realm.passwordlessEmailOtpEnabled();
+		boolean effectiveMagicEnabled = emailAuthFieldsPresent
+				? passwordlessMagicLinkEnabled
+				: realm.passwordlessMagicLinkEnabled();
+
+		Realm updated;
+		try {
+			updated = this.realmService.updateSelfServiceAndEmailAuthSettings(
+					realm.id(),
+					effectiveRegistration,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					effectiveVerifyLink,
+					effectiveVerifyCode,
+					effectiveOtpEnabled,
+					effectiveMagicEnabled
+			);
+		}
+		catch (IllegalArgumentException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("admin.emailAuth.error.verificationMethodRequired");
+			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
+			if (isHtmxRequest(hxRequest)) {
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("emailProviderEnabled", isEmailProviderEnabled(realm));
+				model.addAttribute("selfServiceStatusMessage", null);
+				model.addAttribute("selfServiceErrorMessage", errorMessage);
+				return "pages/admin/realms/selfServiceForm";
+			}
+			populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, null, null, null);
+			model.addAttribute("selfServiceErrorMessage", errorMessage);
+			return "pages/admin/realms/detail";
+		}
+
 		if (effectiveAccessMode != null || allowlistEnabledParam != null) {
 			AccessMode targetMode = effectiveAccessMode != null ? effectiveAccessMode : updated.accessMode();
 			boolean targetAllowlist = allowlistEnabledParam != null ? allowlistEnabledParam : false;
@@ -529,7 +594,9 @@ public class AdminRealmController {
 			AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", updated.name(), authentication, csrfToken);
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", updated);
+			model.addAttribute("emailProviderEnabled", isEmailProviderEnabled(updated));
 			model.addAttribute("selfServiceStatusMessage", statusMessage);
+			model.addAttribute("selfServiceErrorMessage", null);
 			return "pages/admin/realms/selfServiceForm";
 		}
 		redirectAttributes.addFlashAttribute("selfServiceStatusMessage", statusMessage);
@@ -740,6 +807,8 @@ public class AdminRealmController {
 		model.addAttribute("policyErrorMessage", policyErrorMessage);
 		model.addAttribute("policyStatusMessage", policyStatusMessage);
 		model.addAttribute("selfServiceStatusMessage", null);
+		model.addAttribute("selfServiceErrorMessage", null);
+		model.addAttribute("emailProviderEnabled", isEmailProviderEnabled(realm));
 		model.addAttribute("statusErrorMessage", statusErrorMessage);
 		model.addAttribute("statusUpdateMessage", statusUpdateMessage);
 		model.addAttribute("deleteErrorMessage", deleteErrorMessage);
@@ -756,6 +825,10 @@ public class AdminRealmController {
 			return this.localizer.text("admin.realms.error.displayNameRequired");
 		}
 		return this.localizer.text("admin.realms.error.nameInvalid");
+	}
+
+	private boolean isEmailProviderEnabled(Realm realm) {
+		return this.realmSmtpService != null && this.realmSmtpService.getOrDefaults(realm.id()).enabled();
 	}
 
 	private static boolean isHtmxRequest(String hxRequest) {

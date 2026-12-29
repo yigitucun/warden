@@ -122,7 +122,7 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 			return null;
 		}
 		return switch (subPath) {
-			case "/login" -> TurnstileFlow.LOGIN;
+			case "/login", "/login/email", "/login/email/resend" -> TurnstileFlow.LOGIN;
 			case "/register", "/invitations/accept" -> TurnstileFlow.SIGNUP;
 			case "/forgot-password", "/reset-password" -> TurnstileFlow.PASSWORD_RESET;
 			default -> null;
@@ -136,8 +136,12 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 		}
 		return switch (subPath) {
 			case "/login",
+					"/login/email",
+					"/login/email/verify",
+					"/login/magic",
 					"/login/mfa",
 					"/login/organization",
+					"/verify-email/code",
 					"/oauth2/authorize",
 					"/oauth2/consent",
 					"/oauth2/callback-confirmation",

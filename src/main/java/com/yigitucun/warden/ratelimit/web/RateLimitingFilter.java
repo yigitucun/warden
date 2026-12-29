@@ -367,8 +367,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		String subPath = remainder.substring(slashIndex);
 
 		return switch (subPath) {
-			case "/login", "/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
-					"/register", "/waitlist", "/resend-verification", "/invitations/accept",
+			case "/login", "/login/email", "/login/email/verify", "/login/email/resend", "/login/magic",
+					"/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
+					"/register", "/waitlist", "/verify-email/code", "/resend-verification", "/invitations/accept",
 					"/forgot-password", "/reset-password",
 					"/oauth2/device_verification" ->
 					new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, false, realmSlug, normalizedPath);

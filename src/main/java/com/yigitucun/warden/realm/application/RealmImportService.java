@@ -737,11 +737,27 @@ public class RealmImportService {
 		}
 		if (cfg.selfService() != null) {
 			RealmConfigDocument.SelfServiceConfig ss = cfg.selfService();
-			current = this.realmService.updateSelfServiceSettings(
+			boolean verifyLink = ss.emailVerificationLinkEnabled() != null
+					? ss.emailVerificationLinkEnabled()
+					: current.emailVerificationLinkEnabled();
+			boolean verifyCode = ss.emailVerificationCodeEnabled() != null
+					? ss.emailVerificationCodeEnabled()
+					: current.emailVerificationCodeEnabled();
+			boolean otpEnabled = ss.passwordlessEmailOtpEnabled() != null
+					? ss.passwordlessEmailOtpEnabled()
+					: current.passwordlessEmailOtpEnabled();
+			boolean magicEnabled = ss.passwordlessMagicLinkEnabled() != null
+					? ss.passwordlessMagicLinkEnabled()
+					: current.passwordlessMagicLinkEnabled();
+			current = this.realmService.updateSelfServiceAndEmailAuthSettings(
 					current.id(),
 					ss.registrationEnabled(),
 					ss.emailVerificationRequired(),
-					ss.passwordResetEnabled()
+					ss.passwordResetEnabled(),
+					verifyLink,
+					verifyCode,
+					otpEnabled,
+					magicEnabled
 			);
 			if (ss.accessMode() != null && !ss.accessMode().isBlank()) {
 				AccessMode mode = AccessMode.parse(ss.accessMode());

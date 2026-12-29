@@ -241,7 +241,11 @@ public class RealmExportService {
 				realm.emailVerificationRequired(),
 				realm.passwordResetEnabled(),
 				realm.accessMode().name(),
-				realm.allowlistEnabled()
+				realm.allowlistEnabled(),
+				realm.emailVerificationLinkEnabled(),
+				realm.emailVerificationCodeEnabled(),
+				realm.passwordlessEmailOtpEnabled(),
+				realm.passwordlessMagicLinkEnabled()
 		);
 
 		RealmConfigDocument.BrandingConfig branding = this.realmBrandingService.findByRealmId(realmId)

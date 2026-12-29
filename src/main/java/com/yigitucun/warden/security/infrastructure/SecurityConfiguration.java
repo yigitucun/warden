@@ -202,6 +202,10 @@ public class SecurityConfiguration {
 								"/realms/{realm}/organizations/{orgId}/branding.css",
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
+								"/realms/{realm}/login/email",
+								"/realms/{realm}/login/email/verify",
+								"/realms/{realm}/login/email/resend",
+								"/realms/{realm}/login/magic",
 								"/realms/{realm}/login/organization",
 								"/realms/{realm}/login/organization/clear",
 								"/realms/{realm}/login/mfa",
@@ -215,6 +219,7 @@ public class SecurityConfiguration {
 								"/realms/{realm}/waitlist",
 								"/realms/{realm}/invitations/accept",
 								"/realms/{realm}/verify-email",
+								"/realms/{realm}/verify-email/code",
 								"/realms/{realm}/resend-verification",
 								"/realms/{realm}/forgot-password",
 								"/realms/{realm}/reset-password"

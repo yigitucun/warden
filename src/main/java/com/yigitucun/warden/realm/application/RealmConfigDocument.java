@@ -304,15 +304,39 @@ public record RealmConfigDocument(
 			boolean emailVerificationRequired,
 			boolean passwordResetEnabled,
 			String accessMode,
-			Boolean allowlistEnabled
+			Boolean allowlistEnabled,
+			Boolean emailVerificationLinkEnabled,
+			Boolean emailVerificationCodeEnabled,
+			Boolean passwordlessEmailOtpEnabled,
+			Boolean passwordlessMagicLinkEnabled
 	) {
+
+		public SelfServiceConfig(
+				boolean registrationEnabled,
+				boolean emailVerificationRequired,
+				boolean passwordResetEnabled,
+				String accessMode,
+				Boolean allowlistEnabled
+		) {
+			this(
+					registrationEnabled,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					accessMode,
+					allowlistEnabled,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		public SelfServiceConfig(
 				boolean registrationEnabled,
 				boolean emailVerificationRequired,
 				boolean passwordResetEnabled
 		) {
-			this(registrationEnabled, emailVerificationRequired, passwordResetEnabled, null, null);
+			this(registrationEnabled, emailVerificationRequired, passwordResetEnabled, null, null, null, null, null, null);
 		}
 
 	}

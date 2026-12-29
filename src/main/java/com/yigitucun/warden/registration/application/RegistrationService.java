@@ -19,6 +19,7 @@ import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
+import com.yigitucun.warden.passwordless.application.PasswordlessAuthService;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.token.application.ActionTokenService;
@@ -52,6 +53,7 @@ public class RegistrationService {
 	private final EmailTemplateService managedEmailTemplateService;
 	private final AuditLogService auditLogService;
 	private final @Nullable AccessRuleService accessRuleService;
+	private final @Nullable PasswordlessAuthService passwordlessAuthService;
 	private final TransactionOperations writeTx;
 
 	@Autowired
@@ -65,6 +67,7 @@ public class RegistrationService {
 			EmailTemplateService managedEmailTemplateService,
 			AuditLogService auditLogService,
 			@Nullable AccessRuleService accessRuleService,
+			@Nullable PasswordlessAuthService passwordlessAuthService,
 			PlatformTransactionManager transactionManager
 	) {
 		this.userService = userService;
@@ -76,9 +79,37 @@ public class RegistrationService {
 		this.managedEmailTemplateService = managedEmailTemplateService;
 		this.auditLogService = auditLogService;
 		this.accessRuleService = accessRuleService;
+		this.passwordlessAuthService = passwordlessAuthService;
 		this.writeTx = transactionManager != null
 				? new TransactionTemplate(transactionManager)
 				: TransactionOperations.withoutTransaction();
+	}
+
+	public RegistrationService(
+			UserService userService,
+			CredentialService credentialService,
+			ActionTokenService actionTokenService,
+			RealmSmtpService realmSmtpService,
+			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
+			AuditLogService auditLogService,
+			@Nullable AccessRuleService accessRuleService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				userService,
+				credentialService,
+				actionTokenService,
+				realmSmtpService,
+				emailSender,
+				emailTemplateService,
+				managedEmailTemplateService,
+				auditLogService,
+				accessRuleService,
+				null,
+				transactionManager
+		);
 	}
 
 	public RegistrationService(
@@ -173,24 +204,35 @@ public class RegistrationService {
 			);
 
 			String rawVerificationToken = null;
+			String rawVerificationCode = null;
 			Duration verificationTtl = resolveVerificationTtl(realm.id());
 			if (realm.emailVerificationRequired()) {
-				IssuedActionToken issued = this.actionTokenService.issueToken(
-						realm.id(),
-						created.id(),
-						ActionTokenType.EMAIL_VERIFICATION,
-						verificationTtl
-				);
-				rawVerificationToken = issued.rawToken();
+				if (realm.emailVerificationLinkEnabled()) {
+					IssuedActionToken issued = this.actionTokenService.issueToken(
+							realm.id(),
+							created.id(),
+							ActionTokenType.EMAIL_VERIFICATION,
+							verificationTtl
+					);
+					rawVerificationToken = issued.rawToken();
+				}
+				if (realm.emailVerificationCodeEnabled() && this.passwordlessAuthService != null) {
+					rawVerificationCode = this.passwordlessAuthService.issueVerificationCode(realm, created);
+				}
 			}
-			return new RegistrationOutcome(created, rawVerificationToken);
+			return new RegistrationOutcome(created, rawVerificationToken, rawVerificationCode);
 		});
 
 		// DB transaction is committed and connection released back to HikariCP before blocking SMTP I/O.
-		if (outcome.rawVerificationToken() != null && this.realmSmtpService.getOrDefaults(realm.id()).enabled()) {
+		boolean smtpEnabled = this.realmSmtpService.getOrDefaults(realm.id()).enabled();
+		if (outcome.rawVerificationToken() != null && smtpEnabled) {
 			sendVerificationEmailNow(realm, outcome.user(), outcome.rawVerificationToken(), baseUrl);
 		}
-		else if (!realm.emailVerificationRequired() && this.managedEmailTemplateService != null) {
+		if (outcome.rawVerificationCode() != null && smtpEnabled && this.passwordlessAuthService != null) {
+			this.passwordlessAuthService.sendVerificationCodeEmail(
+					realm, outcome.user(), outcome.rawVerificationCode(), ipAddress, userAgent);
+		}
+		if (!realm.emailVerificationRequired() && this.managedEmailTemplateService != null) {
 			this.managedEmailTemplateService.sendSecurityNotificationAsync(
 					realm.id(),
 					EmailTemplateKey.WELCOME_EMAIL,
@@ -264,7 +306,14 @@ public class RegistrationService {
 		if (user == null || !user.enabled() || user.emailVerified()) {
 			return false;
 		}
-		return sendVerificationEmail(realm, user, baseUrl);
+		boolean sent = false;
+		if (realm.emailVerificationLinkEnabled()) {
+			sent = sendVerificationEmail(realm, user, baseUrl);
+		}
+		if (realm.emailVerificationCodeEnabled() && this.passwordlessAuthService != null) {
+			sent = this.passwordlessAuthService.resendVerificationCode(realm, user, null, null) || sent;
+		}
+		return sent;
 	}
 
 	public boolean sendVerificationEmail(Realm realm, User user, String baseUrl) {
@@ -337,7 +386,7 @@ public class RegistrationService {
 		}
 	}
 
-	private record RegistrationOutcome(User user, String rawVerificationToken) {
+	private record RegistrationOutcome(User user, String rawVerificationToken, String rawVerificationCode) {
 	}
 
 }

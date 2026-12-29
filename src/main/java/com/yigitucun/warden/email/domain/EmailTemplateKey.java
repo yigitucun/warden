@@ -216,6 +216,78 @@ public enum EmailTemplateKey {
 							true
 					)
 			)
+	),
+	PASSWORDLESS_EMAIL_OTP(
+			true,
+			false,
+			null,
+			"mail",
+			"admin.emailTemplates.template.PASSWORDLESS_EMAIL_OTP.title",
+			"admin.emailTemplates.template.PASSWORDLESS_EMAIL_OTP.description",
+			"admin.emailTemplates.template.PASSWORDLESS_EMAIL_OTP.flowNote",
+			"{{ code }}",
+			List.of(
+					new EmailTemplateVariable(
+							"code",
+							"admin.emailTemplates.var.code",
+							"482910",
+							true
+					),
+					new EmailTemplateVariable(
+							"code_lifetime_minutes",
+							"admin.emailTemplates.var.code_lifetime_minutes",
+							"10",
+							true
+					)
+			)
+	),
+	PASSWORDLESS_MAGIC_LINK(
+			true,
+			true,
+			900,
+			"link-2",
+			"admin.emailTemplates.template.PASSWORDLESS_MAGIC_LINK.title",
+			"admin.emailTemplates.template.PASSWORDLESS_MAGIC_LINK.description",
+			"admin.emailTemplates.template.PASSWORDLESS_MAGIC_LINK.flowNote",
+			"{{ url }}",
+			List.of(
+					new EmailTemplateVariable(
+							"url",
+							"admin.emailTemplates.var.url",
+							"https://id.example.com/realms/acme/login/magic?token=sample-token",
+							true
+					),
+					new EmailTemplateVariable(
+							"url_lifetime_minutes",
+							"admin.emailTemplates.var.url_lifetime_minutes",
+							"15",
+							true
+					)
+			)
+	),
+	EMAIL_VERIFICATION_CODE(
+			true,
+			false,
+			null,
+			"mail-open",
+			"admin.emailTemplates.template.EMAIL_VERIFICATION_CODE.title",
+			"admin.emailTemplates.template.EMAIL_VERIFICATION_CODE.description",
+			"admin.emailTemplates.template.EMAIL_VERIFICATION_CODE.flowNote",
+			"{{ code }}",
+			List.of(
+					new EmailTemplateVariable(
+							"code",
+							"admin.emailTemplates.var.code",
+							"482910",
+							true
+					),
+					new EmailTemplateVariable(
+							"code_lifetime_minutes",
+							"admin.emailTemplates.var.code_lifetime_minutes",
+							"15",
+							true
+					)
+			)
 	);
 
 	public static final List<EmailTemplateVariable> COMMON_VARIABLES = List.of(

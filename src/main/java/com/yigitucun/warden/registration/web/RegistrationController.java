@@ -3,7 +3,9 @@ package com.yigitucun.warden.registration.web;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
+import com.yigitucun.warden.accesscontrol.application.EmailIdentifierNormalizer;
 import com.yigitucun.warden.accesscontrol.application.SignupAccessDecision;
 import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.attackprotection.application.AltchaService;
@@ -29,16 +31,21 @@ import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.passwordless.application.PasswordlessAuthService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
 import com.yigitucun.warden.token.application.InvalidActionTokenException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -53,6 +60,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @Controller
 public class RegistrationController {
 
+	private static final String PENDING_VERIFY_EMAIL_ATTR = "WARDEN_PENDING_VERIFY_EMAIL";
+
 	private final RegistrationService registrationService;
 	private final IdentityProviderService identityProviderService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
@@ -65,6 +74,38 @@ public class RegistrationController {
 	private final OAuth2ClientService oauth2ClientService;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
+	private final @Nullable PasswordlessAuthService passwordlessAuthService;
+
+	@Autowired
+	public RegistrationController(
+			RegistrationService registrationService,
+			IdentityProviderService identityProviderService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			TurnstileService turnstileService,
+			AltchaService altchaService,
+			BreachedPasswordService breachedPasswordService,
+			SecurityEventRecorder securityEventRecorder,
+			EmailTemplateService emailTemplateService,
+			OAuth2ClientService oauth2ClientService,
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl,
+			@Nullable PasswordlessAuthService passwordlessAuthService
+	) {
+		this.registrationService = registrationService;
+		this.identityProviderService = identityProviderService;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
+		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.turnstileService = turnstileService;
+		this.altchaService = altchaService;
+		this.breachedPasswordService = breachedPasswordService;
+		this.securityEventRecorder = securityEventRecorder;
+		this.emailTemplateService = emailTemplateService;
+		this.oauth2ClientService = oauth2ClientService;
+		this.localizer = localizer;
+		this.publicUrl = publicUrl;
+		this.passwordlessAuthService = passwordlessAuthService;
+	}
 
 	public RegistrationController(
 			RegistrationService registrationService,
@@ -80,18 +121,21 @@ public class RegistrationController {
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
-		this.registrationService = registrationService;
-		this.identityProviderService = identityProviderService;
-		this.attackProtectionSettingsService = attackProtectionSettingsService;
-		this.attackProtectionPolicyService = attackProtectionPolicyService;
-		this.turnstileService = turnstileService;
-		this.altchaService = altchaService;
-		this.breachedPasswordService = breachedPasswordService;
-		this.securityEventRecorder = securityEventRecorder;
-		this.emailTemplateService = emailTemplateService;
-		this.oauth2ClientService = oauth2ClientService;
-		this.localizer = localizer;
-		this.publicUrl = publicUrl;
+		this(
+				registrationService,
+				identityProviderService,
+				attackProtectionSettingsService,
+				attackProtectionPolicyService,
+				turnstileService,
+				altchaService,
+				breachedPasswordService,
+				securityEventRecorder,
+				emailTemplateService,
+				oauth2ClientService,
+				localizer,
+				publicUrl,
+				null
+		);
 	}
 
 	@GetMapping("/realms/{realm}/register")
@@ -185,6 +229,15 @@ public class RegistrationController {
 						"breachedPasswordWarning",
 						this.localizer.text("attackProtection.hibp.warning")
 				);
+			}
+			if (realm.emailVerificationRequired() && realm.emailVerificationCodeEnabled()) {
+				String normalized = EmailIdentifierNormalizer.normalizeEmailLenient(trimmedEmail);
+				if (normalized != null) {
+					request.getSession(true).setAttribute(PENDING_VERIFY_EMAIL_ATTR, normalized);
+				}
+				if (!realm.emailVerificationLinkEnabled()) {
+					return "redirect:/realms/" + realm.name() + "/verify-email/code?registered=verify";
+				}
 			}
 			String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
 			return "redirect:/realms/" + realm.name() + "/login" + query;
@@ -300,6 +353,90 @@ public class RegistrationController {
 			model.addAttribute("verified", false);
 		}
 		return "pages/verify_email";
+	}
+
+	@GetMapping("/realms/{realm}/verify-email/code")
+	public String verifyEmailCodeForm(
+			@RequestParam(name = "registered", required = false) String registered,
+			@RequestParam(name = "error", required = false) String error,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Model model
+	) {
+		applySensitiveHeaders(response);
+		Realm realm = RealmContext.current();
+		if (!realm.emailVerificationCodeEnabled()) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email verification code is disabled");
+		}
+		HttpSession session = request.getSession(false);
+		String prefillEmail = session != null && session.getAttribute(PENDING_VERIFY_EMAIL_ATTR) instanceof String value
+				? value
+				: "";
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("email", prefillEmail);
+		model.addAttribute("codeLength", PasswordlessAuthService.OTP_LENGTH);
+		model.addAttribute("codeLifetimeMinutes", PasswordlessAuthService.VERIFICATION_CODE_LIFETIME_MINUTES);
+		model.addAttribute("registered", registered != null);
+		model.addAttribute("verified", false);
+		model.addAttribute("hasError", error != null);
+		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+		model.addAttribute("csrfToken", csrfToken.getToken());
+		return "pages/verify_email_code";
+	}
+
+	@PostMapping("/realms/{realm}/verify-email/code")
+	public String verifyEmailCodeSubmit(
+			@RequestParam(name = "email", defaultValue = "") String email,
+			@RequestParam(name = "code", defaultValue = "") String code,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Model model
+	) {
+		applySensitiveHeaders(response);
+		Realm realm = RealmContext.current();
+		if (!realm.emailVerificationCodeEnabled() || this.passwordlessAuthService == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Email verification code is disabled");
+		}
+		String trimmedEmail = email.trim();
+		Optional<User> verified = this.passwordlessAuthService.verifyEmailCode(
+				realm,
+				trimmedEmail,
+				code,
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent")
+		);
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("email", trimmedEmail);
+		model.addAttribute("codeLength", PasswordlessAuthService.OTP_LENGTH);
+		model.addAttribute("codeLifetimeMinutes", PasswordlessAuthService.VERIFICATION_CODE_LIFETIME_MINUTES);
+		model.addAttribute("registered", false);
+		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+		model.addAttribute("csrfToken", csrfToken.getToken());
+
+		if (verified.isEmpty()) {
+			response.setStatus(HttpStatus.BAD_REQUEST.value());
+			model.addAttribute("verified", false);
+			model.addAttribute("hasError", true);
+			return "pages/verify_email_code";
+		}
+
+		HttpSession session = request.getSession(false);
+		if (session != null) {
+			session.removeAttribute(PENDING_VERIFY_EMAIL_ATTR);
+		}
+		RealmEmailTemplate template = this.emailTemplateService.getOrDefault(
+				realm.id(), EmailTemplateKey.VERIFICATION_EMAIL);
+		if (template.redirectUrl() != null && !template.redirectUrl().isBlank()
+				&& this.emailTemplateService.isAllowedRedirectUrl(realm.id(), template.redirectUrl())) {
+			return "redirect:" + template.redirectUrl();
+		}
+		model.addAttribute("verified", true);
+		model.addAttribute("hasError", false);
+		return "pages/verify_email_code";
 	}
 
 	@GetMapping("/realms/{realm}/resend-verification")

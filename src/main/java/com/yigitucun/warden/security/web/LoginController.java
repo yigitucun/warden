@@ -184,6 +184,10 @@ public class LoginController {
 				activeOrganization == null && passwordEnabled && realm.accessMode() == AccessMode.WAITLIST);
 		model.addAttribute("passwordResetEnabled", passwordEnabled && realm.passwordResetEnabled());
 		model.addAttribute("passkeysEnabled", passkeysEnabled);
+		model.addAttribute("passwordlessEmailEnabled", realm.isPasswordlessEmailEnabled());
+		model.addAttribute("passwordlessEmailOtpEnabled", realm.passwordlessEmailOtpEnabled());
+		model.addAttribute("passwordlessMagicLinkEnabled", realm.passwordlessMagicLinkEnabled());
+		model.addAttribute("emailVerificationCodeEnabled", realm.emailVerificationCodeEnabled());
 		model.addAttribute("identityProviders", connections.allowedIdentityProviders());
 		model.addAttribute("forwardAuthRedirect", validatedRedirect);
 		model.addAttribute("turnstileRequired", botRequired);

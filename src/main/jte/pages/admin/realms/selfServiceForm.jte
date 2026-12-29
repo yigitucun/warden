@@ -6,7 +6,9 @@
 @param WardenLocalizer localizer
 @param AdminLayoutModel layout
 @param Realm realm
+@param boolean emailProviderEnabled = true
 @param String selfServiceStatusMessage = null
+@param String selfServiceErrorMessage = null
 
 !{
     AccessMode currentMode = realm.accessMode() != null ? realm.accessMode() : AccessMode.INVITE_ONLY;
@@ -21,6 +23,23 @@
       hx-disinherit="hx-target hx-swap"
       class="space-y-5">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+    <input type="hidden" name="emailAuthFieldsPresent" value="true">
+
+    @if(selfServiceErrorMessage != null && !selfServiceErrorMessage.isBlank())
+        <div role="alert" class="alert" data-variant="destructive">
+            @template.tag.icon(name = "alert-circle")
+            <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+            <section>${selfServiceErrorMessage}</section>
+        </div>
+    @endif
+
+    @if(selfServiceStatusMessage != null && !selfServiceStatusMessage.isBlank())
+        <div role="status" class="alert">
+            @template.tag.icon(name = "check-circle")
+            <h2>${localizer.localize("common.alert.statusTitle")}</h2>
+            <section>${selfServiceStatusMessage}</section>
+        </div>
+    @endif
 
     <fieldset class="fieldset space-y-2">
         <legend class="text-sm font-medium text-foreground">${localizer.localize("admin.accessMode.label")}</legend>
@@ -124,6 +143,112 @@
                 <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.passwordResetEnabledHelp")}</span>
             </span>
         </label>
+    </div>
+
+    <div class="space-y-4 border-t border-border pt-4">
+        @if(!emailProviderEnabled)
+            <div role="alert" class="alert">
+                @template.tag.icon(name = "alert-triangle")
+                <h2>${localizer.localize("admin.emailAuth.providerWarning.title")}</h2>
+                <section class="space-y-1">
+                    <p>${localizer.localize("admin.emailAuth.providerWarning.description")}</p>
+                    <a href="/admin/realms/${realm.name()}/email"
+                       class="inline-flex items-center text-xs font-medium underline underline-offset-4">
+                        ${localizer.localize("admin.mfa.email.action.configureProvider")}
+                    </a>
+                </section>
+            </div>
+        @endif
+
+        <div class="space-y-3">
+            <div class="space-y-0.5">
+                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.emailAuth.verification.title")}</h3>
+                <p class="text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.verification.description")}</p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3.5 cursor-pointer">
+                    <span class="min-w-0 space-y-0.5">
+                        <span class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            @if(realm.emailVerificationLinkEnabled())
+                                <span class="warden-sc-dot warden-sc-dot-success" aria-hidden="true"></span>
+                            @endif
+                            <span>${localizer.localize("admin.emailAuth.verificationLink.label")}</span>
+                        </span>
+                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.verificationLink.help")}</span>
+                    </span>
+                    <input type="checkbox"
+                           role="switch"
+                           class="input shrink-0 mt-0.5"
+                           name="emailVerificationLinkEnabled"
+                           value="true"
+                           checked="${realm.emailVerificationLinkEnabled()}">
+                </label>
+
+                <label class="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3.5 cursor-pointer">
+                    <span class="min-w-0 space-y-0.5">
+                        <span class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            @if(realm.emailVerificationCodeEnabled())
+                                <span class="warden-sc-dot warden-sc-dot-success" aria-hidden="true"></span>
+                            @endif
+                            <span>${localizer.localize("admin.emailAuth.verificationCode.label")}</span>
+                        </span>
+                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.verificationCode.help")}</span>
+                    </span>
+                    <input type="checkbox"
+                           role="switch"
+                           class="input shrink-0 mt-0.5"
+                           name="emailVerificationCodeEnabled"
+                           value="true"
+                           checked="${realm.emailVerificationCodeEnabled()}">
+                </label>
+            </div>
+        </div>
+
+        <div class="space-y-3">
+            <div class="space-y-0.5">
+                <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.emailAuth.passwordless.title")}</h3>
+                <p class="text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.passwordless.description")}</p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3.5 cursor-pointer">
+                    <span class="min-w-0 space-y-0.5">
+                        <span class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            @if(realm.passwordlessEmailOtpEnabled())
+                                <span class="warden-sc-dot warden-sc-dot-success" aria-hidden="true"></span>
+                            @endif
+                            <span>${localizer.localize("admin.emailAuth.passwordlessOtp.label")}</span>
+                        </span>
+                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.passwordlessOtp.help")}</span>
+                    </span>
+                    <input type="checkbox"
+                           role="switch"
+                           class="input shrink-0 mt-0.5"
+                           name="passwordlessEmailOtpEnabled"
+                           value="true"
+                           checked="${realm.passwordlessEmailOtpEnabled()}">
+                </label>
+
+                <label class="flex items-start justify-between gap-3 rounded-lg border border-border bg-muted/20 p-3.5 cursor-pointer">
+                    <span class="min-w-0 space-y-0.5">
+                        <span class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            @if(realm.passwordlessMagicLinkEnabled())
+                                <span class="warden-sc-dot warden-sc-dot-success" aria-hidden="true"></span>
+                            @endif
+                            <span>${localizer.localize("admin.emailAuth.magicLink.label")}</span>
+                        </span>
+                        <span class="block text-xs text-muted-foreground">${localizer.localize("admin.emailAuth.magicLink.help")}</span>
+                    </span>
+                    <input type="checkbox"
+                           role="switch"
+                           class="input shrink-0 mt-0.5"
+                           name="passwordlessMagicLinkEnabled"
+                           value="true"
+                           checked="${realm.passwordlessMagicLinkEnabled()}">
+                </label>
+            </div>
+        </div>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-3 pt-2">

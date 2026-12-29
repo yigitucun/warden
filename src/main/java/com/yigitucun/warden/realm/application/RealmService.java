@@ -339,12 +339,77 @@ public class RealmService {
 	) {
 		return executeWrite(() -> {
 			Realm existing = getById(id);
+			if (emailVerificationRequired
+					&& !existing.emailVerificationLinkEnabled()
+					&& !existing.emailVerificationCodeEnabled()) {
+				throw new IllegalArgumentException(
+						"At least one email verification method (link or code) must be enabled when email verification is required");
+			}
 			Realm saved = realmRepository.save(existing.withSelfServiceSettings(
 					registrationEnabled,
 					emailVerificationRequired,
 					passwordResetEnabled,
 					Instant.now(clock)
 			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateEmailAuthSettings(
+			UUID id,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled
+	) {
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			if (existing.emailVerificationRequired()
+					&& !emailVerificationLinkEnabled
+					&& !emailVerificationCodeEnabled) {
+				throw new IllegalArgumentException(
+						"At least one email verification method (link or code) must be enabled when email verification is required");
+			}
+			Realm saved = realmRepository.save(existing.withEmailAuthSettings(
+					emailVerificationLinkEnabled,
+					emailVerificationCodeEnabled,
+					passwordlessEmailOtpEnabled,
+					passwordlessMagicLinkEnabled,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateSelfServiceAndEmailAuthSettings(
+			UUID id,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled
+	) {
+		if (emailVerificationRequired && !emailVerificationLinkEnabled && !emailVerificationCodeEnabled) {
+			throw new IllegalArgumentException(
+					"At least one email verification method (link or code) must be enabled when email verification is required");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Instant now = Instant.now(clock);
+			Realm updated = existing
+					.withSelfServiceSettings(registrationEnabled, emailVerificationRequired, passwordResetEnabled, now)
+					.withEmailAuthSettings(
+							emailVerificationLinkEnabled,
+							emailVerificationCodeEnabled,
+							passwordlessEmailOtpEnabled,
+							passwordlessMagicLinkEnabled,
+							now
+					);
+			Realm saved = realmRepository.save(updated);
 			evict(saved);
 			return saved;
 		});

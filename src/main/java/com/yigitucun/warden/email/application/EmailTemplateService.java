@@ -589,6 +589,9 @@ public class EmailTemplateService {
 		else if (templateKey == EmailTemplateKey.USER_INVITATION) {
 			vars.put("url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/invitations/accept?token=sample-preview-token");
 		}
+		else if (templateKey == EmailTemplateKey.PASSWORDLESS_MAGIC_LINK) {
+			vars.put("url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/login/magic?token=sample-preview-token");
+		}
 		else if (templateKey == EmailTemplateKey.WELCOME_EMAIL) {
 			vars.put("login_url", this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/login");
 		}

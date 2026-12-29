@@ -43,7 +43,11 @@ public final class RealmApiDtos {
 							realm.emailVerificationRequired(),
 							realm.passwordResetEnabled(),
 							realm.accessMode().name(),
-							realm.allowlistEnabled()
+							realm.allowlistEnabled(),
+							realm.emailVerificationLinkEnabled(),
+							realm.emailVerificationCodeEnabled(),
+							realm.passwordlessEmailOtpEnabled(),
+							realm.passwordlessMagicLinkEnabled()
 					),
 					realm.createdAt(),
 					realm.updatedAt()
@@ -88,8 +92,33 @@ public final class RealmApiDtos {
 			Boolean emailVerificationRequired,
 			Boolean passwordResetEnabled,
 			String accessMode,
-			Boolean allowlistEnabled
+			Boolean allowlistEnabled,
+			Boolean emailVerificationLinkEnabled,
+			Boolean emailVerificationCodeEnabled,
+			Boolean passwordlessEmailOtpEnabled,
+			Boolean passwordlessMagicLinkEnabled
 	) {
+
+		public SelfServicePatch(
+				Boolean registrationEnabled,
+				Boolean emailVerificationRequired,
+				Boolean passwordResetEnabled,
+				String accessMode,
+				Boolean allowlistEnabled
+		) {
+			this(
+					registrationEnabled,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					accessMode,
+					allowlistEnabled,
+					null,
+					null,
+					null,
+					null
+			);
+		}
+
 	}
 
 }
