@@ -1,0 +1,150 @@
+# Changelog
+
+All notable changes to Warden are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.2.0] - Unreleased
+
+Schema migrations: `V42`–`V45` (backward-compatible defaults for existing realms).
+
+### Added
+- **Refresh Token Reuse Detection (`V42`):** Tracks rotated refresh tokens in `oauth2_refresh_token_history` (SHA-256 hash only) and revokes the full authorization family upon reuse detection (`REFRESH_TOKEN_REUSE_DETECTED`).
+- **`ES256` & `EdDSA` (`Ed25519`) Signing Keys:** Admin Console key rotation and REST API (`/api/v1/realms/{realm}/keys`) now support `RS256`, `ES256`, and `EdDSA` (`OKP` / `Ed25519` JWKS publication without private `d`).
+- **Access Mode, Waitlist, Allowlist/Blocklist & Signup Abuse Protection (`V43`):**
+  - Per-realm `access_mode` (`OPEN`, `INVITE_ONLY`, `WAITLIST`), `allowlist_enabled`, and `realm_access_rules` (`EMAIL` / `DOMAIN`, `ALLOW` / `BLOCK`).
+  - Public waitlist submission (`/realms/{realm}/waitlist`), Admin Console approval/rejection/deletion, and Admin REST API (`/api/v1/realms/{realm}/waitlist`, `/access-rules`, `/signup-protection`).
+  - Bundled offline disposable email domain list (`security/disposable-email-domains.txt`) and optional `+tag` email alias blocking (`EmailIdentifierNormalizer`).
+- **Passwordless Email OTP, Magic Link & Email Verification Modes (`V44`):**
+  - Optional per-realm email OTP and single-use Magic Link login (`/realms/{realm}/login/email`, `/realms/{realm}/login/magic`) backed by `passwordless_login_challenges` with link-scanner-safe `GET` confirm + `POST` consume semantics.
+  - Configurable email verification modes (`link`, `code`, or both) with `/realms/{realm}/verify-email/code`.
+  - Factory email templates for `PASSWORDLESS_EMAIL_OTP`, `PASSWORDLESS_MAGIC_LINK`, and `EMAIL_VERIFICATION_CODE`, plus retention cleanup for expired/consumed challenges.
+- **Trusted Devices (`V45`):**
+  - Opt-in `"Trust this device for N days"` checkbox during MFA verification (`1`–`90` days, default `30`, disabled by default).
+  - 256-bit `SecureRandom` token stored only as SHA-256 hex digest in `user_trusted_devices` with realm-scoped `HttpOnly; SameSite=Lax; Path=/realms/{realm}` cookie (`warden_td_<realm>`).
+  - Automatic revocation on password change, password reset, admin MFA reset, or revoking all sessions; invalid/wrong-user/wrong-realm cookies are immediately cleared.
+  - Management UI in Account Portal (`Sessions`) and Admin Console (`User Detail > Sessions`), plus retention cleanup in `DataRetentionService`.
+- **Conditional MFA & WebAuthn 2FA (`V45`):**
+  - Extended `MfaPolicy` with `ADMINS_ONLY` (`NEVER`, `ADMINS_ONLY`, `ALWAYS`) evaluated centrally in `Realm.isMfaRequiredForRoles(...)`.
+  - Reusable Passkeys / security keys as a second factor on `/realms/{realm}/login/mfa` (`/webauthn/options`, `/webauthn/verify`) with dedicated session challenge key and atomic `signCount` verification.
+  - Per-realm toggles for `totp_mfa_enabled`, `recovery_codes_enabled` (requires TOTP), `webauthn_mfa_enabled` (requires Passkeys), and inline dependency notices in Admin Console MFA settings.
+- **Password History (`V45`):**
+  - Per-realm `password_history_count` (`0`–`12`, default `0` = disabled) stored in `user_password_history` and capped at `12` to bound worst-case Argon2 verification checks outside DB transactions.
+  - Rejects reusing the current or last `N` passwords on self-service password change and forgot-password reset (`422`); admin resets allow override while archiving history and revoking trusted devices.
+- **API, Export/Import & Native Hints:** All new `V42`–`V45` settings exposed through Realm REST API, `RealmConfigDocument` export/import, EN/TR i18n bundles, and `WardenRuntimeHints`.
+
+## [1.1.1] - 2026
+
+Schema unchanged (`V1`–`V41`).
+
+### Changed
+- Moved the `⌘K` / `Ctrl K` command palette trigger into the sidebar above `Overview` and restored the `Realms` link under `Organizations`.
+- Unified table card/toolbar/footer layouts and all Danger Zone panels (`border-destructive/50 bg-card`, `sm:items-center`) and `hx-confirm` dialog titles/labels across Admin Console.
+
+### Fixed
+- DOM-based `detectInvalidTab()` in `branding-preview.js` (Turkish validation tab focus).
+- Replaced inline `style=` progress bars with semantic `<progress class="warden-progress">`.
+- Eliminated `1440×900` right-edge clipping on `Users`, `Invitations`, and `Alert History`, and aligned Security Center filter `<select>` heights to `32px`.
+- Localized Turkish chart/header months and `Credential stuffing` / `Password` / `Passkey` labels deterministically for GraalVM Native Image.
+- Removed nested dashed `.empty` borders inside Passkeys cards, added `data-variant="destructive"` to webhook delete menu items, replaced raw palette classes with semantic tokens, removed empty `src=""` preview `<img>` attributes, fixed `Email Templates` breadcrumb parent (`Settings`), and routed non-admin/unauthenticated 404s away from `/admin`.
+
+## [1.1.0] - 2026
+
+Schema unchanged (`V1`–`V41`).
+
+### Added
+- Basecoat `command` palette (`⌘K` / `Ctrl K`) with client-side `Jump to` and realm-scoped HTMX live search across Users, Clients, and Organizations (`GET /admin/command/search`).
+- Compact monochrome Admin Console header with searchable Realm Switcher popover, `+` Quick Create menu, `?` Discovery & JWKS popover with copy buttons, and `dropdown-menu` Avatar (Account, Language, Theme, Sign out).
+
+### Changed
+- Simplified sidebar by moving the realm selector and profile block into the header while preserving all 22 routes across collapsible `Directory` and `Settings` groups.
+- Cleaned up Account Portal header to show only `← Admin Console` (for admins) and moved `Sign out` (`POST` + CSRF + `hx-boost="false"`) into a bottom `Session` row in profile settings.
+- Aligned `Disable client` and `Delete API` Danger Zone headings to `text-destructive`.
+
+## [1.0.3] - 2026
+
+Schema unchanged (`V1`–`V41`).
+
+### Fixed
+- Escaped non-ASCII UTF-16 code units as lowercase `\uXXXX` in `WardenToastHeaders` so Tomcat 11 never drops localized `HX-Trigger` toast headers (e.g., Turkish `ş`/`ı`/`ğ`/`İ`/`Ğ`/`Ş`).
+
+## [1.0.2] - 2026
+
+Schema unchanged (`V1`–`V41`).
+
+### Added
+- Reproducible 100k-user `k6 v2.4.0` benchmark suite (`benchmarks/`) with committed JSON summaries.
+
+### Fixed
+- Fixed `V40` prefix index bypass in `OrganizationQueryRepository.findMemberCandidates` using `text_pattern_ops` range predicates (`~>=~` / `~<~`) and `COLLATE "C"` ordering; at `50 RPS`, `org_member_search` dropped from `p95 10.69s` / `11%` errors to `p95 8.61 ms` / `0%` errors and DB CPU fell from `204.3%` to `17.9%`.
+
+## [1.0.1] - 2026
+
+Schema migration: `V41`.
+
+### Added
+- SHA-256 hash-indexed (`*_hash`, `VARCHAR(64)`) and AES-256-GCM encrypted (`v1:` prefix) storage for `oauth2_authorizations` token, code, and state values (`V41`), resolving PostgreSQL's `2,704`-byte B-Tree index limit on large RS256 JWTs.
+- Scoped `email`/`email_verified` and `profile` OIDC claims and per-realm `sub_format` (`UUID` default for new realms; `USERNAME` for migrated realms; M2M keeps `sub = client_id`).
+
+### Security
+- Cross-realm OAuth2/device-verification isolation (`RealmPrincipalEnforcementFilter`).
+- Disabled `${ENV_VAR}` expansion in HTTP/UI realm imports; startup file imports allowlisted to `WARDEN_IMPORT_SECRET_*`.
+- Strict Admin API `aud: ["warden:admin-api"]`, reserved `warden:` scope prefix, and dedicated `admin_api` rate-limit bucket.
+- Wired `IpBlockEnforcementFilter`, `UserSessionRevocationFilter`, and `MfaEnforcementFilter` onto OAuth2 and Admin API chains.
+- External OIDC `id_token` JWS signature/`iss`/`aud`/`exp`/`nonce`/`sub` verification and DNS-rebinding-safe pinned outbound HTTP client (`WARDEN_IDP_ALLOW_INSECURE_TARGETS=false`).
+- Non-transactional Argon2/SMTP I/O in invitations & Email MFA, existing-user org invite brute-force lockout protection, link-scanner-safe `GET` confirm + `POST` consume `/realms/{realm}/verify-email`, and scoped `form-action` CSP preserving `script-src 'self'`.
+
+### Fixed
+- Account Portal header `Sign out`, `hx-boost="false"` on realm export downloads, `passkeys.js` `wardenOpenConfirmDialog` call, deduplicated `[data-auto-submit]` handler, dynamic `<html lang>` + EN/TR header locale switcher, `hx-boost` `<meta name="_csrf">` sync, `admin.js` `CustomEvent('warden:load')`, `"Signing in to <Org>"` banner placeholder, and mobile `390×844` `Toggle theme` button.
+
+## [1.0.0] - 2026
+
+Schema migrations: `V39`–`V40`.
+
+### Added
+- Full B2B Organizations (`/admin/realms/{realm}/organizations`): basic info, branding with live preview, metadata (up to 25 entries), members (`LIMIT 25` + `V40` prefix search), linked groups, org-scoped roles, invitations, connections, applications (`Block`/`Allow Third-Party Access` + per-app access), DNS TXT verified domains with Organization Discovery, and M2M access (explicit or Any-Org).
+- Client `Login Experience` (`INDIVIDUALS`, `BUSINESS_USERS`, `BOTH` + `showOrgPrompt`), `/oauth2/authorize?organization=...`, and `org_id`/`org_name`/`org_roles` JWT & ID Token claims.
+- Auth0-style reorganized Admin navigation, `/api/v1/realms/{realm}/organizations/**`, `RealmConfigDocument` export/import support, and 27 `ORGANIZATION_*` / `ANY_ORGANIZATION_M2M_ACCESS_UPDATED` audit actions.
+- Pure-Java RFC 1035 DNS TXT resolver (`NativeDnsTxtResolver`), static Spring Security 7 Jackson 3 module registration in `WardenOAuth2AuthorizationService`, and GraalVM reachability metadata.
+
+## [0.9.0] - 2026
+
+Schema migration: `V38`.
+
+### Added
+- User Invitations (`USER_INVITATION`) with Admin UI (single + batch up to 5), REST API (`/api/v1/realms/{realm}/invitations`), and link-scanner-safe public accept flow.
+- Email MFA factor (`4`–`10` digit OTP, `5`–`60` min lifetime), `Multi-factor Auth` overview with `Never` / `Always` policy Choice cards, and admin self-lockout guard.
+- Stateless `GET /.well-known/apple-app-site-association` and `GET /.well-known/assetlinks.json` endpoints completing `V37`.
+- `RealmConfigDocument` export/import support for Email MFA and `mfaPolicy`, plus 11 new `AuditAction` events.
+
+### Fixed
+- Fixed swapped `ParsedFromAddress` arguments in `RoutingEmailSender`, registered Jakarta Mail / Activation SPI hints for native images, hardened unauthenticated plain SMTP, and added secret-redacted delivery error logging.
+
+## [0.8.3] - 2026
+
+Schema unchanged (`V1`–`V37`).
+
+### Changed
+- Switched Basecoat theme from `vega` to `nova` across dialogs (`.dialog` tinted footer), destructive confirmations (`.alert-dialog[role="alertdialog"]`), Choice cards (`label > .field`), `Add Identity Provider` cards, and `statusBadge.jte`.
+- Reshaped Client detail header, replaced manual `Client ID` input in Create Client modal with server-side `SecureRandom` 32-char Base62 generation, added local inline SVG icons for Bot Detection, and added `I18nMessageKeysTest` guarding EN/TR parity.
+
+### Fixed
+- Added missing `admin.users.danger.confirm`, `admin.clients.danger.confirm`, and `admin.idp.danger.confirm` EN/TR keys and removed a leftover hidden `value="false"` input in `blockedIps.jte`.
+
+## [0.8.2] - 2026
+
+Schema migration: `V37`.
+
+### Added
+- Auth0-style `+ Create client` modal with `Third-party application` switch, app type picker (`Native`, `SPA`, `Regular Web`, `M2M`, `Generic`), one-time flash secret reveal, and fail-closed draft `authorization_code` handling.
+- Native Application IDs (`ios_team_id`, `ios_bundle_id`, `android_package_name`, `android_sha256_fingerprints`) on `oauth2_clients` (`V37`).
+- Categorized client `Connections` (`Database`, `Passwordless`, `Social`, `Enterprise`) and Danger Zone polish.
+
+## [0.8.1] - 2026
+
+Schema migrations: `V35`–`V36`.
+
+### Added
+- Multi-provider Bot Detection (`Cloudflare Turnstile`, self-hosted `ALTCHA`, `Google reCAPTCHA v2`, `hCaptcha`) with per-provider dynamic CSP widening.
+- Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
+- Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.

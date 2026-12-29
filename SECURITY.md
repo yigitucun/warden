@@ -4,7 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.0.x   | Yes       |
+| 1.2.x   | Yes       |
+| 1.1.x   | Yes       |
+| 1.0.x   | Security fixes only |
 
 Includes **`1.0.1`** security hardening (see dedicated section below) and **`1.0.0`** security controls for **Cross-Org & Cross-Realm Isolation** (org-scoped custom roles isolated from realm roles, HTTP `422` guard against realm-disabled connections), pure-Java RFC 1035 **DNS TXT Domain Verification & Squatting Protection**, proof-based **Safe Org Invitations** for existing accounts, theme-scoped **Branding** validation, strict **M2M Org Authorization**, and **Native OAuth2 Serialization Integrity** — building on **`0.9.0`** security controls for single-use SHA-256-hashed **User Invitations**, salted constant-time **Email MFA OTPs**, mandatory realm **MFA Policy (`ALWAYS`)** enforcement (blocking `uv=false` passkey bypass with admin self-lockout guard), redacted **Email Delivery** failure logging and unauthenticated plain SMTP hardening, and enabled-only **`.well-known` App Links**, **`0.8.3`** server-side `SecureRandom` 32-char Base62 `client_id` generation (bounded collision retry; explicit ID still accepted via API/import), local inline SVG icons for Bot Detection (zero external CDN assets), and `blockedIps.jte` hidden-input cleanup alongside native `alert-dialog` non-backdrop confirmation hardening, **`0.8.2`** draft `authorization_code` fail-closed handling, server-side `Third-party` consent enforcement, one-time flash secret handling, `ClientApplicationIdsValidator` validation, and **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
@@ -113,3 +115,13 @@ When submitting a report, please include:
 - **`V41` SHA-256 Hash-Indexed & Encrypted OAuth2 Tokens:** `oauth2_authorizations` token, code, and state values are stored encrypted at rest using `KeyEncryptionService` (`v1:` AES-256-GCM prefix) and indexed exclusively via `VARCHAR(64)` SHA-256 hex digest columns (`*_hash`), eliminating plaintext tokens in PostgreSQL and preventing `2,704`-byte B-Tree index failures on large RS256 JWTs. Legacy unprefixed rows remain readable until expiration.
 - **Non-Transactional Crypto/SMTP, Invite Lockout & Link-Scanner-Safe Email Verification:** Argon2 hashing and outbound SMTP/HTTP calls run outside `@Transactional` boundaries in `UserInvitationService` and `EmailMfaService`. Existing-user org invitation password verification enforces `AttackProtectionPolicyService` failure tracking and lockout. `/realms/{realm}/verify-email` uses read-only `GET` confirmation (`Referrer-Policy: no-referrer`, `Cache-Control: no-store`, invalid tokens never echoed) and atomic CSRF-protected `POST` consumption.
 - **Scoped `form-action` CSP:** OAuth2 login and consent pages omit `form-action 'self'` so cross-origin redirects work in browsers while `/admin/**` keeps strict `form-action 'self'` and `script-src 'self'` remains enforced everywhere.
+
+### `v1.2.0` Security Controls (`V42`–`V45`)
+
+- **Refresh Token Reuse Detection (`V42`):** Tracks rotated refresh token SHA-256 hashes in `oauth2_refresh_token_history` and revokes the full authorization family upon reuse detection.
+- **`ES256` & `EdDSA` (`Ed25519`) Signing Keys:** Modern elliptic-curve signing keys with private key material encrypted at rest and never exposed in JWKS responses (`d` omitted).
+- **Access Mode, Waitlist & Signup Abuse Protection (`V43`):** Realm-scoped `OPEN`/`INVITE_ONLY`/`WAITLIST` enforcement, email/domain allowlist and blocklist rules, offline disposable email domain blocking, and optional `+tag` email alias blocking.
+- **Passwordless Email OTP & Magic Link (`V44`):** Single-use salted/SHA-256-hashed challenges with rate limiting, max attempts, and link-scanner-safe `GET` confirm + `POST` consume flows.
+- **Trusted Devices (`V45`):** 256-bit `SecureRandom` tokens stored strictly as SHA-256 hex digests, delivered via realm-scoped `HttpOnly; SameSite=Lax; Path=/realms/{realm}` cookies (`warden_td_<realm>`), strictly validated per `(realm_id, user_id)`, immediately cleared on mismatch, and automatically revoked on password change, password reset, MFA reset, or revoking all sessions.
+- **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
+- **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.

@@ -56,14 +56,14 @@
 
                     <div class="space-y-3">
                         <label for="mfa-totp-enabled" class="flex">
-                            <span class="field" data-orientation="horizontal">
-                                <span class="flex items-start gap-4 min-w-0">
+                            <span class="field w-full items-center justify-between" data-orientation="horizontal">
+                                <span class="flex flex-1 items-center gap-4 min-w-0">
                                     <span class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-foreground">
                                         @template.tag.icon(name = "smartphone", className = "size-5 shrink-0")
                                     </span>
-                                    <span class="min-w-0 space-y-0.5">
-                                        <strong id="mfa-totp-enabled-label">${localizer.localize("admin.mfa.factor.totp.title")}</strong>
-                                        <span id="mfa-totp-enabled-description">${localizer.localize("admin.mfa.factor.totp.summary")}</span>
+                                    <span class="min-w-0 flex-1 space-y-0.5">
+                                        <strong id="mfa-totp-enabled-label" class="block">${localizer.localize("admin.mfa.factor.totp.title")}</strong>
+                                        <span id="mfa-totp-enabled-description" class="block">${localizer.localize("admin.mfa.factor.totp.summary")}</span>
                                     </span>
                                 </span>
                                 <input id="mfa-totp-enabled"
@@ -79,14 +79,14 @@
                         </label>
 
                         <label for="mfa-recovery-enabled" class="flex">
-                            <span class="field" data-orientation="horizontal">
-                                <span class="flex items-start gap-4 min-w-0">
+                            <span class="field w-full items-center justify-between" data-orientation="horizontal">
+                                <span class="flex flex-1 items-center gap-4 min-w-0">
                                     <span class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-foreground">
                                         @template.tag.icon(name = "shield-check", className = "size-5 shrink-0")
                                     </span>
-                                    <span class="min-w-0 space-y-0.5">
-                                        <strong id="mfa-recovery-enabled-label">${localizer.localize("admin.mfa.factor.recovery.title")}</strong>
-                                        <span id="mfa-recovery-enabled-description">${localizer.localize("admin.mfa.factor.recovery.summary")}</span>
+                                    <span class="min-w-0 flex-1 space-y-0.5">
+                                        <strong id="mfa-recovery-enabled-label" class="block">${localizer.localize("admin.mfa.factor.recovery.title")}</strong>
+                                        <span id="mfa-recovery-enabled-description" class="block">${localizer.localize("admin.mfa.factor.recovery.summary")}</span>
                                         <span class="block text-xs text-muted-foreground">${localizer.localize("admin.mfa.factor.recovery.dependency")}</span>
                                     </span>
                                 </span>
@@ -103,14 +103,14 @@
                         </label>
 
                         <label for="mfa-webauthn-enabled" class="flex">
-                            <span class="field" data-orientation="horizontal">
-                                <span class="flex items-start gap-4 min-w-0">
+                            <span class="field w-full items-center justify-between" data-orientation="horizontal">
+                                <span class="flex flex-1 items-center gap-4 min-w-0">
                                     <span class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/50 text-foreground">
                                         @template.tag.icon(name = "keys", className = "size-5 shrink-0")
                                     </span>
-                                    <span class="min-w-0 space-y-0.5">
-                                        <strong id="mfa-webauthn-enabled-label">${localizer.localize("admin.mfa.factor.webauthn.title")}</strong>
-                                        <span id="mfa-webauthn-enabled-description">${localizer.localize("admin.mfa.factor.webauthn.summary")}</span>
+                                    <span class="min-w-0 flex-1 space-y-0.5">
+                                        <strong id="mfa-webauthn-enabled-label" class="block">${localizer.localize("admin.mfa.factor.webauthn.title")}</strong>
+                                        <span id="mfa-webauthn-enabled-description" class="block">${localizer.localize("admin.mfa.factor.webauthn.summary")}</span>
                                         @if(!realm.passkeysEnabled())
                                             <span class="block text-xs text-muted-foreground">
                                                 ${localizer.localize("admin.mfa.factor.webauthn.passkeysDisabled")}

@@ -87,7 +87,10 @@ public class AdminWaitlistController {
 				.filter(OAuth2Client::enabled)
 				.toList();
 
-		AdminLayoutModel layout = this.layoutSupport.createLayout("waitlist", realm.name(), authentication, csrfToken);
+		List<AdminBreadcrumbItem> breadcrumbs = List.of(
+				new AdminBreadcrumbItem("admin.nav.waitlist", null)
+		);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("waitlist", realm.name(), authentication, csrfToken, breadcrumbs);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("waitlistPage", waitlistPage);
@@ -256,7 +259,10 @@ public class AdminWaitlistController {
 			CsrfToken csrfToken,
 			WaitlistEntry entry
 	) {
-		AdminLayoutModel layout = this.layoutSupport.createLayout("waitlist", realm.name(), authentication, csrfToken);
+		List<AdminBreadcrumbItem> breadcrumbs = List.of(
+				new AdminBreadcrumbItem("admin.nav.waitlist", null)
+		);
+		AdminLayoutModel layout = this.layoutSupport.createLayout("waitlist", realm.name(), authentication, csrfToken, breadcrumbs);
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("entry", entry);
