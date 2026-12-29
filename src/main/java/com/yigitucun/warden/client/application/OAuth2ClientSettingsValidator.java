@@ -54,7 +54,8 @@ final class OAuth2ClientSettingsValidator {
 
 	static ValidatedSettings validate(
 			OAuth2ClientSettings settings,
-			ClientJwkSetUrlValidator jwkSetUrlValidator
+			ClientJwkSetUrlValidator jwkSetUrlValidator,
+			ClientBackChannelLogoutUriValidator backChannelLogoutUriValidator
 	) {
 		if (settings == null) {
 			throw new IllegalArgumentException("Client settings must not be null");
@@ -80,6 +81,8 @@ final class OAuth2ClientSettingsValidator {
 				settings.postLogoutRedirectUris(), "Post-logout redirect URI");
 		List<String> allowedWebOrigins = normalizeAllowedWebOrigins(settings.allowedWebOrigins());
 		String applicationLoginUri = normalizeApplicationLoginUri(settings.applicationLoginUri());
+		String backchannelLogoutUri = normalizeOptionalBackChannelLogoutUri(
+				settings.backchannelLogoutUri(), backChannelLogoutUriValidator);
 		List<String> scopes = normalizeScopes(settings.scopes());
 
 		String jwkSetUrl = normalizeOptionalJwkSetUrl(settings.jwkSetUrl(), jwkSetUrlValidator);
@@ -141,6 +144,8 @@ final class OAuth2ClientSettingsValidator {
 				loginExperience,
 				allowAnyOrgM2m,
 				showOrgPrompt,
+				backchannelLogoutUri,
+				settings.backchannelLogoutSessionRequired(),
 				isPublic,
 				usesClientSecret
 		);
@@ -371,6 +376,16 @@ final class OAuth2ClientSettingsValidator {
 		return validator.validateForSave(rawUrl);
 	}
 
+	private static String normalizeOptionalBackChannelLogoutUri(
+			String rawUrl,
+			ClientBackChannelLogoutUriValidator validator
+	) {
+		if (rawUrl == null || rawUrl.isBlank()) {
+			return null;
+		}
+		return validator.validateForSave(rawUrl);
+	}
+
 	private static String normalizeSigningAlgorithm(String rawAlg, boolean usesPrivateKeyJwt) {
 		if (rawAlg == null || rawAlg.isBlank()) {
 			return usesPrivateKeyJwt ? "RS256" : null;
@@ -445,6 +460,8 @@ final class OAuth2ClientSettingsValidator {
 			ClientLoginExperience loginExperience,
 			boolean allowAnyOrgM2m,
 			boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
 			boolean isPublic,
 			boolean usesClientSecret
 	) {

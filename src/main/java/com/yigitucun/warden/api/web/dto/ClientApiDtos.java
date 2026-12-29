@@ -45,6 +45,8 @@ public final class ClientApiDtos {
 			String loginExperience,
 			Boolean allowAnyOrgM2m,
 			Boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -97,6 +99,8 @@ public final class ClientApiDtos {
 					client.loginExperience().name(),
 					client.allowAnyOrgM2m(),
 					client.showOrgPrompt(),
+					client.backchannelLogoutUri(),
+					client.backchannelLogoutSessionRequired(),
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -120,6 +124,8 @@ public final class ClientApiDtos {
 			boolean includeGroupsClaim,
 			int accessTokenTtlSeconds,
 			int refreshTokenTtlSeconds,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -148,6 +154,8 @@ public final class ClientApiDtos {
 					client.includeGroupsClaim(),
 					client.accessTokenTtlSeconds(),
 					client.refreshTokenTtlSeconds(),
+					client.backchannelLogoutUri(),
+					client.backchannelLogoutSessionRequired(),
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -210,8 +218,78 @@ public final class ClientApiDtos {
 			List<String> androidSha256Fingerprints,
 			String loginExperience,
 			Boolean allowAnyOrgM2m,
-			Boolean showOrgPrompt
+			Boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			Boolean backchannelLogoutSessionRequired
 	) {
+
+		public CreateClientRequest(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints,
+				String loginExperience,
+				Boolean allowAnyOrgM2m,
+				Boolean showOrgPrompt
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					loginExperience,
+					allowAnyOrgM2m,
+					showOrgPrompt,
+					null,
+					null
+			);
+		}
 
 		public CreateClientRequest(
 				String clientId,
@@ -270,6 +348,8 @@ public final class ClientApiDtos {
 					iosBundleId,
 					androidPackageName,
 					androidSha256Fingerprints,
+					null,
+					null,
 					null,
 					null,
 					null
@@ -414,8 +494,76 @@ public final class ClientApiDtos {
 			List<String> androidSha256Fingerprints,
 			String loginExperience,
 			Boolean allowAnyOrgM2m,
-			Boolean showOrgPrompt
+			Boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			Boolean backchannelLogoutSessionRequired
 	) {
+
+		public PatchClientRequest(
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints,
+				String loginExperience,
+				Boolean allowAnyOrgM2m,
+				Boolean showOrgPrompt
+		) {
+			this(
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					loginExperience,
+					allowAnyOrgM2m,
+					showOrgPrompt,
+					null,
+					null
+			);
+		}
 
 		public PatchClientRequest(
 				String clientName,
@@ -472,6 +620,8 @@ public final class ClientApiDtos {
 					iosBundleId,
 					androidPackageName,
 					androidSha256Fingerprints,
+					null,
+					null,
 					null,
 					null,
 					null

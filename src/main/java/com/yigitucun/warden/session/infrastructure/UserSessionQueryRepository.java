@@ -30,21 +30,37 @@ public class UserSessionQueryRepository {
 			Instant now
 	) {
 		Timestamp ts = Timestamp.from(now);
+		String oidcSid = UserSession.generateOidcSid();
 		return this.jdbcClient.sql("""
-				INSERT INTO user_sessions (realm_id, user_id, session_id, ip_address, user_agent, created_at, last_accessed_at)
-				VALUES (:realmId, :userId, :sessionId, :ipAddress, :userAgent, :now, :now)
+				INSERT INTO user_sessions (realm_id, user_id, session_id, oidc_sid, ip_address, user_agent, created_at, last_accessed_at)
+				VALUES (:realmId, :userId, :sessionId, :oidcSid, :ipAddress, :userAgent, :now, :now)
 				ON CONFLICT (session_id) DO UPDATE
 				SET last_accessed_at = EXCLUDED.last_accessed_at
-				RETURNING id, realm_id, user_id, session_id, ip_address, user_agent, created_at, last_accessed_at, revoked_at
+				RETURNING id, realm_id, user_id, session_id, oidc_sid, ip_address, user_agent, created_at, last_accessed_at, revoked_at
 				""")
 				.param("realmId", realmId)
 				.param("userId", userId)
 				.param("sessionId", sessionId)
+				.param("oidcSid", oidcSid)
 				.param("ipAddress", ipAddress)
 				.param("userAgent", userAgent)
 				.param("now", ts)
 				.query(this::mapRow)
 				.single();
+	}
+
+	public java.util.Optional<String> findActiveOidcSid(UUID realmId, String sessionId) {
+		return this.jdbcClient.sql("""
+				SELECT oidc_sid
+				FROM user_sessions
+				WHERE realm_id = :realmId
+				  AND session_id = :sessionId
+				  AND revoked_at IS NULL
+				""")
+				.param("realmId", realmId)
+				.param("sessionId", sessionId)
+				.query(String.class)
+				.optional();
 	}
 
 	public int touchIfStale(String sessionId, Instant now, Instant staleCutoff) {
@@ -61,23 +77,34 @@ public class UserSessionQueryRepository {
 				.update();
 	}
 
-	public int revokeAllActiveForUser(UUID realmId, UUID userId, Instant revokedAt) {
+	public List<String> revokeAllActiveForUserReturningOidcSids(UUID realmId, UUID userId, Instant revokedAt) {
 		return this.jdbcClient.sql("""
 				UPDATE user_sessions
 				SET revoked_at = :revokedAt
 				WHERE realm_id = :realmId
 				  AND user_id = :userId
 				  AND revoked_at IS NULL
+				RETURNING oidc_sid
 				""")
 				.param("revokedAt", Timestamp.from(revokedAt))
 				.param("realmId", realmId)
 				.param("userId", userId)
-				.update();
+				.query(String.class)
+				.list();
 	}
 
-	public int revokeOtherActiveForUser(UUID realmId, UUID userId, String keepSessionId, Instant revokedAt) {
+	public int revokeAllActiveForUser(UUID realmId, UUID userId, Instant revokedAt) {
+		return revokeAllActiveForUserReturningOidcSids(realmId, userId, revokedAt).size();
+	}
+
+	public List<String> revokeOtherActiveForUserReturningOidcSids(
+			UUID realmId,
+			UUID userId,
+			String keepSessionId,
+			Instant revokedAt
+	) {
 		if (keepSessionId == null) {
-			return revokeAllActiveForUser(realmId, userId, revokedAt);
+			return revokeAllActiveForUserReturningOidcSids(realmId, userId, revokedAt);
 		}
 		return this.jdbcClient.sql("""
 				UPDATE user_sessions
@@ -86,12 +113,18 @@ public class UserSessionQueryRepository {
 				  AND user_id = :userId
 				  AND revoked_at IS NULL
 				  AND session_id <> :keepSessionId
+				RETURNING oidc_sid
 				""")
 				.param("revokedAt", Timestamp.from(revokedAt))
 				.param("realmId", realmId)
 				.param("userId", userId)
 				.param("keepSessionId", keepSessionId)
-				.update();
+				.query(String.class)
+				.list();
+	}
+
+	public int revokeOtherActiveForUser(UUID realmId, UUID userId, String keepSessionId, Instant revokedAt) {
+		return revokeOtherActiveForUserReturningOidcSids(realmId, userId, keepSessionId, revokedAt).size();
 	}
 
 	public int deleteSpringSessionBySessionId(String sessionId) {
@@ -121,7 +154,7 @@ public class UserSessionQueryRepository {
 
 	public List<UserSession> findActiveByUser(UUID realmId, UUID userId, int limit) {
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, user_id, session_id, ip_address, user_agent,
+				SELECT id, realm_id, user_id, session_id, oidc_sid, ip_address, user_agent,
 				       created_at, last_accessed_at, revoked_at
 				FROM user_sessions
 				WHERE realm_id = :realmId
@@ -141,7 +174,7 @@ public class UserSessionQueryRepository {
 		String pattern = toLikePattern(searchQuery);
 		if (pattern != null) {
 			return this.jdbcClient.sql("""
-					SELECT s.id, s.realm_id, s.user_id, s.session_id, s.ip_address, s.user_agent,
+					SELECT s.id, s.realm_id, s.user_id, s.session_id, s.oidc_sid, s.ip_address, s.user_agent,
 					       s.created_at, s.last_accessed_at, s.revoked_at
 					FROM user_sessions s
 					LEFT JOIN users u ON u.realm_id = s.realm_id AND u.id = s.user_id
@@ -160,7 +193,7 @@ public class UserSessionQueryRepository {
 					.list();
 		}
 		return this.jdbcClient.sql("""
-				SELECT id, realm_id, user_id, session_id, ip_address, user_agent,
+				SELECT id, realm_id, user_id, session_id, oidc_sid, ip_address, user_agent,
 				       created_at, last_accessed_at, revoked_at
 				FROM user_sessions
 				WHERE realm_id = :realmId AND revoked_at IS NULL
@@ -219,6 +252,7 @@ public class UserSessionQueryRepository {
 				rs.getObject("realm_id", UUID.class),
 				rs.getObject("user_id", UUID.class),
 				rs.getString("session_id"),
+				rs.getString("oidc_sid"),
 				rs.getString("ip_address"),
 				rs.getString("user_agent"),
 				rs.getTimestamp("created_at").toInstant(),

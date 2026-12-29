@@ -42,6 +42,8 @@ public record OAuth2Client(
 		ClientLoginExperience loginExperience,
 		boolean allowAnyOrgM2m,
 		boolean showOrgPrompt,
+		String backchannelLogoutUri,
+		boolean backchannelLogoutSessionRequired,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -67,6 +69,82 @@ public record OAuth2Client(
 		applicationType = applicationType == null ? OAuth2ApplicationType.GENERIC : applicationType;
 		allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
 		loginExperience = loginExperience == null ? ClientLoginExperience.INDIVIDUALS : loginExperience;
+	}
+
+	public OAuth2Client(
+			UUID id,
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			boolean enabled,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				enabled,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				null,
+				false,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public OAuth2Client(
@@ -478,6 +556,78 @@ public record OAuth2Client(
 			boolean showOrgPrompt,
 			Instant now
 	) {
+		return create(
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				null,
+				false,
+				now
+		);
+	}
+
+	public static OAuth2Client create(
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
+			Instant now
+	) {
 		return new OAuth2Client(
 				null,
 				realmId,
@@ -511,6 +661,8 @@ public record OAuth2Client(
 				loginExperience,
 				allowAnyOrgM2m,
 				showOrgPrompt,
+				backchannelLogoutUri,
+				backchannelLogoutSessionRequired,
 				now,
 				now
 		);
@@ -776,6 +928,74 @@ public record OAuth2Client(
 			boolean showOrgPrompt,
 			Instant now
 	) {
+		return withSettings(
+				clientName,
+				clientSecretHash,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				this.backchannelLogoutUri,
+				this.backchannelLogoutSessionRequired,
+				now
+		);
+	}
+
+	public OAuth2Client withSettings(
+			String clientName,
+			String clientSecretHash,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
+			Instant now
+	) {
 		return new OAuth2Client(
 				this.id,
 				this.realmId,
@@ -809,6 +1029,8 @@ public record OAuth2Client(
 				loginExperience,
 				allowAnyOrgM2m,
 				showOrgPrompt,
+				backchannelLogoutUri,
+				backchannelLogoutSessionRequired,
 				this.createdAt,
 				now
 		);
@@ -848,6 +1070,8 @@ public record OAuth2Client(
 				this.loginExperience,
 				allowAnyOrgM2m,
 				this.showOrgPrompt,
+				this.backchannelLogoutUri,
+				this.backchannelLogoutSessionRequired,
 				this.createdAt,
 				now
 		);
@@ -887,6 +1111,8 @@ public record OAuth2Client(
 				this.loginExperience,
 				this.allowAnyOrgM2m,
 				this.showOrgPrompt,
+				this.backchannelLogoutUri,
+				this.backchannelLogoutSessionRequired,
 				this.createdAt,
 				now
 		);
@@ -926,6 +1152,8 @@ public record OAuth2Client(
 				this.loginExperience,
 				this.allowAnyOrgM2m,
 				this.showOrgPrompt,
+				this.backchannelLogoutUri,
+				this.backchannelLogoutSessionRequired,
 				this.createdAt,
 				now
 		);
@@ -957,6 +1185,8 @@ public record OAuth2Client(
 				+ ", loginExperience=" + loginExperience
 				+ ", allowAnyOrgM2m=" + allowAnyOrgM2m
 				+ ", showOrgPrompt=" + showOrgPrompt
+				+ ", backchannelLogoutUri=" + backchannelLogoutUri
+				+ ", backchannelLogoutSessionRequired=" + backchannelLogoutSessionRequired
 				+ ", scopes=" + scopes
 				+ ", requirePkce=" + requirePkce
 				+ ", requireConsent=" + requireConsent

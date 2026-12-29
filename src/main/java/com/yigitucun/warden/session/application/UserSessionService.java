@@ -8,12 +8,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.yigitucun.warden.oauth2.application.BackChannelLogoutService;
 import com.yigitucun.warden.oauth2.application.OAuth2AuthorizationCleanupService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.session.infrastructure.UserSessionQueryRepository;
 import com.yigitucun.warden.session.infrastructure.UserSessionRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -35,6 +37,7 @@ public class UserSessionService {
 	private final UserSessionQueryRepository userSessionQueryRepository;
 	private final UserService userService;
 	private final OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService;
+	private final @Nullable BackChannelLogoutService backChannelLogoutService;
 	private final Clock clock;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
@@ -45,6 +48,7 @@ public class UserSessionService {
 			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			@Nullable BackChannelLogoutService backChannelLogoutService,
 			PlatformTransactionManager transactionManager
 	) {
 		this(
@@ -52,6 +56,7 @@ public class UserSessionService {
 				userSessionQueryRepository,
 				userService,
 				oauth2AuthorizationCleanupService,
+				backChannelLogoutService,
 				Clock.systemUTC(),
 				transactionManager
 		);
@@ -64,7 +69,8 @@ public class UserSessionService {
 			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
 			Clock clock
 	) {
-		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService, clock, null);
+		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService,
+				null, clock, null);
 	}
 
 	UserSessionService(
@@ -75,10 +81,24 @@ public class UserSessionService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
+		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService,
+				null, clock, transactionManager);
+	}
+
+	UserSessionService(
+			UserSessionRepository userSessionRepository,
+			UserSessionQueryRepository userSessionQueryRepository,
+			UserService userService,
+			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			@Nullable BackChannelLogoutService backChannelLogoutService,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.userSessionRepository = userSessionRepository;
 		this.userSessionQueryRepository = userSessionQueryRepository;
 		this.userService = userService;
 		this.oauth2AuthorizationCleanupService = oauth2AuthorizationCleanupService;
+		this.backChannelLogoutService = backChannelLogoutService;
 		this.clock = clock;
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
@@ -187,6 +207,14 @@ public class UserSessionService {
 		this.userSessionQueryRepository.touchIfStale(sessionId, now, now.minus(TOUCH_THRESHOLD));
 	}
 
+	@Transactional(readOnly = true)
+	public Optional<String> findActiveOidcSid(UUID realmId, String sessionId) {
+		if (realmId == null || sessionId == null || sessionId.isBlank()) {
+			return Optional.empty();
+		}
+		return this.userSessionQueryRepository.findActiveOidcSid(realmId, sessionId);
+	}
+
 	@Transactional
 	public void revokeBySessionId(String sessionId) {
 		if (sessionId == null || sessionId.isBlank()) {
@@ -196,6 +224,7 @@ public class UserSessionService {
 		this.userSessionRepository.findBySessionId(sessionId).ifPresent(session -> {
 			if (!session.isRevoked()) {
 				this.userSessionRepository.save(session.withRevoked(now));
+				enqueueBackChannelLogoutForSingleSession(session);
 			}
 		});
 		this.userSessionQueryRepository.deleteSpringSessionBySessionId(sessionId);
@@ -209,9 +238,14 @@ public class UserSessionService {
 		}
 		UserSession existing = this.userSessionRepository.findByRealmIdAndId(realmId, sessionRecordId)
 				.orElseThrow(() -> new UserSessionNotFoundException("Session not found: " + sessionRecordId));
-		UserSession result = existing.isRevoked()
-				? existing
-				: this.userSessionRepository.save(existing.withRevoked(now()));
+		UserSession result;
+		if (existing.isRevoked()) {
+			result = existing;
+		}
+		else {
+			result = this.userSessionRepository.save(existing.withRevoked(now()));
+			enqueueBackChannelLogoutForSingleSession(existing);
+		}
 		this.userSessionQueryRepository.deleteSpringSessionBySessionId(existing.sessionId());
 		return result;
 	}
@@ -226,9 +260,14 @@ public class UserSessionService {
 		UserSession existing = this.userSessionRepository.findByRealmIdAndId(realmId, sessionRecordId)
 				.filter(session -> userId.equals(session.userId()))
 				.orElseThrow(() -> new UserSessionNotFoundException("Session not found: " + sessionRecordId));
-		UserSession result = existing.isRevoked()
-				? existing
-				: this.userSessionRepository.save(existing.withRevoked(now()));
+		UserSession result;
+		if (existing.isRevoked()) {
+			result = existing;
+		}
+		else {
+			result = this.userSessionRepository.save(existing.withRevoked(now()));
+			enqueueBackChannelLogoutForSingleSession(existing);
+		}
 		this.userSessionQueryRepository.deleteSpringSessionBySessionId(existing.sessionId());
 		return result;
 	}
@@ -238,10 +277,14 @@ public class UserSessionService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
-		int revokedCount = this.userSessionQueryRepository.revokeAllActiveForUser(realmId, user.id(), now());
+		List<String> revokedOidcSids = this.userSessionQueryRepository.revokeAllActiveForUserReturningOidcSids(
+				realmId, user.id(), now());
 		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
+		if (this.backChannelLogoutService != null) {
+			this.backChannelLogoutService.enqueueForUser(realmId, user.id(), user.username(), revokedOidcSids);
+		}
 		this.oauth2AuthorizationCleanupService.revokeAllForUser(realmId, user.username());
-		return revokedCount;
+		return revokedOidcSids.size();
 	}
 
 	@Transactional
@@ -249,9 +292,28 @@ public class UserSessionService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		User user = this.userService.getById(realmId, userId);
-		int revokedCount = this.userSessionQueryRepository.revokeOtherActiveForUser(realmId, user.id(), keepSessionId, now());
+		List<String> revokedOidcSids = this.userSessionQueryRepository.revokeOtherActiveForUserReturningOidcSids(
+				realmId, user.id(), keepSessionId, now());
 		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
-		return revokedCount;
+		if (this.backChannelLogoutService != null && !revokedOidcSids.isEmpty()) {
+			this.backChannelLogoutService.enqueueForSessions(realmId, user.id(), user.username(), revokedOidcSids);
+		}
+		return revokedOidcSids.size();
+	}
+
+	private void enqueueBackChannelLogoutForSingleSession(UserSession session) {
+		if (this.backChannelLogoutService == null || session.oidcSid() == null || session.oidcSid().isBlank()) {
+			return;
+		}
+		String username = this.userService.findById(session.realmId(), session.userId())
+				.map(User::username)
+				.orElse(null);
+		this.backChannelLogoutService.enqueueForSession(
+				session.realmId(),
+				session.userId(),
+				username,
+				session.oidcSid()
+		);
 	}
 
 	private Instant now() {

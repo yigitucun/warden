@@ -96,6 +96,15 @@ warden:
     allow-insecure-targets: ${WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS:false}
     max-attempts: ${WARDEN_WEBHOOKS_MAX_ATTEMPTS:5}
     poll-interval-ms: ${WARDEN_WEBHOOKS_POLL_INTERVAL_MS:2000}
+  oidc:
+    backchannel-logout:
+      enabled: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_ENABLED:true}
+      allow-insecure-targets: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_ALLOW_INSECURE_TARGETS:false}
+      max-attempts: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_MAX_ATTEMPTS:5}
+      poll-interval-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_POLL_INTERVAL_MS:2000}
+      token-ttl-seconds: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_TOKEN_TTL_SECONDS:120}
+      connect-timeout-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_READ_TIMEOUT_MS:5000}
   retention:
     enabled: ${WARDEN_RETENTION_ENABLED:true}
     interval: ${WARDEN_RETENTION_INTERVAL:6h}
@@ -105,6 +114,8 @@ warden:
     audit-log-max-age: ${WARDEN_RETENTION_AUDIT_LOG_MAX_AGE:90d}
     webhook-delivery-max-age: ${WARDEN_RETENTION_WEBHOOK_DELIVERY_MAX_AGE:30d}
     webhook-delivery-stale-pending-max-age: ${WARDEN_RETENTION_WEBHOOK_DELIVERY_STALE_PENDING_MAX_AGE:30d}
+    backchannel-logout-delivery-max-age: ${WARDEN_RETENTION_BACKCHANNEL_LOGOUT_DELIVERY_MAX_AGE:30d}
+    backchannel-logout-delivery-stale-pending-max-age: ${WARDEN_RETENTION_BACKCHANNEL_LOGOUT_DELIVERY_STALE_PENDING_MAX_AGE:30d}
     oauth2-authorization-grace-period: ${WARDEN_RETENTION_OAUTH2_AUTHORIZATION_GRACE_PERIOD:7d}
     action-token-grace-period: ${WARDEN_RETENTION_ACTION_TOKEN_GRACE_PERIOD:7d}
     user-session-max-age: ${WARDEN_RETENTION_USER_SESSION_MAX_AGE:30d}

@@ -358,6 +358,8 @@ public class AuthorizationServerConfiguration {
 									}
 								});
 								builder.claims(metadata -> {
+									metadata.put("backchannel_logout_supported", true);
+									metadata.put("backchannel_logout_session_supported", true);
 									@SuppressWarnings("unchecked")
 									List<String> claimsSupported = (List<String>) metadata.computeIfAbsent(
 											"claims_supported",
@@ -370,6 +372,7 @@ public class AuthorizationServerConfiguration {
 											StandardClaimNames.GIVEN_NAME,
 											StandardClaimNames.FAMILY_NAME,
 											StandardClaimNames.PREFERRED_USERNAME,
+											"sid",
 											ROLES_CLAIM,
 											GROUPS_CLAIM,
 											ORG_ID_CLAIM,
@@ -387,6 +390,19 @@ public class AuthorizationServerConfiguration {
 							.userInfoMapper(oidcUserInfoMapper(groupService, clientService, userService, organizationLookup))
 					)
 					.logoutEndpoint(logout -> logout
+							.authenticationProviders(providers -> {
+								WardenOidcLogoutAuthenticationProvider wardenLogoutProvider =
+										new WardenOidcLogoutAuthenticationProvider(
+												registeredClientRepository,
+												authorizationService,
+												userSessionService
+										);
+								for (int i = 0; i < providers.size(); i++) {
+									if (providers.get(i) instanceof org.springframework.security.oauth2.server.authorization.oidc.authentication.OidcLogoutAuthenticationProvider) {
+										providers.set(i, wardenLogoutProvider);
+									}
+								}
+							})
 							.logoutResponseHandler(oidcLogoutSuccessHandler)
 					)
 			);
@@ -544,6 +560,13 @@ public class AuthorizationServerConfiguration {
 			}
 			if (context.getPrincipal() != null
 					&& context.getPrincipal().getPrincipal() instanceof WardenUserDetails userDetails) {
+				if (isIdToken && context.getAuthorization() != null) {
+					Object sidAttr = context.getAuthorization()
+							.getAttribute(WardenOAuth2AuthorizationService.OIDC_SID_ATTRIBUTE);
+					if (sidAttr instanceof String oidcSid && StringUtils.hasText(oidcSid)) {
+						context.getClaims().claim("sid", oidcSid);
+					}
+				}
 				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()
 						.map(Realm::subFormat)
 						.orElse(com.yigitucun.warden.realm.domain.SubFormat.USERNAME);

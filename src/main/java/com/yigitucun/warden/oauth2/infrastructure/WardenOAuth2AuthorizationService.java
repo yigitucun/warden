@@ -18,7 +18,10 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.session.application.UserSessionService;
+import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -49,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DefaultTyping;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,6 +61,8 @@ import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
 
 @Service
 public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationService {
+
+	public static final String OIDC_SID_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_SID";
 
 	private static final String ENCRYPTED_VALUE_PREFIX = "v1:";
 
@@ -100,7 +107,10 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			device_code_hash,
 			device_code_issued_at,
 			device_code_expires_at,
-			device_code_metadata
+			device_code_metadata,
+			oidc_sid,
+			oidc_issuer,
+			oidc_subject
 			""";
 
 	private static final String SELECT_BASE = "SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND ";
@@ -122,7 +132,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			+ ") AS matched_authorization LIMIT 1";
 
 	private static final String UPSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") "
-			+ "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+			+ "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
 			+ "WHERE NOT EXISTS ("
 			+ "SELECT 1 FROM oauth2_refresh_token_history "
 			+ "WHERE realm_id = ? AND authorization_id = ? AND status = 'REVOKED'"
@@ -167,7 +177,10 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				device_code_hash = EXCLUDED.device_code_hash,
 				device_code_issued_at = EXCLUDED.device_code_issued_at,
 				device_code_expires_at = EXCLUDED.device_code_expires_at,
-				device_code_metadata = EXCLUDED.device_code_metadata
+				device_code_metadata = EXCLUDED.device_code_metadata,
+				oidc_sid = COALESCE(EXCLUDED.oidc_sid, oauth2_authorizations.oidc_sid),
+				oidc_issuer = COALESCE(EXCLUDED.oidc_issuer, oauth2_authorizations.oidc_issuer),
+				oidc_subject = COALESCE(EXCLUDED.oidc_subject, oauth2_authorizations.oidc_subject)
 			WHERE oauth2_authorizations.realm_id = EXCLUDED.realm_id
 			""";
 
@@ -212,6 +225,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 
 	private final JdbcTemplate jdbcTemplate;
 	private final KeyEncryptionService keyEncryptionService;
+	private final @Nullable UserSessionService userSessionService;
 	private final JsonMapper jsonMapper;
 	private final RowMapper<OAuth2Authorization> rowMapper;
 
@@ -220,8 +234,19 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			RegisteredClientRepository registeredClientRepository,
 			KeyEncryptionService keyEncryptionService
 	) {
+		this(jdbcTemplate, registeredClientRepository, keyEncryptionService, null);
+	}
+
+	@Autowired
+	public WardenOAuth2AuthorizationService(
+			JdbcTemplate jdbcTemplate,
+			RegisteredClientRepository registeredClientRepository,
+			KeyEncryptionService keyEncryptionService,
+			@Nullable UserSessionService userSessionService
+	) {
 		this.jdbcTemplate = jdbcTemplate;
 		this.keyEncryptionService = keyEncryptionService;
+		this.userSessionService = userSessionService;
 		this.jsonMapper = createJsonMapper();
 		this.rowMapper = new AuthorizationRowMapper(registeredClientRepository, keyEncryptionService, this.jsonMapper);
 	}
@@ -326,6 +351,11 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
 				: null;
 
+		String oidcSid = resolveOidcSid(realmId, authorization);
+		OAuth2Authorization.Token<OidcIdToken> idTokenWrapper = authorization.getToken(OidcIdToken.class);
+		String oidcIssuer = extractIdTokenClaimAsString(idTokenWrapper, "iss");
+		String oidcSubject = extractIdTokenClaimAsString(idTokenWrapper, "sub");
+
 		UUID clientId = UUID.fromString(authorization.getRegisteredClientId());
 		int affected = jdbcTemplate.update(
 				UPSERT_SQL,
@@ -344,6 +374,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				refreshToken.value(), refreshToken.hash(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
 				userCode.value(), userCode.hash(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
 				deviceCode.value(), deviceCode.hash(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata(),
+				oidcSid, oidcIssuer, oidcSubject,
 				realmId, authorization.getId()
 		);
 		if (affected == 0) {
@@ -356,6 +387,44 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 					"Cross-realm authorization ID collision for id '" + authorization.getId() + "'");
 		}
 		syncRefreshTokenHistory(realmId, clientId, authorization, refreshToken);
+	}
+
+	private @Nullable String resolveOidcSid(UUID realmId, OAuth2Authorization authorization) {
+		Object existingAttr = authorization.getAttribute(OIDC_SID_ATTRIBUTE);
+		if (existingAttr instanceof String sid && StringUtils.hasText(sid)) {
+			return sid;
+		}
+		String idTokenSid = extractIdTokenClaimAsString(authorization.getToken(OidcIdToken.class), "sid");
+		if (StringUtils.hasText(idTokenSid)) {
+			return idTokenSid;
+		}
+		if (this.userSessionService != null
+				&& RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+			HttpSession httpSession = attrs.getRequest().getSession(false);
+			if (httpSession != null) {
+				return this.userSessionService.findActiveOidcSid(realmId, httpSession.getId()).orElse(null);
+			}
+		}
+		return null;
+	}
+
+	private static @Nullable String extractIdTokenClaimAsString(
+			OAuth2Authorization.@Nullable Token<OidcIdToken> idTokenWrapper,
+			String claimName
+	) {
+		if (idTokenWrapper == null) {
+			return null;
+		}
+		Map<String, Object> claims = idTokenWrapper.getClaims();
+		Object value = claims != null ? claims.get(claimName) : null;
+		if (value == null && idTokenWrapper.getToken() != null) {
+			value = idTokenWrapper.getToken().getClaim(claimName);
+		}
+		if (value == null) {
+			return null;
+		}
+		String text = value.toString();
+		return StringUtils.hasText(text) ? text : null;
 	}
 
 	private void syncRefreshTokenHistory(
@@ -515,6 +584,11 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 
 			Map<String, Object> attributes = parseMap(rs.getString("attributes"));
 			builder.attributes(attrs -> attrs.putAll(attributes));
+
+			String oidcSid = rs.getString("oidc_sid");
+			if (StringUtils.hasText(oidcSid)) {
+				builder.attribute(OIDC_SID_ATTRIBUTE, oidcSid);
+			}
 
 			String state = decryptIfEncrypted(rs.getString("state"));
 			if (StringUtils.hasText(state)) {

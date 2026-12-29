@@ -58,6 +58,42 @@
             <p id="urls-post-logout-uris-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.postLogoutRedirectUrisHelp")}</p>
         </div>
 
+        <div class="border-t pt-4 space-y-4">
+            <div class="max-w-xl space-y-2">
+                <label for="urls-backchannel-logout-uri" class="label">${localizer.localize("admin.clients.field.backchannelLogoutUri")}</label>
+                <input id="urls-backchannel-logout-uri"
+                       name="backchannelLogoutUri"
+                       type="url"
+                       maxlength="1000"
+                       value="${form.backchannelLogoutUri()}"
+                       class="input w-full font-mono text-xs"
+                       aria-describedby="urls-backchannel-logout-uri-help"
+                       placeholder="${localizer.text("admin.clients.field.backchannelLogoutUriPlaceholder")}"
+                       autocomplete="off">
+                <p id="urls-backchannel-logout-uri-help" class="text-xs text-muted-foreground">${localizer.localize("admin.clients.field.backchannelLogoutUriHelp")}</p>
+            </div>
+
+            <div class="max-w-xl">
+                <label for="urls-backchannel-logout-session-required" class="flex">
+                    <span class="field" data-orientation="horizontal">
+                        <span class="min-w-0">
+                            <strong id="urls-backchannel-logout-session-required-label">${localizer.localize("admin.clients.field.backchannelLogoutSessionRequired")}</strong>
+                            <span id="urls-backchannel-logout-session-required-description">${localizer.localize("admin.clients.field.backchannelLogoutSessionRequiredHelp")}</span>
+                        </span>
+                        <input id="urls-backchannel-logout-session-required"
+                               type="checkbox"
+                               role="switch"
+                               class="input"
+                               name="backchannelLogoutSessionRequired"
+                               value="true"
+                               checked="${form.backchannelLogoutSessionRequired()}"
+                               aria-labelledby="urls-backchannel-logout-session-required-label"
+                               aria-describedby="urls-backchannel-logout-session-required-description" />
+                    </span>
+                </label>
+            </div>
+        </div>
+
         <div class="border-t pt-4 space-y-2">
             <label for="urls-allowed-web-origins" class="label">${localizer.localize("admin.clients.field.allowedWebOrigins")}</label>
             <textarea id="urls-allowed-web-origins"

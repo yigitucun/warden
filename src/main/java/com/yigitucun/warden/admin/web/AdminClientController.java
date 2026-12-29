@@ -313,7 +313,9 @@ public class AdminClientController {
 				existingForm.androidSha256FingerprintsText(),
 				existingForm.loginExperience(),
 				existingForm.allowAnyOrgM2m(),
-				existingForm.showOrgPrompt()
+				existingForm.showOrgPrompt(),
+				existingForm.backchannelLogoutUri(),
+				existingForm.backchannelLogoutSessionRequired()
 		);
 
 		try {
@@ -417,7 +419,9 @@ public class AdminClientController {
 				existing.androidSha256Fingerprints(),
 				loginExperienceRaw,
 				existing.allowAnyOrgM2m(),
-				showOrgPrompt
+				showOrgPrompt,
+				existing.backchannelLogoutUri(),
+				existing.backchannelLogoutSessionRequired()
 		);
 
 		try {
@@ -450,6 +454,8 @@ public class AdminClientController {
 			@PathVariable("id") UUID id,
 			@RequestParam(name = "redirectUris", defaultValue = "") String redirectUrisText,
 			@RequestParam(name = "postLogoutRedirectUris", defaultValue = "") String postLogoutRedirectUrisText,
+			@RequestParam(name = "backchannelLogoutUri", defaultValue = "") String backchannelLogoutUri,
+			@RequestParam(name = "backchannelLogoutSessionRequired", defaultValue = "false") boolean backchannelLogoutSessionRequired,
 			@RequestParam(name = "allowedWebOrigins", defaultValue = "") String allowedWebOriginsText,
 			@RequestParam(name = "applicationLoginUri", defaultValue = "") String applicationLoginUri,
 			@RequestParam(name = "iosTeamId", defaultValue = "") String iosTeamId,
@@ -495,7 +501,9 @@ public class AdminClientController {
 				androidSha256FingerprintsText,
 				base.loginExperience(),
 				base.allowAnyOrgM2m(),
-				base.showOrgPrompt()
+				base.showOrgPrompt(),
+				backchannelLogoutUri,
+				backchannelLogoutSessionRequired
 		);
 
 		try {

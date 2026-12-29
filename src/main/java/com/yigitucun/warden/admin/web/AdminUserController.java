@@ -10,6 +10,7 @@ import com.yigitucun.warden.credential.application.PasswordPolicyViolationExcept
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
+import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserPage;
@@ -42,6 +43,7 @@ public class AdminUserController {
 	private final CredentialService credentialService;
 	private final RealmSmtpService realmSmtpService;
 	private final RegistrationService registrationService;
+	private final UserSessionService userSessionService;
 	private final AuditLogService auditLogService;
 	private final AdminUserViewSupport support;
 	private final WardenLocalizer localizer;
@@ -52,6 +54,7 @@ public class AdminUserController {
 			CredentialService credentialService,
 			RealmSmtpService realmSmtpService,
 			RegistrationService registrationService,
+			UserSessionService userSessionService,
 			AuditLogService auditLogService,
 			AdminUserViewSupport support,
 			WardenLocalizer localizer,
@@ -61,6 +64,7 @@ public class AdminUserController {
 		this.credentialService = credentialService;
 		this.realmSmtpService = realmSmtpService;
 		this.registrationService = registrationService;
+		this.userSessionService = userSessionService;
 		this.auditLogService = auditLogService;
 		this.support = support;
 		this.localizer = localizer;
@@ -309,6 +313,9 @@ public class AdminUserController {
 		User existing = this.support.getUserOrNotFound(realm, userId);
 		try {
 			User updated = this.userService.setEnabled(realm.id(), existing.id(), enabled);
+			if (!updated.enabled()) {
+				this.userSessionService.revokeAllUserSessions(realm.id(), updated.id());
+			}
 			this.auditLogService.recordForActor(
 					realm.id(),
 					authentication,

@@ -36,6 +36,7 @@ public class OAuth2ClientQueryRepository {
 					       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
 					       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 					       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
+					       c.backchannel_logout_uri, c.backchannel_logout_session_required,
 					       c.created_at, c.updated_at
 					FROM oauth2_clients c
 					WHERE c.realm_id = :realmId
@@ -61,6 +62,7 @@ public class OAuth2ClientQueryRepository {
 				       c.jwk_set_url, c.token_endpoint_auth_signing_alg, c.x509_certificate_subject_dn,
 				       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 				       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
+				       c.backchannel_logout_uri, c.backchannel_logout_session_required,
 				       c.created_at, c.updated_at
 				FROM oauth2_clients c
 				WHERE c.realm_id = :realmId
@@ -160,6 +162,8 @@ public class OAuth2ClientQueryRepository {
 				ClientLoginExperience.parse(rs.getString("login_experience")),
 				rs.getBoolean("allow_any_org_m2m"),
 				rs.getBoolean("show_org_prompt"),
+				rs.getString("backchannel_logout_uri"),
+				rs.getBoolean("backchannel_logout_session_required"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

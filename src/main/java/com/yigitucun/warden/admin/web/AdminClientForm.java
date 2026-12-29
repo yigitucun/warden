@@ -36,7 +36,9 @@ public record AdminClientForm(
 		String androidSha256FingerprintsText,
 		String loginExperience,
 		boolean allowAnyOrgM2m,
-		boolean showOrgPrompt
+		boolean showOrgPrompt,
+		String backchannelLogoutUri,
+		boolean backchannelLogoutSessionRequired
 ) {
 
 	public AdminClientForm {
@@ -63,6 +65,73 @@ public record AdminClientForm(
 		loginExperience = (loginExperience == null || loginExperience.isBlank())
 				? ClientLoginExperience.INDIVIDUALS.name()
 				: loginExperience;
+		backchannelLogoutUri = backchannelLogoutUri == null ? "" : backchannelLogoutUri;
+	}
+
+	public AdminClientForm(
+			String clientId,
+			String clientName,
+			boolean publicClient,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			String redirectUrisText,
+			String postLogoutRedirectUrisText,
+			String scopesText,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			String accessTokenTtlSeconds,
+			String refreshTokenTtlSeconds,
+			String applicationType,
+			boolean firstParty,
+			String description,
+			String allowedWebOriginsText,
+			String applicationLoginUri,
+			String nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256FingerprintsText,
+			String loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt
+	) {
+		this(
+				clientId,
+				clientName,
+				publicClient,
+				authenticationMethods,
+				grantTypes,
+				redirectUrisText,
+				postLogoutRedirectUrisText,
+				scopesText,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOriginsText,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256FingerprintsText,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				"",
+				false
+		);
 	}
 
 	public AdminClientForm(
@@ -340,7 +409,9 @@ public record AdminClientForm(
 				client.androidSha256Fingerprints() != null ? client.androidSha256Fingerprints() : "",
 				client.loginExperience() != null ? client.loginExperience().name() : ClientLoginExperience.INDIVIDUALS.name(),
 				client.allowAnyOrgM2m(),
-				client.showOrgPrompt()
+				client.showOrgPrompt(),
+				client.backchannelLogoutUri() != null ? client.backchannelLogoutUri() : "",
+				client.backchannelLogoutSessionRequired()
 		);
 	}
 

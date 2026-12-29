@@ -306,6 +306,9 @@ class AdminClientViewSupport {
 		if (lower.contains("jwk_set_url")) {
 			return this.localizer.text("admin.clients.error.jwkSetUrlInvalid");
 		}
+		if (lower.contains("backchannel_logout_uri")) {
+			return this.localizer.text("admin.clients.error.backchannelLogoutUriInvalid");
+		}
 		if (lower.contains("signing algorithm")) {
 			return this.localizer.text("admin.clients.error.signingAlgInvalid");
 		}
@@ -427,7 +430,9 @@ class AdminClientViewSupport {
 				form.androidSha256FingerprintsText(),
 				ClientLoginExperience.parse(form.loginExperience()),
 				form.allowAnyOrgM2m(),
-				form.showOrgPrompt()
+				form.showOrgPrompt(),
+				form.backchannelLogoutUri(),
+				form.backchannelLogoutSessionRequired()
 		);
 	}
 

@@ -83,6 +83,7 @@ public class DataRetentionService {
 				int batchSize = this.properties.getBatchSize();
 				int auditLogs = purgeAuditLogs(now, batchSize, deadline);
 				int webhookDeliveries = purgeWebhookDeliveries(now, batchSize, deadline);
+				int backchannelLogoutDeliveries = purgeBackChannelLogoutDeliveries(now, batchSize, deadline);
 				int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize, deadline);
 				int oauth2RefreshTokenHistory = purgeOAuth2RefreshTokenHistory(now, batchSize, deadline);
 				int actionTokens = purgeActionTokens(now, batchSize, deadline);
@@ -97,6 +98,7 @@ public class DataRetentionService {
 				result = new DataRetentionResult(
 						auditLogs,
 						webhookDeliveries,
+						backchannelLogoutDeliveries,
 						oauth2Authorizations,
 						oauth2RefreshTokenHistory,
 						actionTokens,
@@ -120,6 +122,7 @@ public class DataRetentionService {
 
 		recordDeletedMetric("audit_logs", result.auditLogsDeleted());
 		recordDeletedMetric("webhook_deliveries", result.webhookDeliveriesDeleted());
+		recordDeletedMetric("oidc_backchannel_logout_deliveries", result.backchannelLogoutDeliveriesDeleted());
 		recordDeletedMetric("oauth2_authorizations", result.oauth2AuthorizationsDeleted());
 		recordDeletedMetric("oauth2_refresh_token_history", result.oauth2RefreshTokenHistoryDeleted());
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
@@ -140,12 +143,14 @@ public class DataRetentionService {
 		if (result.totalDeleted() > 0) {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
-							+ "oauth2_authorizations={}, oauth2_refresh_token_history={}, user_action_tokens={}, "
+							+ "oidc_backchannel_logout_deliveries={}, oauth2_authorizations={}, "
+							+ "oauth2_refresh_token_history={}, user_action_tokens={}, "
 							+ "passwordless_login_challenges={}, user_trusted_devices={}, user_sessions={}, spring_session={}, "
 							+ "security_ip_blocks={}, security_metric_buckets={}, security_alerts={})",
 					result.totalDeleted(),
 					result.auditLogsDeleted(),
 					result.webhookDeliveriesDeleted(),
+					result.backchannelLogoutDeliveriesDeleted(),
 					result.oauth2AuthorizationsDeleted(),
 					result.oauth2RefreshTokenHistoryDeleted(),
 					result.actionTokensDeleted(),
@@ -233,6 +238,44 @@ public class DataRetentionService {
 					WHERE id IN (
 						SELECT id FROM webhook_deliveries
 						WHERE status IN ('PENDING', 'FAILED')
+						  AND created_at < :staleCutoff
+						LIMIT :batchSize
+					)
+					""")
+					.param("staleCutoff", staleCutoff)
+					.param("batchSize", batchSize)
+					.update());
+		}
+		return total;
+	}
+
+	private int purgeBackChannelLogoutDeliveries(Instant now, int batchSize, Instant deadline) {
+		int total = 0;
+		Duration maxAge = this.properties.getBackchannelLogoutDeliveryMaxAge();
+		if (isRetentionActive(maxAge)) {
+			Timestamp cutoff = Timestamp.from(now.minus(maxAge));
+			total += runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+					DELETE FROM oidc_backchannel_logout_deliveries
+					WHERE id IN (
+						SELECT id FROM oidc_backchannel_logout_deliveries
+						WHERE status IN ('DELIVERED', 'FAILED')
+						  AND created_at < :cutoff
+						LIMIT :batchSize
+					)
+					""")
+					.param("cutoff", cutoff)
+					.param("batchSize", batchSize)
+					.update());
+		}
+
+		Duration stalePendingMaxAge = this.properties.getBackchannelLogoutDeliveryStalePendingMaxAge();
+		if (isRetentionActive(stalePendingMaxAge)) {
+			Timestamp staleCutoff = Timestamp.from(now.minus(stalePendingMaxAge));
+			total += runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+					DELETE FROM oidc_backchannel_logout_deliveries
+					WHERE id IN (
+						SELECT id FROM oidc_backchannel_logout_deliveries
+						WHERE status = 'PENDING'
 						  AND created_at < :staleCutoff
 						LIMIT :batchSize
 					)

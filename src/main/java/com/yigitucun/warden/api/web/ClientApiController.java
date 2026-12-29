@@ -132,7 +132,9 @@ public class ClientApiController {
 				normalizedFingerprints,
 				ClientLoginExperience.parse(body.loginExperience()),
 				Boolean.TRUE.equals(body.allowAnyOrgM2m()),
-				Boolean.TRUE.equals(body.showOrgPrompt())
+				Boolean.TRUE.equals(body.showOrgPrompt()),
+				body.backchannelLogoutUri(),
+				Boolean.TRUE.equals(body.backchannelLogoutSessionRequired())
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
@@ -209,7 +211,9 @@ public class ClientApiController {
 				|| body.androidSha256Fingerprints() != null
 				|| body.loginExperience() != null
 				|| body.allowAnyOrgM2m() != null
-				|| body.showOrgPrompt() != null;
+				|| body.showOrgPrompt() != null
+				|| body.backchannelLogoutUri() != null
+				|| body.backchannelLogoutSessionRequired() != null;
 
 		OAuth2Client updated = existing;
 		if (settingsModified) {
@@ -259,7 +263,13 @@ public class ClientApiController {
 							? ClientLoginExperience.parse(body.loginExperience())
 							: existing.loginExperience(),
 					body.allowAnyOrgM2m() != null ? body.allowAnyOrgM2m() : existing.allowAnyOrgM2m(),
-					body.showOrgPrompt() != null ? body.showOrgPrompt() : existing.showOrgPrompt()
+					body.showOrgPrompt() != null ? body.showOrgPrompt() : existing.showOrgPrompt(),
+					body.backchannelLogoutUri() != null
+							? body.backchannelLogoutUri()
+							: existing.backchannelLogoutUri(),
+					body.backchannelLogoutSessionRequired() != null
+							? body.backchannelLogoutSessionRequired()
+							: existing.backchannelLogoutSessionRequired()
 			);
 			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
 		}

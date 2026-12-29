@@ -24,6 +24,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -54,6 +55,7 @@ public class UserApiController {
 	private final TrustedDeviceService trustedDeviceService;
 	private final RoleService roleService;
 	private final GroupService groupService;
+	private final UserSessionService userSessionService;
 	private final AdminApiAuditHelper auditHelper;
 
 	public UserApiController(
@@ -64,6 +66,7 @@ public class UserApiController {
 			TrustedDeviceService trustedDeviceService,
 			RoleService roleService,
 			GroupService groupService,
+			UserSessionService userSessionService,
 			AdminApiAuditHelper auditHelper
 	) {
 		this.realmService = realmService;
@@ -73,6 +76,7 @@ public class UserApiController {
 		this.trustedDeviceService = trustedDeviceService;
 		this.roleService = roleService;
 		this.groupService = groupService;
+		this.userSessionService = userSessionService;
 		this.auditHelper = auditHelper;
 	}
 
@@ -185,6 +189,9 @@ public class UserApiController {
 		}
 		if (body.enabled() != null && body.enabled() != current.enabled()) {
 			current = this.userService.setEnabled(realm.id(), current.id(), body.enabled());
+			if (!current.enabled()) {
+				this.userSessionService.revokeAllUserSessions(realm.id(), current.id());
+			}
 			this.auditHelper.record(
 					realm.id(),
 					authentication,

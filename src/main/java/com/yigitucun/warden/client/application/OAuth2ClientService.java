@@ -24,6 +24,7 @@ import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -76,6 +77,7 @@ public class OAuth2ClientService {
 	private final OAuth2ClientCredentialRepository credentialRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final ClientJwkSetUrlValidator jwkSetUrlValidator;
+	private final ClientBackChannelLogoutUriValidator backChannelLogoutUriValidator;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
 	private final OAuth2ClientCache clientCache;
@@ -90,7 +92,8 @@ public class OAuth2ClientService {
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
-			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider,
+			@Value("${warden.oidc.backchannel-logout.allow-insecure-targets:false}") boolean allowInsecureBackChannelLogoutTargets
 	) {
 		this(
 				clientRepository,
@@ -98,6 +101,7 @@ public class OAuth2ClientService {
 				credentialRepository,
 				passwordEncoder,
 				createJwkSetUrlValidator(dnsResolverProvider),
+				createBackChannelLogoutUriValidator(allowInsecureBackChannelLogoutTargets, dnsResolverProvider),
 				Clock.systemUTC(),
 				new SecureRandom(),
 				cacheInvalidationService,
@@ -114,16 +118,30 @@ public class OAuth2ClientService {
 		return new ClientJwkSetUrlValidator(false, dnsResolver::resolve);
 	}
 
+	private static ClientBackChannelLogoutUriValidator createBackChannelLogoutUriValidator(
+			boolean allowInsecureTargets,
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+	) {
+		OutboundUrlValidator.DnsResolver dnsResolver = dnsResolverProvider != null
+				? dnsResolverProvider.getIfAvailable(() -> InetAddress::getAllByName)
+				: InetAddress::getAllByName;
+		return new ClientBackChannelLogoutUriValidator(allowInsecureTargets, dnsResolver::resolve);
+	}
+
 	public OAuth2ClientService(
 			OAuth2ClientRepository clientRepository,
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), Clock.systemUTC(), new SecureRandom(), cacheInvalidationService, null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
+				new ClientBackChannelLogoutUriValidator(), Clock.systemUTC(), new SecureRandom(),
+				cacheInvalidationService, null);
 	}
 
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
-		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), Clock.systemUTC(), new SecureRandom(), CacheInvalidationService.noop(), null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
+				new ClientBackChannelLogoutUriValidator(), Clock.systemUTC(), new SecureRandom(),
+				CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -132,7 +150,8 @@ public class OAuth2ClientService {
 			Clock clock,
 			SecureRandom secureRandom
 	) {
-		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, CacheInvalidationService.noop(), null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
+				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, CacheInvalidationService.noop(), null);
 	}
 
 	OAuth2ClientService(
@@ -142,7 +161,8 @@ public class OAuth2ClientService {
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, cacheInvalidationService, null);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
+				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, cacheInvalidationService, null);
 	}
 
 	OAuth2ClientService(
@@ -153,7 +173,9 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(), clock, secureRandom, cacheInvalidationService, transactionManager);
+		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
+				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, cacheInvalidationService,
+				transactionManager);
 	}
 
 	OAuth2ClientService(
@@ -162,6 +184,7 @@ public class OAuth2ClientService {
 			OAuth2ClientCredentialRepository credentialRepository,
 			PasswordEncoder passwordEncoder,
 			ClientJwkSetUrlValidator jwkSetUrlValidator,
+			ClientBackChannelLogoutUriValidator backChannelLogoutUriValidator,
 			Clock clock,
 			SecureRandom secureRandom,
 			CacheInvalidationService cacheInvalidationService,
@@ -172,6 +195,9 @@ public class OAuth2ClientService {
 		this.credentialRepository = credentialRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwkSetUrlValidator = jwkSetUrlValidator != null ? jwkSetUrlValidator : new ClientJwkSetUrlValidator();
+		this.backChannelLogoutUriValidator = backChannelLogoutUriValidator != null
+				? backChannelLogoutUriValidator
+				: new ClientBackChannelLogoutUriValidator();
 		this.clock = clock;
 		this.secureRandom = secureRandom;
 		this.clientCache = new OAuth2ClientCache(cacheInvalidationService);
@@ -190,7 +216,8 @@ public class OAuth2ClientService {
 			String rawClientSecret
 	) {
 		requireRealmId(realmId);
-		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(settings, this.jwkSetUrlValidator);
+		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
+				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
 		if (!validated.usesClientSecret() && hasExplicitSecret) {
@@ -284,6 +311,8 @@ public class OAuth2ClientService {
 						validated.loginExperience(),
 						validated.allowAnyOrgM2m(),
 						validated.showOrgPrompt(),
+						validated.backchannelLogoutUri(),
+						validated.backchannelLogoutSessionRequired(),
 						timestamp
 				));
 				if (secretHash != null && this.credentialRepository != null) {
@@ -315,7 +344,8 @@ public class OAuth2ClientService {
 	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
 		requireRealmId(realmId);
 		requireId(id);
-		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(settings, this.jwkSetUrlValidator);
+		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
+				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
 
 		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
 		if (!validated.usesClientSecret() && hasExplicitSecret) {
@@ -404,9 +434,12 @@ public class OAuth2ClientService {
 					existing.androidSha256Fingerprints(),
 					existing.loginExperience(),
 					existing.allowAnyOrgM2m(),
-					existing.showOrgPrompt()
+					existing.showOrgPrompt(),
+					existing.backchannelLogoutUri(),
+					existing.backchannelLogoutSessionRequired()
 			);
-			ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(settings, this.jwkSetUrlValidator);
+			ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
+					settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
 			Instant timestamp = now();
 			String generatedRawSecret = null;
 			String secretHash = existing.clientSecretHash();
@@ -769,6 +802,8 @@ public class OAuth2ClientService {
 				validated.loginExperience(),
 				validated.allowAnyOrgM2m(),
 				validated.showOrgPrompt(),
+				validated.backchannelLogoutUri(),
+				validated.backchannelLogoutSessionRequired(),
 				timestamp
 		);
 	}

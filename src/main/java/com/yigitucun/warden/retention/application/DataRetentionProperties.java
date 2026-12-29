@@ -15,6 +15,8 @@ public class DataRetentionProperties {
 	private Duration auditLogMaxAge = Duration.ofDays(90);
 	private Duration webhookDeliveryMaxAge = Duration.ofDays(30);
 	private Duration webhookDeliveryStalePendingMaxAge = Duration.ofDays(30);
+	private Duration backchannelLogoutDeliveryMaxAge = Duration.ofDays(30);
+	private Duration backchannelLogoutDeliveryStalePendingMaxAge = Duration.ofDays(30);
 	private Duration oauth2AuthorizationGracePeriod = Duration.ofDays(7);
 	private Duration actionTokenGracePeriod = Duration.ofDays(7);
 	private Duration userSessionMaxAge = Duration.ofDays(30);
@@ -91,6 +93,22 @@ public class DataRetentionProperties {
 
 	public void setWebhookDeliveryStalePendingMaxAge(Duration webhookDeliveryStalePendingMaxAge) {
 		this.webhookDeliveryStalePendingMaxAge = webhookDeliveryStalePendingMaxAge;
+	}
+
+	public Duration getBackchannelLogoutDeliveryMaxAge() {
+		return this.backchannelLogoutDeliveryMaxAge;
+	}
+
+	public void setBackchannelLogoutDeliveryMaxAge(Duration backchannelLogoutDeliveryMaxAge) {
+		this.backchannelLogoutDeliveryMaxAge = backchannelLogoutDeliveryMaxAge;
+	}
+
+	public Duration getBackchannelLogoutDeliveryStalePendingMaxAge() {
+		return this.backchannelLogoutDeliveryStalePendingMaxAge;
+	}
+
+	public void setBackchannelLogoutDeliveryStalePendingMaxAge(Duration backchannelLogoutDeliveryStalePendingMaxAge) {
+		this.backchannelLogoutDeliveryStalePendingMaxAge = backchannelLogoutDeliveryStalePendingMaxAge;
 	}
 
 	public Duration getOauth2AuthorizationGracePeriod() {

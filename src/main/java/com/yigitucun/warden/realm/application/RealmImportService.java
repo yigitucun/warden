@@ -525,7 +525,9 @@ public class RealmImportService {
 					ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints()),
 					ClientLoginExperience.parse(clientCfg.loginExperience()),
 					Boolean.TRUE.equals(clientCfg.allowAnyOrgM2m()),
-					Boolean.TRUE.equals(clientCfg.showOrgPrompt())
+					Boolean.TRUE.equals(clientCfg.showOrgPrompt()),
+					clientCfg.backchannelLogoutUri(),
+					Boolean.TRUE.equals(clientCfg.backchannelLogoutSessionRequired())
 			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
 			if (existingClient.isEmpty()) {

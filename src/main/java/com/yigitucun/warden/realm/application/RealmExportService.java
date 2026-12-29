@@ -475,7 +475,9 @@ public class RealmExportService {
 						? client.loginExperience().name()
 						: null,
 				client.allowAnyOrgM2m() ? Boolean.TRUE : null,
-				client.showOrgPrompt() ? Boolean.TRUE : null
+				client.showOrgPrompt() ? Boolean.TRUE : null,
+				client.backchannelLogoutUri(),
+				client.backchannelLogoutSessionRequired() ? Boolean.TRUE : null
 		);
 	}
 
