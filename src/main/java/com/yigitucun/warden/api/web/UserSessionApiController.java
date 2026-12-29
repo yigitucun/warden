@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.api.web.dto.UserApiDtos.UserSessionResponse;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -28,17 +29,20 @@ public class UserSessionApiController {
 	private final RealmService realmService;
 	private final UserService userService;
 	private final UserSessionService userSessionService;
+	private final TrustedDeviceService trustedDeviceService;
 	private final AdminApiAuditHelper auditHelper;
 
 	public UserSessionApiController(
 			RealmService realmService,
 			UserService userService,
 			UserSessionService userSessionService,
+			TrustedDeviceService trustedDeviceService,
 			AdminApiAuditHelper auditHelper
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.userSessionService = userSessionService;
+		this.trustedDeviceService = trustedDeviceService;
 		this.auditHelper = auditHelper;
 	}
 
@@ -87,6 +91,7 @@ public class UserSessionApiController {
 		Realm realm = this.realmService.getByName(realmSlug);
 		User user = this.userService.getById(realm.id(), userId);
 		this.userSessionService.revokeAllUserSessions(realm.id(), user.id());
+		this.trustedDeviceService.revokeAllDevices(realm.id(), user.id());
 		this.auditHelper.record(
 				realm.id(),
 				authentication,

@@ -7,7 +7,12 @@ import java.util.Locale;
  */
 public enum MfaPolicy {
 	NEVER,
+	ADMINS_ONLY,
 	ALWAYS;
+
+	public boolean isEnforced() {
+		return this != NEVER;
+	}
 
 	public static MfaPolicy parse(String raw) {
 		if (raw == null || raw.isBlank()) {

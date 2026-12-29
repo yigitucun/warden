@@ -455,6 +455,11 @@ public class RealmService {
 		}
 		return executeWrite(() -> {
 			Realm existing = getById(id);
+			if (!emailMfaEnabled && existing.mfaPolicy().isEnforced()
+					&& !existing.totpMfaEnabled() && !existing.isWebAuthnMfaUsable()) {
+				throw new IllegalStateException(
+						"Cannot disable Email MFA while MFA is required and no other MFA strategy is enabled");
+			}
 			Realm saved = realmRepository.save(existing.withEmailMfaConfig(
 					emailMfaEnabled,
 					emailMfaCodeLength,
@@ -472,7 +477,73 @@ public class RealmService {
 		}
 		return executeWrite(() -> {
 			Realm existing = getById(id);
+			if (policy.isEnforced() && !existing.hasAnyEnabledMfaStrategy()) {
+				throw new IllegalArgumentException(
+						"At least one MFA strategy (TOTP, Email OTP, or WebAuthn 2FA) must be enabled when MFA is required");
+			}
 			Realm saved = realmRepository.save(existing.withMfaPolicy(policy, Instant.now(clock)));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateMfaSettings(
+			UUID id,
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			int trustedDeviceTtlDays,
+			MfaPolicy policy
+	) {
+		if (policy == null) {
+			throw new IllegalArgumentException("MFA policy must not be null");
+		}
+		if (recoveryCodesEnabled && !totpMfaEnabled) {
+			throw new IllegalArgumentException("Recovery codes require Authenticator App (TOTP) to be enabled");
+		}
+		if (trustedDeviceTtlDays < Realm.MIN_TRUSTED_DEVICE_TTL_DAYS
+				|| trustedDeviceTtlDays > Realm.MAX_TRUSTED_DEVICE_TTL_DAYS) {
+			throw new IllegalArgumentException(
+					"Trusted device TTL must be between " + Realm.MIN_TRUSTED_DEVICE_TTL_DAYS
+							+ " and " + Realm.MAX_TRUSTED_DEVICE_TTL_DAYS + " days");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			if (webauthnMfaEnabled && !existing.passkeysEnabled()) {
+				throw new IllegalArgumentException("WebAuthn 2FA requires Passkeys to be enabled in Realm Settings");
+			}
+			boolean anyStrategyEnabled = totpMfaEnabled
+					|| existing.emailMfaEnabled()
+					|| (webauthnMfaEnabled && existing.passkeysEnabled());
+			if (policy.isEnforced() && !anyStrategyEnabled) {
+				throw new IllegalArgumentException(
+						"At least one MFA strategy (TOTP, Email OTP, or WebAuthn 2FA) must be enabled when MFA is required");
+			}
+			Realm saved = realmRepository.save(existing.withMfaSettings(
+					totpMfaEnabled,
+					recoveryCodesEnabled,
+					webauthnMfaEnabled,
+					trustedDeviceEnabled,
+					trustedDeviceTtlDays,
+					policy,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updatePasswordHistoryCount(UUID id, int passwordHistoryCount) {
+		if (passwordHistoryCount < Realm.MIN_PASSWORD_HISTORY_COUNT
+				|| passwordHistoryCount > Realm.MAX_PASSWORD_HISTORY_COUNT) {
+			throw new IllegalArgumentException(
+					"Password history count must be between " + Realm.MIN_PASSWORD_HISTORY_COUNT
+							+ " and " + Realm.MAX_PASSWORD_HISTORY_COUNT);
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withPasswordHistoryCount(passwordHistoryCount, Instant.now(clock)));
 			evict(saved);
 			return saved;
 		});

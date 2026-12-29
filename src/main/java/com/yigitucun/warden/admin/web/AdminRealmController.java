@@ -414,6 +414,7 @@ public class AdminRealmController {
 			@RequestParam(name = "passwordRequireLowercase", defaultValue = "false") boolean passwordRequireLowercase,
 			@RequestParam(name = "passwordRequireDigit", defaultValue = "false") boolean passwordRequireDigit,
 			@RequestParam(name = "passwordRequireSpecial", defaultValue = "false") boolean passwordRequireSpecial,
+			@RequestParam(name = "passwordHistoryCount", required = false) String passwordHistoryCountRaw,
 			@RequestParam(name = "bruteForceEnabled", required = false) Boolean bruteForceEnabledParam,
 			@RequestParam(name = "maxLoginFailures", required = false) String maxLoginFailuresRaw,
 			@RequestParam(name = "lockoutDurationSeconds", required = false) String lockoutDurationSecondsRaw,
@@ -457,6 +458,10 @@ public class AdminRealmController {
 			);
 			if (subFormatRaw != null && !subFormatRaw.isBlank()) {
 				updated = this.realmService.updateSubFormat(updated.id(), SubFormat.parse(subFormatRaw));
+			}
+			if (passwordHistoryCountRaw != null && !passwordHistoryCountRaw.isBlank()) {
+				int historyCount = Integer.parseInt(passwordHistoryCountRaw.trim());
+				updated = this.realmService.updatePasswordHistoryCount(updated.id(), historyCount);
 			}
 			this.auditLogService.recordForActor(
 					updated.id(),

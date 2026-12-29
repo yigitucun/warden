@@ -26,6 +26,7 @@ import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -82,6 +83,7 @@ public class AdminUserController {
 	private final GroupService groupService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
+	private final TrustedDeviceService trustedDeviceService;
 	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
@@ -100,6 +102,7 @@ public class AdminUserController {
 			GroupService groupService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			TrustedDeviceService trustedDeviceService,
 			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
@@ -117,6 +120,7 @@ public class AdminUserController {
 		this.groupService = groupService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
+		this.trustedDeviceService = trustedDeviceService;
 		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
@@ -275,6 +279,7 @@ public class AdminUserController {
 		model.addAttribute("inheritedOnlyRoles", List.of());
 		model.addAttribute("inheritedSourcesByRoleId", Map.of());
 		model.addAttribute("activeSessions", List.of());
+		model.addAttribute("trustedDevices", List.of());
 		model.addAttribute("connectedAccounts", List.of());
 		model.addAttribute("historyPage", null);
 		model.addAttribute("rawJson", "{}");
@@ -283,7 +288,10 @@ public class AdminUserController {
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
 
 		switch (activeTab) {
-			case "sessions" -> model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+			case "sessions" -> {
+				model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
+				model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), user.id()));
+			}
 			case "history" -> model.addAttribute("historyPage", this.auditLogService.findPageByRealmAndUser(
 					realm.id(), user.id(), user.username(), historyPage,
 					historySize > 0 ? historySize : DEFAULT_HISTORY_PAGE_SIZE));
@@ -341,6 +349,9 @@ public class AdminUserController {
 		}
 		if (!model.containsAttribute("sessionsStatusMessage")) {
 			model.addAttribute("sessionsStatusMessage", null);
+		}
+		if (!model.containsAttribute("trustedDevicesStatusMessage")) {
+			model.addAttribute("trustedDevicesStatusMessage", null);
 		}
 		if (!model.containsAttribute("statusUpdateMessage")) {
 			model.addAttribute("statusUpdateMessage", null);
@@ -612,6 +623,7 @@ public class AdminUserController {
 		Realm realm = getRealmOrNotFound(realmName);
 		User existing = getUserOrNotFound(realm, userId);
 		this.userSessionService.revokeAllUserSessions(realm.id(), existing.id());
+		this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
 		this.auditLogService.recordForActor(
 				realm.id(),
 				authentication,
@@ -635,6 +647,84 @@ public class AdminUserController {
 		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id();
 	}
 
+	@PostMapping("/{id}/trusted-devices/{deviceId}/revoke")
+	public String revokeTrustedDevice(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("deviceId") UUID deviceId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		boolean revoked = this.trustedDeviceService.revokeDevice(realm.id(), existing.id(), deviceId);
+		if (!revoked) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trusted device not found: " + deviceId);
+		}
+		this.auditLogService.recordForActor(
+				realm.id(),
+				authentication,
+				AuditAction.TRUSTED_DEVICE_REVOKED,
+				"TRUSTED_DEVICE",
+				deviceId.toString(),
+				request,
+				existing.username()
+		);
+		String statusMessage = this.localizer.text("admin.users.detail.trustedDevices.revokedOne");
+		if (isHtmxRequest(hxRequest)) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("user", existing);
+			model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), existing.id()));
+			model.addAttribute("trustedDevicesStatusMessage", statusMessage);
+			return "pages/admin/users/trustedDevicesSection";
+		}
+		redirectAttributes.addFlashAttribute("trustedDevicesStatusMessage", statusMessage);
+		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=sessions";
+	}
+
+	@PostMapping("/{id}/trusted-devices/revoke-all")
+	public String revokeAllTrustedDevices(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		User existing = getUserOrNotFound(realm, userId);
+		int count = this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
+		this.auditLogService.recordForActor(
+				realm.id(),
+				authentication,
+				AuditAction.TRUSTED_DEVICES_REVOKED,
+				"USER",
+				existing.id().toString(),
+				request,
+				"count=" + count
+		);
+		String statusMessage = this.localizer.text("admin.users.detail.trustedDevices.revokedAll");
+		if (isHtmxRequest(hxRequest)) {
+			AdminLayoutModel layout = this.layoutSupport.createLayout("users", realm.name(), authentication, csrfToken);
+			model.addAttribute("layout", layout);
+			model.addAttribute("realm", realm);
+			model.addAttribute("user", existing);
+			model.addAttribute("trustedDevices", List.of());
+			model.addAttribute("trustedDevicesStatusMessage", statusMessage);
+			return "pages/admin/users/trustedDevicesSection";
+		}
+		redirectAttributes.addFlashAttribute("trustedDevicesStatusMessage", statusMessage);
+		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=sessions";
+	}
+
 	@PostMapping("/{id}/mfa/reset")
 	public String resetMfa(
 			@PathVariable("realm") String realmName,
@@ -649,6 +739,7 @@ public class AdminUserController {
 		Realm realm = getRealmOrNotFound(realmName);
 		User existing = getUserOrNotFound(realm, userId);
 		this.totpMfaService.disableMfa(realm.id(), existing.id());
+		this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
 		this.auditLogService.recordForActor(
 				realm.id(),
 				authentication,
@@ -696,7 +787,9 @@ public class AdminUserController {
 		}
 
 		try {
+			// Admin reset allows override when needed for recovery, while CredentialService still archives history.
 			this.credentialService.setPassword(realm.id(), existing.id(), password);
+			this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
 			this.auditLogService.recordForActor(
 					realm.id(), authentication, AuditAction.USER_PASSWORD_RESET, "USER", existing.id().toString(), request, existing.username());
 			String statusMessage = this.localizer.text("admin.users.status.passwordUpdated");

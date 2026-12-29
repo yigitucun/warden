@@ -78,6 +78,7 @@ import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.invitation.domain.InvitationStatus;
+import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsDeserializer;
 import com.yigitucun.warden.oauth2.infrastructure.WardenUserDetailsMixin;
 import com.yigitucun.warden.oauth2.web.ApprovedCallbackConfirmation;
@@ -154,6 +155,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingOrganizationAuthContext.class,
 				ApiAccessChannel.class,
 				MfaPolicy.class,
+				MfaFactorType.class,
 				SubFormat.class,
 				AccessMode.class,
 				AccessRuleType.class,

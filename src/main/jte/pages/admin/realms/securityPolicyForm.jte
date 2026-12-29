@@ -31,20 +31,38 @@
     <fieldset class="space-y-4">
         <legend class="text-sm font-semibold text-foreground">${localizer.localize("admin.realms.field.passwordPolicy")}</legend>
 
-        <div class="max-w-xs space-y-2">
-            <label for="realm-password-min-length" class="label">${localizer.localize("admin.realms.field.passwordMinLength")}</label>
-            <input id="realm-password-min-length"
-                   name="passwordMinLength"
-                   type="number"
-                   min="${Realm.MIN_PASSWORD_MIN_LENGTH}"
-                   max="${Realm.MAX_PASSWORD_MIN_LENGTH}"
-                   value="${realm.passwordMinLength()}"
-                   class="input w-full tabular-nums"
-                   aria-describedby="realm-password-min-length-help"
-                   required>
-            <p id="realm-password-min-length-help" class="text-xs text-muted-foreground">
-                ${localizer.localize("admin.realms.field.passwordMinLengthHelp", Realm.MIN_PASSWORD_MIN_LENGTH, Realm.MAX_PASSWORD_MIN_LENGTH)}
-            </p>
+        <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-2">
+                <label for="realm-password-min-length" class="label">${localizer.localize("admin.realms.field.passwordMinLength")}</label>
+                <input id="realm-password-min-length"
+                       name="passwordMinLength"
+                       type="number"
+                       min="${Realm.MIN_PASSWORD_MIN_LENGTH}"
+                       max="${Realm.MAX_PASSWORD_MIN_LENGTH}"
+                       value="${realm.passwordMinLength()}"
+                       class="input w-full tabular-nums"
+                       aria-describedby="realm-password-min-length-help"
+                       required>
+                <p id="realm-password-min-length-help" class="text-xs text-muted-foreground">
+                    ${localizer.localize("admin.realms.field.passwordMinLengthHelp", Realm.MIN_PASSWORD_MIN_LENGTH, Realm.MAX_PASSWORD_MIN_LENGTH)}
+                </p>
+            </div>
+
+            <div class="space-y-2">
+                <label for="realm-password-history-count" class="label">${localizer.localize("admin.realms.field.passwordHistoryCount")}</label>
+                <input id="realm-password-history-count"
+                       name="passwordHistoryCount"
+                       type="number"
+                       min="${Realm.MIN_PASSWORD_HISTORY_COUNT}"
+                       max="${Realm.MAX_PASSWORD_HISTORY_COUNT}"
+                       value="${realm.passwordHistoryCount()}"
+                       class="input w-full tabular-nums"
+                       aria-describedby="realm-password-history-count-help"
+                       required>
+                <p id="realm-password-history-count-help" class="text-xs text-muted-foreground">
+                    ${localizer.localize("admin.realms.field.passwordHistoryCountHelp", Realm.MAX_PASSWORD_HISTORY_COUNT)}
+                </p>
+            </div>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-2">

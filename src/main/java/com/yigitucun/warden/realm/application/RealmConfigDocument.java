@@ -162,8 +162,58 @@ public record RealmConfigDocument(
 			Integer emailMfaCodeLength,
 			Integer emailMfaCodeLifetimeMinutes,
 			String mfaPolicy,
-			String subFormat
+			String subFormat,
+			Boolean totpMfaEnabled,
+			Boolean recoveryCodesEnabled,
+			Boolean webauthnMfaEnabled,
+			Boolean trustedDeviceEnabled,
+			Integer trustedDeviceTtlDays,
+			Integer passwordHistoryCount
 	) {
+
+		public SecurityPolicyConfig(
+				int passwordMinLength,
+				boolean passwordRequireUppercase,
+				boolean passwordRequireLowercase,
+				boolean passwordRequireDigit,
+				boolean passwordRequireSpecial,
+				boolean bruteForceEnabled,
+				int maxLoginFailures,
+				int lockoutDurationSeconds,
+				boolean mfaRequired,
+				Boolean passkeysEnabled,
+				Boolean requireNonVerifiableCallbackConfirmation,
+				Boolean emailMfaEnabled,
+				Integer emailMfaCodeLength,
+				Integer emailMfaCodeLifetimeMinutes,
+				String mfaPolicy,
+				String subFormat
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation,
+					emailMfaEnabled,
+					emailMfaCodeLength,
+					emailMfaCodeLifetimeMinutes,
+					mfaPolicy,
+					subFormat,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		public SecurityPolicyConfig(
 				int passwordMinLength,
@@ -198,6 +248,12 @@ public record RealmConfigDocument(
 					emailMfaCodeLength,
 					emailMfaCodeLifetimeMinutes,
 					mfaPolicy,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
 					null
 			);
 		}
@@ -227,6 +283,12 @@ public record RealmConfigDocument(
 					mfaRequired,
 					passkeysEnabled,
 					requireNonVerifiableCallbackConfirmation,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
 					null,
 					null,
 					null,
@@ -261,6 +323,13 @@ public record RealmConfigDocument(
 					null,
 					null,
 					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
 					null
 			);
 		}
@@ -288,6 +357,13 @@ public record RealmConfigDocument(
 					lockoutDurationSeconds,
 					mfaRequired,
 					passkeysEnabled,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
 					null,
 					null,
 					null,

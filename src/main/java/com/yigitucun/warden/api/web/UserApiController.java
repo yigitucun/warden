@@ -18,6 +18,7 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.application.InheritedUserRole;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
@@ -50,6 +51,7 @@ public class UserApiController {
 	private final UserService userService;
 	private final CredentialService credentialService;
 	private final TotpMfaService totpMfaService;
+	private final TrustedDeviceService trustedDeviceService;
 	private final RoleService roleService;
 	private final GroupService groupService;
 	private final AdminApiAuditHelper auditHelper;
@@ -59,6 +61,7 @@ public class UserApiController {
 			UserService userService,
 			CredentialService credentialService,
 			TotpMfaService totpMfaService,
+			TrustedDeviceService trustedDeviceService,
 			RoleService roleService,
 			GroupService groupService,
 			AdminApiAuditHelper auditHelper
@@ -67,6 +70,7 @@ public class UserApiController {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.totpMfaService = totpMfaService;
+		this.trustedDeviceService = trustedDeviceService;
 		this.roleService = roleService;
 		this.groupService = groupService;
 		this.auditHelper = auditHelper;
@@ -231,7 +235,9 @@ public class UserApiController {
 		}
 		Realm realm = this.realmService.getByName(realmSlug);
 		User existing = this.userService.getById(realm.id(), userId);
+		// Admin reset allows override when needed for recovery, while CredentialService still archives history.
 		this.credentialService.setPassword(realm.id(), existing.id(), body.password());
+		this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
 		this.auditHelper.record(
 				realm.id(),
 				authentication,

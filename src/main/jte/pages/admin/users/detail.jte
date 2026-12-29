@@ -8,6 +8,7 @@
 @import com.yigitucun.warden.audit.domain.AuditLog
 @import com.yigitucun.warden.group.application.GroupPage
 @import com.yigitucun.warden.group.application.InheritedUserRole
+@import com.yigitucun.warden.mfa.domain.UserTrustedDevice
 @import com.yigitucun.warden.passkey.domain.UserPasskey
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.role.application.RolePage
@@ -31,6 +32,7 @@
 @param List<InheritedUserRole> inheritedOnlyRoles = List.of()
 @param Map<UUID, List<String>> inheritedSourcesByRoleId = Map.of()
 @param List<UserSession> activeSessions = List.of()
+@param List<UserTrustedDevice> trustedDevices = List.of()
 @param List<AdminConnectedAccountView> connectedAccounts = List.of()
 @param AuditLogPage historyPage = null
 @param String rawJson = "{}"
@@ -47,6 +49,7 @@
 @param String rolesErrorMessage = null
 @param String rolesStatusMessage = null
 @param String sessionsStatusMessage = null
+@param String trustedDevicesStatusMessage = null
 @param String statusUpdateMessage = null
 @param String verificationStatusMessage = null
 @param String deleteErrorMessage = null
@@ -273,7 +276,7 @@
                 </div>
 
             @elseif("sessions".equals(activeTab))
-                <div class="w-full">
+                <div class="w-full space-y-6">
                     @template.pages.admin.users.sessionsSection(
                         localizer = localizer,
                         layout = layout,
@@ -281,6 +284,15 @@
                         user = user,
                         activeSessions = activeSessions,
                         sessionsStatusMessage = sessionsStatusMessage
+                    )
+
+                    @template.pages.admin.users.trustedDevicesSection(
+                        localizer = localizer,
+                        layout = layout,
+                        realm = realm,
+                        user = user,
+                        trustedDevices = trustedDevices,
+                        trustedDevicesStatusMessage = trustedDevicesStatusMessage
                     )
                 </div>
 

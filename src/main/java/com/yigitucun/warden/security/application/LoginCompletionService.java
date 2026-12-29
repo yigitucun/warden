@@ -11,8 +11,10 @@ import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -66,6 +68,8 @@ public class LoginCompletionService {
 	private final Clock clock;
 	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
 	private final @Nullable AuditLogService auditLogService;
+	private final @Nullable TrustedDeviceService trustedDeviceService;
+	private final @Nullable PasskeyService passkeyService;
 
 	public LoginCompletionService(
 			RealmService realmService,
@@ -87,6 +91,8 @@ public class LoginCompletionService {
 				realmForwardAuthService,
 				requestCache,
 				null,
+				null,
+				null,
 				null
 		);
 	}
@@ -102,7 +108,9 @@ public class LoginCompletionService {
 			RealmForwardAuthService realmForwardAuthService,
 			RequestCache requestCache,
 			@Nullable OrganizationAuthContextService organizationAuthContextService,
-			@Nullable AuditLogService auditLogService
+			@Nullable AuditLogService auditLogService,
+			@Nullable TrustedDeviceService trustedDeviceService,
+			@Nullable PasskeyService passkeyService
 	) {
 		this(
 				realmService,
@@ -119,7 +127,9 @@ public class LoginCompletionService {
 				requestCache != null ? requestCache : new HttpSessionRequestCache(),
 				Clock.systemUTC(),
 				organizationAuthContextService,
-				auditLogService
+				auditLogService,
+				trustedDeviceService,
+				passkeyService
 		);
 	}
 
@@ -145,6 +155,8 @@ public class LoginCompletionService {
 				securityContextRepository,
 				requestCache,
 				clock,
+				null,
+				null,
 				null,
 				null
 		);
@@ -173,6 +185,8 @@ public class LoginCompletionService {
 				securityContextRepository,
 				requestCache,
 				clock,
+				null,
+				null,
 				null,
 				null
 		);
@@ -192,6 +206,40 @@ public class LoginCompletionService {
 			@Nullable OrganizationAuthContextService organizationAuthContextService,
 			@Nullable AuditLogService auditLogService
 	) {
+		this(
+				realmService,
+				userService,
+				groupService,
+				userSessionService,
+				totpMfaService,
+				emailMfaService,
+				realmForwardAuthService,
+				securityContextRepository,
+				requestCache,
+				clock,
+				organizationAuthContextService,
+				auditLogService,
+				null,
+				null
+		);
+	}
+
+	public LoginCompletionService(
+			RealmService realmService,
+			UserService userService,
+			GroupService groupService,
+			UserSessionService userSessionService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			RealmForwardAuthService realmForwardAuthService,
+			SecurityContextRepository securityContextRepository,
+			RequestCache requestCache,
+			Clock clock,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable AuditLogService auditLogService,
+			@Nullable TrustedDeviceService trustedDeviceService,
+			@Nullable PasskeyService passkeyService
+	) {
 		this.realmService = realmService;
 		this.userService = userService;
 		this.groupService = groupService;
@@ -204,6 +252,8 @@ public class LoginCompletionService {
 		this.clock = clock;
 		this.organizationAuthContextService = organizationAuthContextService;
 		this.auditLogService = auditLogService;
+		this.trustedDeviceService = trustedDeviceService;
+		this.passkeyService = passkeyService;
 	}
 
 	/**
@@ -289,7 +339,7 @@ public class LoginCompletionService {
 				request.getHeader("User-Agent")
 		);
 
-		if (checkMfaEnrollment && realm.isMfaAlwaysRequired()) {
+		if (checkMfaEnrollment && realm.isMfaRequiredForRoles(roles)) {
 			return new LoginCompletionResult(
 					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
 					request.getContextPath() + "/realms/" + realm.name() + "/account/security?mfaRequired",
@@ -339,12 +389,22 @@ public class LoginCompletionService {
 			mfaEnabled = userDetails.getMfaEnabled();
 		}
 		else {
-			mfaEnabled = this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())
+			mfaEnabled = (realm == null || realm.totpMfaEnabled())
+					&& this.totpMfaService.isMfaEnabled(userDetails.getRealmId(), userDetails.getUserId())
 					|| (realm != null
 							&& this.emailMfaService != null
-							&& this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId()));
+							&& this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId()))
+					|| (realm != null
+							&& this.passkeyService != null
+							&& realm.isWebAuthnMfaUsable()
+							&& this.passkeyService.hasPasskeys(realm.id(), userDetails.getUserId()));
 		}
-		if (mfaEnabled) {
+		boolean trustedDeviceBypassed = false;
+		if (mfaEnabled && realm != null && this.trustedDeviceService != null) {
+			trustedDeviceBypassed = this.trustedDeviceService.tryConsumeTrustedDevice(
+					realm, userDetails.getUserId(), request, response);
+		}
+		if (mfaEnabled && !trustedDeviceBypassed) {
 			clearSecurityContext(request, response);
 			HttpSession session = request.getSession(true);
 			session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
@@ -367,7 +427,25 @@ public class LoginCompletionService {
 
 		HttpSession session = request.getSession(false);
 		if (session != null) {
-			session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
+			if (trustedDeviceBypassed) {
+				session.setAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE, Boolean.TRUE);
+				if (this.auditLogService != null && realm != null) {
+					this.auditLogService.record(
+							realm.id(),
+							userDetails.getUserId(),
+							userDetails.getUsername(),
+							AuditAction.TRUSTED_DEVICE_BYPASSED_MFA,
+							"USER",
+							userDetails.getUserId().toString(),
+							request.getRemoteAddr(),
+							request.getHeader("User-Agent"),
+							null
+					);
+				}
+			}
+			else {
+				session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
+			}
 			this.userSessionService.recordSession(
 					userDetails.getRealmId(),
 					userDetails.getUserId(),
@@ -377,12 +455,17 @@ public class LoginCompletionService {
 			);
 		}
 
-		if (realm != null && realm.isMfaAlwaysRequired()) {
-			return new LoginCompletionResult(
-					LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
-					request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired",
-					authentication
-			);
+		if (realm != null && !trustedDeviceBypassed) {
+			List<String> roleNames = authentication.getAuthorities().stream()
+					.map(org.springframework.security.core.GrantedAuthority::getAuthority)
+					.toList();
+			if (realm.isMfaRequiredForRoles(roleNames)) {
+				return new LoginCompletionResult(
+						LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED,
+						request.getContextPath() + "/realms/" + realmName + "/account/security?mfaRequired",
+						authentication
+				);
+			}
 		}
 
 		ResolvedRedirect target = resolvePostLoginTargetUrl(realm, authentication, request, response);
@@ -407,10 +490,15 @@ public class LoginCompletionService {
 	}
 
 	private boolean isInteractiveMfaAvailable(Realm realm, User user) {
-		if (this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
 			return true;
 		}
-		return this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user);
+		if (this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user)) {
+			return true;
+		}
+		return this.passkeyService != null
+				&& realm.isWebAuthnMfaUsable()
+				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
 	}
 
 	private boolean hasAnyEnrolledMfaFactor(Realm realm, User user) {

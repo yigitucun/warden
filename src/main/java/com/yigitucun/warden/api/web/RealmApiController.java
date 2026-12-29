@@ -11,6 +11,7 @@ import com.yigitucun.warden.api.web.dto.RealmApiDtos.SelfServicePatch;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
@@ -168,7 +169,7 @@ public class RealmApiController {
 	}
 
 	private Realm applySecurityPolicy(Realm realm, SecurityPolicyPatch patch) {
-		return this.realmService.updateSecurityPolicy(
+		Realm updated = this.realmService.updateSecurityPolicy(
 				realm.id(),
 				patch.passwordMinLength() != null ? patch.passwordMinLength() : realm.passwordMinLength(),
 				patch.passwordRequireUppercase() != null ? patch.passwordRequireUppercase() : realm.passwordRequireUppercase(),
@@ -178,8 +179,32 @@ public class RealmApiController {
 				patch.bruteForceEnabled() != null ? patch.bruteForceEnabled() : realm.bruteForceEnabled(),
 				patch.maxLoginFailures() != null ? patch.maxLoginFailures() : realm.maxLoginFailures(),
 				patch.lockoutDurationSeconds() != null ? patch.lockoutDurationSeconds() : realm.lockoutDurationSeconds(),
-				patch.mfaRequired() != null ? patch.mfaRequired() : realm.mfaRequired()
+				patch.mfaRequired() != null ? patch.mfaRequired() : realm.mfaRequired(),
+				patch.passkeysEnabled() != null ? patch.passkeysEnabled() : realm.passkeysEnabled()
 		);
+		if (patch.mfaPolicy() != null
+				|| patch.totpMfaEnabled() != null
+				|| patch.recoveryCodesEnabled() != null
+				|| patch.webauthnMfaEnabled() != null
+				|| patch.trustedDeviceEnabled() != null
+				|| patch.trustedDeviceTtlDays() != null) {
+			MfaPolicy targetPolicy = (patch.mfaPolicy() != null && !patch.mfaPolicy().isBlank())
+					? MfaPolicy.parse(patch.mfaPolicy())
+					: updated.mfaPolicy();
+			updated = this.realmService.updateMfaSettings(
+					updated.id(),
+					patch.totpMfaEnabled() != null ? patch.totpMfaEnabled() : updated.totpMfaEnabled(),
+					patch.recoveryCodesEnabled() != null ? patch.recoveryCodesEnabled() : updated.recoveryCodesEnabled(),
+					patch.webauthnMfaEnabled() != null ? patch.webauthnMfaEnabled() : updated.webauthnMfaEnabled(),
+					patch.trustedDeviceEnabled() != null ? patch.trustedDeviceEnabled() : updated.trustedDeviceEnabled(),
+					patch.trustedDeviceTtlDays() != null ? patch.trustedDeviceTtlDays() : updated.trustedDeviceTtlDays(),
+					targetPolicy
+			);
+		}
+		if (patch.passwordHistoryCount() != null) {
+			updated = this.realmService.updatePasswordHistoryCount(updated.id(), patch.passwordHistoryCount());
+		}
+		return updated;
 	}
 
 	private Realm applySelfService(Realm realm, SelfServicePatch patch) {

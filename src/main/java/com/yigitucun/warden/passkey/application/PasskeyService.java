@@ -422,6 +422,32 @@ public class PasskeyService {
 	}
 
 	public PasskeyAuthenticationStart beginAuthentication(Realm realm, User optionalUser) {
+		return beginAuthenticationInternal(realm, optionalUser, realm != null && realm.mfaRequired());
+	}
+
+	/**
+	 * Starts a user-scoped WebAuthn second-factor challenge reusing the user's enrolled passkeys.
+	 * Uses {@code userVerification=preferred} so hardware security keys without PIN/biometric UV
+	 * can still satisfy possession-based 2FA after password authentication, while enforcing full
+	 * rpId, origin, challenge, realm, user, and atomic {@code signCount} verification.
+	 */
+	public PasskeyAuthenticationStart beginSecondFactorAuthentication(Realm realm, User user) {
+		validateRealmPasskeysEnabled(realm);
+		if (!realm.webauthnMfaEnabled()) {
+			throw new PasskeyVerificationException("WebAuthn 2FA is disabled for this realm");
+		}
+		validateUserMatchesRealm(realm, user);
+		if (!hasPasskeys(realm.id(), user.id())) {
+			throw new PasskeyVerificationException("No WebAuthn credentials enrolled for this user");
+		}
+		return beginAuthenticationInternal(realm, user, false);
+	}
+
+	private PasskeyAuthenticationStart beginAuthenticationInternal(
+			Realm realm,
+			User optionalUser,
+			boolean uvRequired
+	) {
 		validateRealmPasskeysEnabled(realm);
 		Instant now = now();
 
@@ -446,7 +472,6 @@ public class PasskeyService {
 			}
 		}
 
-		boolean uvRequired = realm.mfaRequired();
 		String userVerification = uvRequired ? UV_REQUIRED : UV_PREFERRED;
 		byte[] challengeBytes = randomBytes(PendingPasskeyChallenge.CHALLENGE_BYTE_LENGTH);
 		PendingPasskeyChallenge pendingChallenge = PendingPasskeyChallenge.forAuthentication(

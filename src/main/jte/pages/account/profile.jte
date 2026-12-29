@@ -1,4 +1,5 @@
 @import java.util.List
+@import com.yigitucun.warden.mfa.domain.UserTrustedDevice
 @import com.yigitucun.warden.oauth2.application.UserConsentSummary
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.session.domain.UserSession
@@ -16,6 +17,7 @@
 @param String providerLabel = "Database"
 @param String currentLanguage = "en"
 @param List<UserSession> activeSessions = List.of()
+@param List<UserTrustedDevice> trustedDevices = List.of()
 @param List<UserConsentSummary> connectedApps = List.of()
 @param String sessionQuery = ""
 @param String currentSessionId = ""
@@ -30,6 +32,7 @@
 @param String profileErrorMessage = null
 @param String profileStatusMessage = null
 @param String sessionsStatusMessage = null
+@param String trustedDevicesStatusMessage = null
 @param String connectedAppsStatusMessage = null
 
 !{String fullName = ((user.firstName() != null ? user.firstName() : "") + " " + (user.lastName() != null ? user.lastName() : "")).trim();}
@@ -235,6 +238,15 @@
                         activeSessions = activeSessions,
                         currentSessionId = currentSessionId,
                         sessionsStatusMessage = sessionsStatusMessage
+                    )
+
+                    @template.pages.account.trustedDevicesSection(
+                        localizer = localizer,
+                        realmName = realmName,
+                        csrfParameterName = csrfParameterName,
+                        csrfToken = csrfToken,
+                        trustedDevices = trustedDevices,
+                        trustedDevicesStatusMessage = trustedDevicesStatusMessage
                     )
                 </div>
             @endif

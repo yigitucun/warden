@@ -233,7 +233,13 @@ public class RealmExportService {
 				realm.emailMfaCodeLength(),
 				realm.emailMfaCodeLifetimeMinutes(),
 				realm.mfaPolicy() != null ? realm.mfaPolicy().name() : null,
-				realm.subFormat() != null ? realm.subFormat().name() : SubFormat.USERNAME.name()
+				realm.subFormat() != null ? realm.subFormat().name() : SubFormat.USERNAME.name(),
+				realm.totpMfaEnabled(),
+				realm.recoveryCodesEnabled(),
+				realm.webauthnMfaEnabled(),
+				realm.trustedDeviceEnabled(),
+				realm.trustedDeviceTtlDays(),
+				realm.passwordHistoryCount()
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(

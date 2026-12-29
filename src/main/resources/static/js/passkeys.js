@@ -548,8 +548,101 @@
         return "";
     }
 
+    function initMfaWebAuthn() {
+        var root = document.querySelector("[data-mfa-webauthn]");
+        if (!root || root.dataset.passkeyBound === "true") {
+            return;
+        }
+        root.dataset.passkeyBound = "true";
+        var btn = root.querySelector("[data-mfa-webauthn-btn]");
+        var feedback = root.querySelector("[data-passkey-feedback]");
+        var trustCheckbox = root.querySelector("[data-mfa-trust-device]");
+        if (!btn) {
+            return;
+        }
+
+        if (!isWebAuthnSupported()) {
+            btn.disabled = true;
+            showFeedback(feedback, root.dataset.msgUnsupported || "Passkeys are not supported in this browser.", true);
+            return;
+        }
+
+        btn.addEventListener("click", async function () {
+            var optionsUrl = root.dataset.optionsUrl;
+            var verifyUrl = root.dataset.verifyUrl;
+            var trustDevice = Boolean(trustCheckbox && trustCheckbox.checked);
+
+            btn.disabled = true;
+            showFeedback(feedback, "", false);
+
+            try {
+                var optHeaders = Object.assign({ "Content-Type": "application/json", "Accept": "application/json" }, getCsrfHeaders());
+                var optResponse = await fetch(optionsUrl, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: optHeaders,
+                    body: JSON.stringify({})
+                });
+
+                if (optResponse.status === 429) {
+                    showFeedback(feedback, root.dataset.msgRateLimit || "Too many attempts. Please try again later.", true);
+                    return;
+                }
+                if (!optResponse.ok) {
+                    showFeedback(feedback, root.dataset.msgFailed || "Security key verification failed.", true);
+                    return;
+                }
+
+                var options = await optResponse.json();
+                var credential = await navigator.credentials.get({
+                    publicKey: prepareRequestOptions(options)
+                });
+                if (!credential) {
+                    showFeedback(feedback, root.dataset.msgCancelled || "Security key request was cancelled.", true);
+                    return;
+                }
+
+                var verifyHeaders = Object.assign({ "Content-Type": "application/json", "Accept": "application/json" }, getCsrfHeaders());
+                var verifyResponse = await fetch(verifyUrl, {
+                    method: "POST",
+                    credentials: "same-origin",
+                    headers: verifyHeaders,
+                    body: JSON.stringify({
+                        credential: serializeAuthenticationCredential(credential),
+                        trustDevice: trustDevice
+                    })
+                });
+
+                if (verifyResponse.status === 429) {
+                    showFeedback(feedback, root.dataset.msgRateLimit || "Too many attempts. Please try again later.", true);
+                    return;
+                }
+                if (!verifyResponse.ok) {
+                    showFeedback(feedback, root.dataset.msgFailed || "Security key verification failed.", true);
+                    return;
+                }
+
+                var result = await verifyResponse.json();
+                if (result && isSafeRedirectUrl(result.redirectUrl)) {
+                    window.location.assign(result.redirectUrl);
+                } else {
+                    window.location.assign("/");
+                }
+            } catch (err) {
+                if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
+                    showFeedback(feedback, root.dataset.msgCancelled || "Security key request was cancelled.", true);
+                } else {
+                    showFeedback(feedback, root.dataset.msgFailed || "Security key verification failed.", true);
+                }
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+
     function initAll() {
         initLoginPasskey();
+        initMfaWebAuthn();
         initAccountPasskeys();
         initAdminPasskeys();
     }

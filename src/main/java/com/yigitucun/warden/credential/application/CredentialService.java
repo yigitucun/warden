@@ -12,9 +12,11 @@ import java.util.function.Supplier;
 import com.yigitucun.warden.credential.domain.Credential;
 import com.yigitucun.warden.credential.domain.CredentialType;
 import com.yigitucun.warden.credential.infrastructure.CredentialRepository;
+import com.yigitucun.warden.credential.infrastructure.UserPasswordHistoryRepository;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class CredentialService {
 	public static final int MAX_PASSWORD_LENGTH = 128;
 
 	private final CredentialRepository credentialRepository;
+	private final @Nullable UserPasswordHistoryRepository passwordHistoryRepository;
 	private final UserService userService;
 	private final RealmService realmService;
 	private final PasswordEncoder passwordEncoder;
@@ -39,12 +42,21 @@ public class CredentialService {
 	@Autowired
 	public CredentialService(
 			CredentialRepository credentialRepository,
+			UserPasswordHistoryRepository passwordHistoryRepository,
 			UserService userService,
 			RealmService realmService,
 			PasswordEncoder passwordEncoder,
 			PlatformTransactionManager transactionManager
 	) {
-		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC(), transactionManager);
+		this(
+				credentialRepository,
+				passwordHistoryRepository,
+				userService,
+				realmService,
+				passwordEncoder,
+				Clock.systemUTC(),
+				transactionManager
+		);
 	}
 
 	public CredentialService(
@@ -53,7 +65,7 @@ public class CredentialService {
 			RealmService realmService,
 			PasswordEncoder passwordEncoder
 	) {
-		this(credentialRepository, userService, realmService, passwordEncoder, Clock.systemUTC(), null);
+		this(credentialRepository, null, userService, realmService, passwordEncoder, Clock.systemUTC(), null);
 	}
 
 	CredentialService(
@@ -63,7 +75,7 @@ public class CredentialService {
 			PasswordEncoder passwordEncoder,
 			Clock clock
 	) {
-		this(credentialRepository, userService, realmService, passwordEncoder, clock, null);
+		this(credentialRepository, null, userService, realmService, passwordEncoder, clock, null);
 	}
 
 	CredentialService(
@@ -74,7 +86,20 @@ public class CredentialService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
+		this(credentialRepository, null, userService, realmService, passwordEncoder, clock, transactionManager);
+	}
+
+	CredentialService(
+			CredentialRepository credentialRepository,
+			@Nullable UserPasswordHistoryRepository passwordHistoryRepository,
+			UserService userService,
+			RealmService realmService,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.credentialRepository = credentialRepository;
+		this.passwordHistoryRepository = passwordHistoryRepository;
 		this.userService = userService;
 		this.realmService = realmService;
 		this.passwordEncoder = passwordEncoder;
@@ -105,23 +130,65 @@ public class CredentialService {
 		if (encodedPasswordHash == null || encodedPasswordHash.isBlank()) {
 			throw new IllegalArgumentException("Encoded password hash must not be blank");
 		}
-		return executeWrite(() -> {
-			userService.getById(realmId, userId);
-			Instant now = now();
-			return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
-					.map(existing -> credentialRepository.save(existing.withSecretHash(encodedPasswordHash, now)))
-					.orElseGet(() -> credentialRepository.save(
-							Credential.create(realmId, userId, CredentialType.PASSWORD, encodedPasswordHash, now)));
+		return savePasswordHash(realmId, userId, encodedPasswordHash);
+	}
+
+	/**
+	 * Rejects {@code rawPassword} if it matches the user's current password or any of the last
+	 * {@code realm.passwordHistoryCount()} stored password hashes. Performs Argon2 matching
+	 * strictly outside any database transaction so no HikariCP connection is held during hashing.
+	 */
+	public void assertPasswordNotReused(UUID realmId, UUID userId, String rawPassword) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		if (this.passwordHistoryRepository == null || rawPassword == null || rawPassword.isEmpty()) {
+			return;
+		}
+		Realm realm = realmService.getById(realmId);
+		int historyCount = Math.clamp(realm.passwordHistoryCount(), 0, Realm.MAX_PASSWORD_HISTORY_COUNT);
+		if (historyCount <= 0) {
+			return;
+		}
+
+		record Snapshot(Optional<String> currentHash, List<String> recentHashes) {
+		}
+		Snapshot snapshot = executeRead(() -> {
+			Optional<String> current = credentialRepository
+					.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
+					.map(Credential::secretHash);
+			List<String> recent = this.passwordHistoryRepository.findRecentHashes(realmId, userId, historyCount);
+			return new Snapshot(current, recent);
 		});
+
+		if (snapshot.currentHash().isPresent()
+				&& passwordEncoder.matches(rawPassword, snapshot.currentHash().get())) {
+			throw new PasswordReuseException(historyCount);
+		}
+		for (String previousHash : snapshot.recentHashes()) {
+			if (passwordEncoder.matches(rawPassword, previousHash)) {
+				throw new PasswordReuseException(historyCount);
+			}
+		}
 	}
 
 	private Credential savePasswordHash(UUID realmId, UUID userId, String secretHash) {
 		return executeWrite(() -> {
+			userService.getById(realmId, userId);
+			Realm realm = realmService.getById(realmId);
+			int historyCount = Math.clamp(realm.passwordHistoryCount(), 0, Realm.MAX_PASSWORD_HISTORY_COUNT);
 			Instant now = now();
-			return credentialRepository.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD)
-					.map(existing -> credentialRepository.save(existing.withSecretHash(secretHash, now)))
-					.orElseGet(() -> credentialRepository.save(
-							Credential.create(realmId, userId, CredentialType.PASSWORD, secretHash, now)));
+			Optional<Credential> existingOpt = credentialRepository
+					.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD);
+			if (existingOpt.isPresent()) {
+				Credential existing = existingOpt.get();
+				if (this.passwordHistoryRepository != null && historyCount > 0) {
+					this.passwordHistoryRepository.insert(realmId, userId, existing.secretHash(), now);
+					this.passwordHistoryRepository.pruneToRecent(realmId, userId, historyCount);
+				}
+				return credentialRepository.save(existing.withSecretHash(secretHash, now));
+			}
+			return credentialRepository.save(
+					Credential.create(realmId, userId, CredentialType.PASSWORD, secretHash, now));
 		});
 	}
 
@@ -187,6 +254,9 @@ public class CredentialService {
 		requireRealmId(realmId);
 		requireUserId(userId);
 		executeWrite(() -> {
+			if (this.passwordHistoryRepository != null) {
+				this.passwordHistoryRepository.deleteAllByRealmIdAndUserId(realmId, userId);
+			}
 			credentialRepository.deleteAllByRealmIdAndUserId(realmId, userId);
 			return null;
 		});

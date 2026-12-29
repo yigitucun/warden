@@ -1,6 +1,7 @@
 package com.yigitucun.warden.realm.domain;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.UUID;
 
 import org.springframework.data.annotation.Id;
@@ -38,9 +39,18 @@ public record Realm(
 		boolean emailVerificationCodeEnabled,
 		boolean passwordlessEmailOtpEnabled,
 		boolean passwordlessMagicLinkEnabled,
+		boolean totpMfaEnabled,
+		boolean recoveryCodesEnabled,
+		boolean webauthnMfaEnabled,
+		boolean trustedDeviceEnabled,
+		int trustedDeviceTtlDays,
+		int passwordHistoryCount,
 		Instant createdAt,
 		Instant updatedAt
 ) {
+
+	private static final String ADMIN_ROLE_NAME = "ADMIN";
+	private static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 
 	public static final String MASTER_NAME = "master";
 
@@ -79,6 +89,17 @@ public record Realm(
 	public static final boolean DEFAULT_EMAIL_VERIFICATION_CODE_ENABLED = false;
 	public static final boolean DEFAULT_PASSWORDLESS_EMAIL_OTP_ENABLED = false;
 	public static final boolean DEFAULT_PASSWORDLESS_MAGIC_LINK_ENABLED = false;
+	public static final boolean DEFAULT_TOTP_MFA_ENABLED = true;
+	public static final boolean DEFAULT_RECOVERY_CODES_ENABLED = true;
+	public static final boolean DEFAULT_WEBAUTHN_MFA_ENABLED = false;
+	public static final boolean DEFAULT_TRUSTED_DEVICE_ENABLED = false;
+	public static final int DEFAULT_TRUSTED_DEVICE_TTL_DAYS = 30;
+	public static final int MIN_TRUSTED_DEVICE_TTL_DAYS = 1;
+	public static final int MAX_TRUSTED_DEVICE_TTL_DAYS = 90;
+	public static final int DEFAULT_PASSWORD_HISTORY_COUNT = 0;
+	public static final int MIN_PASSWORD_HISTORY_COUNT = 0;
+	/** Capped at 12 to bound worst-case Argon2 checks (1 current + 12 history = 13) during password change/reset. */
+	public static final int MAX_PASSWORD_HISTORY_COUNT = 12;
 
 	@PersistenceCreator
 	public Realm {
@@ -100,6 +121,86 @@ public record Realm(
 		if (emailVerificationRequired && !emailVerificationLinkEnabled && !emailVerificationCodeEnabled) {
 			emailVerificationLinkEnabled = DEFAULT_EMAIL_VERIFICATION_LINK_ENABLED;
 		}
+		if (trustedDeviceTtlDays == 0) {
+			trustedDeviceTtlDays = DEFAULT_TRUSTED_DEVICE_TTL_DAYS;
+		}
+		if (passwordHistoryCount < 0) {
+			passwordHistoryCount = DEFAULT_PASSWORD_HISTORY_COUNT;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				accessMode,
+				allowlistEnabled,
+				emailVerificationLinkEnabled,
+				emailVerificationCodeEnabled,
+				passwordlessEmailOtpEnabled,
+				passwordlessMagicLinkEnabled,
+				DEFAULT_TOTP_MFA_ENABLED,
+				DEFAULT_RECOVERY_CODES_ENABLED,
+				DEFAULT_WEBAUTHN_MFA_ENABLED,
+				DEFAULT_TRUSTED_DEVICE_ENABLED,
+				DEFAULT_TRUSTED_DEVICE_TTL_DAYS,
+				DEFAULT_PASSWORD_HISTORY_COUNT,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -500,14 +601,34 @@ public record Realm(
 		return this.mfaPolicy == MfaPolicy.ALWAYS || this.mfaRequired;
 	}
 
+	/**
+	 * Centralized conditional MFA evaluation across login completion and enforcement filters.
+	 */
+	public boolean isMfaRequiredForRoles(Collection<String> roleNames) {
+		if (isMfaAlwaysRequired()) {
+			return true;
+		}
+		if (this.mfaPolicy == MfaPolicy.ADMINS_ONLY && roleNames != null) {
+			return roleNames.stream().anyMatch(role ->
+					ADMIN_ROLE_NAME.equals(role) || ADMIN_AUTHORITY.equals(role));
+		}
+		return false;
+	}
+
+	public boolean isWebAuthnMfaUsable() {
+		return this.webauthnMfaEnabled && this.passkeysEnabled;
+	}
+
+	public boolean hasAnyEnabledMfaStrategy() {
+		return this.totpMfaEnabled || this.emailMfaEnabled || isWebAuthnMfaUsable();
+	}
+
 	public boolean isPasswordlessEmailEnabled() {
 		return this.passwordlessEmailOtpEnabled || this.passwordlessMagicLinkEnabled;
 	}
 
 	public Realm withDisplayName(String displayName, Instant now) {
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -535,15 +656,18 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
 
 	public Realm withEnabled(boolean enabled, Instant now) {
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				enabled,
 				this.passwordMinLength,
@@ -571,7 +695,12 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
@@ -646,9 +775,10 @@ public record Realm(
 			boolean requireNonVerifiableCallbackConfirmation,
 			Instant now
 	) {
-		return new Realm(
-				this.id,
-				this.name,
+		MfaPolicy effectivePolicy = mfaRequired
+				? MfaPolicy.ALWAYS
+				: (this.mfaPolicy == MfaPolicy.ADMINS_ONLY ? MfaPolicy.ADMINS_ONLY : MfaPolicy.NEVER);
+		return copy(
 				this.displayName,
 				this.enabled,
 				passwordMinLength,
@@ -668,7 +798,7 @@ public record Realm(
 				this.emailMfaEnabled,
 				this.emailMfaCodeLength,
 				this.emailMfaCodeLifetimeMinutes,
-				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
+				effectivePolicy,
 				this.subFormat,
 				this.accessMode,
 				this.allowlistEnabled,
@@ -676,7 +806,12 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled && passkeysEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
@@ -687,9 +822,7 @@ public record Realm(
 			int emailMfaCodeLifetimeMinutes,
 			Instant now
 	) {
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -717,16 +850,19 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
 
 	public Realm withMfaPolicy(MfaPolicy policy, Instant now) {
 		MfaPolicy effective = policy != null ? policy : MfaPolicy.NEVER;
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -754,16 +890,106 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
+				now
+		);
+	}
+
+	public Realm withMfaSettings(
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			int trustedDeviceTtlDays,
+			MfaPolicy policy,
+			Instant now
+	) {
+		MfaPolicy effective = policy != null ? policy : MfaPolicy.NEVER;
+		return copy(
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				effective == MfaPolicy.ALWAYS,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				effective,
+				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
+				totpMfaEnabled,
+				recoveryCodesEnabled,
+				webauthnMfaEnabled,
+				trustedDeviceEnabled,
+				trustedDeviceTtlDays,
+				this.passwordHistoryCount,
+				now
+		);
+	}
+
+	public Realm withPasswordHistoryCount(int passwordHistoryCount, Instant now) {
+		return copy(
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				passwordHistoryCount,
 				now
 		);
 	}
 
 	public Realm withSubFormat(SubFormat subFormat, Instant now) {
 		SubFormat effective = subFormat != null ? subFormat : LEGACY_SUB_FORMAT;
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -791,15 +1017,18 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
 
 	public Realm withPasskeysEnabled(boolean passkeysEnabled, Instant now) {
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -827,7 +1056,12 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled && passkeysEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
@@ -841,9 +1075,7 @@ public record Realm(
 		AccessMode effectiveAccessMode = registrationEnabled
 				? AccessMode.OPEN
 				: (this.accessMode == AccessMode.WAITLIST ? AccessMode.WAITLIST : AccessMode.INVITE_ONLY);
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -871,7 +1103,12 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
@@ -883,9 +1120,7 @@ public record Realm(
 	) {
 		AccessMode effective = accessMode != null ? accessMode : DEFAULT_ACCESS_MODE;
 		boolean effectiveRegistration = effective == AccessMode.OPEN;
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -913,7 +1148,12 @@ public record Realm(
 				this.emailVerificationCodeEnabled,
 				this.passwordlessEmailOtpEnabled,
 				this.passwordlessMagicLinkEnabled,
-				this.createdAt,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
 				now
 		);
 	}
@@ -925,9 +1165,7 @@ public record Realm(
 			boolean passwordlessMagicLinkEnabled,
 			Instant now
 	) {
-		return new Realm(
-				this.id,
-				this.name,
+		return copy(
 				this.displayName,
 				this.enabled,
 				this.passwordMinLength,
@@ -955,6 +1193,88 @@ public record Realm(
 				emailVerificationCodeEnabled,
 				passwordlessEmailOtpEnabled,
 				passwordlessMagicLinkEnabled,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
+				now
+		);
+	}
+
+	private Realm copy(
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled,
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			int trustedDeviceTtlDays,
+			int passwordHistoryCount,
+			Instant now
+	) {
+		return new Realm(
+				this.id,
+				this.name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				accessMode,
+				allowlistEnabled,
+				emailVerificationLinkEnabled,
+				emailVerificationCodeEnabled,
+				passwordlessEmailOtpEnabled,
+				passwordlessMagicLinkEnabled,
+				totpMfaEnabled,
+				recoveryCodesEnabled,
+				webauthnMfaEnabled,
+				trustedDeviceEnabled,
+				trustedDeviceTtlDays,
+				passwordHistoryCount,
 				this.createdAt,
 				now
 		);

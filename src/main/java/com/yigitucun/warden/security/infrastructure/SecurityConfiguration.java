@@ -210,6 +210,8 @@ public class SecurityConfiguration {
 								"/realms/{realm}/login/organization/clear",
 								"/realms/{realm}/login/mfa",
 								"/realms/{realm}/login/mfa/email/send",
+								"/realms/{realm}/login/mfa/webauthn/options",
+								"/realms/{realm}/login/mfa/webauthn/verify",
 								"/realms/{realm}/login/passkey/options",
 								"/realms/{realm}/login/passkey/verify",
 								"/realms/{realm}/bot-challenge",

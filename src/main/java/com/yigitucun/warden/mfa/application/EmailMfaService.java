@@ -162,13 +162,13 @@ public class EmailMfaService {
 		if (realm == null || realm.id() == null || userId == null) {
 			return false;
 		}
-		if (this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
 			return true;
 		}
 		if (isEmailMfaUsable(realm, userId)) {
 			return true;
 		}
-		return realm.passkeysEnabled()
+		return realm.isWebAuthnMfaUsable()
 				&& this.passkeyService != null
 				&& this.passkeyService.hasPasskeys(realm.id(), userId);
 	}
@@ -177,13 +177,13 @@ public class EmailMfaService {
 		if (realm == null || user == null || realm.id() == null || !realm.id().equals(user.realmId())) {
 			return false;
 		}
-		if (this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
 			return true;
 		}
 		if (isEmailMfaUsable(realm, user)) {
 			return true;
 		}
-		return realm.passkeysEnabled()
+		return realm.isWebAuthnMfaUsable()
 				&& this.passkeyService != null
 				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
 	}
@@ -192,13 +192,16 @@ public class EmailMfaService {
 		if (realm == null || user == null || realm.id() == null || !realm.id().equals(user.realmId())) {
 			return false;
 		}
-		if (excluded != MfaFactorType.TOTP && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+		if (excluded != MfaFactorType.TOTP
+				&& realm.totpMfaEnabled()
+				&& this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
 			return true;
 		}
 		if (excluded != MfaFactorType.EMAIL && isEmailMfaUsable(realm, user)) {
 			return true;
 		}
-		return realm.passkeysEnabled()
+		return excluded != MfaFactorType.WEBAUTHN
+				&& realm.isWebAuthnMfaUsable()
 				&& this.passkeyService != null
 				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
 	}

@@ -7,7 +7,8 @@ import java.util.Locale;
  */
 public enum MfaFactorType {
 	TOTP("totp"),
-	EMAIL("email");
+	EMAIL("email"),
+	WEBAUTHN("webauthn");
 
 	private final String slug;
 

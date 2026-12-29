@@ -71,7 +71,20 @@ public class AdminMfaController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
-		populateOverviewModel(model, realm, authentication, csrfToken, realm.mfaPolicy(), null, null);
+		populateOverviewModel(
+				model,
+				realm,
+				authentication,
+				csrfToken,
+				realm.mfaPolicy(),
+				realm.totpMfaEnabled(),
+				realm.recoveryCodesEnabled(),
+				realm.webauthnMfaEnabled(),
+				realm.trustedDeviceEnabled(),
+				Integer.toString(realm.trustedDeviceTtlDays()),
+				null,
+				null
+		);
 		return "pages/admin/mfa/overview";
 	}
 
@@ -79,6 +92,12 @@ public class AdminMfaController {
 	public String updatePolicy(
 			@PathVariable("realm") String realmName,
 			@RequestParam(name = "mfaPolicy", defaultValue = "NEVER") String mfaPolicyRaw,
+			@RequestParam(name = "mfaSettingsPresent", defaultValue = "false") boolean mfaSettingsPresent,
+			@RequestParam(name = "totpMfaEnabled", defaultValue = "false") boolean totpMfaEnabledParam,
+			@RequestParam(name = "recoveryCodesEnabled", defaultValue = "false") boolean recoveryCodesEnabledParam,
+			@RequestParam(name = "webauthnMfaEnabled", defaultValue = "false") boolean webauthnMfaEnabledParam,
+			@RequestParam(name = "trustedDeviceEnabled", defaultValue = "false") boolean trustedDeviceEnabledParam,
+			@RequestParam(name = "trustedDeviceTtlDays", required = false) String trustedDeviceTtlDaysRaw,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
@@ -87,6 +106,14 @@ public class AdminMfaController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
+		boolean totpEnabled = mfaSettingsPresent ? totpMfaEnabledParam : realm.totpMfaEnabled();
+		boolean recoveryEnabled = mfaSettingsPresent ? recoveryCodesEnabledParam : realm.recoveryCodesEnabled();
+		boolean webauthnEnabled = mfaSettingsPresent ? webauthnMfaEnabledParam : realm.webauthnMfaEnabled();
+		boolean trustedDeviceEnabled = mfaSettingsPresent ? trustedDeviceEnabledParam : realm.trustedDeviceEnabled();
+		String ttlDisplay = (mfaSettingsPresent && trustedDeviceTtlDaysRaw != null)
+				? trustedDeviceTtlDaysRaw
+				: Integer.toString(realm.trustedDeviceTtlDays());
+
 		MfaPolicy policy;
 		try {
 			policy = MfaPolicy.parse(mfaPolicyRaw);
@@ -99,38 +126,160 @@ public class AdminMfaController {
 					authentication,
 					csrfToken,
 					realm.mfaPolicy(),
+					totpEnabled,
+					recoveryEnabled,
+					webauthnEnabled,
+					trustedDeviceEnabled,
+					ttlDisplay,
 					this.localizer.text("admin.mfa.error.invalidPolicy"),
 					null
 			);
 			return "pages/admin/mfa/overview";
 		}
 
-		// Self-lockout guardrail: prevent an admin from requiring MFA in their own realm without an enrolled factor.
-		if (policy == MfaPolicy.ALWAYS
-				&& authentication != null
-				&& authentication.getPrincipal() instanceof WardenUserDetails actingAdmin
-				&& realm.id().equals(actingAdmin.getRealmId())
-				&& !this.emailMfaService.hasAnyEnrolledMfaFactor(realm, actingAdmin.getUserId())) {
+		if (recoveryEnabled && !totpEnabled) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateOverviewModel(
 					model,
 					realm,
 					authentication,
 					csrfToken,
-					realm.mfaPolicy(),
+					policy,
+					totpEnabled,
+					recoveryEnabled,
+					webauthnEnabled,
+					trustedDeviceEnabled,
+					ttlDisplay,
+					this.localizer.text("admin.mfa.error.recoveryRequiresTotp"),
+					null
+			);
+			return "pages/admin/mfa/overview";
+		}
+
+		if (webauthnEnabled && !realm.passkeysEnabled()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateOverviewModel(
+					model,
+					realm,
+					authentication,
+					csrfToken,
+					policy,
+					totpEnabled,
+					recoveryEnabled,
+					webauthnEnabled,
+					trustedDeviceEnabled,
+					ttlDisplay,
+					this.localizer.text("admin.mfa.error.webauthnRequiresPasskeys"),
+					null
+			);
+			return "pages/admin/mfa/overview";
+		}
+
+		boolean anyStrategyEnabled = totpEnabled
+				|| realm.emailMfaEnabled()
+				|| (webauthnEnabled && realm.passkeysEnabled());
+		if (policy.isEnforced() && !anyStrategyEnabled) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateOverviewModel(
+					model,
+					realm,
+					authentication,
+					csrfToken,
+					policy,
+					totpEnabled,
+					recoveryEnabled,
+					webauthnEnabled,
+					trustedDeviceEnabled,
+					ttlDisplay,
+					this.localizer.text("admin.mfa.error.strategyRequired"),
+					null
+			);
+			return "pages/admin/mfa/overview";
+		}
+
+		int ttlDays = realm.trustedDeviceTtlDays();
+		if (mfaSettingsPresent && trustedDeviceTtlDaysRaw != null && !trustedDeviceTtlDaysRaw.isBlank()) {
+			try {
+				ttlDays = Integer.parseInt(trustedDeviceTtlDaysRaw.trim());
+			}
+			catch (NumberFormatException ex) {
+				ttlDays = -1;
+			}
+			if (ttlDays < Realm.MIN_TRUSTED_DEVICE_TTL_DAYS || ttlDays > Realm.MAX_TRUSTED_DEVICE_TTL_DAYS) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				populateOverviewModel(
+						model,
+						realm,
+						authentication,
+						csrfToken,
+						policy,
+						totpEnabled,
+						recoveryEnabled,
+						webauthnEnabled,
+						trustedDeviceEnabled,
+						ttlDisplay,
+						this.localizer.text(
+								"admin.mfa.error.trustedDeviceTtlRange",
+								Realm.MIN_TRUSTED_DEVICE_TTL_DAYS,
+								Realm.MAX_TRUSTED_DEVICE_TTL_DAYS
+						),
+						null
+				);
+				return "pages/admin/mfa/overview";
+			}
+		}
+
+		// Self-lockout guardrail: prevent an admin from requiring MFA in their own realm without an enrolled factor.
+		boolean appliesToActingAdmin = false;
+		if (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails actingAdmin
+				&& realm.id().equals(actingAdmin.getRealmId())) {
+			List<String> authorities = actingAdmin.getAuthorities().stream()
+					.map(org.springframework.security.core.GrantedAuthority::getAuthority)
+					.toList();
+			Realm previewRealm = realm.withMfaSettings(
+					totpEnabled, recoveryEnabled, webauthnEnabled, trustedDeviceEnabled, ttlDays, policy, realm.updatedAt());
+			appliesToActingAdmin = previewRealm.isMfaRequiredForRoles(authorities)
+					&& !this.emailMfaService.hasAnyEnrolledMfaFactor(previewRealm, actingAdmin.getUserId());
+		}
+		if (appliesToActingAdmin) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateOverviewModel(
+					model,
+					realm,
+					authentication,
+					csrfToken,
+					policy,
+					totpEnabled,
+					recoveryEnabled,
+					webauthnEnabled,
+					trustedDeviceEnabled,
+					ttlDisplay,
 					this.localizer.text("admin.mfa.error.selfLockout"),
 					"/realms/" + realm.name() + "/account/security"
 			);
 			return "pages/admin/mfa/overview";
 		}
 
-		Realm saved = this.realmService.updateMfaPolicy(realm.id(), policy);
+		Realm saved = this.realmService.updateMfaSettings(
+				realm.id(),
+				totpEnabled,
+				recoveryEnabled,
+				webauthnEnabled,
+				trustedDeviceEnabled,
+				ttlDays,
+				policy
+		);
 		recordAudit(
 				saved,
 				authentication,
 				AuditAction.MFA_POLICY_UPDATED,
 				request,
 				"policy=" + saved.mfaPolicy().name()
+						+ ",totp=" + saved.totpMfaEnabled()
+						+ ",recovery=" + saved.recoveryCodesEnabled()
+						+ ",webauthn=" + saved.webauthnMfaEnabled()
+						+ ",trustedDevice=" + saved.trustedDeviceEnabled()
+						+ ",trustedDeviceTtlDays=" + saved.trustedDeviceTtlDays()
 		);
 
 		redirectAttributes.addFlashAttribute("statusMessage", this.localizer.text("admin.mfa.status.policySaved"));
@@ -224,24 +373,43 @@ public class AdminMfaController {
 			return "pages/admin/mfa/email";
 		}
 
-		Realm saved = this.realmService.updateEmailMfaConfig(
-				realm.id(),
-				emailMfaEnabled,
-				codeLength,
-				codeLifetime
-		);
-		recordAudit(
-				saved,
-				authentication,
-				AuditAction.EMAIL_MFA_CONFIG_UPDATED,
-				request,
-				"enabled=" + saved.emailMfaEnabled()
-						+ ",codeLength=" + saved.emailMfaCodeLength()
-						+ ",codeLifetimeMinutes=" + saved.emailMfaCodeLifetimeMinutes()
-		);
+		try {
+			Realm saved = this.realmService.updateEmailMfaConfig(
+					realm.id(),
+					emailMfaEnabled,
+					codeLength,
+					codeLifetime
+			);
+			recordAudit(
+					saved,
+					authentication,
+					AuditAction.EMAIL_MFA_CONFIG_UPDATED,
+					request,
+					"enabled=" + saved.emailMfaEnabled()
+							+ ",codeLength=" + saved.emailMfaCodeLength()
+							+ ",codeLifetimeMinutes=" + saved.emailMfaCodeLifetimeMinutes()
+			);
 
-		redirectAttributes.addFlashAttribute("statusMessage", this.localizer.text("admin.mfa.email.status.saved"));
-		return "redirect:/admin/realms/" + saved.name() + "/mfa/email";
+			redirectAttributes.addFlashAttribute("statusMessage", this.localizer.text("admin.mfa.email.status.saved"));
+			return "redirect:/admin/realms/" + saved.name() + "/mfa/email";
+		}
+		catch (IllegalStateException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateEmailModel(
+					model,
+					realm,
+					authentication,
+					csrfToken,
+					emailMfaEnabled,
+					codeLengthRaw,
+					codeLifetimeRaw,
+					emailProviderEnabled,
+					this.localizer.text("admin.mfa.error.strategyRequired"),
+					false,
+					fieldErrors
+			);
+			return "pages/admin/mfa/email";
+		}
 	}
 
 	private void populateOverviewModel(
@@ -250,6 +418,11 @@ public class AdminMfaController {
 			Authentication authentication,
 			CsrfToken csrfToken,
 			MfaPolicy selectedPolicy,
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			String trustedDeviceTtlDays,
 			String errorMessage,
 			String selfLockoutSecurityUrl
 	) {
@@ -261,6 +434,11 @@ public class AdminMfaController {
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("selectedPolicy", selectedPolicy);
+		model.addAttribute("totpMfaEnabled", totpMfaEnabled);
+		model.addAttribute("recoveryCodesEnabled", recoveryCodesEnabled);
+		model.addAttribute("webauthnMfaEnabled", webauthnMfaEnabled);
+		model.addAttribute("trustedDeviceEnabled", trustedDeviceEnabled);
+		model.addAttribute("trustedDeviceTtlDays", trustedDeviceTtlDays);
 		model.addAttribute("errorMessage", errorMessage);
 		model.addAttribute("selfLockoutSecurityUrl", selfLockoutSecurityUrl);
 	}

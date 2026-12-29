@@ -77,17 +77,22 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 				Optional<Realm> realmOpt = RealmContext.currentOptional()
 						.filter(realm -> realm.id().equals(userDetails.getRealmId()))
 						.or(() -> this.realmService.findById(userDetails.getRealmId()));
-				if (realmOpt.isPresent() && realmOpt.get().isMfaAlwaysRequired()) {
+				if (realmOpt.isPresent()) {
 					Realm userRealm = realmOpt.get();
-					HttpSession session = request.getSession(false);
-					boolean mfaSatisfiedInSession = session != null
-							&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));
-					if (!mfaSatisfiedInSession
-							&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
-							&& !hasInteractiveMfaFactor(userRealm, userDetails)) {
-						response.sendRedirect(
-								request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
-						return;
+					java.util.List<String> roleNames = authentication.getAuthorities().stream()
+							.map(org.springframework.security.core.GrantedAuthority::getAuthority)
+							.toList();
+					if (userRealm.isMfaRequiredForRoles(roleNames)) {
+						HttpSession session = request.getSession(false);
+						boolean mfaSatisfiedInSession = session != null
+								&& Boolean.TRUE.equals(session.getAttribute(LoginCompletionService.MFA_SATISFIED_SESSION_ATTRIBUTE));
+						if (!mfaSatisfiedInSession
+								&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
+								&& !hasInteractiveMfaFactor(userRealm, userDetails)) {
+							response.sendRedirect(
+									request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
+							return;
+						}
 					}
 				}
 			}
@@ -96,10 +101,15 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 	}
 
 	private boolean hasInteractiveMfaFactor(Realm realm, WardenUserDetails userDetails) {
-		if (this.totpMfaService.isMfaEnabled(realm.id(), userDetails.getUserId())) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), userDetails.getUserId())) {
 			return true;
 		}
-		return this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId());
+		if (this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, userDetails.getUserId())) {
+			return true;
+		}
+		return this.passkeyService != null
+				&& realm.isWebAuthnMfaUsable()
+				&& this.passkeyService.hasPasskeys(realm.id(), userDetails.getUserId());
 	}
 
 	private static boolean isStaticOrHealthPath(String path) {

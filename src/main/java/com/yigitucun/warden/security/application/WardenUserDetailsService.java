@@ -9,11 +9,13 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -28,6 +30,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 	private final GroupService groupService;
 	private final TotpMfaService totpMfaService;
 	private final EmailMfaService emailMfaService;
+	private final @Nullable PasskeyService passkeyService;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final Clock clock;
 
@@ -38,6 +41,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 			GroupService groupService,
 			TotpMfaService totpMfaService,
 			EmailMfaService emailMfaService,
+			@Nullable PasskeyService passkeyService,
 			AttackProtectionPolicyService attackProtectionPolicyService
 	) {
 		this(
@@ -46,6 +50,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 				groupService,
 				totpMfaService,
 				emailMfaService,
+				passkeyService,
 				attackProtectionPolicyService,
 				Clock.systemUTC()
 		);
@@ -57,7 +62,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 			GroupService groupService,
 			Clock clock
 	) {
-		this(userService, credentialService, groupService, null, null, null, clock);
+		this(userService, credentialService, groupService, null, null, null, null, clock);
 	}
 
 	WardenUserDetailsService(
@@ -67,7 +72,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 			TotpMfaService totpMfaService,
 			Clock clock
 	) {
-		this(userService, credentialService, groupService, totpMfaService, null, null, clock);
+		this(userService, credentialService, groupService, totpMfaService, null, null, null, clock);
 	}
 
 	WardenUserDetailsService(
@@ -78,7 +83,7 @@ public class WardenUserDetailsService implements UserDetailsService {
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			Clock clock
 	) {
-		this(userService, credentialService, groupService, totpMfaService, null, attackProtectionPolicyService, clock);
+		this(userService, credentialService, groupService, totpMfaService, null, null, attackProtectionPolicyService, clock);
 	}
 
 	WardenUserDetailsService(
@@ -90,11 +95,25 @@ public class WardenUserDetailsService implements UserDetailsService {
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			Clock clock
 	) {
+		this(userService, credentialService, groupService, totpMfaService, emailMfaService, null, attackProtectionPolicyService, clock);
+	}
+
+	WardenUserDetailsService(
+			UserService userService,
+			CredentialService credentialService,
+			GroupService groupService,
+			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
+			@Nullable PasskeyService passkeyService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			Clock clock
+	) {
 		this.userService = userService;
 		this.credentialService = credentialService;
 		this.groupService = groupService;
 		this.totpMfaService = totpMfaService;
 		this.emailMfaService = emailMfaService;
+		this.passkeyService = passkeyService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.clock = clock;
 	}
@@ -116,11 +135,15 @@ public class WardenUserDetailsService implements UserDetailsService {
 				: (!realm.bruteForceEnabled() || !user.isLocked(Instant.now(clock)));
 		boolean emailVerificationPending = realm.emailVerificationRequired() && !user.emailVerified();
 		boolean totpEnabled = this.totpMfaService != null
+				&& realm.totpMfaEnabled()
 				&& this.totpMfaService.isMfaEnabled(realm.id(), user.id());
 		boolean emailMfaUsable = this.emailMfaService != null
 				&& this.emailMfaService.isEmailMfaUsable(realm, user);
-		Boolean mfaEnabled = (this.totpMfaService != null || this.emailMfaService != null)
-				? (totpEnabled || emailMfaUsable)
+		boolean webauthnMfaUsable = this.passkeyService != null
+				&& realm.isWebAuthnMfaUsable()
+				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
+		Boolean mfaEnabled = (this.totpMfaService != null || this.emailMfaService != null || this.passkeyService != null)
+				? (totpEnabled || emailMfaUsable || webauthnMfaUsable)
 				: null;
 
 		return new WardenUserDetails(

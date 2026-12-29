@@ -19,6 +19,7 @@ import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.credential.application.PasswordReuseException;
 import com.yigitucun.warden.email.application.EmailRecipient;
 import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
@@ -224,6 +225,12 @@ public class PasswordRecoveryController {
 				return "redirect:" + template.redirectUrl();
 			}
 			return "redirect:/realms/" + realm.name() + "/login?reset";
+		}
+		catch (PasswordReuseException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateResetModel(model, realm, csrfToken, request, trimmedToken, true,
+					this.localizer.text("account.security.error.passwordReused", ex.getHistoryCount()));
+			return "pages/reset_password";
 		}
 		catch (PasswordPolicyViolationException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());

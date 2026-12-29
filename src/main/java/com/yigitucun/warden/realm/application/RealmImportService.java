@@ -721,8 +721,40 @@ public class RealmImportService {
 						: current.emailMfaCodeLifetimeMinutes();
 				current = this.realmService.updateEmailMfaConfig(current.id(), emailMfaEnabled, codeLength, codeLifetime);
 			}
-			if (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank()) {
-				current = this.realmService.updateMfaPolicy(current.id(), MfaPolicy.parse(sp.mfaPolicy()));
+			if (sp.totpMfaEnabled() != null
+					|| sp.recoveryCodesEnabled() != null
+					|| sp.webauthnMfaEnabled() != null
+					|| sp.trustedDeviceEnabled() != null
+					|| sp.trustedDeviceTtlDays() != null
+					|| (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank())) {
+				boolean totpEnabled = sp.totpMfaEnabled() != null ? sp.totpMfaEnabled() : current.totpMfaEnabled();
+				boolean recoveryEnabled = sp.recoveryCodesEnabled() != null
+						? sp.recoveryCodesEnabled()
+						: current.recoveryCodesEnabled();
+				boolean webauthnMfaEnabled = sp.webauthnMfaEnabled() != null
+						? sp.webauthnMfaEnabled()
+						: current.webauthnMfaEnabled();
+				boolean trustedDeviceEnabled = sp.trustedDeviceEnabled() != null
+						? sp.trustedDeviceEnabled()
+						: current.trustedDeviceEnabled();
+				int trustedDeviceTtlDays = sp.trustedDeviceTtlDays() != null
+						? sp.trustedDeviceTtlDays()
+						: current.trustedDeviceTtlDays();
+				MfaPolicy mfaPolicy = (sp.mfaPolicy() != null && !sp.mfaPolicy().isBlank())
+						? MfaPolicy.parse(sp.mfaPolicy())
+						: current.mfaPolicy();
+				current = this.realmService.updateMfaSettings(
+						current.id(),
+						totpEnabled,
+						recoveryEnabled,
+						webauthnMfaEnabled,
+						trustedDeviceEnabled,
+						trustedDeviceTtlDays,
+						mfaPolicy
+				);
+			}
+			if (sp.passwordHistoryCount() != null) {
+				current = this.realmService.updatePasswordHistoryCount(current.id(), sp.passwordHistoryCount());
 			}
 			if (sp.subFormat() != null && !sp.subFormat().isBlank()) {
 				current = this.realmService.updateSubFormat(current.id(), SubFormat.parse(sp.subFormat()));

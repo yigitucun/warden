@@ -161,6 +161,16 @@ public class TotpMfaService {
 
 	@Transactional
 	public MfaChallengeOutcome verifyChallenge(UUID realmId, UUID userId, String submittedCode) {
+		return verifyChallenge(realmId, userId, submittedCode, true);
+	}
+
+	@Transactional
+	public MfaChallengeOutcome verifyChallenge(
+			UUID realmId,
+			UUID userId,
+			String submittedCode,
+			boolean allowRecoveryCodes
+	) {
 		requireIds(realmId, userId);
 		if (submittedCode == null || submittedCode.isBlank()) {
 			return MfaChallengeOutcome.FAILURE;
@@ -185,11 +195,13 @@ public class TotpMfaService {
 			return MfaChallengeOutcome.TOTP_SUCCESS;
 		}
 
-		String normalizedRecovery = normalizeRecoveryCode(submittedCode);
-		if (normalizedRecovery != null) {
-			String hash = sha256Hex(normalizedRecovery);
-			if (this.recoveryCodeRepository.consumeCode(realmId, userId, hash, now)) {
-				return MfaChallengeOutcome.RECOVERY_CODE_SUCCESS;
+		if (allowRecoveryCodes) {
+			String normalizedRecovery = normalizeRecoveryCode(submittedCode);
+			if (normalizedRecovery != null) {
+				String hash = sha256Hex(normalizedRecovery);
+				if (this.recoveryCodeRepository.consumeCode(realmId, userId, hash, now)) {
+					return MfaChallengeOutcome.RECOVERY_CODE_SUCCESS;
+				}
 			}
 		}
 

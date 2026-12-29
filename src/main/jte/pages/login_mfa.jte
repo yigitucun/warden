@@ -7,11 +7,16 @@
 @param RealmBranding realmBranding = null
 @param String username
 @param String csrfParameterName
+@param String csrfHeaderName = "X-CSRF-TOKEN"
 @param String csrfToken
 @param boolean hasError = false
 @param String activeFactor = "totp"
 @param boolean totpAvailable = true
 @param boolean emailAvailable = false
+@param boolean webauthnAvailable = false
+@param boolean recoveryCodesEnabled = true
+@param boolean trustedDeviceEnabled = false
+@param int trustedDeviceTtlDays = 30
 @param String maskedEmail = ""
 @param int emailCodeLength = 6
 @param int emailCodeLifetimeMinutes = 5
@@ -22,7 +27,10 @@
 
 !{
     boolean isEmailFactor = "email".equals(activeFactor) && emailAvailable;
-    boolean showFactorSwitcher = totpAvailable && emailAvailable;
+    boolean isWebAuthnFactor = "webauthn".equals(activeFactor) && webauthnAvailable;
+    boolean isTotpFactor = !isEmailFactor && !isWebAuthnFactor;
+    int availableCount = (totpAvailable ? 1 : 0) + (emailAvailable ? 1 : 0) + (webauthnAvailable ? 1 : 0);
+    boolean showFactorSwitcher = availableCount > 1;
 }
 
 @template.layout.auth(
@@ -30,13 +38,18 @@
     title = localizer.text("login.mfa.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
     realmName = realmName,
     branding = realmBranding,
-    includeMfaOtp = !isEmailFactor,
+    csrfHeaderName = csrfHeaderName,
+    csrfToken = csrfToken,
+    includePasskeys = isWebAuthnFactor,
+    includeMfaOtp = isTotpFactor,
     content = @`
         <div class="bg-card border rounded-lg p-6 space-y-6">
             <div class="space-y-1">
                 <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                 @if(isEmailFactor)
                     <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.email.subtitle", emailCodeLength, maskedEmail)}</p>
+                @elseif(isWebAuthnFactor)
+                    <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.webauthn.subtitle", username)}</p>
                 @else
                     <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.subtitle", username)}</p>
                 @endif
@@ -44,16 +57,27 @@
 
             @if(showFactorSwitcher)
                 <nav aria-label="${localizer.text("login.mfa.switcher.label")}" class="tabs w-full" data-variant="segmented">
-                    <a href="/realms/${realmName}/login/mfa?factor=totp"
-                       class="flex-1 justify-center text-xs ${!isEmailFactor ? "font-medium" : ""}"
-                       aria-current="${!isEmailFactor ? "page" : null}">
-                        ${localizer.localize("login.mfa.switcher.totp")}
-                    </a>
-                    <a href="/realms/${realmName}/login/mfa?factor=email"
-                       class="flex-1 justify-center text-xs ${isEmailFactor ? "font-medium" : ""}"
-                       aria-current="${isEmailFactor ? "page" : null}">
-                        ${localizer.localize("login.mfa.switcher.email")}
-                    </a>
+                    @if(totpAvailable)
+                        <a href="/realms/${realmName}/login/mfa?factor=totp"
+                           class="flex-1 justify-center text-xs ${isTotpFactor ? "font-medium" : ""}"
+                           aria-current="${isTotpFactor ? "page" : null}">
+                            ${localizer.localize("login.mfa.switcher.totp")}
+                        </a>
+                    @endif
+                    @if(webauthnAvailable)
+                        <a href="/realms/${realmName}/login/mfa?factor=webauthn"
+                           class="flex-1 justify-center text-xs ${isWebAuthnFactor ? "font-medium" : ""}"
+                           aria-current="${isWebAuthnFactor ? "page" : null}">
+                            ${localizer.localize("login.mfa.switcher.webauthn")}
+                        </a>
+                    @endif
+                    @if(emailAvailable)
+                        <a href="/realms/${realmName}/login/mfa?factor=email"
+                           class="flex-1 justify-center text-xs ${isEmailFactor ? "font-medium" : ""}"
+                           aria-current="${isEmailFactor ? "page" : null}">
+                            ${localizer.localize("login.mfa.switcher.email")}
+                        </a>
+                    @endif
                 </nav>
             @endif
 
@@ -89,7 +113,37 @@
                 </div>
             @endif
 
-            @if(isEmailFactor)
+            @if(isWebAuthnFactor)
+                <div data-mfa-webauthn
+                     data-options-url="/realms/${realmName}/login/mfa/webauthn/options"
+                     data-verify-url="/realms/${realmName}/login/mfa/webauthn/verify"
+                     data-msg-unsupported="${localizer.text("passkey.error.unsupported")}"
+                     data-msg-cancelled="${localizer.text("passkey.error.cancelled")}"
+                     data-msg-rate-limit="${localizer.text("login.mfa.webauthn.error.rateLimit")}"
+                     data-msg-failed="${localizer.text("login.mfa.webauthn.error.failed")}"
+                     class="space-y-4">
+                    <div data-passkey-feedback class="hidden"></div>
+
+                    @if(trustedDeviceEnabled)
+                        <label for="mfa-webauthn-trust-device" class="flex items-start gap-2.5 text-sm text-foreground cursor-pointer">
+                            <input id="mfa-webauthn-trust-device"
+                                   type="checkbox"
+                                   class="input shrink-0 mt-0.5"
+                                   data-mfa-trust-device>
+                            <span class="text-muted-foreground">${localizer.localize("login.mfa.trustDevice.label", trustedDeviceTtlDays)}</span>
+                        </label>
+                    @endif
+
+                    <button type="button"
+                            data-mfa-webauthn-btn
+                            class="btn w-full"
+                            data-variant="primary"
+                            data-size="default">
+                        @template.tag.icon(name = "keys", dataIcon = "inline-start")
+                        <span>${localizer.localize("login.mfa.webauthn.action.verify")}</span>
+                    </button>
+                </div>
+            @elseif(isEmailFactor)
                 <form method="post" action="/realms/${realmName}/login/mfa" class="space-y-4">
                     <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                     <input type="hidden" name="factor" value="email">
@@ -113,6 +167,17 @@
                             ${localizer.localize("login.mfa.email.field.codeHelp", emailCodeLength, emailCodeLifetimeMinutes)}
                         </p>
                     </div>
+
+                    @if(trustedDeviceEnabled)
+                        <label for="mfa-email-trust-device" class="flex items-start gap-2.5 text-sm text-foreground cursor-pointer">
+                            <input id="mfa-email-trust-device"
+                                   type="checkbox"
+                                   name="trustDevice"
+                                   value="true"
+                                   class="input shrink-0 mt-0.5">
+                            <span class="text-muted-foreground">${localizer.localize("login.mfa.trustDevice.label", trustedDeviceTtlDays)}</span>
+                        </label>
+                    @endif
 
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                         ${localizer.localize("login.mfa.action.verify")}
@@ -171,28 +236,41 @@
                         </div>
                     </div>
 
-                    <div class="space-y-2 hidden" data-mfa-recovery-group>
-                        <label for="mfa-recovery-code" class="label">${localizer.localize("login.mfa.field.recoveryCode")}</label>
-                        <input id="mfa-recovery-code"
-                               name="code"
-                               type="text"
-                               class="input w-full font-mono text-sm tracking-wider"
-                               placeholder="${localizer.text("login.mfa.field.recoveryCodePlaceholder")}"
-                               maxlength="16"
-                               autocomplete="off"
-                               disabled
-                               aria-invalid="${hasError ? "true" : null}">
-                    </div>
+                    @if(recoveryCodesEnabled)
+                        <div class="space-y-2 hidden" data-mfa-recovery-group>
+                            <label for="mfa-recovery-code" class="label">${localizer.localize("login.mfa.field.recoveryCode")}</label>
+                            <input id="mfa-recovery-code"
+                                   name="code"
+                                   type="text"
+                                   class="input w-full font-mono text-sm tracking-wider"
+                                   placeholder="${localizer.text("login.mfa.field.recoveryCodePlaceholder")}"
+                                   maxlength="16"
+                                   autocomplete="off"
+                                   disabled
+                                   aria-invalid="${hasError ? "true" : null}">
+                        </div>
 
-                    <div class="text-center">
-                        <button type="button"
-                                data-mfa-mode-toggle
-                                data-label-recovery="${localizer.text("login.mfa.action.useRecoveryCode")}"
-                                data-label-otp="${localizer.text("login.mfa.action.useAuthenticatorCode")}"
-                                class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer">
-                            ${localizer.localize("login.mfa.action.useRecoveryCode")}
-                        </button>
-                    </div>
+                        <div class="text-center">
+                            <button type="button"
+                                    data-mfa-mode-toggle
+                                    data-label-recovery="${localizer.text("login.mfa.action.useRecoveryCode")}"
+                                    data-label-otp="${localizer.text("login.mfa.action.useAuthenticatorCode")}"
+                                    class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer">
+                                ${localizer.localize("login.mfa.action.useRecoveryCode")}
+                            </button>
+                        </div>
+                    @endif
+
+                    @if(trustedDeviceEnabled)
+                        <label for="mfa-totp-trust-device" class="flex items-start gap-2.5 text-sm text-foreground cursor-pointer">
+                            <input id="mfa-totp-trust-device"
+                                   type="checkbox"
+                                   name="trustDevice"
+                                   value="true"
+                                   class="input shrink-0 mt-0.5">
+                            <span class="text-muted-foreground">${localizer.localize("login.mfa.trustDevice.label", trustedDeviceTtlDays)}</span>
+                        </label>
+                    @endif
 
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                         ${localizer.localize("login.mfa.action.verify")}

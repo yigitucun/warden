@@ -87,6 +87,7 @@ public class DataRetentionService {
 				int oauth2RefreshTokenHistory = purgeOAuth2RefreshTokenHistory(now, batchSize, deadline);
 				int actionTokens = purgeActionTokens(now, batchSize, deadline);
 				int passwordlessChallenges = purgePasswordlessChallenges(now, batchSize, deadline);
+				int trustedDevices = purgeTrustedDevices(now, batchSize, deadline);
 				int userSessions = purgeUserSessions(now, batchSize, deadline);
 				int springSessions = purgeSpringSessions(now, batchSize, deadline);
 				int securityIpBlocks = purgeExpiredSecurityIpBlocks(now, batchSize, deadline);
@@ -100,6 +101,7 @@ public class DataRetentionService {
 						oauth2RefreshTokenHistory,
 						actionTokens,
 						passwordlessChallenges,
+						trustedDevices,
 						userSessions,
 						springSessions,
 						securityIpBlocks,
@@ -122,6 +124,7 @@ public class DataRetentionService {
 		recordDeletedMetric("oauth2_refresh_token_history", result.oauth2RefreshTokenHistoryDeleted());
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
 		recordDeletedMetric("passwordless_login_challenges", result.passwordlessChallengesDeleted());
+		recordDeletedMetric("user_trusted_devices", result.trustedDevicesDeleted());
 		recordDeletedMetric("user_sessions", result.userSessionsDeleted());
 		recordDeletedMetric("spring_session", result.springSessionsDeleted());
 		recordDeletedMetric("security_ip_blocks", result.securityIpBlocksDeleted());
@@ -138,7 +141,7 @@ public class DataRetentionService {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
 							+ "oauth2_authorizations={}, oauth2_refresh_token_history={}, user_action_tokens={}, "
-							+ "passwordless_login_challenges={}, user_sessions={}, spring_session={}, "
+							+ "passwordless_login_challenges={}, user_trusted_devices={}, user_sessions={}, spring_session={}, "
 							+ "security_ip_blocks={}, security_metric_buckets={}, security_alerts={})",
 					result.totalDeleted(),
 					result.auditLogsDeleted(),
@@ -147,6 +150,7 @@ public class DataRetentionService {
 					result.oauth2RefreshTokenHistoryDeleted(),
 					result.actionTokensDeleted(),
 					result.passwordlessChallengesDeleted(),
+					result.trustedDevicesDeleted(),
 					result.userSessionsDeleted(),
 					result.springSessionsDeleted(),
 					result.securityIpBlocksDeleted(),
@@ -325,6 +329,22 @@ public class DataRetentionService {
 					SELECT id FROM passwordless_login_challenges
 					WHERE expires_at < :cutoff
 					   OR (consumed_at IS NOT NULL AND consumed_at < :cutoff)
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoff", cutoff)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeTrustedDevices(Instant now, int batchSize, Instant deadline) {
+		Timestamp cutoff = Timestamp.from(now);
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM user_trusted_devices
+				WHERE id IN (
+					SELECT id FROM user_trusted_devices
+					WHERE expires_at < :cutoff
+					   OR revoked_at IS NOT NULL
 					LIMIT :batchSize
 				)
 				""")

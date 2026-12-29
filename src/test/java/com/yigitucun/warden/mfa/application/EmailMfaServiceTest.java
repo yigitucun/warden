@@ -275,7 +275,7 @@ class EmailMfaServiceTest {
 
 	@Test
 	void disableForUserEnforcesLastFactorGuardWhenMfaPolicyAlways() {
-		Realm alwaysRealm = this.realm.withMfaPolicy(MfaPolicy.ALWAYS, FIXED_NOW);
+		Realm alwaysRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.ALWAYS, FIXED_NOW);
 		when(this.totpMfaService.isMfaEnabled(alwaysRealm.id(), this.verifiedUser.id())).thenReturn(false);
 		when(this.passkeyService.hasPasskeys(alwaysRealm.id(), this.verifiedUser.id())).thenReturn(false);
 
@@ -301,13 +301,18 @@ class EmailMfaServiceTest {
 
 	@Test
 	void hasOtherEnrolledFactorCountsPasskeysWhenEnabled() {
-		when(this.totpMfaService.isMfaEnabled(this.realm.id(), this.verifiedUser.id())).thenReturn(false);
-		when(this.passkeyService.hasPasskeys(this.realm.id(), this.verifiedUser.id())).thenReturn(true);
+		Realm webauthnMfaRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.NEVER, FIXED_NOW);
+		when(this.totpMfaService.isMfaEnabled(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(false);
+		when(this.passkeyService.hasPasskeys(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(true);
 
-		assertThat(this.service.hasOtherEnrolledMfaFactorExcluding(this.realm, this.verifiedUser, MfaFactorType.EMAIL))
+		assertThat(this.service.hasOtherEnrolledMfaFactorExcluding(webauthnMfaRealm, this.verifiedUser, MfaFactorType.EMAIL))
 				.isTrue();
 
-		Realm noPasskeysRealm = this.realm.withPasskeysEnabled(false, FIXED_NOW);
+		Realm noWebauthnMfaRealm = this.realm.withMfaSettings(true, true, false, false, 30, MfaPolicy.NEVER, FIXED_NOW);
+		assertThat(this.service.hasOtherEnrolledMfaFactorExcluding(noWebauthnMfaRealm, this.verifiedUser, MfaFactorType.EMAIL))
+				.isFalse();
+
+		Realm noPasskeysRealm = webauthnMfaRealm.withPasskeysEnabled(false, FIXED_NOW);
 		assertThat(this.service.hasOtherEnrolledMfaFactorExcluding(noPasskeysRealm, this.verifiedUser, MfaFactorType.EMAIL))
 				.isFalse();
 	}

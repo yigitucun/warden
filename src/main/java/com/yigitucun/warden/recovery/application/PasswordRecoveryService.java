@@ -15,6 +15,7 @@ import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.token.application.ActionTokenService;
@@ -23,6 +24,7 @@ import com.yigitucun.warden.token.domain.ActionTokenType;
 import com.yigitucun.warden.token.domain.UserActionToken;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,6 +49,7 @@ public class PasswordRecoveryService {
 	private final TransactionalEmailTemplateService emailTemplateService;
 	private final EmailTemplateService managedEmailTemplateService;
 	private final AuditLogService auditLogService;
+	private final @Nullable TrustedDeviceService trustedDeviceService;
 	private final TransactionOperations writeTx;
 
 	@Autowired
@@ -60,6 +63,7 @@ public class PasswordRecoveryService {
 			TransactionalEmailTemplateService emailTemplateService,
 			EmailTemplateService managedEmailTemplateService,
 			AuditLogService auditLogService,
+			@Nullable TrustedDeviceService trustedDeviceService,
 			PlatformTransactionManager transactionManager
 	) {
 		this.userService = userService;
@@ -71,9 +75,37 @@ public class PasswordRecoveryService {
 		this.emailTemplateService = emailTemplateService;
 		this.managedEmailTemplateService = managedEmailTemplateService;
 		this.auditLogService = auditLogService;
+		this.trustedDeviceService = trustedDeviceService;
 		this.writeTx = transactionManager != null
 				? new TransactionTemplate(transactionManager)
 				: TransactionOperations.withoutTransaction();
+	}
+
+	public PasswordRecoveryService(
+			UserService userService,
+			CredentialService credentialService,
+			ActionTokenService actionTokenService,
+			UserSessionService userSessionService,
+			RealmSmtpService realmSmtpService,
+			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
+			AuditLogService auditLogService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				userService,
+				credentialService,
+				actionTokenService,
+				userSessionService,
+				realmSmtpService,
+				emailSender,
+				emailTemplateService,
+				managedEmailTemplateService,
+				auditLogService,
+				null,
+				transactionManager
+		);
 	}
 
 	public PasswordRecoveryService(
@@ -96,6 +128,7 @@ public class PasswordRecoveryService {
 				emailTemplateService,
 				null,
 				auditLogService,
+				null,
 				null
 		);
 	}
@@ -227,8 +260,10 @@ public class PasswordRecoveryService {
 		if (realm == null || !realm.passwordResetEnabled()) {
 			throw new IllegalStateException("Password reset is not enabled for this realm");
 		}
-		this.actionTokenService.verifyToken(realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
-		// Hash password outside the DB transaction so Argon2 never holds a HikariCP connection.
+		UserActionToken verified = this.actionTokenService.verifyToken(realm.id(), ActionTokenType.PASSWORD_RESET, rawToken);
+		// Validate password policy, history, and Argon2 hashing outside any DB transaction.
+		this.credentialService.validatePassword(realm.id(), newPassword);
+		this.credentialService.assertPasswordNotReused(realm.id(), verified.userId(), newPassword);
 		String encodedPassword = this.credentialService.encodeValidatedPassword(realm.id(), newPassword);
 
 		this.writeTx.executeWithoutResult(status -> {
@@ -240,6 +275,9 @@ public class PasswordRecoveryService {
 			this.credentialService.setEncodedPassword(realm.id(), consumed.userId(), encodedPassword);
 			User user = this.userService.unlock(realm.id(), consumed.userId());
 			this.userSessionService.revokeAllUserSessions(realm.id(), user.id());
+			if (this.trustedDeviceService != null) {
+				this.trustedDeviceService.revokeAllDevices(realm.id(), user.id());
+			}
 
 			this.auditLogService.record(
 					realm.id(),

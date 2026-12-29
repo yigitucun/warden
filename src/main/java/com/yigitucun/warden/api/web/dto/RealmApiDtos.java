@@ -36,7 +36,20 @@ public final class RealmApiDtos {
 							realm.bruteForceEnabled(),
 							realm.maxLoginFailures(),
 							realm.lockoutDurationSeconds(),
-							realm.mfaRequired()
+							realm.mfaRequired(),
+							realm.passkeysEnabled(),
+							realm.requireNonVerifiableCallbackConfirmation(),
+							realm.emailMfaEnabled(),
+							realm.emailMfaCodeLength(),
+							realm.emailMfaCodeLifetimeMinutes(),
+							realm.mfaPolicy() != null ? realm.mfaPolicy().name() : null,
+							realm.subFormat() != null ? realm.subFormat().name() : null,
+							realm.totpMfaEnabled(),
+							realm.recoveryCodesEnabled(),
+							realm.webauthnMfaEnabled(),
+							realm.trustedDeviceEnabled(),
+							realm.trustedDeviceTtlDays(),
+							realm.passwordHistoryCount()
 					),
 					new RealmConfigDocument.SelfServiceConfig(
 							realm.registrationEnabled(),
@@ -83,8 +96,49 @@ public final class RealmApiDtos {
 			Boolean bruteForceEnabled,
 			Integer maxLoginFailures,
 			Integer lockoutDurationSeconds,
-			Boolean mfaRequired
+			Boolean mfaRequired,
+			Boolean passkeysEnabled,
+			String mfaPolicy,
+			Boolean totpMfaEnabled,
+			Boolean recoveryCodesEnabled,
+			Boolean webauthnMfaEnabled,
+			Boolean trustedDeviceEnabled,
+			Integer trustedDeviceTtlDays,
+			Integer passwordHistoryCount
 	) {
+
+		public SecurityPolicyPatch(
+				Integer passwordMinLength,
+				Boolean passwordRequireUppercase,
+				Boolean passwordRequireLowercase,
+				Boolean passwordRequireDigit,
+				Boolean passwordRequireSpecial,
+				Boolean bruteForceEnabled,
+				Integer maxLoginFailures,
+				Integer lockoutDurationSeconds,
+				Boolean mfaRequired
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		}
+
 	}
 
 	public record SelfServicePatch(

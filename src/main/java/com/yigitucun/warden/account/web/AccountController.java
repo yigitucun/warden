@@ -21,6 +21,7 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.credential.application.PasswordReuseException;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.EmailRecipient;
 import com.yigitucun.warden.email.application.EmailSender;
@@ -38,6 +39,7 @@ import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.InvalidMfaCodeException;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TotpSetupData;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
@@ -97,6 +99,7 @@ public class AccountController {
 	private final ActionTokenService actionTokenService;
 	private final TotpMfaService totpMfaService;
 	private final EmailMfaService emailMfaService;
+	private final TrustedDeviceService trustedDeviceService;
 	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
@@ -121,6 +124,7 @@ public class AccountController {
 			ActionTokenService actionTokenService,
 			TotpMfaService totpMfaService,
 			EmailMfaService emailMfaService,
+			TrustedDeviceService trustedDeviceService,
 			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
@@ -144,6 +148,7 @@ public class AccountController {
 		this.actionTokenService = actionTokenService;
 		this.totpMfaService = totpMfaService;
 		this.emailMfaService = emailMfaService;
+		this.trustedDeviceService = trustedDeviceService;
 		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
@@ -400,7 +405,7 @@ public class AccountController {
 				model.addAttribute("mfaEnabled", true);
 				model.addAttribute("mfaSetupRequired", false);
 				model.addAttribute("canDisableTotp",
-						!realm.isMfaAlwaysRequired()
+						!isMfaRequiredForCurrentUser(realm)
 								|| this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
 				model.addAttribute("mfaSetupData", null);
 				model.addAttribute("unusedRecoveryCodes", (long) recoveryCodes.size());
@@ -466,7 +471,7 @@ public class AccountController {
 			return "pages/account/security";
 		}
 
-		if (realm.isMfaAlwaysRequired()
+		if (isMfaRequiredForCurrentUser(realm)
 				&& !this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP)) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			populateCommon(model, realm, user, "security", csrfToken);
@@ -650,6 +655,7 @@ public class AccountController {
 
 		try {
 			this.credentialService.validatePassword(realm.id(), newPassword);
+			this.credentialService.assertPasswordNotReused(realm.id(), user.id(), newPassword);
 			BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
 					realm.id(),
 					newPassword,
@@ -672,6 +678,10 @@ public class AccountController {
 			HttpSession session = request.getSession(false);
 			this.userSessionService.revokeOtherUserSessions(
 					realm.id(), user.id(), session != null ? session.getId() : null);
+			if (this.trustedDeviceService != null) {
+				this.trustedDeviceService.revokeAllDevices(realm.id(), user.id());
+				this.trustedDeviceService.clearCookie(realm, request, response);
+			}
 
 			this.auditLogService.record(
 					realm.id(),
@@ -702,6 +712,11 @@ public class AccountController {
 			}
 			return "redirect:/realms/" + realm.name() + "/account/security";
 		}
+		catch (PasswordReuseException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderPasswordError(realm, user,
+					this.localizer.text("account.security.error.passwordReused", ex.getHistoryCount()), hxRequest, csrfToken, model);
+		}
 		catch (PasswordPolicyViolationException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			return renderPasswordError(realm, user, resolvePasswordPolicyError(ex), hxRequest, csrfToken, model);
@@ -723,10 +738,93 @@ public class AccountController {
 		populateCommon(model, realm, user, "sessions", csrfToken);
 		model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
 		model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+		model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), user.id()));
 		if (!model.containsAttribute("sessionsStatusMessage")) {
 			model.addAttribute("sessionsStatusMessage", null);
 		}
+		if (!model.containsAttribute("trustedDevicesStatusMessage")) {
+			model.addAttribute("trustedDevicesStatusMessage", null);
+		}
 		return "pages/account/sessions";
+	}
+
+	@PostMapping("/trusted-devices/{deviceId}/revoke")
+	public String revokeTrustedDevice(
+			@PathVariable("deviceId") UUID deviceId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		boolean revoked = this.trustedDeviceService.revokeDevice(realm.id(), user.id(), deviceId);
+		if (!revoked) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Trusted device not found: " + deviceId);
+		}
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.TRUSTED_DEVICE_REVOKED,
+				"TRUSTED_DEVICE",
+				deviceId.toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				user.username()
+		);
+		String statusMessage = this.localizer.text("account.trustedDevices.status.revokedOne");
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "sessions", csrfToken);
+			model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), user.id()));
+			model.addAttribute("trustedDevicesStatusMessage", statusMessage);
+			return "pages/account/trustedDevicesSection";
+		}
+		redirectAttributes.addFlashAttribute("trustedDevicesStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account?tab=sessions";
+	}
+
+	@PostMapping("/trusted-devices/revoke-all")
+	public String revokeAllTrustedDevices(
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		int count = this.trustedDeviceService.revokeAllDevices(realm.id(), user.id());
+		this.trustedDeviceService.clearCookie(realm, request, response);
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.TRUSTED_DEVICES_REVOKED,
+				"USER",
+				user.id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"count=" + count
+		);
+		String statusMessage = this.localizer.text("account.trustedDevices.status.revokedAll");
+		if (isHtmxRequest(hxRequest)) {
+			populateCommon(model, realm, user, "sessions", csrfToken);
+			model.addAttribute("trustedDevices", List.of());
+			model.addAttribute("trustedDevicesStatusMessage", statusMessage);
+			return "pages/account/trustedDevicesSection";
+		}
+		redirectAttributes.addFlashAttribute("trustedDevicesStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account?tab=sessions";
 	}
 
 	@PostMapping("/sessions/{sessionId}/revoke")
@@ -906,8 +1004,12 @@ public class AccountController {
 		model.addAttribute("providerLabel", resolveProviderLabel(realm, user));
 		model.addAttribute("currentLanguage", "tr".equalsIgnoreCase(currentLang) ? "tr" : "en");
 		model.addAttribute("activeSessions", filteredSessions);
+		model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), user.id()));
 		model.addAttribute("sessionQuery", sessionQuery != null ? sessionQuery : "");
 		model.addAttribute("currentSessionId", httpSession != null ? httpSession.getId() : "");
+		if (!model.containsAttribute("trustedDevicesStatusMessage")) {
+			model.addAttribute("trustedDevicesStatusMessage", null);
+		}
 		model.addAttribute("connectedApps",
 				this.authorizationConsentService.findConsentsByRealmAndPrincipal(realm.id(), user.username()));
 	}
@@ -961,11 +1063,11 @@ public class AccountController {
 		boolean hasEmail = user.email() != null && !user.email().isBlank();
 		boolean emailMfaEligible = hasEmail && user.emailVerified();
 		boolean hasAnyEnrolledFactor = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
-		boolean mfaAlwaysRequired = realm.isMfaAlwaysRequired();
+		boolean mfaRequiredForUser = isMfaRequiredForCurrentUser(realm);
 		model.addAttribute("mfaEnabled", mfaEnabled);
-		model.addAttribute("mfaSetupRequired", mfaAlwaysRequired && !hasAnyEnrolledFactor);
+		model.addAttribute("mfaSetupRequired", mfaRequiredForUser && !hasAnyEnrolledFactor);
 		model.addAttribute("canDisableTotp",
-				!mfaAlwaysRequired || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
+				!mfaRequiredForUser || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
 		model.addAttribute("emailMfaRealmEnabled", realm.emailMfaEnabled());
 		model.addAttribute("emailMfaEnabled", emailMfaEnabled);
 		model.addAttribute("emailMfaHasEmail", hasEmail);
@@ -974,7 +1076,7 @@ public class AccountController {
 		model.addAttribute("emailMfaCodeLength", realm.emailMfaCodeLength());
 		model.addAttribute("emailMfaCodeLifetimeMinutes", realm.emailMfaCodeLifetimeMinutes());
 		model.addAttribute("canDisableEmailMfa",
-				!mfaAlwaysRequired || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.EMAIL));
+				!mfaRequiredForUser || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.EMAIL));
 		model.addAttribute("passkeysEnabled", realm.passkeysEnabled());
 		model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		model.addAttribute("unusedRecoveryCodes",
@@ -1066,6 +1168,16 @@ public class AccountController {
 			}
 		}
 		return "/admin";
+	}
+
+	private static boolean isMfaRequiredForCurrentUser(Realm realm) {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		List<String> authorities = authentication == null
+				? List.of()
+				: authentication.getAuthorities().stream()
+						.map(org.springframework.security.core.GrantedAuthority::getAuthority)
+						.toList();
+		return realm.isMfaRequiredForRoles(authorities);
 	}
 
 	private static boolean canAccessAdminConsole(Authentication authentication, Realm realm) {

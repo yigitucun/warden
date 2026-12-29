@@ -14,6 +14,7 @@ public final class PendingPasskeyChallenge implements Serializable {
 
 	public static final String REGISTRATION_SESSION_ATTRIBUTE = "WARDEN_PENDING_PASSKEY_REGISTRATION";
 	public static final String AUTHENTICATION_SESSION_ATTRIBUTE = "WARDEN_PENDING_PASSKEY_AUTHENTICATION";
+	public static final String MFA_AUTHENTICATION_SESSION_ATTRIBUTE = "WARDEN_PENDING_MFA_WEBAUTHN";
 	public static final int CHALLENGE_BYTE_LENGTH = 32;
 	public static final long CHALLENGE_TTL_SECONDS = 300L;
 

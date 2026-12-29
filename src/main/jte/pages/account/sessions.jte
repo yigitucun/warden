@@ -1,4 +1,5 @@
 @import java.util.List
+@import com.yigitucun.warden.mfa.domain.UserTrustedDevice
 @import com.yigitucun.warden.session.domain.UserSession
 @import com.yigitucun.warden.user.domain.User
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -14,8 +15,10 @@
 @param boolean canAccessAdminConsole = false
 @param String adminConsoleUrl = "/admin"
 @param List<UserSession> activeSessions = List.of()
+@param List<UserTrustedDevice> trustedDevices = List.of()
 @param String currentSessionId = ""
 @param String sessionsStatusMessage = null
+@param String trustedDevicesStatusMessage = null
 
 @template.layout.account(
     localizer = localizer,
@@ -49,6 +52,15 @@
                 activeSessions = activeSessions,
                 currentSessionId = currentSessionId,
                 sessionsStatusMessage = sessionsStatusMessage
+            )
+
+            @template.pages.account.trustedDevicesSection(
+                localizer = localizer,
+                realmName = realmName,
+                csrfParameterName = csrfParameterName,
+                csrfToken = csrfToken,
+                trustedDevices = trustedDevices,
+                trustedDevicesStatusMessage = trustedDevicesStatusMessage
             )
         </div>
     `
