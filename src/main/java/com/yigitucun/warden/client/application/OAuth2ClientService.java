@@ -1,5 +1,6 @@
 package com.yigitucun.warden.client.application;
 
+import java.net.InetAddress;
 import java.net.URI;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -32,6 +33,8 @@ import com.yigitucun.warden.client.infrastructure.OAuth2ClientCredentialReposito
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientQueryRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -136,19 +139,29 @@ public class OAuth2ClientService {
 			OAuth2ClientCredentialRepository credentialRepository,
 			PasswordEncoder passwordEncoder,
 			CacheInvalidationService cacheInvalidationService,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
 	) {
 		this(
 				clientRepository,
 				clientQueryRepository,
 				credentialRepository,
 				passwordEncoder,
-				new ClientJwkSetUrlValidator(),
+				createJwkSetUrlValidator(dnsResolverProvider),
 				Clock.systemUTC(),
 				new SecureRandom(),
 				cacheInvalidationService,
 				transactionManager
 		);
+	}
+
+	private static ClientJwkSetUrlValidator createJwkSetUrlValidator(
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+	) {
+		OutboundUrlValidator.DnsResolver dnsResolver = dnsResolverProvider != null
+				? dnsResolverProvider.getIfAvailable(() -> InetAddress::getAllByName)
+				: InetAddress::getAllByName;
+		return new ClientJwkSetUrlValidator(false, dnsResolver::resolve);
 	}
 
 	public OAuth2ClientService(

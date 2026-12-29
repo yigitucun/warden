@@ -1,5 +1,6 @@
 package com.yigitucun.warden.idp.application;
 
+import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +25,7 @@ import com.yigitucun.warden.idp.infrastructure.IdentityProviderRepository;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
@@ -75,17 +77,29 @@ public class IdentityProviderService {
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
-			@Value("${warden.idp.allow-insecure-targets:false}") boolean allowInsecureTargets
+			@Value("${warden.idp.allow-insecure-targets:false}") boolean allowInsecureTargets,
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
 	) {
 		this(
 				repository,
 				realmService,
 				keyEncryptionService,
-				new OutboundUrlValidator(allowInsecureTargets),
+				new OutboundUrlValidator(
+						allowInsecureTargets,
+						resolveDnsResolver(dnsResolverProvider)
+				),
 				Clock.systemUTC(),
 				cacheInvalidationService,
 				transactionManager
 		);
+	}
+
+	private static OutboundUrlValidator.DnsResolver resolveDnsResolver(
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+	) {
+		return dnsResolverProvider != null
+				? dnsResolverProvider.getIfAvailable(() -> InetAddress::getAllByName)
+				: InetAddress::getAllByName;
 	}
 
 	public IdentityProviderService(
