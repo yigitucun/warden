@@ -31,6 +31,7 @@
 @param boolean passwordEnabled = true
 @param boolean noConnectionsAvailable = false
 @param boolean registrationEnabled = false
+@param boolean waitlistEnabled = false
 @param boolean passwordResetEnabled = false
 @param boolean passkeysEnabled = false
 @param List<IdentityProvider> identityProviders = List.of()
@@ -267,6 +268,14 @@
                         <a href="/realms/${realmName}/register"
                            class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
                             ${localizer.localize("login.action.createAccount")}
+                        </a>
+                    </div>
+                @elseif(waitlistEnabled && activeOrganization == null)
+                    <div class="border-t pt-4 text-center text-sm text-muted-foreground">
+                        <span>${localizer.localize("login.prompt.waitlist")}</span>
+                        <a href="/realms/${realmName}/waitlist"
+                           class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                            ${localizer.localize("login.action.joinWaitlist")}
                         </a>
                     </div>
                 @endif

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
@@ -266,6 +267,17 @@ public class InvitationAcceptController {
 				);
 			}
 			return "redirect:" + result.redirectUrl();
+		}
+		catch (SignupBlockedException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");
+			response.setStatus(HttpStatus.FORBIDDEN.value());
+			populateErrorModel(
+					model,
+					realm,
+					this.localizer.text("invitation.accept.error.blockedTitle"),
+					this.localizer.text("register.error.blockedIdentifier")
+			);
+			return "pages/invitation_accept";
 		}
 		catch (UserInvitationConflictException ex) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "invitation");

@@ -20,6 +20,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.application.SignupAccessDecision;
+import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -80,12 +83,47 @@ public class UserInvitationService {
 	private final WardenPublicUrl publicUrl;
 	private final OrganizationLookup organizationLookup;
 	private final @Nullable AttackProtectionPolicyService attackProtectionPolicyService;
+	private final @Nullable AccessRuleService accessRuleService;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
 	@Autowired
+	public UserInvitationService(
+			UserInvitationRepository repository,
+			UserService userService,
+			CredentialService credentialService,
+			RoleService roleService,
+			OAuth2ClientService oauth2ClientService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			WardenPublicUrl publicUrl,
+			OrganizationLookup organizationLookup,
+			@Nullable AttackProtectionPolicyService attackProtectionPolicyService,
+			@Nullable AccessRuleService accessRuleService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				repository,
+				userService,
+				credentialService,
+				roleService,
+				oauth2ClientService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				publicUrl,
+				organizationLookup,
+				attackProtectionPolicyService,
+				accessRuleService,
+				transactionManager,
+				new SecureRandom(),
+				Clock.systemUTC()
+		);
+	}
+
 	public UserInvitationService(
 			UserInvitationRepository repository,
 			UserService userService,
@@ -112,6 +150,7 @@ public class UserInvitationService {
 				publicUrl,
 				organizationLookup,
 				attackProtectionPolicyService,
+				null,
 				transactionManager,
 				new SecureRandom(),
 				Clock.systemUTC()
@@ -197,6 +236,42 @@ public class UserInvitationService {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				repository,
+				userService,
+				credentialService,
+				roleService,
+				oauth2ClientService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				publicUrl,
+				organizationLookup,
+				attackProtectionPolicyService,
+				null,
+				transactionManager,
+				secureRandom,
+				clock
+		);
+	}
+
+	public UserInvitationService(
+			UserInvitationRepository repository,
+			UserService userService,
+			CredentialService credentialService,
+			RoleService roleService,
+			OAuth2ClientService oauth2ClientService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			WardenPublicUrl publicUrl,
+			OrganizationLookup organizationLookup,
+			@Nullable AttackProtectionPolicyService attackProtectionPolicyService,
+			@Nullable AccessRuleService accessRuleService,
+			@Nullable PlatformTransactionManager transactionManager,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.repository = repository;
 		this.userService = userService;
 		this.credentialService = credentialService;
@@ -208,6 +283,7 @@ public class UserInvitationService {
 		this.publicUrl = publicUrl;
 		this.organizationLookup = organizationLookup;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
+		this.accessRuleService = accessRuleService;
 		if (transactionManager != null) {
 			TransactionTemplate readTemplate = new TransactionTemplate(transactionManager);
 			readTemplate.setReadOnly(true);
@@ -1279,6 +1355,12 @@ public class UserInvitationService {
 			validateUsableInvitation(found, now);
 			if (this.userService.findByEmail(realm.id(), found.email()).isPresent()) {
 				throw new UserInvitationConflictException("An account with this email address already exists");
+			}
+			if (this.accessRuleService != null && this.accessRuleService.isBlocked(realm.id(), found.email())) {
+				throw new SignupBlockedException(
+						SignupAccessDecision.BLOCKED_IDENTIFIER,
+						"This email address or domain is blocked in this realm"
+				);
 			}
 			return found;
 		});

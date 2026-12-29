@@ -44,7 +44,8 @@ public class RealmAttackProtectionRepository {
 				       turnstile_login_policy, turnstile_signup_policy, turnstile_password_reset_policy,
 				       turnstile_mode, turnstile_failure_threshold,
 				       turnstile_protect_login, turnstile_protect_signup, turnstile_protect_password_reset,
-				       turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds, updated_at
+				       turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds,
+				       block_disposable_emails, block_email_subaddresses, prevent_user_enumeration, updated_at
 				FROM realm_attack_protection
 				WHERE realm_id = :realmId
 				""")
@@ -102,7 +103,8 @@ public class RealmAttackProtectionRepository {
 				    turnstile_login_policy, turnstile_signup_policy, turnstile_password_reset_policy,
 				    turnstile_mode, turnstile_failure_threshold,
 				    turnstile_protect_login, turnstile_protect_signup, turnstile_protect_password_reset,
-				    turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds, updated_at
+				    turnstile_fail_open, altcha_difficulty, altcha_challenge_ttl_seconds,
+				    block_disposable_emails, block_email_subaddresses, prevent_user_enumeration, updated_at
 				)
 				VALUES (
 				    :realmId,
@@ -121,7 +123,8 @@ public class RealmAttackProtectionRepository {
 				    :turnstileLoginPolicy, :turnstileSignupPolicy, :turnstilePasswordResetPolicy,
 				    :turnstileMode, :turnstileFailureThreshold,
 				    :turnstileProtectLogin, :turnstileProtectSignup, :turnstileProtectPasswordReset,
-				    :turnstileFailOpen, :altchaDifficulty, :altchaChallengeTtlSeconds, :updatedAt
+				    :turnstileFailOpen, :altchaDifficulty, :altchaChallengeTtlSeconds,
+				    :blockDisposableEmails, :blockEmailSubaddresses, :preventUserEnumeration, :updatedAt
 				)
 				ON CONFLICT (realm_id) DO UPDATE SET
 				    brute_force_enabled = EXCLUDED.brute_force_enabled,
@@ -162,6 +165,9 @@ public class RealmAttackProtectionRepository {
 				    turnstile_fail_open = EXCLUDED.turnstile_fail_open,
 				    altcha_difficulty = EXCLUDED.altcha_difficulty,
 				    altcha_challenge_ttl_seconds = EXCLUDED.altcha_challenge_ttl_seconds,
+				    block_disposable_emails = EXCLUDED.block_disposable_emails,
+				    block_email_subaddresses = EXCLUDED.block_email_subaddresses,
+				    prevent_user_enumeration = EXCLUDED.prevent_user_enumeration,
 				    updated_at = EXCLUDED.updated_at
 				""")
 				.param("realmId", settings.realmId())
@@ -203,6 +209,9 @@ public class RealmAttackProtectionRepository {
 				.param("turnstileFailOpen", settings.turnstileFailOpen())
 				.param("altchaDifficulty", settings.altchaDifficulty())
 				.param("altchaChallengeTtlSeconds", settings.altchaChallengeTtlSeconds())
+				.param("blockDisposableEmails", settings.blockDisposableEmails())
+				.param("blockEmailSubaddresses", settings.blockEmailSubaddresses())
+				.param("preventUserEnumeration", settings.preventUserEnumeration())
 				.param("updatedAt", Timestamp.from(settings.updatedAt()))
 				.update();
 		return settings;
@@ -250,6 +259,9 @@ public class RealmAttackProtectionRepository {
 				rs.getBoolean("turnstile_fail_open"),
 				rs.getInt("altcha_difficulty"),
 				rs.getInt("altcha_challenge_ttl_seconds"),
+				rs.getBoolean("block_disposable_emails"),
+				rs.getBoolean("block_email_subaddresses"),
+				rs.getBoolean("prevent_user_enumeration"),
 				updatedAt != null ? updatedAt.toInstant() : Instant.EPOCH
 		);
 	}

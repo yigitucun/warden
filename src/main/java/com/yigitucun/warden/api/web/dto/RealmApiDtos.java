@@ -41,7 +41,9 @@ public final class RealmApiDtos {
 					new RealmConfigDocument.SelfServiceConfig(
 							realm.registrationEnabled(),
 							realm.emailVerificationRequired(),
-							realm.passwordResetEnabled()
+							realm.passwordResetEnabled(),
+							realm.accessMode().name(),
+							realm.allowlistEnabled()
 					),
 					realm.createdAt(),
 					realm.updatedAt()
@@ -84,7 +86,9 @@ public final class RealmApiDtos {
 	public record SelfServicePatch(
 			Boolean registrationEnabled,
 			Boolean emailVerificationRequired,
-			Boolean passwordResetEnabled
+			Boolean passwordResetEnabled,
+			String accessMode,
+			Boolean allowlistEnabled
 	) {
 	}
 

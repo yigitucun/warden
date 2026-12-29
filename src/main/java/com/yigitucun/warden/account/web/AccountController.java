@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.application.EmailIdentifierNormalizer;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService.BreachedPasswordEvaluation;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
@@ -109,6 +111,7 @@ public class AccountController {
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
+	private final @org.jspecify.annotations.Nullable AccessRuleService accessRuleService;
 
 	public AccountController(
 			RealmService realmService,
@@ -131,7 +134,8 @@ public class AccountController {
 			BreachedPasswordService breachedPasswordService,
 			LocaleResolver localeResolver,
 			WardenLocalizer localizer,
-			WardenPublicUrl publicUrl
+			WardenPublicUrl publicUrl,
+			@org.jspecify.annotations.Nullable AccessRuleService accessRuleService
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
@@ -154,6 +158,7 @@ public class AccountController {
 		this.localeResolver = localeResolver;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
+		this.accessRuleService = accessRuleService;
 	}
 
 	@GetMapping
@@ -226,14 +231,22 @@ public class AccountController {
 		User existing = this.userService.getById(realm.id(), principal.getUserId());
 
 		String trimmedEmail = email.trim();
-		String normalizedEmail = trimmedEmail.isEmpty() ? null : trimmedEmail.toLowerCase(Locale.ROOT);
+		String normalizedEmail = trimmedEmail.isEmpty() ? null : EmailIdentifierNormalizer.normalizeEmailLenient(trimmedEmail);
 		String trimmedFirstName = firstName.trim();
 		String trimmedLastName = lastName.trim();
 		boolean emailChanged = !Objects.equals(existing.email(), normalizedEmail);
 
+		if (emailChanged && normalizedEmail != null && this.accessRuleService != null
+				&& this.accessRuleService.isBlocked(realm.id(), normalizedEmail)) {
+			response.setStatus(HttpStatus.FORBIDDEN.value());
+			String errorMessage = this.localizer.text("register.error.blockedIdentifier");
+			return renderProfileError(realm, existing, trimmedEmail, trimmedFirstName, trimmedLastName,
+					errorMessage, hxRequest, csrfToken, model);
+		}
+
 		try {
 			User updated = this.userService.updateProfile(
-					realm.id(), existing.id(), trimmedEmail, trimmedFirstName, trimmedLastName);
+					realm.id(), existing.id(), normalizedEmail != null ? normalizedEmail : trimmedEmail, trimmedFirstName, trimmedLastName);
 
 			boolean sendVerification = emailChanged && realm.emailVerificationRequired() && updated.email() != null;
 			if (sendVerification) {

@@ -3,6 +3,10 @@ package com.yigitucun.warden.registration.application;
 import java.time.Duration;
 import java.util.Map;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.application.EmailIdentifierNormalizer;
+import com.yigitucun.warden.accesscontrol.application.SignupAccessDecision;
+import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
@@ -15,6 +19,7 @@ import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.token.application.ActionTokenService;
 import com.yigitucun.warden.token.application.IssuedActionToken;
@@ -22,6 +27,7 @@ import com.yigitucun.warden.token.domain.ActionTokenType;
 import com.yigitucun.warden.token.domain.UserActionToken;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +51,7 @@ public class RegistrationService {
 	private final TransactionalEmailTemplateService emailTemplateService;
 	private final EmailTemplateService managedEmailTemplateService;
 	private final AuditLogService auditLogService;
+	private final @Nullable AccessRuleService accessRuleService;
 	private final TransactionOperations writeTx;
 
 	@Autowired
@@ -57,6 +64,7 @@ public class RegistrationService {
 			TransactionalEmailTemplateService emailTemplateService,
 			EmailTemplateService managedEmailTemplateService,
 			AuditLogService auditLogService,
+			@Nullable AccessRuleService accessRuleService,
 			PlatformTransactionManager transactionManager
 	) {
 		this.userService = userService;
@@ -67,9 +75,35 @@ public class RegistrationService {
 		this.emailTemplateService = emailTemplateService;
 		this.managedEmailTemplateService = managedEmailTemplateService;
 		this.auditLogService = auditLogService;
+		this.accessRuleService = accessRuleService;
 		this.writeTx = transactionManager != null
 				? new TransactionTemplate(transactionManager)
 				: TransactionOperations.withoutTransaction();
+	}
+
+	public RegistrationService(
+			UserService userService,
+			CredentialService credentialService,
+			ActionTokenService actionTokenService,
+			RealmSmtpService realmSmtpService,
+			EmailSender emailSender,
+			TransactionalEmailTemplateService emailTemplateService,
+			EmailTemplateService managedEmailTemplateService,
+			AuditLogService auditLogService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				userService,
+				credentialService,
+				actionTokenService,
+				realmSmtpService,
+				emailSender,
+				emailTemplateService,
+				managedEmailTemplateService,
+				auditLogService,
+				null,
+				transactionManager
+		);
 	}
 
 	public RegistrationService(
@@ -105,18 +139,25 @@ public class RegistrationService {
 			String ipAddress,
 			String userAgent
 	) {
-		if (realm == null || !realm.registrationEnabled()) {
+		if (realm == null || realm.accessMode() != AccessMode.OPEN) {
 			throw new IllegalStateException("Self-registration is not enabled for this realm");
 		}
 		if (email == null || email.isBlank()) {
 			throw new IllegalArgumentException("Email must not be blank");
+		}
+		String normalizedEmail = EmailIdentifierNormalizer.normalizeEmail(email);
+		if (this.accessRuleService != null) {
+			SignupAccessDecision decision = this.accessRuleService.evaluateSignup(realm, normalizedEmail, false);
+			if (!decision.isAllowed()) {
+				throw new SignupBlockedException(decision, "Signup blocked by realm access policy: " + decision.name());
+			}
 		}
 
 		// Hash password outside the DB transaction so Argon2 never holds a HikariCP connection.
 		String encodedPassword = this.credentialService.encodeValidatedPassword(realm.id(), rawPassword);
 
 		RegistrationOutcome outcome = this.writeTx.execute(status -> {
-			User created = this.userService.create(realm.id(), username, email, firstName, lastName);
+			User created = this.userService.create(realm.id(), username, normalizedEmail, firstName, lastName);
 			this.credentialService.setEncodedPassword(realm.id(), created.id(), encodedPassword);
 
 			this.auditLogService.record(
@@ -209,6 +250,21 @@ public class RegistrationService {
 			);
 		}
 		return verified;
+	}
+
+	public boolean resendVerificationByEmail(Realm realm, String email, String baseUrl) {
+		if (realm == null || email == null || email.isBlank()) {
+			return false;
+		}
+		String normalizedEmail = EmailIdentifierNormalizer.normalizeEmailLenient(email);
+		if (normalizedEmail == null) {
+			return false;
+		}
+		User user = this.userService.findByEmail(realm.id(), normalizedEmail).orElse(null);
+		if (user == null || !user.enabled() || user.emailVerified()) {
+			return false;
+		}
+		return sendVerificationEmail(realm, user, baseUrl);
 	}
 
 	public boolean sendVerificationEmail(Realm realm, User user, String baseUrl) {

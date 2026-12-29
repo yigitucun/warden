@@ -239,7 +239,9 @@ public class RealmExportService {
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(
 				realm.registrationEnabled(),
 				realm.emailVerificationRequired(),
-				realm.passwordResetEnabled()
+				realm.passwordResetEnabled(),
+				realm.accessMode().name(),
+				realm.allowlistEnabled()
 		);
 
 		RealmConfigDocument.BrandingConfig branding = this.realmBrandingService.findByRealmId(realmId)

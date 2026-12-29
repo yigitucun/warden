@@ -7,7 +7,7 @@
 !{
     String nav = layout.activeNav() != null ? layout.activeNav() : "";
     String realmName = layout.activeRealm().name();
-    boolean isDirectoryActive = "users".equals(nav) || "invitations".equals(nav) || "groups".equals(nav) || "roles".equals(nav);
+    boolean isDirectoryActive = "users".equals(nav) || "invitations".equals(nav) || "waitlist".equals(nav) || "groups".equals(nav) || "roles".equals(nav);
     boolean isSettingsActive = "email".equals(nav)
             || "email-templates".equals(nav)
             || "branding".equals(nav)
@@ -15,6 +15,7 @@
             || "webhooks".equals(nav)
             || "mfa".equals(nav)
             || "attack-protection".equals(nav)
+            || "access-rules".equals(nav)
             || "keys".equals(nav)
             || "sessions".equals(nav)
             || "realm-settings".equals(nav);
@@ -101,6 +102,13 @@
                            aria-current="${"invitations".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "send")
                             <span>${localizer.localize("admin.nav.invitations")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/waitlist"
+                           aria-current="${"waitlist".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "user-plus")
+                            <span>${localizer.localize("admin.nav.waitlist")}</span>
                         </a>
                     </li>
                     <li>
@@ -222,6 +230,13 @@
                            aria-current="${"attack-protection".equals(nav) ? "page" : null}">
                             @template.tag.icon(name = "shield-alert")
                             <span>${localizer.localize("admin.nav.attackProtection")}</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="/admin/realms/${realmName}/access-rules"
+                           aria-current="${"access-rules".equals(nav) ? "page" : null}">
+                            @template.tag.icon(name = "shield-ban")
+                            <span>${localizer.localize("admin.nav.accessRules")}</span>
                         </a>
                     </li>
                     <li>

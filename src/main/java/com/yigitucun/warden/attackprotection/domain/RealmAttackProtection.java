@@ -43,6 +43,9 @@ public record RealmAttackProtection(
 		boolean turnstileFailOpen,
 		int altchaDifficulty,
 		int altchaChallengeTtlSeconds,
+		boolean blockDisposableEmails,
+		boolean blockEmailSubaddresses,
+		boolean preventUserEnumeration,
 		Instant updatedAt
 ) {
 
@@ -102,6 +105,98 @@ public record RealmAttackProtection(
 		if (altchaChallengeTtlSeconds <= 0) {
 			altchaChallengeTtlSeconds = DEFAULT_ALTCHA_TTL_SECONDS;
 		}
+	}
+
+	/**
+	 * Backward-compatible constructor for callers predating V43 signup abuse protection.
+	 */
+	public RealmAttackProtection(
+			UUID realmId,
+			boolean bruteForceEnabled,
+			boolean bruteForceUseCustom,
+			int maxFailedAttempts,
+			int failureWindowSeconds,
+			int lockoutDurationSeconds,
+			String bruteForceAllowlist,
+			boolean ipThrottleEnabled,
+			IpThrottleMode ipThrottleMode,
+			boolean ipThrottleUseCustom,
+			int ipDistinctUsernamesThreshold,
+			int ipMaxFailedAttempts,
+			int ipThrottleWindowSeconds,
+			int ipBlockDurationSeconds,
+			String ipThrottleAllowlist,
+			boolean hibpEnabled,
+			HibpAction hibpAction,
+			boolean hibpProtectSignup,
+			boolean hibpProtectPasswordReset,
+			boolean hibpProtectPasswordChange,
+			HibpMode hibpMode,
+			int hibpTimeoutMs,
+			boolean hibpFailOpen,
+			boolean turnstileEnabled,
+			BotDetectionProvider botProvider,
+			String turnstileSiteKey,
+			String turnstileSecretKeyEncrypted,
+			String turnstileIpAllowlist,
+			TurnstilePolicy turnstileLoginPolicy,
+			TurnstilePolicy turnstileSignupPolicy,
+			TurnstilePolicy turnstilePasswordResetPolicy,
+			TurnstileMode turnstileMode,
+			int turnstileFailureThreshold,
+			boolean turnstileProtectLogin,
+			boolean turnstileProtectSignup,
+			boolean turnstileProtectPasswordReset,
+			boolean turnstileFailOpen,
+			int altchaDifficulty,
+			int altchaChallengeTtlSeconds,
+			Instant updatedAt
+	) {
+		this(
+				realmId,
+				bruteForceEnabled,
+				bruteForceUseCustom,
+				maxFailedAttempts,
+				failureWindowSeconds,
+				lockoutDurationSeconds,
+				bruteForceAllowlist,
+				ipThrottleEnabled,
+				ipThrottleMode,
+				ipThrottleUseCustom,
+				ipDistinctUsernamesThreshold,
+				ipMaxFailedAttempts,
+				ipThrottleWindowSeconds,
+				ipBlockDurationSeconds,
+				ipThrottleAllowlist,
+				hibpEnabled,
+				hibpAction,
+				hibpProtectSignup,
+				hibpProtectPasswordReset,
+				hibpProtectPasswordChange,
+				hibpMode,
+				hibpTimeoutMs,
+				hibpFailOpen,
+				turnstileEnabled,
+				botProvider,
+				turnstileSiteKey,
+				turnstileSecretKeyEncrypted,
+				turnstileIpAllowlist,
+				turnstileLoginPolicy,
+				turnstileSignupPolicy,
+				turnstilePasswordResetPolicy,
+				turnstileMode,
+				turnstileFailureThreshold,
+				turnstileProtectLogin,
+				turnstileProtectSignup,
+				turnstileProtectPasswordReset,
+				turnstileFailOpen,
+				altchaDifficulty,
+				altchaChallengeTtlSeconds,
+				false,
+				false,
+				false,
+				updatedAt
+		);
 	}
 
 	/**
@@ -231,6 +326,9 @@ public record RealmAttackProtection(
 				true,
 				DEFAULT_ALTCHA_DIFFICULTY,
 				DEFAULT_ALTCHA_TTL_SECONDS,
+				false,
+				false,
+				false,
 				null
 		);
 	}
@@ -360,6 +458,9 @@ public record RealmAttackProtection(
 				this.turnstileFailOpen,
 				this.altchaDifficulty,
 				this.altchaChallengeTtlSeconds,
+				this.blockDisposableEmails,
+				this.blockEmailSubaddresses,
+				this.preventUserEnumeration,
 				updatedAt
 		);
 	}
@@ -416,6 +517,9 @@ public record RealmAttackProtection(
 				this.turnstileFailOpen,
 				this.altchaDifficulty,
 				this.altchaChallengeTtlSeconds,
+				this.blockDisposableEmails,
+				this.blockEmailSubaddresses,
+				this.preventUserEnumeration,
 				updatedAt
 		);
 	}
@@ -472,6 +576,9 @@ public record RealmAttackProtection(
 				this.turnstileFailOpen,
 				this.altchaDifficulty,
 				this.altchaChallengeTtlSeconds,
+				this.blockDisposableEmails,
+				this.blockEmailSubaddresses,
+				this.preventUserEnumeration,
 				updatedAt
 		);
 	}
@@ -565,6 +672,62 @@ public record RealmAttackProtection(
 				failOpen,
 				altchaDifficulty,
 				altchaChallengeTtlSeconds,
+				this.blockDisposableEmails,
+				this.blockEmailSubaddresses,
+				this.preventUserEnumeration,
+				updatedAt
+		);
+	}
+
+	public RealmAttackProtection withSignupProtection(
+			boolean blockDisposableEmails,
+			boolean blockEmailSubaddresses,
+			boolean preventUserEnumeration,
+			Instant updatedAt
+	) {
+		return new RealmAttackProtection(
+				this.realmId,
+				this.bruteForceEnabled,
+				this.bruteForceUseCustom,
+				this.maxFailedAttempts,
+				this.failureWindowSeconds,
+				this.lockoutDurationSeconds,
+				this.bruteForceAllowlist,
+				this.ipThrottleEnabled,
+				this.ipThrottleMode,
+				this.ipThrottleUseCustom,
+				this.ipDistinctUsernamesThreshold,
+				this.ipMaxFailedAttempts,
+				this.ipThrottleWindowSeconds,
+				this.ipBlockDurationSeconds,
+				this.ipThrottleAllowlist,
+				this.hibpEnabled,
+				this.hibpAction,
+				this.hibpProtectSignup,
+				this.hibpProtectPasswordReset,
+				this.hibpProtectPasswordChange,
+				this.hibpMode,
+				this.hibpTimeoutMs,
+				this.hibpFailOpen,
+				this.turnstileEnabled,
+				this.botProvider,
+				this.turnstileSiteKey,
+				this.turnstileSecretKeyEncrypted,
+				this.turnstileIpAllowlist,
+				this.turnstileLoginPolicy,
+				this.turnstileSignupPolicy,
+				this.turnstilePasswordResetPolicy,
+				this.turnstileMode,
+				this.turnstileFailureThreshold,
+				this.turnstileProtectLogin,
+				this.turnstileProtectSignup,
+				this.turnstileProtectPasswordReset,
+				this.turnstileFailOpen,
+				this.altchaDifficulty,
+				this.altchaChallengeTtlSeconds,
+				blockDisposableEmails,
+				blockEmailSubaddresses,
+				preventUserEnumeration,
 				updatedAt
 		);
 	}
@@ -628,6 +791,9 @@ public record RealmAttackProtection(
 				+ ", turnstileFailOpen=" + this.turnstileFailOpen
 				+ ", altchaDifficulty=" + this.altchaDifficulty
 				+ ", altchaChallengeTtlSeconds=" + this.altchaChallengeTtlSeconds
+				+ ", blockDisposableEmails=" + this.blockDisposableEmails
+				+ ", blockEmailSubaddresses=" + this.blockEmailSubaddresses
+				+ ", preventUserEnumeration=" + this.preventUserEnumeration
 				+ ", updatedAt=" + this.updatedAt
 				+ "]";
 	}

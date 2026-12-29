@@ -2,6 +2,11 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleConflictException;
+import com.yigitucun.warden.accesscontrol.application.AccessRuleNotFoundException;
+import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
+import com.yigitucun.warden.accesscontrol.application.WaitlistConflictException;
+import com.yigitucun.warden.accesscontrol.application.WaitlistNotFoundException;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
@@ -107,7 +112,10 @@ public class AdminApiExceptionHandler {
 		return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Unprocessable Content", detail, request);
 	}
 
-	@ExceptionHandler(OrganizationAccessDeniedException.class)
+	@ExceptionHandler({
+			OrganizationAccessDeniedException.class,
+			SignupBlockedException.class
+	})
 	public ResponseEntity<ProblemDetail> handleOrganizationAccessDenied(
 			OrganizationAccessDeniedException ex,
 			HttpServletRequest request
@@ -145,7 +153,9 @@ public class AdminApiExceptionHandler {
 			UserInvitationNotFoundException.class,
 			OrganizationNotFoundException.class,
 			OrganizationRoleNotFoundException.class,
-			OrganizationDomainNotFoundException.class
+			OrganizationDomainNotFoundException.class,
+			WaitlistNotFoundException.class,
+			AccessRuleNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
@@ -173,6 +183,8 @@ public class AdminApiExceptionHandler {
 			OrganizationAlreadyExistsException.class,
 			OrganizationRoleAlreadyExistsException.class,
 			OrganizationDomainConflictException.class,
+			WaitlistConflictException.class,
+			AccessRuleConflictException.class,
 			SystemRoleProtectedException.class,
 			IllegalStateException.class
 	})

@@ -14,6 +14,7 @@ import com.yigitucun.warden.realm.application.RealmImportService;
 import com.yigitucun.warden.realm.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmImportSummary;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -475,6 +476,8 @@ public class AdminRealmController {
 	@PostMapping("/{name}/self-service")
 	public String updateSelfService(
 			@PathVariable("name") String name,
+			@RequestParam(name = "accessMode", required = false) String accessModeRaw,
+			@RequestParam(name = "allowlistEnabled", required = false) Boolean allowlistEnabledParam,
 			@RequestParam(name = "registrationEnabled", defaultValue = "false") boolean registrationEnabled,
 			@RequestParam(name = "emailVerificationRequired", defaultValue = "false") boolean emailVerificationRequired,
 			@RequestParam(name = "passwordResetEnabled", defaultValue = "false") boolean passwordResetEnabled,
@@ -486,12 +489,32 @@ public class AdminRealmController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(name);
+		boolean hasAccessMode = accessModeRaw != null && !accessModeRaw.isBlank();
+		AccessMode effectiveAccessMode = hasAccessMode ? AccessMode.parse(accessModeRaw) : null;
+		boolean effectiveRegistration = effectiveAccessMode != null
+				? effectiveAccessMode == AccessMode.OPEN
+				: registrationEnabled;
+
 		Realm updated = this.realmService.updateSelfServiceSettings(
 				realm.id(),
-				registrationEnabled,
+				effectiveRegistration,
 				emailVerificationRequired,
 				passwordResetEnabled
 		);
+		if (effectiveAccessMode != null || allowlistEnabledParam != null) {
+			AccessMode targetMode = effectiveAccessMode != null ? effectiveAccessMode : updated.accessMode();
+			boolean targetAllowlist = allowlistEnabledParam != null ? allowlistEnabledParam : false;
+			updated = this.realmService.updateAccessSettings(updated.id(), targetMode, targetAllowlist);
+			this.auditLogService.recordForActor(
+					updated.id(),
+					authentication,
+					AuditAction.ACCESS_MODE_UPDATED,
+					"REALM",
+					updated.id().toString(),
+					request,
+					"accessMode=" + targetMode.name() + ",allowlistEnabled=" + targetAllowlist
+			);
+		}
 		this.auditLogService.recordForActor(
 				updated.id(),
 				authentication,

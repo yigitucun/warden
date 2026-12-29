@@ -302,8 +302,19 @@ public record RealmConfigDocument(
 	public record SelfServiceConfig(
 			boolean registrationEnabled,
 			boolean emailVerificationRequired,
-			boolean passwordResetEnabled
+			boolean passwordResetEnabled,
+			String accessMode,
+			Boolean allowlistEnabled
 	) {
+
+		public SelfServiceConfig(
+				boolean registrationEnabled,
+				boolean emailVerificationRequired,
+				boolean passwordResetEnabled
+		) {
+			this(registrationEnabled, emailVerificationRequired, passwordResetEnabled, null, null);
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

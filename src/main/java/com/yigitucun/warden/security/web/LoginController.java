@@ -20,6 +20,7 @@ import com.yigitucun.warden.organization.application.OrganizationAuthContextServ
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import jakarta.servlet.http.HttpServletRequest;
@@ -177,7 +178,10 @@ public class LoginController {
 		model.addAttribute("passwordReset", reset != null);
 		model.addAttribute("passwordEnabled", passwordEnabled);
 		model.addAttribute("noConnectionsAvailable", noConnectionsAvailable);
-		model.addAttribute("registrationEnabled", activeOrganization == null && passwordEnabled && realm.registrationEnabled());
+		model.addAttribute("registrationEnabled",
+				activeOrganization == null && passwordEnabled && realm.accessMode() == AccessMode.OPEN);
+		model.addAttribute("waitlistEnabled",
+				activeOrganization == null && passwordEnabled && realm.accessMode() == AccessMode.WAITLIST);
 		model.addAttribute("passwordResetEnabled", passwordEnabled && realm.passwordResetEnabled());
 		model.addAttribute("passkeysEnabled", passkeysEnabled);
 		model.addAttribute("identityProviders", connections.allowedIdentityProviders());

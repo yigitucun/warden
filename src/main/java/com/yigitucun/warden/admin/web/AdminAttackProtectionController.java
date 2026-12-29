@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.yigitucun.warden.accesscontrol.application.DisposableEmailChecker;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.BotDetectionProviderVerifier.BotProviderTestResult;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
@@ -45,6 +46,7 @@ public class AdminAttackProtectionController {
 	private final AttackProtectionSettingsService settingsService;
 	private final TurnstileService turnstileService;
 	private final BreachedPasswordService breachedPasswordService;
+	private final DisposableEmailChecker disposableEmailChecker;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
@@ -54,6 +56,7 @@ public class AdminAttackProtectionController {
 			AttackProtectionSettingsService settingsService,
 			TurnstileService turnstileService,
 			BreachedPasswordService breachedPasswordService,
+			DisposableEmailChecker disposableEmailChecker,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
 			WardenLocalizer localizer
@@ -62,6 +65,7 @@ public class AdminAttackProtectionController {
 		this.settingsService = settingsService;
 		this.turnstileService = turnstileService;
 		this.breachedPasswordService = breachedPasswordService;
+		this.disposableEmailChecker = disposableEmailChecker;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
@@ -73,7 +77,7 @@ public class AdminAttackProtectionController {
 		return "redirect:/admin/realms/" + activeRealm + "/attack-protection";
 	}
 
-	@GetMapping("/admin/attack-protection/{section:bot-detection|ip-throttling|brute-force|breached-passwords}")
+	@GetMapping("/admin/attack-protection/{section:bot-detection|ip-throttling|brute-force|breached-passwords|signup-protection}")
 	public String redirectSectionToActiveRealm(
 			@PathVariable("section") String section,
 			Authentication authentication
@@ -688,6 +692,50 @@ public class AdminAttackProtectionController {
 		HibpConnectivityResult result = this.breachedPasswordService.testConnection(timeoutMs);
 		model.addAttribute("testResult", result);
 		return "pages/admin/attackprotection/hibpTestResult";
+	}
+
+	@GetMapping("/admin/realms/{realm}/attack-protection/signup-protection")
+	public String signupProtectionForm(
+			@PathVariable("realm") String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		RealmAttackProtection settings = this.settingsService.getOrDefaults(realm.id());
+		List<AdminBreadcrumbItem> breadcrumbs = detailBreadcrumbs(realm, "admin.attackProtection.signup.title");
+		AdminLayoutModel layout = this.layoutSupport.createLayout(ACTIVE_NAV, realm.name(), authentication, csrfToken, breadcrumbs);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("settings", settings);
+		model.addAttribute("disposableDomainCount", this.disposableEmailChecker.domainCount());
+		return "pages/admin/attackprotection/signupProtection";
+	}
+
+	@PostMapping("/admin/realms/{realm}/attack-protection/signup-protection")
+	public String updateSignupProtection(
+			@PathVariable("realm") String realmName,
+			@RequestParam(name = "blockDisposableEmails", defaultValue = "false") boolean blockDisposableEmails,
+			@RequestParam(name = "blockEmailSubaddresses", defaultValue = "false") boolean blockEmailSubaddresses,
+			@RequestParam(name = "preventUserEnumeration", defaultValue = "false") boolean preventUserEnumeration,
+			Authentication authentication,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		RealmAttackProtection saved = this.settingsService.updateSignupProtection(
+				realm.id(),
+				blockDisposableEmails,
+				blockEmailSubaddresses,
+				preventUserEnumeration
+		);
+		String auditDetails = "section=signup_protection"
+				+ ", blockDisposableEmails=" + saved.blockDisposableEmails()
+				+ ", blockEmailSubaddresses=" + saved.blockEmailSubaddresses()
+				+ ", preventUserEnumeration=" + saved.preventUserEnumeration();
+		recordUpdatedAudit(realm, authentication, request, auditDetails);
+		redirectAttributes.addFlashAttribute("statusMessage", this.localizer.text("admin.attackProtection.status.signupSaved"));
+		return "redirect:/admin/realms/" + realm.name() + "/attack-protection/signup-protection";
 	}
 
 	private void populateBotDetectionModel(

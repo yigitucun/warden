@@ -32,6 +32,8 @@ public record Realm(
 		int emailMfaCodeLifetimeMinutes,
 		MfaPolicy mfaPolicy,
 		SubFormat subFormat,
+		AccessMode accessMode,
+		boolean allowlistEnabled,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -67,6 +69,8 @@ public record Realm(
 	public static final MfaPolicy DEFAULT_MFA_POLICY = MfaPolicy.NEVER;
 	public static final SubFormat DEFAULT_NEW_REALM_SUB_FORMAT = SubFormat.UUID;
 	public static final SubFormat LEGACY_SUB_FORMAT = SubFormat.USERNAME;
+	public static final AccessMode DEFAULT_ACCESS_MODE = AccessMode.INVITE_ONLY;
+	public static final boolean DEFAULT_ALLOWLIST_ENABLED = false;
 
 	@PersistenceCreator
 	public Realm {
@@ -82,6 +86,67 @@ public record Realm(
 		if (subFormat == null) {
 			subFormat = LEGACY_SUB_FORMAT;
 		}
+		if (accessMode == null) {
+			accessMode = AccessMode.fromRegistrationEnabled(registrationEnabled);
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				AccessMode.fromRegistrationEnabled(registrationEnabled),
+				DEFAULT_ALLOWLIST_ENABLED,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -385,6 +450,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -415,6 +482,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -514,6 +583,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				mfaRequired ? MfaPolicy.ALWAYS : MfaPolicy.NEVER,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -549,6 +620,8 @@ public record Realm(
 				emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -580,6 +653,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				effective,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -611,6 +686,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				effective,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -641,6 +718,8 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
 				this.createdAt,
 				now
 		);
@@ -652,6 +731,9 @@ public record Realm(
 			boolean passwordResetEnabled,
 			Instant now
 	) {
+		AccessMode effectiveAccessMode = registrationEnabled
+				? AccessMode.OPEN
+				: (this.accessMode == AccessMode.WAITLIST ? AccessMode.WAITLIST : AccessMode.INVITE_ONLY);
 		return new Realm(
 				this.id,
 				this.name,
@@ -676,6 +758,46 @@ public record Realm(
 				this.emailMfaCodeLifetimeMinutes,
 				this.mfaPolicy,
 				this.subFormat,
+				effectiveAccessMode,
+				this.allowlistEnabled,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withAccessSettings(
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			Instant now
+	) {
+		AccessMode effective = accessMode != null ? accessMode : DEFAULT_ACCESS_MODE;
+		boolean effectiveRegistration = effective == AccessMode.OPEN;
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				effectiveRegistration,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.subFormat,
+				effective,
+				allowlistEnabled,
 				this.createdAt,
 				now
 		);

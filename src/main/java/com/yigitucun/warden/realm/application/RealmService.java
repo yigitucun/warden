@@ -15,6 +15,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
@@ -342,6 +343,26 @@ public class RealmService {
 					registrationEnabled,
 					emailVerificationRequired,
 					passwordResetEnabled,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateAccessSettings(
+			UUID id,
+			AccessMode accessMode,
+			boolean allowlistEnabled
+	) {
+		if (accessMode == null) {
+			throw new IllegalArgumentException("Access mode must not be null");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withAccessSettings(
+					accessMode,
+					allowlistEnabled,
 					Instant.now(clock)
 			));
 			evict(saved);

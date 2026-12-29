@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.SubFormat;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -29,6 +32,8 @@ public class RealmQueryRepository {
 					       brute_force_enabled, max_login_failures, lockout_duration_seconds,
 					       registration_enabled, email_verification_required, password_reset_enabled,
 					       mfa_required, passkeys_enabled, require_non_verifiable_callback_confirmation,
+					       email_mfa_enabled, email_mfa_code_length, email_mfa_code_lifetime_minutes,
+					       mfa_policy, sub_format, access_mode, allowlist_enabled,
 					       created_at, updated_at
 					FROM realms
 					WHERE LOWER(name) LIKE :pattern ESCAPE '\\'
@@ -48,6 +53,8 @@ public class RealmQueryRepository {
 				       brute_force_enabled, max_login_failures, lockout_duration_seconds,
 				       registration_enabled, email_verification_required, password_reset_enabled,
 				       mfa_required, passkeys_enabled, require_non_verifiable_callback_confirmation,
+				       email_mfa_enabled, email_mfa_code_length, email_mfa_code_lifetime_minutes,
+				       mfa_policy, sub_format, access_mode, allowlist_enabled,
 				       created_at, updated_at
 				FROM realms
 				ORDER BY name ASC, id ASC
@@ -78,6 +85,13 @@ public class RealmQueryRepository {
 				rs.getBoolean("mfa_required"),
 				rs.getBoolean("passkeys_enabled"),
 				rs.getBoolean("require_non_verifiable_callback_confirmation"),
+				rs.getBoolean("email_mfa_enabled"),
+				rs.getInt("email_mfa_code_length"),
+				rs.getInt("email_mfa_code_lifetime_minutes"),
+				MfaPolicy.parse(rs.getString("mfa_policy")),
+				SubFormat.parse(rs.getString("sub_format")),
+				AccessMode.parse(rs.getString("access_mode")),
+				rs.getBoolean("allowlist_enabled"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

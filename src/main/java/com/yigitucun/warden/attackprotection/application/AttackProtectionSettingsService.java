@@ -438,6 +438,27 @@ public class AttackProtectionSettingsService {
 		});
 	}
 
+	public RealmAttackProtection updateSignupProtection(
+			UUID realmId,
+			boolean blockDisposableEmails,
+			boolean blockEmailSubaddresses,
+			boolean preventUserEnumeration
+	) {
+		requireRealmId(realmId);
+		return executeWrite(() -> {
+			this.realmService.getById(realmId);
+			RealmAttackProtection existing = loadOrDefaults(realmId);
+			RealmAttackProtection saved = this.repository.save(existing.withSignupProtection(
+					blockDisposableEmails,
+					blockEmailSubaddresses,
+					preventUserEnumeration,
+					now()
+			));
+			evict(realmId);
+			return saved;
+		});
+	}
+
 	public Optional<String> decryptTurnstileSecret(RealmAttackProtection settings) {
 		if (settings == null || !settings.hasTurnstileSecret()) {
 			return Optional.empty();

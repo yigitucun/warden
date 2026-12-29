@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import com.yigitucun.warden.accesscontrol.application.SignupAccessDecision;
+import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
@@ -28,6 +30,7 @@ import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
 import com.yigitucun.warden.token.application.InvalidActionTokenException;
@@ -186,8 +189,25 @@ public class RegistrationController {
 			String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
 			return "redirect:/realms/" + realm.name() + "/login" + query;
 		}
+		catch (SignupBlockedException ex) {
+			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
+			HttpStatus status = ex.getDecision() == SignupAccessDecision.BLOCKED_IDENTIFIER
+					|| ex.getDecision() == SignupAccessDecision.BLOCKED_NOT_ALLOWLISTED
+					? HttpStatus.FORBIDDEN
+					: HttpStatus.UNPROCESSABLE_CONTENT;
+			response.setStatus(status.value());
+			populateRegisterModel(model, realm, csrfToken, request,
+					trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName,
+					resolveSignupBlockedError(ex.getDecision()));
+			return "pages/register";
+		}
 		catch (UserAlreadyExistsException ex) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
+			RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
+			if (attackSettings.preventUserEnumeration()) {
+				String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
+				return "redirect:/realms/" + realm.name() + "/login" + query;
+			}
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("register.error.alreadyExists");
 			populateRegisterModel(model, realm, csrfToken, request,
@@ -282,6 +302,41 @@ public class RegistrationController {
 		return "pages/verify_email";
 	}
 
+	@GetMapping("/realms/{realm}/resend-verification")
+	public String resendVerificationForm(
+			@RequestParam(name = "sent", required = false) String sent,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		populateResendVerificationModel(model, realm, csrfToken, request, sent != null, null);
+		return "pages/resend_verification";
+	}
+
+	@PostMapping("/realms/{realm}/resend-verification")
+	public String resendVerification(
+			@RequestParam(name = "email", defaultValue = "") String email,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		String botToken = this.turnstileService.extractToken(request, realm.id());
+		TurnstileService.TurnstileVerificationResult botCheck = this.turnstileService.verifyIfRequired(
+				realm.id(), TurnstileFlow.SIGNUP, botToken, ClientIpResolver.resolve(request), email,
+				ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService));
+		if (!botCheck.allowed()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			populateResendVerificationModel(model, realm, csrfToken, request, false,
+					this.localizer.text("attackProtection.botCheck.failed"));
+			return "pages/resend_verification";
+		}
+		this.registrationService.resendVerificationByEmail(realm, email, this.publicUrl.baseUrl());
+		return "redirect:/realms/" + realm.name() + "/resend-verification?sent";
+	}
+
 	private static void applySensitiveHeaders(HttpServletResponse response) {
 		response.setHeader("Referrer-Policy", "no-referrer");
 		response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
@@ -289,10 +344,52 @@ public class RegistrationController {
 
 	private static Realm requireRegistrationEnabled() {
 		Realm realm = RealmContext.current();
-		if (!realm.registrationEnabled()) {
+		if (realm.accessMode() != AccessMode.OPEN) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Registration is disabled");
 		}
 		return realm;
+	}
+
+	private void populateResendVerificationModel(
+			Model model,
+			Realm realm,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			boolean sent,
+			String errorMessage
+	) {
+		RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
+		boolean botRequired = this.attackProtectionPolicyService.isTurnstileRequired(
+				realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), null);
+		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
+		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
+				? this.altchaService.serializeChallengeJson(
+						this.altchaService.generateChallenge(realm.id(), TurnstileFlow.SIGNUP, attackSettings))
+				: null;
+
+		model.addAttribute("realmName", realm.name());
+		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
+		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
+		model.addAttribute("csrfToken", csrfToken.getToken());
+		model.addAttribute("sent", sent);
+		model.addAttribute("errorMessage", errorMessage);
+		model.addAttribute("turnstileRequired", botRequired);
+		model.addAttribute("turnstileSiteKey", botRequired ? attackSettings.turnstileSiteKey() : null);
+		model.addAttribute("turnstileAction", TurnstileFlow.SIGNUP.actionName());
+		model.addAttribute("botProvider", botProvider);
+		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
+	}
+
+	private String resolveSignupBlockedError(SignupAccessDecision decision) {
+		return switch (decision) {
+			case BLOCKED_IDENTIFIER -> this.localizer.text("register.error.blockedIdentifier");
+			case BLOCKED_DISPOSABLE -> this.localizer.text("register.error.disposableEmail");
+			case BLOCKED_SUBADDRESS -> this.localizer.text("register.error.subaddressNotAllowed");
+			case BLOCKED_NOT_ALLOWLISTED -> this.localizer.text("register.error.notAllowlisted");
+			default -> this.localizer.text("register.error.blockedIdentifier");
+		};
 	}
 
 	private void populateRegisterModel(

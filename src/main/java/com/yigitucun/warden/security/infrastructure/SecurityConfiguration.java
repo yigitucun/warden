@@ -212,8 +212,10 @@ public class SecurityConfiguration {
 								"/realms/{realm}/broker/{alias}/login",
 								"/realms/{realm}/broker/{alias}/callback",
 								"/realms/{realm}/register",
+								"/realms/{realm}/waitlist",
 								"/realms/{realm}/invitations/accept",
 								"/realms/{realm}/verify-email",
+								"/realms/{realm}/resend-verification",
 								"/realms/{realm}/forgot-password",
 								"/realms/{realm}/reset-password"
 						).permitAll()
@@ -251,7 +253,10 @@ public class SecurityConfiguration {
 								throw overloaded;
 							}
 							String realmName = currentRealmNameOrMaster();
-							String errorQuery = exception instanceof EmailNotVerifiedException
+							boolean preventEnumeration = RealmContext.currentOptional()
+									.map(realm -> attackProtectionSettingsService.getOrDefaults(realm.id()).preventUserEnumeration())
+									.orElse(false);
+							String errorQuery = (!preventEnumeration && exception instanceof EmailNotVerifiedException)
 									? "error=email_unverified"
 									: "error";
 							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login?" + errorQuery);

@@ -56,6 +56,10 @@ import com.webauthn4j.data.client.TokenBinding;
 import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleMatchType;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleType;
+import com.yigitucun.warden.accesscontrol.domain.WaitlistStatus;
+import com.yigitucun.warden.api.web.dto.AccessControlApiDtos;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
 import com.yigitucun.warden.api.web.dto.KeyApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
@@ -83,6 +87,7 @@ import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
@@ -144,6 +149,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ApiAccessChannel.class,
 				MfaPolicy.class,
 				SubFormat.class,
+				AccessMode.class,
+				AccessRuleType.class,
+				AccessRuleMatchType.class,
+				WaitlistStatus.class,
 				InvitationStatus.class,
 				BrokerAuthorizationRequest.class,
 				SecurityContextImpl.class,
@@ -357,6 +366,13 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				UserInvitationApiDtos.InvitationResponse.class,
 				UserInvitationApiDtos.InvitationPageResponse.class,
 				UserInvitationApiDtos.CreateInvitationRequest.class,
+				AccessControlApiDtos.WaitlistEntryResponse.class,
+				AccessControlApiDtos.WaitlistPageResponse.class,
+				AccessControlApiDtos.ApproveWaitlistRequest.class,
+				AccessControlApiDtos.AccessRuleResponse.class,
+				AccessControlApiDtos.CreateAccessRuleRequest.class,
+				AccessControlApiDtos.SignupProtectionResponse.class,
+				AccessControlApiDtos.UpdateSignupProtectionRequest.class,
 				OrganizationApiDtos.OrganizationResponse.class,
 				OrganizationApiDtos.OrganizationSummaryResponse.class,
 				OrganizationApiDtos.OrganizationDetailResponse.class,
@@ -408,6 +424,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		);
 
 		hints.resources().registerPattern("messages*.properties");
+		hints.resources().registerPattern("security/disposable-email-domains.txt");
 		hints.resources().registerPattern("gg/jte/generated/precompiled/**/*.bin");
 		hints.resources().registerPattern("META-INF/services/jakarta.mail.Provider");
 		hints.resources().registerPattern("META-INF/services/jakarta.mail.util.StreamProvider");

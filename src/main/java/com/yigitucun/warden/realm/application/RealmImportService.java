@@ -43,6 +43,7 @@ import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
@@ -742,6 +743,14 @@ public class RealmImportService {
 					ss.emailVerificationRequired(),
 					ss.passwordResetEnabled()
 			);
+			if (ss.accessMode() != null && !ss.accessMode().isBlank()) {
+				AccessMode mode = AccessMode.parse(ss.accessMode());
+				boolean allowlist = Boolean.TRUE.equals(ss.allowlistEnabled());
+				current = this.realmService.updateAccessSettings(current.id(), mode, allowlist);
+			}
+			else if (ss.allowlistEnabled() != null) {
+				current = this.realmService.updateAccessSettings(current.id(), current.accessMode(), ss.allowlistEnabled());
+			}
 		}
 		if (cfg.enabled() != null && current.enabled() != cfg.enabled()) {
 			current = this.realmService.setEnabled(current.id(), cfg.enabled());

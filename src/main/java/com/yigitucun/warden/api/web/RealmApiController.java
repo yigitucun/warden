@@ -10,6 +10,7 @@ import com.yigitucun.warden.api.web.dto.RealmApiDtos.SecurityPolicyPatch;
 import com.yigitucun.warden.api.web.dto.RealmApiDtos.SelfServicePatch;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
@@ -182,12 +183,26 @@ public class RealmApiController {
 	}
 
 	private Realm applySelfService(Realm realm, SelfServicePatch patch) {
-		return this.realmService.updateSelfServiceSettings(
+		AccessMode targetMode = (patch.accessMode() != null && !patch.accessMode().isBlank())
+				? AccessMode.parse(patch.accessMode())
+				: null;
+		boolean targetRegistration = targetMode != null
+				? targetMode == AccessMode.OPEN
+				: (patch.registrationEnabled() != null ? patch.registrationEnabled() : realm.registrationEnabled());
+		Realm updated = this.realmService.updateSelfServiceSettings(
 				realm.id(),
-				patch.registrationEnabled() != null ? patch.registrationEnabled() : realm.registrationEnabled(),
+				targetRegistration,
 				patch.emailVerificationRequired() != null ? patch.emailVerificationRequired() : realm.emailVerificationRequired(),
 				patch.passwordResetEnabled() != null ? patch.passwordResetEnabled() : realm.passwordResetEnabled()
 		);
+		if (targetMode != null || patch.allowlistEnabled() != null) {
+			updated = this.realmService.updateAccessSettings(
+					updated.id(),
+					targetMode != null ? targetMode : updated.accessMode(),
+					patch.allowlistEnabled() != null ? patch.allowlistEnabled() : updated.allowlistEnabled()
+			);
+		}
+		return updated;
 	}
 
 }
