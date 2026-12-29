@@ -110,6 +110,16 @@ class AdminLayoutSupportTest {
 		verify(realmService, never()).findAll();
 	}
 
+	@Test
+	void mapsPermissionsAndDelegatedAdminsNavLabelKeys() {
+		AdminLayoutModel permissions = new AdminLayoutModel(
+				"permissions", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+		AdminLayoutModel delegatedAdmins = new AdminLayoutModel(
+				"delegated-admins", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+		assertThat(permissions.activeNavLabelKey()).isEqualTo("admin.nav.permissions");
+		assertThat(delegatedAdmins.activeNavLabelKey()).isEqualTo("admin.nav.delegatedAdmins");
+	}
+
 	private static Realm realm(UUID id, String name, String displayName) {
 		Realm base = Realm.create(name, displayName, Instant.now());
 		return new Realm(

@@ -140,6 +140,7 @@ public record AdminLayoutModel(
 			case "groups" -> "admin.nav.groups";
 			case "organizations" -> "admin.nav.organizations";
 			case "roles" -> "admin.nav.roles";
+			case "permissions" -> "admin.nav.permissions";
 			case "clients" -> "admin.nav.clients";
 			case "apis" -> "admin.nav.apis";
 			case "identity-providers" -> "admin.nav.identityProviders";

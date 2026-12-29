@@ -4,6 +4,22 @@ All notable changes to Warden are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - Unreleased
+
+Schema migrations: `V46`–`V49` (backward-compatible defaults for existing realms).
+
+### Added
+- **OIDC Back-Channel Logout 1.0 (`V46`):** Opaque `oidc_sid`, `logout+jwt` signing (`RS256` / `ES256` / `EdDSA`), transactional outbox (`oidc_backchannel_logout_deliveries`) with `FOR UPDATE SKIP LOCKED` worker claiming, retry backoff, retention cleanup, and SSRF-safe pinned delivery.
+- **Custom User Metadata & Declarative Claim Templates (`V47`):** Realm-scoped `public_metadata` and `private_metadata` (`JSONB`, 16 KB / 5-level nesting guard, strict duplicate-key detection) plus zero-script per-client claim mapping (`ClaimTemplateRule`) with 20 reserved JWT claims protected.
+- **Fine-Grained `Role → Permission` RBAC (`V48`):** Realm-scoped permissions (`billing:write`, etc.), direct and group-inherited effective permission resolution, conditional Access Token `"permissions"` emission (excluded from ID Tokens by default), and `USER_PERMISSIONS` claim template source.
+- **Delegated Realm Admin (`V49`):** `REALM_ADMIN` and `REALM_VIEWER` scoping for `master` realm operators, strict privilege-escalation and cross-realm import guards, `REALM_VIEWER` read-only / export / `private_metadata` protection, immediate revocation enforcement, and `ADMINS_ONLY` MFA enforcement for delegated admins.
+
+### Changed
+- **Codebase & CI Hardening:** Split `OAuth2ClientService`, `AdminClientController`, and `AdminUserController` into cohesive collaborators; added deterministic test-profile DNS resolution for save-time SSRF validation.
+
+### Fixed
+- **OpenID Conformance Suite Hardening:** Verified locally against the OpenID Foundation Conformance Suite (`release-v5.3.6`: `oidcc-config` `1/1`, `oidcc-backchannel-rp-initiated-logout` `2/2`, zero Category A spec failures across `oidcc-basic` and `oidcc-rp-initiated-logout`). Added `prompt=none`, `prompt=login`, `max_age` re-authentication without loops, explicit `request` / `request_uri` rejection (`request_not_supported` / `request_uri_not_supported`), RFC 6749 missing `response_type` redirect, realm-aware default logout redirect, and UserInfo `POST` body token support.
+
 ## [1.2.0] - Unreleased
 
 Schema migrations: `V42`–`V45` (backward-compatible defaults for existing realms).

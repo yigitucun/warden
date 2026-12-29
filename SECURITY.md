@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
+| 1.3.x   | Yes       |
 | 1.2.x   | Yes       |
 | 1.1.x   | Yes       |
-| 1.0.x   | Security fixes only |
 
 Includes **`1.0.1`** security hardening (see dedicated section below) and **`1.0.0`** security controls for **Cross-Org & Cross-Realm Isolation** (org-scoped custom roles isolated from realm roles, HTTP `422` guard against realm-disabled connections), pure-Java RFC 1035 **DNS TXT Domain Verification & Squatting Protection**, proof-based **Safe Org Invitations** for existing accounts, theme-scoped **Branding** validation, strict **M2M Org Authorization**, and **Native OAuth2 Serialization Integrity** — building on **`0.9.0`** security controls for single-use SHA-256-hashed **User Invitations**, salted constant-time **Email MFA OTPs**, mandatory realm **MFA Policy (`ALWAYS`)** enforcement (blocking `uv=false` passkey bypass with admin self-lockout guard), redacted **Email Delivery** failure logging and unauthenticated plain SMTP hardening, and enabled-only **`.well-known` App Links**, **`0.8.3`** server-side `SecureRandom` 32-char Base62 `client_id` generation (bounded collision retry; explicit ID still accepted via API/import), local inline SVG icons for Bot Detection (zero external CDN assets), and `blockedIps.jte` hidden-input cleanup alongside native `alert-dialog` non-backdrop confirmation hardening, **`0.8.2`** draft `authorization_code` fail-closed handling, server-side `Third-party` consent enforcement, one-time flash secret handling, `ClientApplicationIdsValidator` validation, and **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
@@ -125,3 +125,11 @@ When submitting a report, please include:
 - **Trusted Devices (`V45`):** 256-bit `SecureRandom` tokens stored strictly as SHA-256 hex digests, delivered via realm-scoped `HttpOnly; SameSite=Lax; Path=/realms/{realm}` cookies (`warden_td_<realm>`), strictly validated per `(realm_id, user_id)`, immediately cleared on mismatch, and automatically revoked on password change, password reset, MFA reset, or revoking all sessions.
 - **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
 - **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.
+
+### `v1.3.0` Security Controls (`V46`–`V49` & OIDC Conformance)
+
+- **OIDC Back-Channel Logout 1.0 (`V46`):** Opaque `oidc_sid` values, fresh `logout+jwt` tokens signed with the realm's active key (`RS256`/`ES256`/`EdDSA`) excluding forbidden ID token claims, and SSRF-safe pinned HTTP delivery via a transactional outbox (`FOR UPDATE SKIP LOCKED`) with save-time URI validation.
+- **OIDC Conformance Authorization Hardening:** Enforces `prompt=none`, `prompt=login`, and `max_age` re-authentication semantics server-side, rejects unsupported `request`/`request_uri` parameters explicitly, redirects missing `response_type` safely per RFC 6749 §4.1.2.1, and supports realm-aware default logout redirects.
+- **User Metadata & Claim Templates (`V47`):** `public_metadata` and `private_metadata` (`JSONB`) enforce strict 16 KB size limits, 5-level nesting depth caps, and duplicate-key rejection; `private_metadata` is never leaked to `/userinfo` by default, and declarative `ClaimTemplateRule` mappings reject 20 reserved JWT claims with zero scripting engine.
+- **Fine-Grained `Role → Permission` RBAC (`V48`):** Realm-isolated permissions prevent cross-realm assignment and emit `"permissions"` conditionally on Access Tokens only (excluded from ID Tokens by default).
+- **Delegated Realm Admin (`V49`):** `REALM_ADMIN` and `REALM_VIEWER` grants restrict access to explicitly assigned non-`master` realms; blocks privilege escalation, realm deletion, and delegated-admin self-management; denies `REALM_VIEWER` mutations, `/export`, and `private_metadata` visibility; enforces immediate revocation on the next request; and applies `ADMINS_ONLY` MFA policy to delegated admins.

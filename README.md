@@ -48,7 +48,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 ## Why Warden?
 
 - **GraalVM Native Image:** Standalone native binary container with ~`1.3s` cold starts and ~`135 MiB` idle RSS (`postgres:18-alpine` as the only external service).
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V45` (`V27` uses `pg_trgm`).
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V49` (`V27` uses `pg_trgm`).
 - **Server-Rendered UI:** Precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` (`nova`) — zero SPA bundle, strict `script-src 'self'` CSP, zero inline `<script>` tags or `on*=` handlers, content-hashed offline assets (`?v=<hash>`), and full **English (`en`) / Turkish (`tr`)** localization with Dark/Light mode.
 
 ## Getting Started (Docker Compose)
@@ -73,9 +73,11 @@ docker compose up -d
 
 ## Core Features
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.2.0`).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.3.0`).
 
-- **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, Device Authorization Flow (RFC 8628), OIDC Discovery, UserInfo, Revocation, Introspection, **`RS256` / `ES256` / `EdDSA` (`Ed25519`)** JWKS signing key rotation, **Refresh Token Reuse Detection** with authorization-family revocation (`V42`), SHA-256 hash-indexed + AES-256-GCM encrypted token storage (`V41`), configurable `sub_format` (`UUID` | `USERNAME`), and branded User Consent UI.
+- **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, Device Authorization Flow (RFC 8628), OIDC Discovery, UserInfo (`GET` + `POST` body token), Revocation, Introspection, **OIDC Back-Channel Logout 1.0 (`V46`)** with opaque `oidc_sid` / `logout+jwt` / `FOR UPDATE SKIP LOCKED` outbox, **`RS256` / `ES256` / `EdDSA` (`Ed25519`)** JWKS signing key rotation, **Refresh Token Reuse Detection** with authorization-family revocation (`V42`), SHA-256 hash-indexed + AES-256-GCM encrypted token storage (`V41`), configurable `sub_format` (`UUID` | `USERNAME`), and branded User Consent UI. Verified locally against the OpenID Foundation Conformance Suite (`release-v5.3.6`: `oidcc-config`, `oidcc-backchannel-rp-initiated-logout`, `oidcc-basic`, and `oidcc-rp-initiated-logout` — not a paid official certification).
+- **Custom User Metadata & Declarative Claim Templates (`V47`):** Realm-scoped `public_metadata` and `private_metadata` (`JSONB`, 16 KB / 5-level guard) plus zero-script per-client claim mapping rules with 20 reserved JWT claims protected.
+- **Fine-Grained RBAC & Delegated Realm Admin (`V48`–`V49`):** Realm permissions (`Role → Permission`) with direct + group-inherited resolution and conditional Access Token `"permissions"` emission, plus `REALM_ADMIN` / `REALM_VIEWER` delegated admin scoping with immediate revocation, read-only / export / `private_metadata` guards, and `ADMINS_ONLY` MFA enforcement.
 - **B2B Organizations (`V39`–`V40`):** Per-organization branding with live preview, metadata, members (`LIMIT 25` + `text_pattern_ops` prefix search), linked groups, org-scoped roles, invitations, connections, app policies, pure-Java RFC 1035 DNS TXT domain verification with Organization Discovery, explicit/Any-Org M2M access, and `org_id`/`org_name`/`org_roles` JWT claims.
 - **Access Control & Signup Abuse Protection (`V43`):** Per-realm `access_mode` (`OPEN`, `INVITE_ONLY`, `WAITLIST`), public waitlist submission with Admin approval/rejection, Email & Domain Allowlist/Blocklist rules, offline disposable email domain blocking, and optional `+tag` email alias blocking.
 - **Authentication, Passkeys & Passwordless (`V44`):** Local password login (Argon2id + concurrency bulkhead), **Passkeys / WebAuthn** primary login, **Passwordless Email OTP & Magic Link** login (link-scanner-safe `GET` confirm + `POST` consume), configurable email verification modes (`link` / `code` / both), and social/enterprise SSO presets (Google, GitHub, Microsoft, Discord, GitLab, LinkedIn, Facebook, X, Generic OIDC/OAuth2).
@@ -89,6 +91,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.
 | Endpoint | Purpose |
 | --- | --- |
 | `/admin` | Admin Console (requires `ADMIN` role in `master` realm; `⌘K` search, realms, users, clients, MFA, keys, audit) |
+| `/admin/realms/{realm}/permissions` | Realm Permissions (`V48`) and role-permission assignments |
+| `/admin/realms/{realm}/delegated-admins` | Delegated Realm Admin (`REALM_ADMIN` / `REALM_VIEWER`) grants (`V49`) |
 | `/admin/realms/{realm}/organizations` | B2B Organizations, members, groups, roles, invitations, connections, domains, and M2M access |
 | `/admin/realms/{realm}/waitlist` & `/access-rules` | Access Mode waitlist queue and Email/Domain Allowlist & Blocklist management |
 | `/admin/realms/{realm}/mfa` | Conditional MFA policy (`NEVER`/`ADMINS_ONLY`/`ALWAYS`), factor toggles, and Trusted Devices |
