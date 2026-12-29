@@ -23,6 +23,16 @@ public class OAuth2AuthorizationCleanupService {
 		if (principalName == null || principalName.isBlank()) {
 			return 0;
 		}
+		this.jdbcClient.sql("""
+				UPDATE oauth2_refresh_token_history
+				SET status = 'REVOKED'
+				WHERE realm_id = :realmId
+				  AND principal_name = :principalName
+				  AND status <> 'REVOKED'
+				""")
+				.param("realmId", realmId)
+				.param("principalName", principalName)
+				.update();
 		return this.jdbcClient.sql("""
 				DELETE FROM oauth2_authorizations
 				WHERE realm_id = :realmId AND principal_name = :principalName

@@ -100,8 +100,8 @@ class CaffeineCacheBehaviorTest {
 		when(repository.findAllByRealmIdOrderByCreatedAtDesc(realmId)).thenReturn(List.of(key1));
 
 		// Cache hits on both signing key and public JWK set
-		RSAKey signing1 = service.getActiveSigningJwk(realmId);
-		RSAKey signing2 = service.getActiveSigningJwk(realmId);
+		var signing1 = service.getActiveSigningJwk(realmId);
+		var signing2 = service.getActiveSigningJwk(realmId);
 		assertThat(signing1.getKeyID()).isEqualTo(key1.kid());
 		assertThat(signing2.getKeyID()).isEqualTo(key1.kid());
 		verify(repository, times(1)).findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId);

@@ -9,9 +9,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyType;
 import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.yigitucun.warden.jwk.domain.JwkKey;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
@@ -186,6 +190,82 @@ class JwkKeyServiceTest {
 
 		when(jwkKeyRepository.findAllByRealmIdOrderByCreatedAtDesc(realmId)).thenReturn(List.of(revoked));
 		assertThat(jwkKeyService.getPublicJwkSet(realmId).getKeys()).isEmpty();
+	}
+
+	@Test
+	void generateKeySupportsEs256AndEdDsaWithEncryptedPrivateMaterial() throws Exception {
+		when(jwkKeyRepository.save(any(JwkKey.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+		JwkKey es256 = jwkKeyService.generateKey(realmId, JwkKey.ALGORITHM_ES256);
+		assertThat(es256.algorithm()).isEqualTo("ES256");
+		assertThat(es256.encryptedPrivateJwk()).startsWith("v1:");
+		ECKey esPublic = ECKey.parse(es256.publicJwk());
+		assertThat(esPublic.isPrivate()).isFalse();
+		assertThat(esPublic.getKeyType()).isEqualTo(KeyType.EC);
+		assertThat(esPublic.getCurve()).isEqualTo(Curve.P_256);
+		assertThat(esPublic.getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
+		assertThat(esPublic.getKeyUse()).isEqualTo(KeyUse.SIGNATURE);
+		ECKey esPrivate = ECKey.parse(keyEncryptionService.decrypt(es256.encryptedPrivateJwk()));
+		assertThat(esPrivate.isPrivate()).isTrue();
+		assertThat(esPrivate.getKeyID()).isEqualTo(es256.kid());
+
+		JwkKey edDsa = jwkKeyService.generateKey(realmId, JwkKey.ALGORITHM_EDDSA);
+		assertThat(edDsa.algorithm()).isEqualTo("EdDSA");
+		assertThat(edDsa.encryptedPrivateJwk()).startsWith("v1:");
+		OctetKeyPair edPublic = OctetKeyPair.parse(edDsa.publicJwk());
+		assertThat(edPublic.isPrivate()).isFalse();
+		assertThat(edPublic.getKeyType()).isEqualTo(KeyType.OKP);
+		assertThat(edPublic.getCurve()).isEqualTo(Curve.Ed25519);
+		assertThat(edPublic.getAlgorithm()).isEqualTo(JWSAlgorithm.EdDSA);
+		assertThat(edPublic.getKeyUse()).isEqualTo(KeyUse.SIGNATURE);
+		OctetKeyPair edPrivate = OctetKeyPair.parse(keyEncryptionService.decrypt(edDsa.encryptedPrivateJwk()));
+		assertThat(edPrivate.isPrivate()).isTrue();
+		assertThat(edPrivate.getKeyID()).isEqualTo(edDsa.kid());
+
+		byte[] payload = "warden-ed25519-test".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+		byte[] signature = Ed25519JcaSupport.sign(edPrivate, payload);
+		assertThat(Ed25519JcaSupport.verify(edPublic, payload, signature)).isTrue();
+		assertThat(Ed25519JcaSupport.verify(edPublic, "tampered".getBytes(java.nio.charset.StandardCharsets.UTF_8), signature))
+				.isFalse();
+		byte[] corrupted = signature.clone();
+		corrupted[0] ^= 0x01;
+		assertThat(Ed25519JcaSupport.verify(edPublic, payload, corrupted)).isFalse();
+	}
+
+	@Test
+	void ed25519JcaSupportMatchesRfc8037AppendixATestVector() throws Exception {
+		// RFC 8037 Appendix A.1 & A.2 Ed25519 test vector
+		String rfcJwkJson = """
+				{
+				  "kty": "OKP",
+				  "crv": "Ed25519",
+				  "d": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
+				  "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+				  "alg": "EdDSA",
+				  "use": "sig",
+				  "kid": "rfc8037-a1"
+				}
+				""";
+		OctetKeyPair okp = OctetKeyPair.parse(rfcJwkJson);
+		byte[] signingInput = ("eyJhbGciOiJFZERTQSJ9."
+				+ "RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc")
+				.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+		String expectedSignature =
+				"hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg";
+
+		byte[] actualSig = Ed25519JcaSupport.sign(okp, signingInput);
+		assertThat(com.nimbusds.jose.util.Base64URL.encode(actualSig).toString())
+				.isEqualTo(expectedSignature);
+		assertThat(Ed25519JcaSupport.verify(okp.toPublicJWK(), signingInput, actualSig)).isTrue();
+	}
+
+	@Test
+	void rejectsUnsupportedAlgorithm() {
+		assertThatThrownBy(() -> jwkKeyService.generateKey(realmId, "HS256"))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("Unsupported JWK signing algorithm");
+		assertThatThrownBy(() -> jwkKeyService.rotateKey(realmId, "none"))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

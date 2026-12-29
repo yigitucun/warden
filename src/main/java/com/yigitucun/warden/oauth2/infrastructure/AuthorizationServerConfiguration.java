@@ -15,6 +15,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
@@ -23,8 +25,13 @@ import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.jwk.domain.JwkKey;
+import com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder;
+import com.yigitucun.warden.jwk.infrastructure.WardenJwtEncoder;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.oauth2.application.RefreshTokenReuseService;
 import com.yigitucun.warden.oauth2.web.NonVerifiableCallbackConfirmationFilter;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
@@ -81,6 +88,8 @@ import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.core.oidc.OidcUserInfo;
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
@@ -182,6 +191,7 @@ public class AuthorizationServerConfiguration {
 			UserService userService,
 			RegisteredClientRepository registeredClientRepository,
 			OAuth2AuthorizationService authorizationService,
+			RefreshTokenReuseService refreshTokenReuseService,
 			PasswordEncoder passwordEncoder,
 			WardenJwtAssertionReplayCache jwtAssertionReplayCache,
 			AuditLogService auditLogService,
@@ -285,7 +295,7 @@ public class AuthorizationServerConfiguration {
 							else if (provider instanceof OAuth2RefreshTokenAuthenticationProvider refreshProvider) {
 								providers.set(i, new ResourceAwareTokenEndpointProviders.RefreshTokenResourceProvider(
 										refreshProvider, authorizationService, resourceServerService,
-										clientService, organizationLookup));
+										clientService, organizationLookup, refreshTokenReuseService));
 							}
 						}
 					})
@@ -332,6 +342,10 @@ public class AuthorizationServerConfiguration {
 			authorizationServer.oidc(oidc -> oidc
 					.providerConfigurationEndpoint(providerConfiguration -> providerConfiguration
 							.providerConfigurationCustomizer(builder -> {
+								builder.idTokenSigningAlgorithms(algs -> {
+									algs.clear();
+									algs.addAll(JwkKey.SUPPORTED_ALGORITHMS);
+								});
 								builder.scopes(scopes -> {
 									for (String supportedScope : List.of(
 											OidcScopes.PROFILE,
@@ -439,6 +453,16 @@ public class AuthorizationServerConfiguration {
 		return AuthorizationServerSettings.builder()
 				.multipleIssuersAllowed(true)
 				.build();
+	}
+
+	@Bean
+	JwtEncoder jwtEncoder(JWKSource<SecurityContext> jwkSource, JwkKeyService jwkKeyService) {
+		return new WardenJwtEncoder(jwkSource, jwkKeyService);
+	}
+
+	@Bean
+	JwtDecoder jwtDecoder(JWKSource<SecurityContext> jwkSource) {
+		return new WardenJwtDecoder(jwkSource);
 	}
 
 	private static CorsConfigurationSource wardenOAuth2CorsConfigurationSource(OAuth2ClientService clientService) {

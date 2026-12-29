@@ -26,7 +26,9 @@ import org.springframework.security.jackson.CoreJacksonModule;
 import org.springframework.security.jackson.SecurityJacksonModule;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2DeviceCode;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.core.OAuth2UserCode;
@@ -119,8 +121,12 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			+ "(SELECT " + COLUMNS + " FROM oauth2_authorizations WHERE realm_id = ? AND device_code_hash = ? LIMIT 1)"
 			+ ") AS matched_authorization LIMIT 1";
 
-	private static final String UPSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") VALUES ("
-			+ "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+	private static final String UPSERT_SQL = "INSERT INTO oauth2_authorizations (" + COLUMNS + ") "
+			+ "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? "
+			+ "WHERE NOT EXISTS ("
+			+ "SELECT 1 FROM oauth2_refresh_token_history "
+			+ "WHERE realm_id = ? AND authorization_id = ? AND status = 'REVOKED'"
+			+ ") "
 			+ """
 			ON CONFLICT (id) DO UPDATE SET
 				registered_client_id = EXCLUDED.registered_client_id,
@@ -165,6 +171,40 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			WHERE oauth2_authorizations.realm_id = EXCLUDED.realm_id
 			""";
 
+	private static final String INSERT_REFRESH_HISTORY_SQL = """
+			INSERT INTO oauth2_refresh_token_history (
+				token_hash,
+				realm_id,
+				authorization_id,
+				registered_client_id,
+				principal_name,
+				status,
+				expires_at,
+				created_at
+			)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (token_hash) DO NOTHING
+			""";
+
+	private static final String REVOKE_REFRESH_HISTORY_BY_TOKEN_SQL = """
+			UPDATE oauth2_refresh_token_history
+			SET status = 'REVOKED'
+			WHERE realm_id = ? AND token_hash = ? AND status <> 'REVOKED'
+			""";
+
+	private static final String REVOKE_REFRESH_HISTORY_BY_AUTH_SQL = """
+			UPDATE oauth2_refresh_token_history
+			SET status = 'REVOKED'
+			WHERE realm_id = ? AND authorization_id = ? AND status <> 'REVOKED'
+			""";
+
+	private static final String EXISTS_REVOKED_HISTORY_SQL = """
+			SELECT EXISTS (
+				SELECT 1 FROM oauth2_refresh_token_history
+				WHERE realm_id = ? AND authorization_id = ? AND status = 'REVOKED'
+			)
+			""";
+
 	private static final String DELETE_SQL = "DELETE FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
 
 	private static final TypeReference<Map<String, Object>> MAP_TYPE_REFERENCE = new TypeReference<>() {
@@ -199,6 +239,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	public void remove(OAuth2Authorization authorization) {
 		Assert.notNull(authorization, "authorization cannot be null");
 		UUID realmId = RealmContext.current().id();
+		jdbcTemplate.update(REVOKE_REFRESH_HISTORY_BY_AUTH_SQL, realmId, authorization.getId());
 		jdbcTemplate.update(DELETE_SQL, realmId, authorization.getId());
 	}
 
@@ -285,11 +326,12 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				? StringUtils.collectionToDelimitedString(authorization.getAuthorizedScopes(), ",")
 				: null;
 
+		UUID clientId = UUID.fromString(authorization.getRegisteredClientId());
 		int affected = jdbcTemplate.update(
 				UPSERT_SQL,
 				authorization.getId(),
 				realmId,
-				UUID.fromString(authorization.getRegisteredClientId()),
+				clientId,
 				authorization.getPrincipalName(),
 				authorization.getAuthorizationGrantType().getValue(),
 				authorizedScopes,
@@ -301,12 +343,50 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				oidcIdToken.value(), oidcIdToken.hash(), oidcIdToken.issuedAt(), oidcIdToken.expiresAt(), oidcIdToken.metadata(),
 				refreshToken.value(), refreshToken.hash(), refreshToken.issuedAt(), refreshToken.expiresAt(), refreshToken.metadata(),
 				userCode.value(), userCode.hash(), userCode.issuedAt(), userCode.expiresAt(), userCode.metadata(),
-				deviceCode.value(), deviceCode.hash(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata()
+				deviceCode.value(), deviceCode.hash(), deviceCode.issuedAt(), deviceCode.expiresAt(), deviceCode.metadata(),
+				realmId, authorization.getId()
 		);
 		if (affected == 0) {
+			Boolean familyRevoked = jdbcTemplate.queryForObject(
+					EXISTS_REVOKED_HISTORY_SQL, Boolean.class, realmId, authorization.getId());
+			if (Boolean.TRUE.equals(familyRevoked)) {
+				throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+			}
 			throw new DataRetrievalFailureException(
 					"Cross-realm authorization ID collision for id '" + authorization.getId() + "'");
 		}
+		syncRefreshTokenHistory(realmId, clientId, authorization, refreshToken);
+	}
+
+	private void syncRefreshTokenHistory(
+			UUID realmId,
+			UUID clientId,
+			OAuth2Authorization authorization,
+			TokenFields refreshTokenFields
+	) {
+		OAuth2Authorization.Token<OAuth2RefreshToken> refreshTokenWrapper = authorization.getRefreshToken();
+		if (refreshTokenWrapper == null || refreshTokenFields.hash() == null) {
+			return;
+		}
+		if (refreshTokenWrapper.isInvalidated()) {
+			jdbcTemplate.update(REVOKE_REFRESH_HISTORY_BY_TOKEN_SQL, realmId, refreshTokenFields.hash());
+			return;
+		}
+		Instant issuedAt = refreshTokenWrapper.getToken().getIssuedAt();
+		Instant createdAt = issuedAt != null ? issuedAt : Instant.now();
+		Instant expiresAt = refreshTokenWrapper.getToken().getExpiresAt();
+		Instant effectiveExpiresAt = expiresAt != null ? expiresAt : createdAt.plusSeconds(604_800L);
+		jdbcTemplate.update(
+				INSERT_REFRESH_HISTORY_SQL,
+				refreshTokenFields.hash(),
+				realmId,
+				authorization.getId(),
+				clientId,
+				authorization.getPrincipalName(),
+				"ACTIVE",
+				Timestamp.from(effectiveExpiresAt),
+				Timestamp.from(createdAt)
+		);
 	}
 
 	private TokenFields extractTokenFields(OAuth2Authorization.@Nullable Token<? extends OAuth2Token> token) {

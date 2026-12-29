@@ -3,8 +3,12 @@ package com.yigitucun.warden.jwk.application;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
+import java.security.InvalidAlgorithmParameterException;
+import java.security.interfaces.ECPrivateKey;
+import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.security.spec.ECGenParameterSpec;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
@@ -19,9 +23,12 @@ import java.util.function.Supplier;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.OctetKeyPair;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
@@ -53,7 +60,7 @@ public class JwkKeyService {
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
-	private final Cache<UUID, RSAKey> activeSigningJwkCache = Caffeine.newBuilder()
+	private final Cache<UUID, JWK> activeSigningJwkCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
 			.build();
@@ -112,8 +119,13 @@ public class JwkKeyService {
 	}
 
 	public JwkKey generateKey(UUID realmId) {
+		return generateKey(realmId, JwkKey.ALGORITHM_RS256);
+	}
+
+	public JwkKey generateKey(UUID realmId, String algorithm) {
 		requireRealmId(realmId);
-		JwkKey prepared = prepareNewKey(realmId, now());
+		String normalizedAlgorithm = JwkKey.normalizeAlgorithm(algorithm);
+		JwkKey prepared = prepareNewKey(realmId, normalizedAlgorithm, now());
 		return executeWrite(() -> {
 			JwkKey saved = jwkKeyRepository.save(prepared);
 			evictRealm(realmId);
@@ -127,10 +139,10 @@ public class JwkKeyService {
 				.orElseGet(() -> generateKey(realmId));
 	}
 
-	public RSAKey getActiveSigningJwk(UUID realmId) {
+	public JWK getActiveSigningJwk(UUID realmId) {
 		requireRealmId(realmId);
 		if (!CacheInvalidationService.isInWriteTransaction()) {
-			RSAKey cached = this.activeSigningJwkCache.getIfPresent(realmId);
+			JWK cached = this.activeSigningJwkCache.getIfPresent(realmId);
 			if (cached != null) {
 				return cached;
 			}
@@ -147,7 +159,7 @@ public class JwkKeyService {
 			activeKey = generateKey(realmId);
 			version = this.cacheVersion.get();
 		}
-		RSAKey parsed = decryptAndParseSigningJwk(activeKey);
+		JWK parsed = decryptAndParseSigningJwk(activeKey);
 		if (!CacheInvalidationService.isInWriteTransaction() && this.cacheVersion.get() == version) {
 			this.activeSigningJwkCache.put(realmId, parsed);
 		}
@@ -155,9 +167,14 @@ public class JwkKeyService {
 	}
 
 	public JwkKey rotateKey(UUID realmId) {
+		return rotateKey(realmId, JwkKey.ALGORITHM_RS256);
+	}
+
+	public JwkKey rotateKey(UUID realmId, String algorithm) {
 		requireRealmId(realmId);
+		String normalizedAlgorithm = JwkKey.normalizeAlgorithm(algorithm);
 		Instant rotatedAt = now();
-		JwkKey prepared = prepareNewKey(realmId, rotatedAt);
+		JwkKey prepared = prepareNewKey(realmId, normalizedAlgorithm, rotatedAt);
 		return executeWrite(() -> {
 			List<JwkKey> activeKeys = jwkKeyRepository.findAllByRealmIdAndActiveTrue(realmId);
 			for (JwkKey activeKey : activeKeys) {
@@ -253,24 +270,24 @@ public class JwkKeyService {
 		}
 	}
 
-	private JwkKey prepareNewKey(UUID realmId, Instant createdAt) {
-		RSAKey rsaKey = generateRsaJwk();
-		String publicJwkJson = rsaKey.toPublicJWK().toJSONString();
-		String encryptedPrivateJwk = keyEncryptionService.encrypt(rsaKey.toJSONString());
+	private JwkKey prepareNewKey(UUID realmId, String algorithm, Instant createdAt) {
+		JWK jwk = generateJwk(algorithm);
+		String publicJwkJson = jwk.toPublicJWK().toJSONString();
+		String encryptedPrivateJwk = keyEncryptionService.encrypt(jwk.toJSONString());
 		return JwkKey.create(
 				realmId,
-				rsaKey.getKeyID(),
-				JwkKey.ALGORITHM_RS256,
+				jwk.getKeyID(),
+				algorithm,
 				publicJwkJson,
 				encryptedPrivateJwk,
 				createdAt
 		);
 	}
 
-	private RSAKey decryptAndParseSigningJwk(JwkKey activeKey) {
+	private JWK decryptAndParseSigningJwk(JwkKey activeKey) {
 		String decryptedJwkJson = keyEncryptionService.decrypt(activeKey.encryptedPrivateJwk());
 		try {
-			return RSAKey.parse(decryptedJwkJson);
+			return JWK.parse(decryptedJwkJson);
 		}
 		catch (ParseException ex) {
 			throw new IllegalStateException("Failed to parse stored signing JWK for kid: " + activeKey.kid(), ex);
@@ -310,6 +327,15 @@ public class JwkKeyService {
 		}
 	}
 
+	private static JWK generateJwk(String algorithm) {
+		return switch (algorithm) {
+			case JwkKey.ALGORITHM_RS256 -> generateRsaJwk();
+			case JwkKey.ALGORITHM_ES256 -> generateEs256Jwk();
+			case JwkKey.ALGORITHM_EDDSA -> generateEdDsaJwk();
+			default -> throw new IllegalArgumentException("Unsupported JWK signing algorithm: " + algorithm);
+		};
+	}
+
 	private static RSAKey generateRsaJwk() {
 		try {
 			KeyPairGenerator generator = KeyPairGenerator.getInstance(RSA_ALGORITHM);
@@ -325,6 +351,27 @@ public class JwkKeyService {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException("RSA key pair generator is not available", ex);
 		}
+	}
+
+	private static ECKey generateEs256Jwk() {
+		try {
+			KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+			generator.initialize(new ECGenParameterSpec("secp256r1"));
+			KeyPair keyPair = generator.generateKeyPair();
+			return new ECKey.Builder(Curve.P_256, (ECPublicKey) keyPair.getPublic())
+					.privateKey((ECPrivateKey) keyPair.getPrivate())
+					.keyUse(KeyUse.SIGNATURE)
+					.algorithm(JWSAlgorithm.ES256)
+					.keyID(UUID.randomUUID().toString())
+					.build();
+		}
+		catch (NoSuchAlgorithmException | InvalidAlgorithmParameterException ex) {
+			throw new IllegalStateException("EC P-256 key pair generator is not available", ex);
+		}
+	}
+
+	private static OctetKeyPair generateEdDsaJwk() {
+		return Ed25519JcaSupport.generateOctetKeyPair(UUID.randomUUID().toString());
 	}
 
 	private Instant now() {

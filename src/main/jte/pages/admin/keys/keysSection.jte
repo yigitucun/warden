@@ -18,19 +18,13 @@
             title = localizer.text("admin.keys.empty.title"),
             description = localizer.text("admin.keys.empty.description"),
             action = @`
-                <form method="post"
-                      action="/admin/realms/${realm.name()}/keys/rotate"
-                      hx-post="/admin/realms/${realm.name()}/keys/rotate"
-                      hx-target="#keys-section"
-                      hx-swap="outerHTML"
-                      hx-disinherit="hx-target hx-swap"
-                      hx-disabled-elt="find button[type='submit']">
-                    <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
-                    <button type="submit" class="btn" data-variant="outline">
-                        @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
-                        <span>${localizer.localize("admin.keys.action.generate")}</span>
-                    </button>
-                </form>
+                <button type="button"
+                        class="btn"
+                        data-variant="outline"
+                        data-dialog-open="rotate-key-dialog">
+                    @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
+                    <span>${localizer.localize("admin.keys.action.generate")}</span>
+                </button>
             `
         )
     @else

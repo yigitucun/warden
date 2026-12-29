@@ -27,7 +27,7 @@
         </div>
     </td>
     <td class="text-left whitespace-nowrap">
-        <span class="font-mono text-xs text-muted-foreground">${key.algorithm()}</span>
+        <span class="badge font-mono" data-variant="secondary">${key.algorithm()}</span>
     </td>
     <td class="text-left whitespace-nowrap">
         @if(key.active())

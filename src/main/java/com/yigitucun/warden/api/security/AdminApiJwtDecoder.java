@@ -3,6 +3,7 @@ package com.yigitucun.warden.api.security;
 import java.text.ParseException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -19,6 +20,7 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
+import com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder;
 import com.yigitucun.warden.oauth2.infrastructure.AuthorizationServerConfiguration;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -41,6 +43,16 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
  * active {@link JWKSet} reference so key rotations immediately refresh the decoder.
  */
 public class AdminApiJwtDecoder implements JwtDecoder {
+
+	private static final Set<JWSAlgorithm> SUPPORTED_ALGORITHMS = Set.of(
+			JWSAlgorithm.RS256,
+			JWSAlgorithm.ES256,
+			JWSAlgorithm.EdDSA
+	);
+	private static final Set<JWSAlgorithm> NIMBUS_SUPPORTED_ALGORITHMS = Set.of(
+			JWSAlgorithm.RS256,
+			JWSAlgorithm.ES256
+	);
 
 	private static final long DECODER_CACHE_MAX_SIZE = 2_000;
 	private static final Duration DECODER_CACHE_TTL = Duration.ofMinutes(10);
@@ -66,7 +78,8 @@ public class AdminApiJwtDecoder implements JwtDecoder {
 	@Override
 	public Jwt decode(String token) throws JwtException {
 		SignedJWT signedJwt = parseSignedJwt(token);
-		if (!JWSAlgorithm.RS256.equals(signedJwt.getHeader().getAlgorithm())) {
+		JWSAlgorithm algorithm = signedJwt.getHeader().getAlgorithm();
+		if (!SUPPORTED_ALGORITHMS.contains(algorithm)) {
 			throw new BadJwtException("Unsupported JWT signing algorithm");
 		}
 
@@ -83,8 +96,19 @@ public class AdminApiJwtDecoder implements JwtDecoder {
 			throw new BadJwtException("No active verification keys available for realm");
 		}
 
-		NimbusJwtDecoder decoder = getOrCreateDecoder(realm.id(), issuer, publicJwkSet);
-		Jwt verified = decoder.decode(token);
+		Jwt verified;
+		if (JWSAlgorithm.EdDSA.equals(algorithm)) {
+			OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
+					new JwtTimestampValidator(),
+					new JwtIssuerValidator(issuer)
+			);
+			verified = WardenJwtDecoder.decodeEdDsa(signedJwt, new ImmutableJWKSet<>(publicJwkSet), validator);
+		}
+		else {
+			WardenJwtDecoder.assertJwkPinning(signedJwt, new ImmutableJWKSet<>(publicJwkSet));
+			NimbusJwtDecoder decoder = getOrCreateDecoder(realm.id(), issuer, publicJwkSet);
+			verified = decoder.decode(token);
+		}
 		validateServiceAccountToken(realm, verified);
 		return verified;
 	}
@@ -103,7 +127,7 @@ public class AdminApiJwtDecoder implements JwtDecoder {
 	private static NimbusJwtDecoder buildDecoder(String expectedIssuer, JWKSet publicJwkSet) {
 		DefaultJWTProcessor<SecurityContext> jwtProcessor = new DefaultJWTProcessor<>();
 		jwtProcessor.setJWSKeySelector(
-				new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, new ImmutableJWKSet<>(publicJwkSet)));
+				new JWSVerificationKeySelector<>(NIMBUS_SUPPORTED_ALGORITHMS, new ImmutableJWKSet<>(publicJwkSet)));
 
 		NimbusJwtDecoder decoder = new NimbusJwtDecoder(jwtProcessor);
 		OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(

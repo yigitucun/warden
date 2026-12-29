@@ -57,6 +57,7 @@ import com.webauthn4j.data.client.TokenBindingStatus;
 import com.webauthn4j.data.extension.authenticator.AuthenticationExtensionsAuthenticatorOutputs;
 import com.webauthn4j.data.extension.client.AuthenticationExtensionsClientOutputs;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos;
+import com.yigitucun.warden.api.web.dto.KeyApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationDomainApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
@@ -349,6 +350,8 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ClientApiDtos.ClientConnectionsResponse.class,
 				ClientApiDtos.ClientIdentityProviderConnectionInput.class,
 				ClientApiDtos.UpdateClientConnectionsRequest.class,
+				KeyApiDtos.RotateKeyRequest.class,
+				KeyApiDtos.KeyResponse.class,
 				RealmIntegrationApiDtos.SmtpSettingsResponse.class,
 				RealmIntegrationApiDtos.PutSmtpSettingsRequest.class,
 				UserInvitationApiDtos.InvitationResponse.class,

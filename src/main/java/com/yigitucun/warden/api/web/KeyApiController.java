@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.yigitucun.warden.api.web.dto.KeyApiDtos.KeyResponse;
+import com.yigitucun.warden.api.web.dto.KeyApiDtos.RotateKeyRequest;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.jwk.application.JwkKeyNotFoundException;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -66,14 +68,16 @@ public class KeyApiController {
 
 	@PostMapping("/rotate")
 	@Transactional
-	@Operation(summary = "Rotate signing key", description = "Deactivates the current active signing key (keeping its public JWK verifiable) and generates a new active RS256 signing key.")
+	@Operation(summary = "Rotate signing key", description = "Deactivates the current active signing key (keeping its public JWK verifiable) and generates a new active signing key using the requested algorithm (RS256, ES256, or EdDSA; defaults to RS256).")
 	public ResponseEntity<KeyResponse> rotate(
 			@PathVariable("realm") String realmSlug,
+			@RequestBody(required = false) RotateKeyRequest requestBody,
 			Authentication authentication,
 			HttpServletRequest request
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
-		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id());
+		String algorithm = JwkKey.normalizeAlgorithm(requestBody != null ? requestBody.algorithm() : null);
+		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id(), algorithm);
 		this.auditHelper.record(
 				realm.id(),
 				authentication,

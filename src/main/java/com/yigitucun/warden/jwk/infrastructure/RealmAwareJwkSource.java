@@ -10,7 +10,6 @@ import com.nimbusds.jose.jwk.JWKMatcher;
 import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyUse;
-import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
@@ -32,7 +31,7 @@ public class RealmAwareJwkSource implements JWKSource<SecurityContext> {
 		UUID realmId = RealmContext.current().id();
 
 		if (isSigningKeyRequest(jwkSelector.getMatcher())) {
-			RSAKey activeSigningKey = jwkKeyService.getActiveSigningJwk(realmId);
+			JWK activeSigningKey = jwkKeyService.getActiveSigningJwk(realmId);
 			return jwkSelector.select(new JWKSet(activeSigningKey));
 		}
 

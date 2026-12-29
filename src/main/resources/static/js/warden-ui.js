@@ -1371,6 +1371,12 @@
                 stopButtonLoading(btn);
             }
         }
+        if (detail.successful && detail.elt && detail.elt.dataset?.closeDialogOnSuccess) {
+            const dialog = document.getElementById(detail.elt.dataset.closeDialogOnSuccess);
+            if (dialog && dialog.open && typeof dialog.close === 'function') {
+                dialog.close();
+            }
+        }
     }
 
     document.addEventListener('htmx:afterRequest', handleHtmxComplete);

@@ -84,6 +84,7 @@ public class DataRetentionService {
 				int auditLogs = purgeAuditLogs(now, batchSize, deadline);
 				int webhookDeliveries = purgeWebhookDeliveries(now, batchSize, deadline);
 				int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize, deadline);
+				int oauth2RefreshTokenHistory = purgeOAuth2RefreshTokenHistory(now, batchSize, deadline);
 				int actionTokens = purgeActionTokens(now, batchSize, deadline);
 				int userSessions = purgeUserSessions(now, batchSize, deadline);
 				int springSessions = purgeSpringSessions(now, batchSize, deadline);
@@ -95,6 +96,7 @@ public class DataRetentionService {
 						auditLogs,
 						webhookDeliveries,
 						oauth2Authorizations,
+						oauth2RefreshTokenHistory,
 						actionTokens,
 						userSessions,
 						springSessions,
@@ -115,6 +117,7 @@ public class DataRetentionService {
 		recordDeletedMetric("audit_logs", result.auditLogsDeleted());
 		recordDeletedMetric("webhook_deliveries", result.webhookDeliveriesDeleted());
 		recordDeletedMetric("oauth2_authorizations", result.oauth2AuthorizationsDeleted());
+		recordDeletedMetric("oauth2_refresh_token_history", result.oauth2RefreshTokenHistoryDeleted());
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
 		recordDeletedMetric("user_sessions", result.userSessionsDeleted());
 		recordDeletedMetric("spring_session", result.springSessionsDeleted());
@@ -131,12 +134,13 @@ public class DataRetentionService {
 		if (result.totalDeleted() > 0) {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
-							+ "oauth2_authorizations={}, user_action_tokens={}, user_sessions={}, spring_session={}, "
+							+ "oauth2_authorizations={}, oauth2_refresh_token_history={}, user_action_tokens={}, user_sessions={}, spring_session={}, "
 							+ "security_ip_blocks={}, security_metric_buckets={}, security_alerts={})",
 					result.totalDeleted(),
 					result.auditLogsDeleted(),
 					result.webhookDeliveriesDeleted(),
 					result.oauth2AuthorizationsDeleted(),
+					result.oauth2RefreshTokenHistoryDeleted(),
 					result.actionTokensDeleted(),
 					result.userSessionsDeleted(),
 					result.springSessionsDeleted(),
@@ -257,6 +261,25 @@ public class DataRetentionService {
 						COALESCE(user_code_expires_at, '-infinity'::timestamptz),
 						COALESCE(device_code_expires_at, '-infinity'::timestamptz)
 					) < :cutoff
+					LIMIT :batchSize
+				)
+				""")
+				.param("cutoff", cutoff)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeOAuth2RefreshTokenHistory(Instant now, int batchSize, Instant deadline) {
+		Duration grace = this.properties.getOauth2AuthorizationGracePeriod();
+		if (!isRetentionActive(grace)) {
+			return 0;
+		}
+		Timestamp cutoff = Timestamp.from(now.minus(grace));
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM oauth2_refresh_token_history
+				WHERE token_hash IN (
+					SELECT token_hash FROM oauth2_refresh_token_history
+					WHERE expires_at < :cutoff
 					LIMIT :batchSize
 				)
 				""")

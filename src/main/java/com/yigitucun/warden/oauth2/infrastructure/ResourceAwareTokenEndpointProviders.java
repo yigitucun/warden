@@ -10,14 +10,20 @@ import java.util.UUID;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.oauth2.application.RefreshTokenReuseService;
+import com.yigitucun.warden.oauth2.application.RefreshTokenReuseService.ClaimResult;
+import com.yigitucun.warden.oauth2.application.RefreshTokenReuseService.ClaimStatus;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.resourceserver.application.InvalidResourceTargetException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.resourceserver.application.ValidatedResourceTarget;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -35,6 +41,8 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 final class ResourceAwareTokenEndpointProviders {
 
@@ -219,13 +227,14 @@ final class ResourceAwareTokenEndpointProviders {
 		private final ResourceServerService resourceServerService;
 		private final @Nullable OAuth2ClientService clientService;
 		private final @Nullable OrganizationLookup organizationLookup;
+		private final @Nullable RefreshTokenReuseService refreshTokenReuseService;
 
 		RefreshTokenResourceProvider(
 				OAuth2RefreshTokenAuthenticationProvider delegate,
 				OAuth2AuthorizationService authorizationService,
 				ResourceServerService resourceServerService
 		) {
-			this(delegate, authorizationService, resourceServerService, null, null);
+			this(delegate, authorizationService, resourceServerService, null, null, null);
 		}
 
 		RefreshTokenResourceProvider(
@@ -235,11 +244,23 @@ final class ResourceAwareTokenEndpointProviders {
 				@Nullable OAuth2ClientService clientService,
 				@Nullable OrganizationLookup organizationLookup
 		) {
+			this(delegate, authorizationService, resourceServerService, clientService, organizationLookup, null);
+		}
+
+		RefreshTokenResourceProvider(
+				OAuth2RefreshTokenAuthenticationProvider delegate,
+				OAuth2AuthorizationService authorizationService,
+				ResourceServerService resourceServerService,
+				@Nullable OAuth2ClientService clientService,
+				@Nullable OrganizationLookup organizationLookup,
+				@Nullable RefreshTokenReuseService refreshTokenReuseService
+		) {
 			this.delegate = delegate;
 			this.authorizationService = authorizationService;
 			this.resourceServerService = resourceServerService;
 			this.clientService = clientService;
 			this.organizationLookup = organizationLookup;
+			this.refreshTokenReuseService = refreshTokenReuseService;
 		}
 
 		@Override
@@ -248,11 +269,78 @@ final class ResourceAwareTokenEndpointProviders {
 					(OAuth2RefreshTokenAuthenticationToken) authentication;
 			try {
 				prepareContexts(token);
-				return this.delegate.authenticate(authentication);
+				if (this.refreshTokenReuseService == null) {
+					return this.delegate.authenticate(authentication);
+				}
+				return authenticateWithReuseDetection(token, authentication);
 			}
 			finally {
 				ResourceGrantContext.clear();
 				OrganizationGrantContext.clear();
+			}
+		}
+
+		private Authentication authenticateWithReuseDetection(
+				OAuth2RefreshTokenAuthenticationToken token,
+				Authentication authentication
+		) {
+			RegisteredClient registeredClient = extractRegisteredClient(token.getPrincipal());
+			if (registeredClient == null
+					|| registeredClient.getTokenSettings().isReuseRefreshTokens()) {
+				return this.delegate.authenticate(authentication);
+			}
+			UUID realmId = RealmContext.currentOptional().map(r -> r.id()).orElse(null);
+			UUID clientUuid = parseUuidOrNull(registeredClient.getId());
+			if (realmId == null || clientUuid == null) {
+				return this.delegate.authenticate(authentication);
+			}
+
+			String tokenHash = WardenOAuth2AuthorizationService.sha256Hex(token.getRefreshToken());
+			HttpServletRequest request = currentHttpRequest();
+			String sourceIp = request != null ? request.getRemoteAddr() : null;
+			String userAgent = request != null ? request.getHeader(HttpHeaders.USER_AGENT) : null;
+
+			ClaimResult claim = this.refreshTokenReuseService.claimForRotation(
+					realmId,
+					clientUuid,
+					registeredClient.getClientId(),
+					tokenHash,
+					sourceIp,
+					userAgent
+			);
+			if (claim.status() != ClaimStatus.CLAIMED) {
+				throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+			}
+
+			Authentication authenticated;
+			try {
+				authenticated = this.delegate.authenticate(authentication);
+			}
+			catch (RuntimeException ex) {
+				this.refreshTokenReuseService.releaseUnrotatedClaim(realmId, tokenHash);
+				throw ex;
+			}
+
+			if (claim.authorizationId() != null
+					&& this.refreshTokenReuseService.isFamilyRevoked(realmId, claim.authorizationId())) {
+				throw new OAuth2AuthenticationException(OAuth2ErrorCodes.INVALID_GRANT);
+			}
+			return authenticated;
+		}
+
+		private static @Nullable HttpServletRequest currentHttpRequest() {
+			if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+				return attrs.getRequest();
+			}
+			return null;
+		}
+
+		private static @Nullable UUID parseUuidOrNull(String value) {
+			try {
+				return UUID.fromString(value);
+			}
+			catch (IllegalArgumentException ex) {
+				return null;
 			}
 		}
 

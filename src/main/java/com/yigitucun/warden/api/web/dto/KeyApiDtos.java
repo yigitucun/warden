@@ -11,6 +11,9 @@ public final class KeyApiDtos {
 	private KeyApiDtos() {
 	}
 
+	public record RotateKeyRequest(String algorithm) {
+	}
+
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record KeyResponse(
 			UUID id,

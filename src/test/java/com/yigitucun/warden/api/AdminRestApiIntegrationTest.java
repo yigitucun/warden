@@ -194,7 +194,7 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void invalidSignatureExpiredUnsignedWrongIssuerAndDisabledRealmTokensAreRejectedWith401() throws Exception {
-		RSAKey masterSigningKey = this.jwkKeyService.getActiveSigningJwk(this.masterRealm.id());
+		RSAKey masterSigningKey = (RSAKey) this.jwkKeyService.getActiveSigningJwk(this.masterRealm.id());
 		Instant now = Instant.now();
 
 		// 1. Expired token signed by valid master key
@@ -255,7 +255,7 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
 		// 5. Cross-signed issuer (acme key claiming master issuer)
-		RSAKey acmeSigningKey = this.jwkKeyService.getActiveSigningJwk(this.acmeRealm.id());
+		RSAKey acmeSigningKey = (RSAKey) this.jwkKeyService.getActiveSigningJwk(this.acmeRealm.id());
 		String crossSignedToken = signJwt(
 				acmeSigningKey,
 				"http://localhost/realms/master",
@@ -821,7 +821,7 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isBadRequest())
 				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
-		RSAKey masterSigningKey = this.jwkKeyService.getActiveSigningJwk(this.masterRealm.id());
+		RSAKey masterSigningKey = (RSAKey) this.jwkKeyService.getActiveSigningJwk(this.masterRealm.id());
 		Instant now = Instant.now();
 
 		for (List<String> badAudience : List.of(

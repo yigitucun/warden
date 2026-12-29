@@ -184,6 +184,41 @@ class AdminKeyControllerIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void rotateWithEs256AndEdDsaWorksAndRejectsUnsupportedAlgorithm() throws Exception {
+		Cookie sessionCookie = loginAsAlice();
+
+		mockMvc.perform(post("/admin/realms/acme/keys/rotate")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("algorithm", "HS256"))
+				.andExpect(status().isBadRequest());
+
+		mockMvc.perform(post("/admin/realms/acme/keys/rotate")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("algorithm", "ES256"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("ES256")));
+
+		mockMvc.perform(post("/admin/realms/acme/keys/rotate")
+						.cookie(sessionCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("algorithm", "EdDSA"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("EdDSA")));
+
+		mockMvc.perform(get("/admin/realms/acme/keys").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("rotate-key-dialog")))
+				.andExpect(content().string(containsString("RS256")))
+				.andExpect(content().string(containsString("ES256")))
+				.andExpect(content().string(containsString("EdDSA")));
+	}
+
+	@Test
 	void crossRealmKeyRevocationReturns404AndLeavesOtherRealmKeyIntact() throws Exception {
 		Cookie sessionCookie = loginAsAlice();
 

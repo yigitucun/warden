@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -81,6 +82,7 @@ public class AdminKeyController {
 	@PostMapping("/rotate")
 	public String rotate(
 			@PathVariable("realm") String realmName,
+			@RequestParam(name = "algorithm", required = false) String algorithm,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -89,10 +91,18 @@ public class AdminKeyController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
-		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id());
+		String normalizedAlgorithm;
+		try {
+			normalizedAlgorithm = JwkKey.normalizeAlgorithm(algorithm);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+		}
+		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id(), normalizedAlgorithm);
 		this.auditLogService.recordForActor(
 				realm.id(), authentication, AuditAction.JWK_ROTATED, "JWK", rotated.kid(), request, rotated.algorithm());
-		String statusMessage = this.localizer.text("admin.keys.message.rotated", rotated.kid());
+		String statusMessage = this.localizer.text(
+				"admin.keys.message.rotated", rotated.kid() + " · " + rotated.algorithm());
 
 		if (isHtmxRequest(hxRequest)) {
 			AdminLayoutModel layout = this.layoutSupport.createLayout("keys", realm.name(), authentication, csrfToken);

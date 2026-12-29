@@ -1,6 +1,7 @@
 package com.yigitucun.warden.jwk.domain;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.annotation.Id;
@@ -21,6 +22,28 @@ public record JwkKey(
 ) {
 
 	public static final String ALGORITHM_RS256 = "RS256";
+	public static final String ALGORITHM_ES256 = "ES256";
+	public static final String ALGORITHM_EDDSA = "EdDSA";
+
+	public static final List<String> SUPPORTED_ALGORITHMS = List.of(
+			ALGORITHM_RS256,
+			ALGORITHM_ES256,
+			ALGORITHM_EDDSA
+	);
+
+	public static String normalizeAlgorithm(String algorithm) {
+		if (algorithm == null || algorithm.isBlank()) {
+			return ALGORITHM_RS256;
+		}
+		String trimmed = algorithm.trim();
+		if (ALGORITHM_RS256.equals(trimmed)
+				|| ALGORITHM_ES256.equals(trimmed)
+				|| ALGORITHM_EDDSA.equals(trimmed)) {
+			return trimmed;
+		}
+		throw new IllegalArgumentException("Unsupported JWK signing algorithm: " + trimmed
+				+ " (supported: " + String.join(", ", SUPPORTED_ALGORITHMS) + ")");
+	}
 
 	public static JwkKey create(
 			UUID realmId,
