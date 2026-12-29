@@ -18,6 +18,7 @@ import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -477,8 +478,24 @@ public class RealmExportService {
 				client.allowAnyOrgM2m() ? Boolean.TRUE : null,
 				client.showOrgPrompt() ? Boolean.TRUE : null,
 				client.backchannelLogoutUri(),
-				client.backchannelLogoutSessionRequired() ? Boolean.TRUE : null
+				client.backchannelLogoutSessionRequired() ? Boolean.TRUE : null,
+				toClaimTemplateConfigs(client.claimTemplates())
 		);
+	}
+
+	private static List<RealmConfigDocument.ClaimTemplateConfig> toClaimTemplateConfigs(List<ClaimTemplateRule> rules) {
+		if (rules == null || rules.isEmpty()) {
+			return null;
+		}
+		return rules.stream()
+				.map(rule -> new RealmConfigDocument.ClaimTemplateConfig(
+						rule.claimName(),
+						rule.source().name(),
+						rule.path(),
+						rule.staticValue(),
+						rule.target().name()
+				))
+				.toList();
 	}
 
 	private static RealmConfigDocument.ClientConnectionsConfig toClientConnectionsConfig(

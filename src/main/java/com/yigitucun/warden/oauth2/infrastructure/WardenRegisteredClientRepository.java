@@ -27,6 +27,7 @@ import org.springframework.util.StringUtils;
 public class WardenRegisteredClientRepository implements RegisteredClientRepository {
 
 	public static final String SETTING_INCLUDE_GROUPS_CLAIM = "warden.client.include-groups-claim";
+	public static final String SETTING_CLAIM_TEMPLATES_JSON = "warden.client.claim-templates-json";
 
 	private final OAuth2ClientService clientService;
 	private final @Nullable OAuth2ClientCredentialService credentialService;
@@ -131,7 +132,8 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 		ClientSettings.Builder clientSettingsBuilder = ClientSettings.builder()
 				.requireProofKey(client.requirePkce())
 				.requireAuthorizationConsent(client.requireConsent())
-				.setting(SETTING_INCLUDE_GROUPS_CLAIM, client.includeGroupsClaim());
+				.setting(SETTING_INCLUDE_GROUPS_CLAIM, client.includeGroupsClaim())
+				.setting(SETTING_CLAIM_TEMPLATES_JSON, client.claimTemplatesJson());
 
 		if (StringUtils.hasText(client.jwkSetUrl())) {
 			clientSettingsBuilder.jwkSetUrl(client.jwkSetUrl());

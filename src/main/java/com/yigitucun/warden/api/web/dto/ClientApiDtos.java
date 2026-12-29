@@ -6,6 +6,9 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.yigitucun.warden.client.application.ClientConnectionsView;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
+import com.yigitucun.warden.client.domain.ClaimTemplateSource;
+import com.yigitucun.warden.client.domain.ClaimTemplateTarget;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 
@@ -47,6 +50,7 @@ public final class ClientApiDtos {
 			Boolean showOrgPrompt,
 			String backchannelLogoutUri,
 			boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateDto> claimTemplates,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -62,6 +66,7 @@ public final class ClientApiDtos {
 					? null
 					: List.copyOf(androidSha256Fingerprints);
 			loginExperience = (loginExperience == null || loginExperience.isBlank()) ? "INDIVIDUALS" : loginExperience;
+			claimTemplates = claimTemplates == null ? List.of() : List.copyOf(claimTemplates);
 		}
 
 		public static ClientResponse from(OAuth2Client client) {
@@ -101,6 +106,7 @@ public final class ClientApiDtos {
 					client.showOrgPrompt(),
 					client.backchannelLogoutUri(),
 					client.backchannelLogoutSessionRequired(),
+					client.claimTemplates().stream().map(ClaimTemplateDto::from).toList(),
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -126,6 +132,7 @@ public final class ClientApiDtos {
 			int refreshTokenTtlSeconds,
 			String backchannelLogoutUri,
 			boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateDto> claimTemplates,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -136,6 +143,7 @@ public final class ClientApiDtos {
 			redirectUris = redirectUris == null ? List.of() : List.copyOf(redirectUris);
 			postLogoutRedirectUris = postLogoutRedirectUris == null ? List.of() : List.copyOf(postLogoutRedirectUris);
 			scopes = scopes == null ? List.of() : List.copyOf(scopes);
+			claimTemplates = claimTemplates == null ? List.of() : List.copyOf(claimTemplates);
 		}
 
 		public static ClientCreatedResponse from(OAuth2Client client, String generatedSecret) {
@@ -156,6 +164,7 @@ public final class ClientApiDtos {
 					client.refreshTokenTtlSeconds(),
 					client.backchannelLogoutUri(),
 					client.backchannelLogoutSessionRequired(),
+					client.claimTemplates().stream().map(ClaimTemplateDto::from).toList(),
 					client.createdAt(),
 					client.updatedAt()
 			);
@@ -220,8 +229,80 @@ public final class ClientApiDtos {
 			Boolean allowAnyOrgM2m,
 			Boolean showOrgPrompt,
 			String backchannelLogoutUri,
-			Boolean backchannelLogoutSessionRequired
+			Boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateDto> claimTemplates
 	) {
+
+		public CreateClientRequest(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints,
+				String loginExperience,
+				Boolean allowAnyOrgM2m,
+				Boolean showOrgPrompt,
+				String backchannelLogoutUri,
+				Boolean backchannelLogoutSessionRequired
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					loginExperience,
+					allowAnyOrgM2m,
+					showOrgPrompt,
+					backchannelLogoutUri,
+					backchannelLogoutSessionRequired,
+					null
+			);
+		}
 
 		public CreateClientRequest(
 				String clientId,
@@ -496,8 +577,78 @@ public final class ClientApiDtos {
 			Boolean allowAnyOrgM2m,
 			Boolean showOrgPrompt,
 			String backchannelLogoutUri,
-			Boolean backchannelLogoutSessionRequired
+			Boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateDto> claimTemplates
 	) {
+
+		public PatchClientRequest(
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				Boolean requirePkce,
+				Boolean requireConsent,
+				Boolean includeGroupsClaim,
+				Integer accessTokenTtlSeconds,
+				Integer refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints,
+				String loginExperience,
+				Boolean allowAnyOrgM2m,
+				Boolean showOrgPrompt,
+				String backchannelLogoutUri,
+				Boolean backchannelLogoutSessionRequired
+		) {
+			this(
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					loginExperience,
+					allowAnyOrgM2m,
+					showOrgPrompt,
+					backchannelLogoutUri,
+					backchannelLogoutSessionRequired,
+					null
+			);
+		}
 
 		public PatchClientRequest(
 				String clientName,
@@ -806,6 +957,37 @@ public final class ClientApiDtos {
 			Boolean passkeyEnabled,
 			List<ClientIdentityProviderConnectionInput> identityProviders
 	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClaimTemplateDto(
+			String claimName,
+			String source,
+			String path,
+			Object staticValue,
+			String target
+	) {
+
+		public static ClaimTemplateDto from(ClaimTemplateRule rule) {
+			return new ClaimTemplateDto(
+					rule.claimName(),
+					rule.source().name(),
+					rule.path(),
+					rule.staticValue(),
+					rule.target().name()
+			);
+		}
+
+		public ClaimTemplateRule toDomain() {
+			return new ClaimTemplateRule(
+					this.claimName,
+					ClaimTemplateSource.parse(this.source),
+					this.path,
+					this.staticValue,
+					ClaimTemplateTarget.parse(this.target)
+			);
+		}
+
 	}
 
 }

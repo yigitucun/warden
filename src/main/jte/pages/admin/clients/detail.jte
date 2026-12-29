@@ -2,6 +2,7 @@
 @import com.yigitucun.warden.admin.web.AdminClientForm
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.client.application.ClientConnectionsView
+@import com.yigitucun.warden.client.domain.ClaimTemplateRule
 @import com.yigitucun.warden.client.domain.OAuth2Client
 @import com.yigitucun.warden.client.domain.OAuth2ClientCredential
 @import com.yigitucun.warden.realm.domain.Realm
@@ -40,6 +41,15 @@
 @param ClientConnectionsView connectionsView = null
 @param String connectionsErrorMessage = null
 @param String connectionsStatusMessage = null
+@param List<ClaimTemplateRule> claimTemplates = List.of()
+@param String claimTemplateErrorMessage = null
+@param String claimTemplateStatusMessage = null
+@param String claimTemplateFormName = ""
+@param String claimTemplateFormSource = "USER_PUBLIC_METADATA"
+@param String claimTemplateFormPath = ""
+@param String claimTemplateFormStaticValue = ""
+@param String claimTemplateFormStaticType = "string"
+@param String claimTemplateFormTarget = "ACCESS_TOKEN"
 
 !{
     String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();
@@ -122,6 +132,11 @@
                            class="px-1 py-2">
                             <span>${localizer.localize("admin.clients.tab.connections")}</span>
                         </a>
+                        <a href="${baseUrl}?tab=claim-templates"
+                           aria-current="${"claim-templates".equals(activeTab) ? "page" : null}"
+                           class="px-1 py-2">
+                            <span>${localizer.localize("admin.clients.tab.claimTemplates")}</span>
+                        </a>
                     </nav>
                 </div>
             </div>
@@ -197,6 +212,22 @@
                     connectionsView = connectionsView,
                     connectionsErrorMessage = connectionsErrorMessage,
                     connectionsStatusMessage = connectionsStatusMessage
+                )
+            @elseif("claim-templates".equals(activeTab))
+                @template.pages.admin.clients.claimTemplatesTab(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    client = client,
+                    claimTemplates = claimTemplates,
+                    claimTemplateErrorMessage = claimTemplateErrorMessage,
+                    claimTemplateStatusMessage = claimTemplateStatusMessage,
+                    claimTemplateFormName = claimTemplateFormName,
+                    claimTemplateFormSource = claimTemplateFormSource,
+                    claimTemplateFormPath = claimTemplateFormPath,
+                    claimTemplateFormStaticValue = claimTemplateFormStaticValue,
+                    claimTemplateFormStaticType = claimTemplateFormStaticType,
+                    claimTemplateFormTarget = claimTemplateFormTarget
                 )
             @else
                 @template.pages.admin.clients.settingsTab(

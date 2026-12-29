@@ -36,6 +36,10 @@
 @param List<AdminConnectedAccountView> connectedAccounts = List.of()
 @param AuditLogPage historyPage = null
 @param String rawJson = "{}"
+@param String publicMetadataJson = "{}"
+@param String privateMetadataJson = "{}"
+@param String metadataErrorMessage = null
+@param String metadataStatusMessage = null
 @param String email = ""
 @param String firstName = ""
 @param String lastName = ""
@@ -168,6 +172,11 @@
                        class="px-1 py-2">
                         ${localizer.localize("admin.users.tabs.details")}
                     </a>
+                    <a href="${baseUrl}?tab=metadata"
+                       aria-current="${"metadata".equals(activeTab) ? "page" : null}"
+                       class="px-1 py-2">
+                        ${localizer.localize("admin.users.tabs.metadata")}
+                    </a>
                     <a href="${baseUrl}?tab=sessions"
                        aria-current="${"sessions".equals(activeTab) ? "page" : null}"
                        class="px-1 py-2">
@@ -272,6 +281,20 @@
                         realm = realm,
                         user = user,
                         statusUpdateMessage = statusUpdateMessage
+                    )
+                </div>
+
+            @elseif("metadata".equals(activeTab))
+                <div class="w-full">
+                    @template.pages.admin.users.metadataSection(
+                        localizer = localizer,
+                        layout = layout,
+                        realm = realm,
+                        user = user,
+                        publicMetadataJson = publicMetadataJson,
+                        privateMetadataJson = privateMetadataJson,
+                        metadataErrorMessage = metadataErrorMessage,
+                        metadataStatusMessage = metadataStatusMessage
                     )
                 </div>
 

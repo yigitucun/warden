@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
 
 import javax.security.auth.x500.X500Principal;
 
+import com.yigitucun.warden.client.domain.ClaimTemplateCodec;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -115,6 +117,8 @@ final class OAuth2ClientSettingsValidator {
 					"Client must support client_credentials grant to enable Any Organization M2M access");
 		}
 		boolean showOrgPrompt = loginExperience != ClientLoginExperience.INDIVIDUALS && settings.showOrgPrompt();
+		List<ClaimTemplateRule> claimTemplates = ClaimTemplateValidator.validate(settings.claimTemplates());
+		String claimTemplatesJson = ClaimTemplateCodec.toJson(claimTemplates);
 
 		return new ValidatedSettings(
 				clientName,
@@ -146,6 +150,8 @@ final class OAuth2ClientSettingsValidator {
 				showOrgPrompt,
 				backchannelLogoutUri,
 				settings.backchannelLogoutSessionRequired(),
+				claimTemplates,
+				claimTemplatesJson,
 				isPublic,
 				usesClientSecret
 		);
@@ -462,6 +468,8 @@ final class OAuth2ClientSettingsValidator {
 			boolean showOrgPrompt,
 			String backchannelLogoutUri,
 			boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateRule> claimTemplates,
+			String claimTemplatesJson,
 			boolean isPublic,
 			boolean usesClientSecret
 	) {

@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.PersistenceCreator;
+import org.springframework.data.annotation.ReadOnlyProperty;
+import org.springframework.data.relational.core.mapping.Column;
 import org.springframework.data.relational.core.mapping.Table;
 
 @Table("oauth2_clients")
@@ -44,6 +46,7 @@ public record OAuth2Client(
 		boolean showOrgPrompt,
 		String backchannelLogoutUri,
 		boolean backchannelLogoutSessionRequired,
+		@ReadOnlyProperty @Column("claim_templates") String claimTemplatesJson,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -69,6 +72,88 @@ public record OAuth2Client(
 		applicationType = applicationType == null ? OAuth2ApplicationType.GENERIC : applicationType;
 		allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
 		loginExperience = loginExperience == null ? ClientLoginExperience.INDIVIDUALS : loginExperience;
+		claimTemplatesJson = (claimTemplatesJson == null || claimTemplatesJson.isBlank())
+				? ClaimTemplateCodec.EMPTY_RULES_JSON
+				: claimTemplatesJson;
+	}
+
+	public OAuth2Client(
+			UUID id,
+			UUID realmId,
+			String clientId,
+			String clientSecretHash,
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			boolean enabled,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				realmId,
+				clientId,
+				clientSecretHash,
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				enabled,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				backchannelLogoutUri,
+				backchannelLogoutSessionRequired,
+				ClaimTemplateCodec.EMPTY_RULES_JSON,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public OAuth2Client(
@@ -666,6 +751,10 @@ public record OAuth2Client(
 				now,
 				now
 		);
+	}
+
+	public List<ClaimTemplateRule> claimTemplates() {
+		return ClaimTemplateCodec.fromJson(this.claimTemplatesJson);
 	}
 
 	public boolean isPublic() {
@@ -1031,6 +1120,49 @@ public record OAuth2Client(
 				showOrgPrompt,
 				backchannelLogoutUri,
 				backchannelLogoutSessionRequired,
+				this.claimTemplatesJson,
+				this.createdAt,
+				now
+		);
+	}
+
+	public OAuth2Client withClaimTemplates(String claimTemplatesJson, Instant now) {
+		return new OAuth2Client(
+				this.id,
+				this.realmId,
+				this.clientId,
+				this.clientSecretHash,
+				this.clientName,
+				this.authenticationMethods,
+				this.grantTypes,
+				this.redirectUris,
+				this.postLogoutRedirectUris,
+				this.scopes,
+				this.requirePkce,
+				this.requireConsent,
+				this.includeGroupsClaim,
+				this.accessTokenTtlSeconds,
+				this.refreshTokenTtlSeconds,
+				this.enabled,
+				this.applicationType,
+				this.firstParty,
+				this.description,
+				this.allowedWebOrigins,
+				this.applicationLoginUri,
+				this.nonVerifiableCallbackOverride,
+				this.jwkSetUrl,
+				this.tokenEndpointAuthSigningAlg,
+				this.x509CertificateSubjectDn,
+				this.iosTeamId,
+				this.iosBundleId,
+				this.androidPackageName,
+				this.androidSha256Fingerprints,
+				this.loginExperience,
+				this.allowAnyOrgM2m,
+				this.showOrgPrompt,
+				this.backchannelLogoutUri,
+				this.backchannelLogoutSessionRequired,
+				claimTemplatesJson,
 				this.createdAt,
 				now
 		);
@@ -1072,6 +1204,7 @@ public record OAuth2Client(
 				this.showOrgPrompt,
 				this.backchannelLogoutUri,
 				this.backchannelLogoutSessionRequired,
+				this.claimTemplatesJson,
 				this.createdAt,
 				now
 		);
@@ -1113,6 +1246,7 @@ public record OAuth2Client(
 				this.showOrgPrompt,
 				this.backchannelLogoutUri,
 				this.backchannelLogoutSessionRequired,
+				this.claimTemplatesJson,
 				this.createdAt,
 				now
 		);
@@ -1154,6 +1288,7 @@ public record OAuth2Client(
 				this.showOrgPrompt,
 				this.backchannelLogoutUri,
 				this.backchannelLogoutSessionRequired,
+				this.claimTemplatesJson,
 				this.createdAt,
 				now
 		);

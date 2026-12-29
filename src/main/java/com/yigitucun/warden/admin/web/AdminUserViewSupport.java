@@ -28,6 +28,7 @@ import com.yigitucun.warden.role.application.RolePage;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.session.application.UserSessionService;
+import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -46,7 +47,7 @@ class AdminUserViewSupport {
 	static final int DEFAULT_HISTORY_PAGE_SIZE = 20;
 
 	private static final Set<String> VALID_DETAIL_TABS = Set.of(
-			"details", "sessions", "history", "raw-json", "groups", "roles", "security", "connected-accounts"
+			"details", "metadata", "sessions", "history", "raw-json", "groups", "roles", "security", "connected-accounts"
 	);
 
 	private final RealmService realmService;
@@ -171,11 +172,17 @@ class AdminUserViewSupport {
 		model.addAttribute("connectedAccounts", List.of());
 		model.addAttribute("historyPage", null);
 		model.addAttribute("rawJson", "{}");
+		model.addAttribute("publicMetadataJson", "{}");
+		model.addAttribute("privateMetadataJson", "{}");
 		model.addAttribute("email", emptyIfNull(user.email()));
 		model.addAttribute("firstName", emptyIfNull(user.firstName()));
 		model.addAttribute("lastName", emptyIfNull(user.lastName()));
 
 		switch (activeTab) {
+			case "metadata" -> {
+				model.addAttribute("publicMetadataJson", UserMetadataValidator.formatPretty(user.publicMetadata()));
+				model.addAttribute("privateMetadataJson", UserMetadataValidator.formatPretty(user.privateMetadata()));
+			}
 			case "sessions" -> {
 				model.addAttribute("activeSessions", this.userSessionService.findActiveByUser(realm.id(), user.id()));
 				model.addAttribute("trustedDevices", this.trustedDeviceService.listActiveDevices(realm.id(), user.id()));
@@ -258,6 +265,10 @@ class AdminUserViewSupport {
 		model.addAttribute("connectedAccounts", List.of());
 		model.addAttribute("historyPage", null);
 		model.addAttribute("rawJson", "{}");
+		model.addAttribute("publicMetadataJson", "{}");
+		model.addAttribute("privateMetadataJson", "{}");
+		model.addAttribute("metadataErrorMessage", null);
+		model.addAttribute("metadataStatusMessage", null);
 		model.addAttribute("email", email);
 		model.addAttribute("firstName", firstName);
 		model.addAttribute("lastName", lastName);
@@ -395,6 +406,8 @@ class AdminUserViewSupport {
 				"rolesStatusMessage",
 				"sessionsStatusMessage",
 				"trustedDevicesStatusMessage",
+				"metadataErrorMessage",
+				"metadataStatusMessage",
 				"statusUpdateMessage",
 				"verificationStatusMessage",
 				"deleteErrorMessage"
@@ -520,10 +533,18 @@ class AdminUserViewSupport {
 			sb.append("  ");
 		}
 		sb.append("],\n");
+		sb.append("  \"public_metadata\": ").append(indentRawJson(user.publicMetadata(), 2)).append(",\n");
+		sb.append("  \"private_metadata\": ").append(indentRawJson(user.privateMetadata(), 2)).append(",\n");
 		appendJsonField(sb, "created_at", user.createdAt().toString(), true);
 		appendJsonField(sb, "updated_at", user.updatedAt().toString(), false);
 		sb.append('}');
 		return sb.toString();
+	}
+
+	private static String indentRawJson(String rawJson, int spaces) {
+		String pretty = UserMetadataValidator.formatPretty(rawJson);
+		String pad = " ".repeat(spaces);
+		return pretty.replace("\n", "\n" + pad);
 	}
 
 	private static void appendJsonField(StringBuilder sb, String key, String value, boolean comma) {

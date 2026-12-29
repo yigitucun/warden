@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.PersistenceCreator;
+import org.springframework.data.annotation.ReadOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
 
 @Table("users")
@@ -21,12 +22,39 @@ public record User(
 		int failedLoginAttempts,
 		Instant lockedUntil,
 		Instant lastFailedLoginAt,
+		@ReadOnlyProperty String publicMetadata,
+		@ReadOnlyProperty String privateMetadata,
 		Instant createdAt,
 		Instant updatedAt
 ) {
 
+	public static final String EMPTY_METADATA_JSON = "{}";
+
 	@PersistenceCreator
 	public User {
+		publicMetadata = (publicMetadata == null || publicMetadata.isBlank()) ? EMPTY_METADATA_JSON : publicMetadata;
+		privateMetadata = (privateMetadata == null || privateMetadata.isBlank()) ? EMPTY_METADATA_JSON : privateMetadata;
+	}
+
+	public User(
+			UUID id,
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			boolean emailMfaEnabled,
+			int failedLoginAttempts,
+			Instant lockedUntil,
+			Instant lastFailedLoginAt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, emailMfaEnabled,
+				failedLoginAttempts, lockedUntil, lastFailedLoginAt, EMPTY_METADATA_JSON, EMPTY_METADATA_JSON,
+				createdAt, updatedAt);
 	}
 
 	public User(
@@ -113,6 +141,8 @@ public record User(
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
@@ -132,6 +162,8 @@ public record User(
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
@@ -152,6 +184,8 @@ public record User(
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
@@ -171,6 +205,8 @@ public record User(
 				this.failedLoginAttempts,
 				this.lockedUntil,
 				this.lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
@@ -194,6 +230,8 @@ public record User(
 				failedLoginAttempts,
 				lockedUntil,
 				lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
@@ -213,9 +251,53 @@ public record User(
 				0,
 				null,
 				null,
+				this.publicMetadata,
+				this.privateMetadata,
 				this.createdAt,
 				now
 		);
+	}
+
+	public User withMetadata(String publicMetadata, String privateMetadata, Instant now) {
+		return new User(
+				this.id,
+				this.realmId,
+				this.username,
+				this.email,
+				this.firstName,
+				this.lastName,
+				this.enabled,
+				this.emailVerified,
+				this.emailMfaEnabled,
+				this.failedLoginAttempts,
+				this.lockedUntil,
+				this.lastFailedLoginAt,
+				publicMetadata,
+				privateMetadata,
+				this.createdAt,
+				now
+		);
+	}
+
+	@Override
+	public String toString() {
+		return "User[id=" + id
+				+ ", realmId=" + realmId
+				+ ", username=" + username
+				+ ", email=" + email
+				+ ", firstName=" + firstName
+				+ ", lastName=" + lastName
+				+ ", enabled=" + enabled
+				+ ", emailVerified=" + emailVerified
+				+ ", emailMfaEnabled=" + emailMfaEnabled
+				+ ", failedLoginAttempts=" + failedLoginAttempts
+				+ ", lockedUntil=" + lockedUntil
+				+ ", lastFailedLoginAt=" + lastFailedLoginAt
+				+ ", publicMetadata=" + publicMetadata
+				+ ", privateMetadata=" + (EMPTY_METADATA_JSON.equals(privateMetadata) ? EMPTY_METADATA_JSON : "[REDACTED]")
+				+ ", createdAt=" + createdAt
+				+ ", updatedAt=" + updatedAt
+				+ "]";
 	}
 
 }

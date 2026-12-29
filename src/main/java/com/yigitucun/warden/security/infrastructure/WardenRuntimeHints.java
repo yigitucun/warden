@@ -70,6 +70,9 @@ import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
+import com.yigitucun.warden.client.domain.ClaimTemplateSource;
+import com.yigitucun.warden.client.domain.ClaimTemplateTarget;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
@@ -151,6 +154,8 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				OAuth2ClientCredentialType.class,
 				ClientConnectionType.class,
 				ClientLoginExperience.class,
+				ClaimTemplateSource.class,
+				ClaimTemplateTarget.class,
 				ThirdPartyAccessPolicy.class,
 				OrganizationDomainStatus.class,
 				PendingOrganizationAuthContext.class,
@@ -369,6 +374,9 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ClientApiDtos.ClientConnectionsResponse.class,
 				ClientApiDtos.ClientIdentityProviderConnectionInput.class,
 				ClientApiDtos.UpdateClientConnectionsRequest.class,
+				ClientApiDtos.ClaimTemplateDto.class,
+				ClaimTemplateRule.class,
+				RealmConfigDocument.ClaimTemplateConfig.class,
 				KeyApiDtos.RotateKeyRequest.class,
 				KeyApiDtos.KeyResponse.class,
 				RealmIntegrationApiDtos.SmtpSettingsResponse.class,

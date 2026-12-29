@@ -10,6 +10,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientPage;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -41,6 +42,7 @@ class AdminClientViewSupport {
 	static final String TAB_CREDENTIALS = "credentials";
 	static final String TAB_API_ACCESS = "api-access";
 	static final String TAB_CONNECTIONS = "connections";
+	static final String TAB_CLAIM_TEMPLATES = "claim-templates";
 
 	private final RealmService realmService;
 	private final OAuth2ClientService clientService;
@@ -186,6 +188,33 @@ class AdminClientViewSupport {
 		}
 		if (!model.containsAttribute("connectionsStatusMessage")) {
 			model.addAttribute("connectionsStatusMessage", null);
+		}
+		if (!model.containsAttribute("claimTemplates")) {
+			model.addAttribute("claimTemplates", client.claimTemplates());
+		}
+		if (!model.containsAttribute("claimTemplateErrorMessage")) {
+			model.addAttribute("claimTemplateErrorMessage", null);
+		}
+		if (!model.containsAttribute("claimTemplateStatusMessage")) {
+			model.addAttribute("claimTemplateStatusMessage", null);
+		}
+		if (!model.containsAttribute("claimTemplateFormName")) {
+			model.addAttribute("claimTemplateFormName", "");
+		}
+		if (!model.containsAttribute("claimTemplateFormSource")) {
+			model.addAttribute("claimTemplateFormSource", "USER_PUBLIC_METADATA");
+		}
+		if (!model.containsAttribute("claimTemplateFormPath")) {
+			model.addAttribute("claimTemplateFormPath", "");
+		}
+		if (!model.containsAttribute("claimTemplateFormStaticValue")) {
+			model.addAttribute("claimTemplateFormStaticValue", "");
+		}
+		if (!model.containsAttribute("claimTemplateFormStaticType")) {
+			model.addAttribute("claimTemplateFormStaticType", "string");
+		}
+		if (!model.containsAttribute("claimTemplateFormTarget")) {
+			model.addAttribute("claimTemplateFormTarget", "ACCESS_TOKEN");
 		}
 		if (!model.containsAttribute("generatedClientSecret")) {
 			model.addAttribute("generatedClientSecret", null);
@@ -369,6 +398,7 @@ class AdminClientViewSupport {
 			case TAB_CREDENTIALS -> TAB_CREDENTIALS;
 			case TAB_API_ACCESS -> TAB_API_ACCESS;
 			case TAB_CONNECTIONS -> TAB_CONNECTIONS;
+			case TAB_CLAIM_TEMPLATES -> TAB_CLAIM_TEMPLATES;
 			default -> TAB_SETTINGS;
 		};
 	}
@@ -399,6 +429,10 @@ class AdminClientViewSupport {
 	}
 
 	static OAuth2ClientSettings buildSettings(AdminClientForm form) {
+		return buildSettings(form, List.of());
+	}
+
+	static OAuth2ClientSettings buildSettings(AdminClientForm form, List<ClaimTemplateRule> claimTemplates) {
 		int accessTtl = parsePositiveInt(form.accessTokenTtlSeconds(), "Access token TTL");
 		int refreshTtl = parsePositiveInt(form.refreshTokenTtlSeconds(), "Refresh token TTL");
 		boolean usesPrivateKeyJwt = form.authenticationMethods().contains(OAuth2ClientService.AUTH_METHOD_PRIVATE_KEY_JWT);
@@ -432,7 +466,8 @@ class AdminClientViewSupport {
 				form.allowAnyOrgM2m(),
 				form.showOrgPrompt(),
 				form.backchannelLogoutUri(),
-				form.backchannelLogoutSessionRequired()
+				form.backchannelLogoutSessionRequired(),
+				claimTemplates != null ? claimTemplates : List.of()
 		);
 	}
 

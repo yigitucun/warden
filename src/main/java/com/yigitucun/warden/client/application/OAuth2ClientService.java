@@ -14,6 +14,8 @@ import java.util.function.Supplier;
 
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettingsValidator.ValidatedSettings;
+import com.yigitucun.warden.client.domain.ClaimTemplateCodec;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredentialType;
@@ -315,6 +317,11 @@ public class OAuth2ClientService {
 						validated.backchannelLogoutSessionRequired(),
 						timestamp
 				));
+				if (this.clientQueryRepository != null && !validated.claimTemplates().isEmpty()) {
+					this.clientQueryRepository.updateClaimTemplates(
+							realmId, saved.id(), validated.claimTemplatesJson(), timestamp);
+				}
+				saved = saved.withClaimTemplates(validated.claimTemplatesJson(), timestamp);
 				if (secretHash != null && this.credentialRepository != null) {
 					this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
 							realmId,
@@ -372,6 +379,12 @@ public class OAuth2ClientService {
 			}
 
 			OAuth2Client updated = clientRepository.save(applyValidatedSettings(existing, secretHash, validated, timestamp));
+			if (this.clientQueryRepository != null
+					&& !existing.claimTemplatesJson().equals(validated.claimTemplatesJson())) {
+				this.clientQueryRepository.updateClaimTemplates(
+						realmId, updated.id(), validated.claimTemplatesJson(), timestamp);
+			}
+			updated = updated.withClaimTemplates(validated.claimTemplatesJson(), timestamp);
 			if (explicitSecretHash != null && this.credentialRepository != null) {
 				revokeActiveSecretsInternal(realmId, updated.id(), timestamp);
 				this.credentialRepository.save(OAuth2ClientCredential.clientSecret(
@@ -436,7 +449,8 @@ public class OAuth2ClientService {
 					existing.allowAnyOrgM2m(),
 					existing.showOrgPrompt(),
 					existing.backchannelLogoutUri(),
-					existing.backchannelLogoutSessionRequired()
+					existing.backchannelLogoutSessionRequired(),
+					existing.claimTemplates()
 			);
 			ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
 					settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
@@ -590,6 +604,23 @@ public class OAuth2ClientService {
 				return existing;
 			}
 			OAuth2Client updated = clientRepository.save(existing.withAllowAnyOrgM2m(allowAnyOrgM2m, now()));
+			this.clientCache.evict(updated);
+			return updated;
+		});
+	}
+
+	public OAuth2Client updateClaimTemplates(UUID realmId, UUID id, List<ClaimTemplateRule> rules) {
+		requireRealmId(realmId);
+		requireId(id);
+		List<ClaimTemplateRule> validatedRules = ClaimTemplateValidator.validate(rules);
+		String json = ClaimTemplateCodec.toJson(validatedRules);
+		return executeWrite(() -> {
+			OAuth2Client existing = getById(realmId, id);
+			Instant timestamp = now();
+			if (this.clientQueryRepository != null) {
+				this.clientQueryRepository.updateClaimTemplates(realmId, existing.id(), json, timestamp);
+			}
+			OAuth2Client updated = existing.withClaimTemplates(json, timestamp);
 			this.clientCache.evict(updated);
 			return updated;
 		});

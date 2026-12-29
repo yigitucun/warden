@@ -28,7 +28,10 @@ public class UserQueryRepository {
 			return this.jdbcClient.sql("""
 					SELECT id, realm_id, username, email, first_name, last_name,
 					       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
-					       last_failed_login_at, created_at, updated_at
+					       last_failed_login_at,
+					       public_metadata::text AS public_metadata,
+					       private_metadata::text AS private_metadata,
+					       created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
 					  AND (LOWER(username) LIKE :pattern ESCAPE '\\'
@@ -46,7 +49,10 @@ public class UserQueryRepository {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
 				       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
-				       last_failed_login_at, created_at, updated_at
+				       last_failed_login_at,
+				       public_metadata::text AS public_metadata,
+				       private_metadata::text AS private_metadata,
+				       created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId
 				ORDER BY created_at DESC, id DESC
@@ -91,7 +97,10 @@ public class UserQueryRepository {
 		return this.jdbcClient.sql("""
 				SELECT id, realm_id, username, email, first_name, last_name,
 				       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
-				       last_failed_login_at, created_at, updated_at
+				       last_failed_login_at,
+				       public_metadata::text AS public_metadata,
+				       private_metadata::text AS private_metadata,
+				       created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId AND id IN (:userIds)
 				""")
@@ -151,6 +160,29 @@ public class UserQueryRepository {
 		return "%" + escaped + "%";
 	}
 
+	public int updateMetadata(
+			UUID realmId,
+			UUID userId,
+			String publicMetadataJson,
+			String privateMetadataJson,
+			Instant now
+	) {
+		return this.jdbcClient.sql("""
+				UPDATE users
+				SET public_metadata = CAST(:publicMetadata AS jsonb),
+				    private_metadata = CAST(:privateMetadata AS jsonb),
+				    updated_at = :now
+				WHERE realm_id = :realmId
+				  AND id = :userId
+				""")
+				.param("publicMetadata", publicMetadataJson)
+				.param("privateMetadata", privateMetadataJson)
+				.param("now", Timestamp.from(now))
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.update();
+	}
+
 	private User mapRow(ResultSet rs, int rowNum) throws SQLException {
 		Timestamp lockedUntil = rs.getTimestamp("locked_until");
 		Timestamp lastFailedLoginAt = rs.getTimestamp("last_failed_login_at");
@@ -167,6 +199,8 @@ public class UserQueryRepository {
 				rs.getInt("failed_login_attempts"),
 				lockedUntil != null ? lockedUntil.toInstant() : null,
 				lastFailedLoginAt != null ? lastFailedLoginAt.toInstant() : null,
+				rs.getString("public_metadata"),
+				rs.getString("private_metadata"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

@@ -2,10 +2,12 @@ package com.yigitucun.warden.api.web.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.yigitucun.warden.session.domain.UserSession;
+import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.domain.User;
 
@@ -87,6 +89,8 @@ public final class UserApiDtos {
 			List<String> roles,
 			List<String> groups,
 			List<String> effectiveRoles,
+			Map<String, Object> publicMetadata,
+			Map<String, Object> privateMetadata,
 			Instant createdAt,
 			Instant updatedAt
 	) {
@@ -95,6 +99,8 @@ public final class UserApiDtos {
 			roles = roles == null ? List.of() : List.copyOf(roles);
 			groups = groups == null ? List.of() : List.copyOf(groups);
 			effectiveRoles = effectiveRoles == null ? List.of() : List.copyOf(effectiveRoles);
+			publicMetadata = publicMetadata == null ? Map.of() : publicMetadata;
+			privateMetadata = privateMetadata == null ? Map.of() : privateMetadata;
 		}
 
 		public static UserResponse from(
@@ -120,6 +126,8 @@ public final class UserApiDtos {
 					roles,
 					groups,
 					effectiveRoles,
+					UserMetadataValidator.parseObject(user.publicMetadata()),
+					UserMetadataValidator.parseObject(user.privateMetadata()),
 					user.createdAt(),
 					user.updatedAt()
 			);
@@ -134,8 +142,23 @@ public final class UserApiDtos {
 			String lastName,
 			String password,
 			Boolean enabled,
-			Boolean emailVerified
+			Boolean emailVerified,
+			Map<String, Object> publicMetadata,
+			Map<String, Object> privateMetadata
 	) {
+
+		public CreateUserRequest(
+				String username,
+				String email,
+				String firstName,
+				String lastName,
+				String password,
+				Boolean enabled,
+				Boolean emailVerified
+		) {
+			this(username, email, firstName, lastName, password, enabled, emailVerified, null, null);
+		}
+
 	}
 
 	public record PatchUserRequest(
@@ -143,8 +166,21 @@ public final class UserApiDtos {
 			String firstName,
 			String lastName,
 			Boolean enabled,
-			Boolean emailVerified
+			Boolean emailVerified,
+			Map<String, Object> publicMetadata,
+			Map<String, Object> privateMetadata
 	) {
+
+		public PatchUserRequest(
+				String email,
+				String firstName,
+				String lastName,
+				Boolean enabled,
+				Boolean emailVerified
+		) {
+			this(email, firstName, lastName, enabled, emailVerified, null, null);
+		}
+
 	}
 
 	public record ResetPasswordRequest(

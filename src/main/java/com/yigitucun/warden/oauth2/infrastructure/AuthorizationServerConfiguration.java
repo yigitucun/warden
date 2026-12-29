@@ -24,6 +24,8 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.domain.ClaimTemplateCodec;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
@@ -576,6 +578,7 @@ public class AuthorizationServerConfiguration {
 				}
 			}
 			OrganizationGrantContext.ResolvedOrganizationGrant orgGrant = OrganizationGrantContext.current();
+			List<ClaimTemplateRule> claimTemplates = resolveClaimTemplates(context);
 			if (isAccessToken
 					&& AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())
 					&& context.getRegisteredClient() != null) {
@@ -588,6 +591,15 @@ public class AuthorizationServerConfiguration {
 				if (orgGrant != null) {
 					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
 					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());
+				}
+				if (!claimTemplates.isEmpty()) {
+					ClaimTemplateEvaluator.applyRules(
+							claimTemplates,
+							true,
+							false,
+							ClaimTemplateEvaluator.ClaimResolutionContext.forClientCredentials(orgGrant),
+							context.getClaims()::claim
+					);
 				}
 				return;
 			}
@@ -638,21 +650,26 @@ public class AuthorizationServerConfiguration {
 						&& authorizedScopes.contains(OidcScopes.EMAIL);
 				boolean hasProfileScope = authorizedScopes != null
 						&& authorizedScopes.contains(OidcScopes.PROFILE);
-				boolean needUser = userService != null && (hasEmailScope || hasProfileScope);
+				boolean templateNeedsUser = !claimTemplates.isEmpty()
+						&& ClaimTemplateEvaluator.needsUser(claimTemplates, isAccessToken, isIdToken);
+				boolean templateNeedsGroups = !claimTemplates.isEmpty()
+						&& ClaimTemplateEvaluator.needsGroups(claimTemplates, isAccessToken, isIdToken);
+				boolean needUser = userService != null && (hasEmailScope || hasProfileScope || templateNeedsUser);
 				boolean clientIncludesGroups = context.getRegisteredClient() != null
 						&& Boolean.TRUE.equals(context.getRegisteredClient().getClientSettings()
 								.getSetting(WardenRegisteredClientRepository.SETTING_INCLUDE_GROUPS_CLAIM));
 				boolean includeGroups = hasGroupsScope || clientIncludesGroups;
+				boolean loadGroups = includeGroups || templateNeedsGroups;
 
 				TokenClaimsSnapshot claimsSnapshot = resolveRequestScopedTokenClaims(
 						groupService,
 						userService,
 						userDetails.getRealmId(),
 						userDetails.getUserId(),
-						includeGroups,
+						loadGroups,
 						needUser
 				);
-				if (needUser && claimsSnapshot.user() != null) {
+				if ((hasEmailScope || hasProfileScope) && claimsSnapshot.user() != null) {
 					applyStandardUserClaims(
 							claimsSnapshot.user(),
 							hasEmailScope,
@@ -668,6 +685,23 @@ public class AuthorizationServerConfiguration {
 					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());
 					context.getClaims().claim(ORG_NAME_CLAIM, orgGrant.orgName());
 					context.getClaims().claim(ORG_ROLES_CLAIM, new ArrayList<>(orgGrant.orgRoles()));
+				}
+				if (!claimTemplates.isEmpty()) {
+					ClaimTemplateEvaluator.ClaimResolutionContext resolutionContext =
+							new ClaimTemplateEvaluator.ClaimResolutionContext(
+									true,
+									claimsSnapshot.user(),
+									claimsSnapshot.roles(),
+									claimsSnapshot.groups(),
+									orgGrant
+							);
+					ClaimTemplateEvaluator.applyRules(
+							claimTemplates,
+							isAccessToken,
+							isIdToken,
+							resolutionContext,
+							context.getClaims()::claim
+					);
 				}
 			}
 		};
@@ -832,20 +866,31 @@ public class AuthorizationServerConfiguration {
 				);
 				claims.put(ROLES_CLAIM, new ArrayList<>(roles));
 
-				boolean hasGroupsScope = grantedScopes.contains(GROUPS_SCOPE)
-						|| authorization.getAuthorizedScopes().contains(GROUPS_SCOPE);
-				if (hasGroupsScope || resolveClientIncludesGroups(
+				OAuth2Client oauth2Client = resolveOAuth2Client(
 						resolvedUser.realmId(),
 						authorization.getRegisteredClientId(),
 						clientService
-				)) {
-					List<String> groups = groupService.findGroupNamesByUser(
+				);
+				List<ClaimTemplateRule> claimTemplates = oauth2Client != null
+						? oauth2Client.claimTemplates()
+						: List.of();
+				boolean hasGroupsScope = grantedScopes.contains(GROUPS_SCOPE)
+						|| authorization.getAuthorizedScopes().contains(GROUPS_SCOPE);
+				boolean includeGroups = hasGroupsScope || (oauth2Client != null && oauth2Client.includeGroupsClaim());
+				boolean templateNeedsGroups = !claimTemplates.isEmpty()
+						&& ClaimTemplateEvaluator.needsGroups(claimTemplates, false, true);
+				List<String> groups = null;
+				if (includeGroups || templateNeedsGroups) {
+					groups = groupService.findGroupNamesByUser(
 							resolvedUser.realmId(),
 							resolvedUser.userId()
 					);
-					claims.put(GROUPS_CLAIM, new ArrayList<>(groups));
+					if (includeGroups) {
+						claims.put(GROUPS_CLAIM, new ArrayList<>(groups));
+					}
 				}
 
+				OrganizationGrantContext.ResolvedOrganizationGrant orgGrant = null;
 				if (organizationLookup != null) {
 					OAuth2AuthorizationRequest authRequest =
 							authorization.getAttribute(OAuth2AuthorizationRequest.class.getName());
@@ -875,11 +920,39 @@ public class AuthorizationServerConfiguration {
 									org.id(),
 									resolvedUser.userId()
 							);
+							orgGrant = new OrganizationGrantContext.ResolvedOrganizationGrant(
+									org.id(),
+									org.publicId(),
+									org.name(),
+									orgRoles
+							);
 							claims.put(ORG_ID_CLAIM, org.publicId());
 							claims.put(ORG_NAME_CLAIM, org.name());
 							claims.put(ORG_ROLES_CLAIM, new ArrayList<>(orgRoles));
 						}
 					}
+				}
+
+				if (!claimTemplates.isEmpty()) {
+					boolean templateNeedsUser = ClaimTemplateEvaluator.needsUser(claimTemplates, false, true);
+					User templateUser = templateNeedsUser
+							? userService.findById(resolvedUser.realmId(), resolvedUser.userId()).orElse(null)
+							: null;
+					ClaimTemplateEvaluator.ClaimResolutionContext resolutionContext =
+							new ClaimTemplateEvaluator.ClaimResolutionContext(
+									true,
+									templateUser,
+									roles,
+									groups,
+									orgGrant
+							);
+					ClaimTemplateEvaluator.applyRules(
+							claimTemplates,
+							false,
+							true,
+							resolutionContext,
+							claims::put
+					);
 				}
 			}
 
@@ -934,22 +1007,32 @@ public class AuthorizationServerConfiguration {
 				.orElse(null);
 	}
 
-	private static boolean resolveClientIncludesGroups(
+	private static List<ClaimTemplateRule> resolveClaimTemplates(JwtEncodingContext context) {
+		if (context.getRegisteredClient() == null) {
+			return List.of();
+		}
+		Object raw = context.getRegisteredClient().getClientSettings()
+				.getSetting(WardenRegisteredClientRepository.SETTING_CLAIM_TEMPLATES_JSON);
+		if (raw instanceof String json && !json.isBlank()) {
+			return ClaimTemplateCodec.fromJson(json);
+		}
+		return List.of();
+	}
+
+	private static @Nullable OAuth2Client resolveOAuth2Client(
 			UUID realmId,
 			String registeredClientId,
 			OAuth2ClientService clientService
 	) {
-		if (registeredClientId == null || registeredClientId.isBlank()) {
-			return false;
+		if (registeredClientId == null || registeredClientId.isBlank() || clientService == null) {
+			return null;
 		}
 		try {
 			UUID clientUuid = UUID.fromString(registeredClientId);
-			return clientService.findById(realmId, clientUuid)
-					.map(OAuth2Client::includeGroupsClaim)
-					.orElse(false);
+			return clientService.findById(realmId, clientUuid).orElse(null);
 		}
 		catch (IllegalArgumentException ex) {
-			return false;
+			return null;
 		}
 	}
 

@@ -129,6 +129,39 @@ public class UserService {
 	}
 
 	@Transactional
+	public UserMetadataUpdateResult updateMetadata(
+			UUID realmId,
+			UUID userId,
+			String publicMetadataJson,
+			String privateMetadataJson
+	) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		User existing = getById(realmId, userId);
+		String nextPublic = publicMetadataJson != null
+				? UserMetadataValidator.validateAndNormalize(publicMetadataJson, "public_metadata")
+				: existing.publicMetadata();
+		String nextPrivate = privateMetadataJson != null
+				? UserMetadataValidator.validateAndNormalize(privateMetadataJson, "private_metadata")
+				: existing.privateMetadata();
+		List<String> changedPublicKeys = UserMetadataValidator.diffTopLevelKeys(existing.publicMetadata(), nextPublic);
+		List<String> changedPrivateKeys = UserMetadataValidator.diffTopLevelKeys(existing.privateMetadata(), nextPrivate);
+		if (changedPublicKeys.isEmpty() && changedPrivateKeys.isEmpty()) {
+			return new UserMetadataUpdateResult(existing, List.of(), List.of());
+		}
+		Instant timestamp = now();
+		if (this.userQueryRepository != null) {
+			int updated = this.userQueryRepository.updateMetadata(realmId, existing.id(), nextPublic, nextPrivate, timestamp);
+			if (updated == 0) {
+				throw new UserNotFoundException("User not found: " + userId);
+			}
+		}
+		User saved = existing.withMetadata(nextPublic, nextPrivate, timestamp);
+		evictForwardAuthUser(realmId, saved.id());
+		return new UserMetadataUpdateResult(saved, changedPublicKeys, changedPrivateKeys);
+	}
+
+	@Transactional
 	public User setEnabled(UUID realmId, UUID userId, boolean enabled) {
 		requireRealmId(realmId);
 		requireUserId(userId);

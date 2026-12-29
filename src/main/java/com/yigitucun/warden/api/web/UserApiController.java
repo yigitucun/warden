@@ -25,6 +25,8 @@ import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.session.application.UserSessionService;
+import com.yigitucun.warden.user.application.UserMetadataUpdateResult;
+import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -125,6 +127,28 @@ public class UserApiController {
 		if (Boolean.TRUE.equals(body.emailVerified())) {
 			created = this.userService.setEmailVerified(realm.id(), created.id(), true);
 		}
+		if (body.publicMetadata() != null || body.privateMetadata() != null) {
+			String publicJson = body.publicMetadata() != null
+					? UserMetadataValidator.validateAndNormalizeMap(body.publicMetadata(), "publicMetadata")
+					: null;
+			String privateJson = body.privateMetadata() != null
+					? UserMetadataValidator.validateAndNormalizeMap(body.privateMetadata(), "privateMetadata")
+					: null;
+			UserMetadataUpdateResult metaResult =
+					this.userService.updateMetadata(realm.id(), created.id(), publicJson, privateJson);
+			created = metaResult.user();
+			if (metaResult.hasChanges()) {
+				this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.USER_METADATA_UPDATED,
+						"USER",
+						created.id().toString(),
+						request,
+						metaResult.auditDetails()
+				);
+			}
+		}
 
 		this.auditHelper.record(
 				realm.id(),
@@ -186,6 +210,28 @@ public class UserApiController {
 					request,
 					current.username()
 			);
+		}
+		if (body.publicMetadata() != null || body.privateMetadata() != null) {
+			String publicJson = body.publicMetadata() != null
+					? UserMetadataValidator.validateAndNormalizeMap(body.publicMetadata(), "publicMetadata")
+					: null;
+			String privateJson = body.privateMetadata() != null
+					? UserMetadataValidator.validateAndNormalizeMap(body.privateMetadata(), "privateMetadata")
+					: null;
+			UserMetadataUpdateResult metaResult =
+					this.userService.updateMetadata(realm.id(), current.id(), publicJson, privateJson);
+			current = metaResult.user();
+			if (metaResult.hasChanges()) {
+				this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.USER_METADATA_UPDATED,
+						"USER",
+						current.id().toString(),
+						request,
+						metaResult.auditDetails()
+				);
+			}
 		}
 		if (body.enabled() != null && body.enabled() != current.enabled()) {
 			current = this.userService.setEnabled(realm.id(), current.id(), body.enabled());

@@ -504,7 +504,8 @@ public record RealmConfigDocument(
 			Boolean allowAnyOrgM2m,
 			Boolean showOrgPrompt,
 			String backchannelLogoutUri,
-			Boolean backchannelLogoutSessionRequired
+			Boolean backchannelLogoutSessionRequired,
+			List<ClaimTemplateConfig> claimTemplates
 	) {
 
 		public ClientConfig {
@@ -518,6 +519,82 @@ public record RealmConfigDocument(
 			androidSha256Fingerprints = (androidSha256Fingerprints == null || androidSha256Fingerprints.isEmpty())
 					? null
 					: List.copyOf(androidSha256Fingerprints);
+			claimTemplates = claimTemplates == null ? List.of() : List.copyOf(claimTemplates);
+		}
+
+		public ClientConfig(
+				String clientId,
+				String clientName,
+				Boolean enabled,
+				String clientSecret,
+				List<String> authenticationMethods,
+				List<String> grantTypes,
+				List<String> redirectUris,
+				List<String> postLogoutRedirectUris,
+				List<String> scopes,
+				boolean requirePkce,
+				boolean requireConsent,
+				boolean includeGroupsClaim,
+				int accessTokenTtlSeconds,
+				int refreshTokenTtlSeconds,
+				String applicationType,
+				Boolean firstParty,
+				String description,
+				List<String> allowedWebOrigins,
+				String applicationLoginUri,
+				Boolean nonVerifiableCallbackOverride,
+				String jwkSetUrl,
+				String tokenEndpointAuthSigningAlg,
+				String x509CertificateSubjectDn,
+				List<ClientApiAccessConfig> apiAccess,
+				ClientConnectionsConfig connections,
+				String iosTeamId,
+				String iosBundleId,
+				String androidPackageName,
+				List<String> androidSha256Fingerprints,
+				String loginExperience,
+				Boolean allowAnyOrgM2m,
+				Boolean showOrgPrompt,
+				String backchannelLogoutUri,
+				Boolean backchannelLogoutSessionRequired
+		) {
+			this(
+					clientId,
+					clientName,
+					enabled,
+					clientSecret,
+					authenticationMethods,
+					grantTypes,
+					redirectUris,
+					postLogoutRedirectUris,
+					scopes,
+					requirePkce,
+					requireConsent,
+					includeGroupsClaim,
+					accessTokenTtlSeconds,
+					refreshTokenTtlSeconds,
+					applicationType,
+					firstParty,
+					description,
+					allowedWebOrigins,
+					applicationLoginUri,
+					nonVerifiableCallbackOverride,
+					jwkSetUrl,
+					tokenEndpointAuthSigningAlg,
+					x509CertificateSubjectDn,
+					apiAccess,
+					connections,
+					iosTeamId,
+					iosBundleId,
+					androidPackageName,
+					androidSha256Fingerprints,
+					loginExperience,
+					allowAnyOrgM2m,
+					showOrgPrompt,
+					backchannelLogoutUri,
+					backchannelLogoutSessionRequired,
+					null
+			);
 		}
 
 		public ClientConfig(
@@ -947,6 +1024,16 @@ public record RealmConfigDocument(
 			allowedScopes = allowedScopes == null ? List.of() : List.copyOf(allowedScopes);
 		}
 
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ClaimTemplateConfig(
+			String claimName,
+			String source,
+			String path,
+			Object staticValue,
+			String target
+	) {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

@@ -7,6 +7,7 @@ import com.yigitucun.warden.accesscontrol.application.AccessRuleNotFoundExceptio
 import com.yigitucun.warden.accesscontrol.application.SignupBlockedException;
 import com.yigitucun.warden.accesscontrol.application.WaitlistConflictException;
 import com.yigitucun.warden.accesscontrol.application.WaitlistNotFoundException;
+import com.yigitucun.warden.client.application.ClaimTemplateValidationException;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientAlreadyExistsException;
 import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
@@ -41,6 +42,7 @@ import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserMetadataValidationException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.webhook.application.WebhookNotFoundException;
 import com.yigitucun.warden.webhook.application.WebhookValidationException;
@@ -102,7 +104,9 @@ public class AdminApiExceptionHandler {
 
 	@ExceptionHandler({
 			ClientConnectionValidationException.class,
-			OrganizationValidationException.class
+			OrganizationValidationException.class,
+			UserMetadataValidationException.class,
+			ClaimTemplateValidationException.class
 	})
 	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
 			RuntimeException ex,

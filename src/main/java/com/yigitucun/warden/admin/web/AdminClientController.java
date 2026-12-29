@@ -319,7 +319,7 @@ public class AdminClientController {
 		);
 
 		try {
-			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm);
+			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm, existing.claimTemplates());
 			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
 			this.auditLogService.recordForActor(
 					realm.id(), authentication, AuditAction.CLIENT_UPDATED, "CLIENT",
@@ -425,7 +425,7 @@ public class AdminClientController {
 		);
 
 		try {
-			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm);
+			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm, existing.claimTemplates());
 			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
 			String details = updated.clientId();
 			if (existing.firstParty() != updated.firstParty() || existing.requireConsent() != updated.requireConsent()) {
@@ -507,7 +507,7 @@ public class AdminClientController {
 		);
 
 		try {
-			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm);
+			OAuth2ClientSettings settings = AdminClientViewSupport.buildSettings(submittedForm, existing.claimTemplates());
 			OAuth2Client updated = this.clientService.update(realm.id(), existing.id(), settings);
 			this.auditLogService.recordForActor(
 					realm.id(), authentication, AuditAction.CLIENT_UPDATED, "CLIENT",

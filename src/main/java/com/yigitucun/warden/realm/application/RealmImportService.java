@@ -26,6 +26,9 @@ import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
+import com.yigitucun.warden.client.domain.ClaimTemplateSource;
+import com.yigitucun.warden.client.domain.ClaimTemplateTarget;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
@@ -527,7 +530,8 @@ public class RealmImportService {
 					Boolean.TRUE.equals(clientCfg.allowAnyOrgM2m()),
 					Boolean.TRUE.equals(clientCfg.showOrgPrompt()),
 					clientCfg.backchannelLogoutUri(),
-					Boolean.TRUE.equals(clientCfg.backchannelLogoutSessionRequired())
+					Boolean.TRUE.equals(clientCfg.backchannelLogoutSessionRequired()),
+					toClaimTemplateRules(clientCfg.claimTemplates())
 			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
 			if (existingClient.isEmpty()) {
@@ -643,6 +647,31 @@ public class RealmImportService {
 		}
 
 		return new RealmImportSummary(realmId, realm.name(), effectiveStrategy, created, updated, skipped);
+	}
+
+	private static List<ClaimTemplateRule> toClaimTemplateRules(List<RealmConfigDocument.ClaimTemplateConfig> configs) {
+		if (configs == null || configs.isEmpty()) {
+			return List.of();
+		}
+		return configs.stream()
+				.map(cfg -> {
+					if (cfg == null) {
+						throw new RealmConfigException("Claim template entry must not be null");
+					}
+					try {
+						return new ClaimTemplateRule(
+								cfg.claimName(),
+								ClaimTemplateSource.parse(cfg.source()),
+								cfg.path(),
+								cfg.staticValue(),
+								ClaimTemplateTarget.parse(cfg.target())
+						);
+					}
+					catch (IllegalArgumentException ex) {
+						throw new RealmConfigException("Invalid claim template configuration: " + ex.getMessage(), ex);
+					}
+				})
+				.toList();
 	}
 
 	String resolveSecret(String rawValue, Function<String, String> activeEnvResolver) {

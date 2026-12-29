@@ -3,6 +3,8 @@ package com.yigitucun.warden.client.infrastructure;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +39,7 @@ public class OAuth2ClientQueryRepository {
 					       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 					       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
 					       c.backchannel_logout_uri, c.backchannel_logout_session_required,
+					       c.claim_templates::text AS claim_templates,
 					       c.created_at, c.updated_at
 					FROM oauth2_clients c
 					WHERE c.realm_id = :realmId
@@ -63,6 +66,7 @@ public class OAuth2ClientQueryRepository {
 				       c.ios_team_id, c.ios_bundle_id, c.android_package_name, c.android_sha256_fingerprints,
 				       c.login_experience, c.allow_any_org_m2m, c.show_org_prompt,
 				       c.backchannel_logout_uri, c.backchannel_logout_session_required,
+				       c.claim_templates::text AS claim_templates,
 				       c.created_at, c.updated_at
 				FROM oauth2_clients c
 				WHERE c.realm_id = :realmId
@@ -128,6 +132,21 @@ public class OAuth2ClientQueryRepository {
 				.list();
 	}
 
+	public int updateClaimTemplates(UUID realmId, UUID clientId, String claimTemplatesJson, Instant now) {
+		return this.jdbcClient.sql("""
+				UPDATE oauth2_clients
+				SET claim_templates = CAST(:claimTemplates AS jsonb),
+				    updated_at = :now
+				WHERE realm_id = :realmId
+				  AND id = :clientId
+				""")
+				.param("claimTemplates", claimTemplatesJson)
+				.param("now", Timestamp.from(now))
+				.param("realmId", realmId)
+				.param("clientId", clientId)
+				.update();
+	}
+
 	private OAuth2Client mapClientRow(ResultSet rs, int rowNum) throws SQLException {
 		return new OAuth2Client(
 				rs.getObject("id", UUID.class),
@@ -164,6 +183,7 @@ public class OAuth2ClientQueryRepository {
 				rs.getBoolean("show_org_prompt"),
 				rs.getString("backchannel_logout_uri"),
 				rs.getBoolean("backchannel_logout_session_required"),
+				rs.getString("claim_templates"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);

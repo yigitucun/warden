@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClaimTemplateDto;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientConnectionsResponse;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientCreatedResponse;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.ClientIdentityProviderConnectionInput;
@@ -16,6 +17,7 @@ import com.yigitucun.warden.api.web.dto.ClientApiDtos.CreateClientRequest;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.PatchClientRequest;
 import com.yigitucun.warden.api.web.dto.ClientApiDtos.UpdateClientConnectionsRequest;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClaimTemplateValidationException;
 import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.ClientConnectionValidationException;
@@ -25,6 +27,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientNotFoundException;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -134,7 +137,8 @@ public class ClientApiController {
 				Boolean.TRUE.equals(body.allowAnyOrgM2m()),
 				Boolean.TRUE.equals(body.showOrgPrompt()),
 				body.backchannelLogoutUri(),
-				Boolean.TRUE.equals(body.backchannelLogoutSessionRequired())
+				Boolean.TRUE.equals(body.backchannelLogoutSessionRequired()),
+				toClaimTemplateRules(body.claimTemplates())
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
@@ -213,7 +217,8 @@ public class ClientApiController {
 				|| body.allowAnyOrgM2m() != null
 				|| body.showOrgPrompt() != null
 				|| body.backchannelLogoutUri() != null
-				|| body.backchannelLogoutSessionRequired() != null;
+				|| body.backchannelLogoutSessionRequired() != null
+				|| body.claimTemplates() != null;
 
 		OAuth2Client updated = existing;
 		if (settingsModified) {
@@ -269,7 +274,10 @@ public class ClientApiController {
 							: existing.backchannelLogoutUri(),
 					body.backchannelLogoutSessionRequired() != null
 							? body.backchannelLogoutSessionRequired()
-							: existing.backchannelLogoutSessionRequired()
+							: existing.backchannelLogoutSessionRequired(),
+					body.claimTemplates() != null
+							? toClaimTemplateRules(body.claimTemplates())
+							: existing.claimTemplates()
 			);
 			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
 		}
@@ -497,6 +505,26 @@ public class ClientApiController {
 			}
 		}
 		return overrides;
+	}
+
+	private static List<ClaimTemplateRule> toClaimTemplateRules(List<ClaimTemplateDto> dtos) {
+		if (dtos == null || dtos.isEmpty()) {
+			return List.of();
+		}
+		try {
+			return dtos.stream().map(dto -> {
+				if (dto == null) {
+					throw new ClaimTemplateValidationException("Claim template rule must not be null");
+				}
+				return dto.toDomain();
+			}).toList();
+		}
+		catch (IllegalArgumentException ex) {
+			if (ex instanceof ClaimTemplateValidationException validationEx) {
+				throw validationEx;
+			}
+			throw new ClaimTemplateValidationException(ex.getMessage(), ex);
+		}
 	}
 
 	private OAuth2Client getClientByClientIdOrNotFound(Realm realm, String clientId) {

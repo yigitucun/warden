@@ -2,6 +2,7 @@ package com.yigitucun.warden.client.application;
 
 import java.util.List;
 
+import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -35,13 +36,80 @@ public record OAuth2ClientSettings(
 		boolean allowAnyOrgM2m,
 		boolean showOrgPrompt,
 		String backchannelLogoutUri,
-		boolean backchannelLogoutSessionRequired
+		boolean backchannelLogoutSessionRequired,
+		List<ClaimTemplateRule> claimTemplates
 ) {
 
 	public OAuth2ClientSettings {
 		applicationType = applicationType == null ? OAuth2ApplicationType.GENERIC : applicationType;
 		allowedWebOrigins = allowedWebOrigins == null ? List.of() : List.copyOf(allowedWebOrigins);
 		loginExperience = loginExperience == null ? ClientLoginExperience.INDIVIDUALS : loginExperience;
+		claimTemplates = claimTemplates == null ? List.of() : List.copyOf(claimTemplates);
+	}
+
+	public OAuth2ClientSettings(
+			String clientName,
+			List<String> authenticationMethods,
+			List<String> grantTypes,
+			List<String> redirectUris,
+			List<String> postLogoutRedirectUris,
+			List<String> scopes,
+			boolean requirePkce,
+			boolean requireConsent,
+			boolean includeGroupsClaim,
+			int accessTokenTtlSeconds,
+			int refreshTokenTtlSeconds,
+			OAuth2ApplicationType applicationType,
+			boolean firstParty,
+			String description,
+			List<String> allowedWebOrigins,
+			String applicationLoginUri,
+			Boolean nonVerifiableCallbackOverride,
+			String jwkSetUrl,
+			String tokenEndpointAuthSigningAlg,
+			String x509CertificateSubjectDn,
+			String iosTeamId,
+			String iosBundleId,
+			String androidPackageName,
+			String androidSha256Fingerprints,
+			ClientLoginExperience loginExperience,
+			boolean allowAnyOrgM2m,
+			boolean showOrgPrompt,
+			String backchannelLogoutUri,
+			boolean backchannelLogoutSessionRequired
+	) {
+		this(
+				clientName,
+				authenticationMethods,
+				grantTypes,
+				redirectUris,
+				postLogoutRedirectUris,
+				scopes,
+				requirePkce,
+				requireConsent,
+				includeGroupsClaim,
+				accessTokenTtlSeconds,
+				refreshTokenTtlSeconds,
+				applicationType,
+				firstParty,
+				description,
+				allowedWebOrigins,
+				applicationLoginUri,
+				nonVerifiableCallbackOverride,
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				iosTeamId,
+				iosBundleId,
+				androidPackageName,
+				androidSha256Fingerprints,
+				loginExperience,
+				allowAnyOrgM2m,
+				showOrgPrompt,
+				backchannelLogoutUri,
+				backchannelLogoutSessionRequired,
+				List.of()
+		);
 	}
 
 	public OAuth2ClientSettings(
