@@ -18,7 +18,6 @@ import java.util.function.Function;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -27,6 +26,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClaimTemplateCodec;
 import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.WardenSystemScopes;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.jwk.domain.JwkKey;
@@ -53,6 +53,7 @@ import com.yigitucun.warden.security.infrastructure.UserSessionRevocationFilter;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -62,6 +63,7 @@ import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -516,8 +518,12 @@ public class AuthorizationServerConfiguration {
 	}
 
 	@Bean
-	JwtEncoder jwtEncoder(JWKSource<SecurityContext> jwkSource, JwkKeyService jwkKeyService) {
-		return new WardenJwtEncoder(jwkSource, jwkKeyService);
+	JwtEncoder jwtEncoder(
+			JWKSource<SecurityContext> jwkSource,
+			JwkKeyService jwkKeyService,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
+	) {
+		return new WardenJwtEncoder(jwkSource, jwkKeyService, meterRegistryProvider.getIfAvailable());
 	}
 
 	@Bean
@@ -603,8 +609,8 @@ public class AuthorizationServerConfiguration {
 				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
 				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
 				if (ResourceGrantContext.current() == null
-						&& AdminApiScopes.containsAdminApiScope(context.getAuthorizedScopes())) {
-					context.getClaims().audience(List.of(AdminApiScopes.ADMIN_API_AUDIENCE));
+						&& WardenSystemScopes.containsAdminApiScope(context.getAuthorizedScopes())) {
+					context.getClaims().audience(List.of(WardenSystemScopes.ADMIN_API_AUDIENCE));
 				}
 				if (orgGrant != null) {
 					context.getClaims().claim(ORG_ID_CLAIM, orgGrant.orgPublicId());

@@ -103,7 +103,7 @@ public class SecurityEventRecorder {
 					windowStart
 			);
 			if (existing.isPresent()) {
-				this.alertRepository.bumpOccurrence(existing.get(), now, safeTitle, summary, metadataJson);
+				this.alertRepository.bumpOccurrence(realmId, existing.get(), now, safeTitle, summary, metadataJson);
 				return;
 			}
 

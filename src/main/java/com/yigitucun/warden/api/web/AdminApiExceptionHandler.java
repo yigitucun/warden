@@ -39,7 +39,7 @@ import com.yigitucun.warden.organization.application.OrganizationValidationExcep
 import com.yigitucun.warden.permission.application.PermissionAlreadyExistsException;
 import com.yigitucun.warden.permission.application.PermissionNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
-import com.yigitucun.warden.realm.application.RealmConfigException;
+import com.yigitucun.warden.realmconfig.application.RealmConfigException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerAlreadyExistsException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerNotFoundException;

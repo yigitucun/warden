@@ -3,7 +3,7 @@ package com.yigitucun.warden.api.web.dto;
 import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.yigitucun.warden.realm.application.RealmConfigDocument;
+import com.yigitucun.warden.realmconfig.application.RealmConfigDocument;
 import com.yigitucun.warden.realm.domain.Realm;
 
 public final class RealmApiDtos {
@@ -62,7 +62,8 @@ public final class RealmApiDtos {
 							realm.passwordlessEmailOtpEnabled(),
 							realm.passwordlessMagicLinkEnabled(),
 							realm.accountLinkingMode() != null ? realm.accountLinkingMode().name() : null,
-							realm.allowSelfServiceAccountLinking()
+							realm.allowSelfServiceAccountLinking(),
+							realm.homeRealmDiscoveryEnabled()
 					),
 					realm.createdAt(),
 					realm.updatedAt()
@@ -154,8 +155,38 @@ public final class RealmApiDtos {
 			Boolean passwordlessEmailOtpEnabled,
 			Boolean passwordlessMagicLinkEnabled,
 			String accountLinkingMode,
-			Boolean allowSelfServiceAccountLinking
+			Boolean allowSelfServiceAccountLinking,
+			Boolean homeRealmDiscoveryEnabled
 	) {
+
+		public SelfServicePatch(
+				Boolean registrationEnabled,
+				Boolean emailVerificationRequired,
+				Boolean passwordResetEnabled,
+				String accessMode,
+				Boolean allowlistEnabled,
+				Boolean emailVerificationLinkEnabled,
+				Boolean emailVerificationCodeEnabled,
+				Boolean passwordlessEmailOtpEnabled,
+				Boolean passwordlessMagicLinkEnabled,
+				String accountLinkingMode,
+				Boolean allowSelfServiceAccountLinking
+		) {
+			this(
+					registrationEnabled,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					accessMode,
+					allowlistEnabled,
+					emailVerificationLinkEnabled,
+					emailVerificationCodeEnabled,
+					passwordlessEmailOtpEnabled,
+					passwordlessMagicLinkEnabled,
+					accountLinkingMode,
+					allowSelfServiceAccountLinking,
+					null
+			);
+		}
 
 		public SelfServicePatch(
 				Boolean registrationEnabled,
@@ -179,6 +210,7 @@ public final class RealmApiDtos {
 					passwordlessEmailOtpEnabled,
 					passwordlessMagicLinkEnabled,
 					null,
+					null,
 					null
 			);
 		}
@@ -196,6 +228,7 @@ public final class RealmApiDtos {
 					passwordResetEnabled,
 					accessMode,
 					allowlistEnabled,
+					null,
 					null,
 					null,
 					null,

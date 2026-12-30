@@ -9,7 +9,7 @@ import com.yigitucun.warden.audit.application.AuditLogPage;
 import com.yigitucun.warden.audit.domain.AuditLog;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.realm.application.RealmImportSummary;
+import com.yigitucun.warden.realmconfig.application.RealmImportSummary;
 
 public final class RealmIntegrationApiDtos {
 

@@ -7,13 +7,13 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
-import com.yigitucun.warden.realm.application.RealmConfigCodec;
-import com.yigitucun.warden.realm.application.RealmConfigException;
-import com.yigitucun.warden.realm.application.RealmExportFormat;
-import com.yigitucun.warden.realm.application.RealmExportService;
-import com.yigitucun.warden.realm.application.RealmImportService;
-import com.yigitucun.warden.realm.application.RealmImportStrategy;
-import com.yigitucun.warden.realm.application.RealmImportSummary;
+import com.yigitucun.warden.realmconfig.application.RealmConfigCodec;
+import com.yigitucun.warden.realmconfig.application.RealmConfigException;
+import com.yigitucun.warden.realmconfig.application.RealmExportFormat;
+import com.yigitucun.warden.realmconfig.application.RealmExportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportStrategy;
+import com.yigitucun.warden.realmconfig.application.RealmImportSummary;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.AccountLinkingMode;
@@ -532,6 +532,8 @@ public class AdminRealmController {
 			@RequestParam(name = "accountLinkingMode", required = false) String accountLinkingModeRaw,
 			@RequestParam(name = "allowSelfServiceAccountLinking", defaultValue = "false") boolean allowSelfServiceAccountLinking,
 			@RequestParam(name = "accountLinkingFieldsPresent", defaultValue = "false") boolean accountLinkingFieldsPresent,
+			@RequestParam(name = "homeRealmDiscoveryEnabled", defaultValue = "false") boolean homeRealmDiscoveryEnabled,
+			@RequestParam(name = "homeRealmDiscoveryFieldsPresent", defaultValue = "false") boolean homeRealmDiscoveryFieldsPresent,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -632,6 +634,9 @@ public class AdminRealmController {
 					: updated.allowSelfServiceAccountLinking();
 			updated = this.realmService.updateAccountLinkingSettings(
 					updated.id(), targetLinkingMode, targetAllowSelfService);
+		}
+		if (homeRealmDiscoveryFieldsPresent || homeRealmDiscoveryEnabled) {
+			updated = this.realmService.updateHomeRealmDiscoveryEnabled(updated.id(), homeRealmDiscoveryEnabled);
 		}
 		this.auditLogService.recordForActor(
 				updated.id(),

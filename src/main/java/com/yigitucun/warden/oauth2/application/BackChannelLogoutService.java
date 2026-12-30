@@ -17,6 +17,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -24,14 +27,19 @@ import com.yigitucun.warden.oauth2.domain.BackChannelLogoutDelivery;
 import com.yigitucun.warden.oauth2.domain.BackChannelLogoutDeliveryStatus;
 import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutDeliveryRepository;
 import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutDeliveryRepository.LogoutTarget;
+import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutDeliveryRepository.OutboxBacklogSnapshot;
 import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutHttpClient;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.web.WardenPublicUrl;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -49,8 +57,17 @@ import org.springframework.util.StringUtils;
 @Service
 public class BackChannelLogoutService {
 
+	public static final String METRIC_DELIVERY_DURATION = "warden.outbox.delivery.duration";
+	public static final String METRIC_DUE_COUNT = "warden.outbox.due.count";
+	public static final String METRIC_OLDEST_AGE_SECONDS = "warden.outbox.oldest.age.seconds";
+	public static final String QUEUE_TAG_VALUE = "backchannel_logout";
+	static final String OUTCOME_SUCCEEDED = "succeeded";
+	static final String OUTCOME_RETRY = "retry";
+	static final String OUTCOME_DEAD = "dead";
+
 	private static final Logger log = LoggerFactory.getLogger(BackChannelLogoutService.class);
 	private static final Duration CLAIM_LEASE_DURATION = Duration.ofMinutes(2);
+	private static final Duration BACKLOG_PROBE_INTERVAL = Duration.ofSeconds(10);
 	private static final Duration[] BACKOFF_SCHEDULE = new Duration[] {
 			Duration.ofSeconds(10),
 			Duration.ofSeconds(30),
@@ -67,6 +84,12 @@ public class BackChannelLogoutService {
 	private final WardenPublicUrl publicUrl;
 	private final TransactionTemplate transactionTemplate;
 	private final Clock clock;
+	private final @Nullable Timer succeededDeliveryTimer;
+	private final @Nullable Timer retryDeliveryTimer;
+	private final @Nullable Timer deadDeliveryTimer;
+	private final AtomicLong cachedDueCount = new AtomicLong(0L);
+	private final AtomicLong cachedOldestAgeMillis = new AtomicLong(0L);
+	private final AtomicReference<@Nullable Instant> lastBacklogProbeAt = new AtomicReference<>();
 
 	@Autowired
 	public BackChannelLogoutService(
@@ -77,7 +100,8 @@ public class BackChannelLogoutService {
 			RealmService realmService,
 			AuditLogService auditLogService,
 			WardenPublicUrl publicUrl,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
 	) {
 		this(
 				deliveryRepository,
@@ -88,7 +112,8 @@ public class BackChannelLogoutService {
 				auditLogService,
 				publicUrl,
 				transactionManager,
-				Clock.systemUTC()
+				Clock.systemUTC(),
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
 		);
 	}
 
@@ -103,6 +128,32 @@ public class BackChannelLogoutService {
 			PlatformTransactionManager transactionManager,
 			Clock clock
 	) {
+		this(
+				deliveryRepository,
+				tokenService,
+				httpClient,
+				properties,
+				realmService,
+				auditLogService,
+				publicUrl,
+				transactionManager,
+				clock,
+				null
+		);
+	}
+
+	BackChannelLogoutService(
+			BackChannelLogoutDeliveryRepository deliveryRepository,
+			BackChannelLogoutTokenService tokenService,
+			BackChannelLogoutHttpClient httpClient,
+			BackChannelLogoutProperties properties,
+			RealmService realmService,
+			AuditLogService auditLogService,
+			WardenPublicUrl publicUrl,
+			PlatformTransactionManager transactionManager,
+			Clock clock,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		this.deliveryRepository = deliveryRepository;
 		this.tokenService = tokenService;
 		this.httpClient = httpClient;
@@ -112,6 +163,32 @@ public class BackChannelLogoutService {
 		this.publicUrl = publicUrl;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 		this.clock = clock;
+		if (meterRegistry != null) {
+			this.succeededDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_SUCCEEDED);
+			this.retryDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_RETRY);
+			this.deadDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_DEAD);
+			Gauge.builder(METRIC_DUE_COUNT, this.cachedDueCount, AtomicLong::doubleValue)
+					.description("Cached count of due outbox deliveries waiting to be processed")
+					.tag("queue", QUEUE_TAG_VALUE)
+					.register(meterRegistry);
+			Gauge.builder(METRIC_OLDEST_AGE_SECONDS, this.cachedOldestAgeMillis, millis -> millis.get() / 1000.0)
+					.description("Cached age in seconds of the oldest due outbox delivery (0 when empty)")
+					.tag("queue", QUEUE_TAG_VALUE)
+					.register(meterRegistry);
+		}
+		else {
+			this.succeededDeliveryTimer = null;
+			this.retryDeliveryTimer = null;
+			this.deadDeliveryTimer = null;
+		}
+	}
+
+	private static Timer registerDeliveryTimer(MeterRegistry meterRegistry, String outcome) {
+		return Timer.builder(METRIC_DELIVERY_DURATION)
+				.description("Duration of outbox delivery attempts")
+				.tag("queue", QUEUE_TAG_VALUE)
+				.tag("outcome", outcome)
+				.register(meterRegistry);
 	}
 
 	/**
@@ -405,64 +482,116 @@ public class BackChannelLogoutService {
 		);
 	}
 
-	private void deliverSingle(BackChannelLogoutDelivery delivery, @Nullable Realm preloadedRealm) {
-		Instant attemptTime = now();
-		int nextAttemptNumber = delivery.attemptCount() + 1;
-
-		Realm realm = preloadedRealm != null
-				? preloadedRealm
-				: this.realmService.findById(delivery.realmId()).orElse(null);
-		if (realm == null || !realm.enabled()) {
-			markTerminalFailure(delivery, nextAttemptNumber, delivery.logoutTokenJti(), null,
-					"Realm is disabled or no longer exists");
+	public void refreshBacklogMetricsIfDue() {
+		Instant current = now();
+		Instant previous = this.lastBacklogProbeAt.get();
+		if (previous != null && Duration.between(previous, current).compareTo(BACKLOG_PROBE_INTERVAL) < 0) {
 			return;
 		}
-
-		BackChannelLogoutTokenService.SignedLogoutToken signedToken;
-		try {
-			signedToken = this.tokenService.createLogoutToken(
-					realm,
-					delivery.issuer(),
-					delivery.clientId(),
-					delivery.subject(),
-					delivery.oidcSid()
-			);
-		}
-		catch (RuntimeException ex) {
-			log.warn("Failed to sign back-channel logout token for client {} in realm {}: {}",
-					delivery.clientId(), delivery.realmId(), ex.getMessage());
-			handleRetryableFailure(delivery, nextAttemptNumber, delivery.logoutTokenJti(), attemptTime, null,
-					"Failed to sign logout_token");
-			return;
-		}
-
-		BackChannelLogoutHttpClient.DeliveryHttpResult result =
-				this.httpClient.send(delivery.targetUri(), signedToken.tokenValue());
-
-		switch (result.outcome()) {
-			case DELIVERED -> {
-				int statusCode = result.httpStatus() != null ? result.httpStatus() : 200;
-				this.transactionTemplate.executeWithoutResult(status ->
-						this.deliveryRepository.markDelivered(
-								delivery.id(), nextAttemptNumber, signedToken.jti(), statusCode, attemptTime));
-				recordAuditQuietly(
-						delivery.realmId(),
-						delivery.userId(),
-						AuditAction.BACKCHANNEL_LOGOUT_DELIVERED,
-						delivery.registeredClientId().toString(),
-						"clientId=" + delivery.clientId() + ", httpStatus=" + statusCode
-								+ ", attempts=" + nextAttemptNumber + ", jti=" + signedToken.jti()
-				);
-			}
-			case PERMANENT_FAILURE -> markTerminalFailure(
-					delivery, nextAttemptNumber, signedToken.jti(), result.httpStatus(), result.errorMessage());
-			case RETRYABLE_FAILURE -> handleRetryableFailure(
-					delivery, nextAttemptNumber, signedToken.jti(), attemptTime,
-					result.httpStatus(), result.errorMessage());
+		if (this.lastBacklogProbeAt.compareAndSet(previous, current)) {
+			refreshBacklogMetrics(current);
 		}
 	}
 
-	private void handleRetryableFailure(
+	public void refreshBacklogMetrics() {
+		Instant current = now();
+		this.lastBacklogProbeAt.set(current);
+		refreshBacklogMetrics(current);
+	}
+
+	private void refreshBacklogMetrics(Instant current) {
+		try {
+			OutboxBacklogSnapshot snapshot = this.deliveryRepository.findDueBacklog(current);
+			if (snapshot == null) {
+				return;
+			}
+			long dueCount = Math.max(0L, snapshot.dueCount());
+			this.cachedDueCount.set(dueCount);
+			if (dueCount == 0L || snapshot.oldestCreatedAt() == null) {
+				this.cachedOldestAgeMillis.set(0L);
+			}
+			else {
+				long ageMillis = Math.max(0L, Duration.between(snapshot.oldestCreatedAt(), current).toMillis());
+				this.cachedOldestAgeMillis.set(ageMillis);
+			}
+		}
+		catch (RuntimeException ex) {
+			log.debug("Failed to refresh back-channel logout outbox backlog metrics: {}", ex.getMessage());
+		}
+	}
+
+	private void deliverSingle(BackChannelLogoutDelivery delivery, @Nullable Realm preloadedRealm) {
+		long startNanos = System.nanoTime();
+		String outcome = null;
+		try {
+			Instant attemptTime = now();
+			int attemptNumber = Math.max(1, delivery.attemptCount());
+
+			Realm realm = preloadedRealm != null
+					? preloadedRealm
+					: this.realmService.findById(delivery.realmId()).orElse(null);
+			if (realm == null || !realm.enabled()) {
+				markTerminalFailure(delivery, attemptNumber, delivery.logoutTokenJti(), null,
+						"Realm is disabled or no longer exists");
+				outcome = OUTCOME_DEAD;
+				return;
+			}
+
+			BackChannelLogoutTokenService.SignedLogoutToken signedToken;
+			try {
+				signedToken = this.tokenService.createLogoutToken(
+						realm,
+						delivery.issuer(),
+						delivery.clientId(),
+						delivery.subject(),
+						delivery.oidcSid()
+				);
+			}
+			catch (RuntimeException ex) {
+				log.warn("Failed to sign back-channel logout token for client {} in realm {}: {}",
+						delivery.clientId(), delivery.realmId(), ex.getMessage());
+				outcome = handleRetryableFailure(delivery, attemptNumber, delivery.logoutTokenJti(), attemptTime, null,
+						"Failed to sign logout_token");
+				return;
+			}
+
+			BackChannelLogoutHttpClient.DeliveryHttpResult result =
+					this.httpClient.send(delivery.targetUri(), signedToken.tokenValue());
+
+			switch (result.outcome()) {
+				case DELIVERED -> {
+					int statusCode = result.httpStatus() != null ? result.httpStatus() : 200;
+					this.transactionTemplate.executeWithoutResult(status ->
+							this.deliveryRepository.markDelivered(
+									delivery.realmId(), delivery.id(), attemptNumber, signedToken.jti(), statusCode, attemptTime));
+					recordAuditQuietly(
+							delivery.realmId(),
+							delivery.userId(),
+							AuditAction.BACKCHANNEL_LOGOUT_DELIVERED,
+							delivery.registeredClientId().toString(),
+							"clientId=" + delivery.clientId() + ", httpStatus=" + statusCode
+									+ ", attempts=" + attemptNumber + ", jti=" + signedToken.jti()
+					);
+					outcome = OUTCOME_SUCCEEDED;
+				}
+				case PERMANENT_FAILURE -> {
+					markTerminalFailure(
+							delivery, attemptNumber, signedToken.jti(), result.httpStatus(), result.errorMessage());
+					outcome = OUTCOME_DEAD;
+				}
+				case RETRYABLE_FAILURE -> outcome = handleRetryableFailure(
+						delivery, attemptNumber, signedToken.jti(), attemptTime,
+						result.httpStatus(), result.errorMessage());
+			}
+		}
+		finally {
+			if (outcome != null) {
+				recordDeliveryDuration(outcome, Math.max(0L, System.nanoTime() - startNanos));
+			}
+		}
+	}
+
+	private String handleRetryableFailure(
 			BackChannelLogoutDelivery delivery,
 			int attemptNumber,
 			String jti,
@@ -472,12 +601,25 @@ public class BackChannelLogoutService {
 	) {
 		if (attemptNumber >= delivery.maxAttempts()) {
 			markTerminalFailure(delivery, attemptNumber, jti, httpStatus, errorMessage);
-			return;
+			return OUTCOME_DEAD;
 		}
 		Instant nextAttemptAt = attemptTime.plus(computeBackoff(attemptNumber));
 		this.transactionTemplate.executeWithoutResult(status ->
 				this.deliveryRepository.markRetryScheduled(
-						delivery.id(), attemptNumber, jti, nextAttemptAt, httpStatus, errorMessage));
+						delivery.realmId(), delivery.id(), attemptNumber, jti, nextAttemptAt, httpStatus, errorMessage));
+		return OUTCOME_RETRY;
+	}
+
+	private void recordDeliveryDuration(String outcome, long durationNanos) {
+		Timer timer = switch (outcome) {
+			case OUTCOME_SUCCEEDED -> this.succeededDeliveryTimer;
+			case OUTCOME_RETRY -> this.retryDeliveryTimer;
+			case OUTCOME_DEAD -> this.deadDeliveryTimer;
+			default -> null;
+		};
+		if (timer != null) {
+			timer.record(durationNanos, TimeUnit.NANOSECONDS);
+		}
 	}
 
 	private void markTerminalFailure(
@@ -488,7 +630,8 @@ public class BackChannelLogoutService {
 			@Nullable String errorMessage
 	) {
 		this.transactionTemplate.executeWithoutResult(status ->
-				this.deliveryRepository.markFailed(delivery.id(), attemptNumber, jti, httpStatus, errorMessage));
+				this.deliveryRepository.markFailed(
+						delivery.realmId(), delivery.id(), attemptNumber, jti, httpStatus, errorMessage));
 		recordAuditQuietly(
 				delivery.realmId(),
 				delivery.userId(),

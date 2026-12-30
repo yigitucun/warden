@@ -17,9 +17,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.client.domain.WardenSystemScopes;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.resourceserver.domain.ClientApiAccess;
 import com.yigitucun.warden.resourceserver.domain.ResourceServer;
@@ -623,7 +623,7 @@ public class ResourceServerService {
 				throw new IllegalArgumentException("Resource server identifier scheme is not allowed");
 			}
 		}
-		if (lower.startsWith(AdminApiScopes.RESERVED_SCOPE_PREFIX) || lower.startsWith("urn:warden:")) {
+		if (lower.startsWith(WardenSystemScopes.RESERVED_SCOPE_PREFIX) || lower.startsWith("urn:warden:")) {
 			throw new IllegalArgumentException("Resource server identifier prefix 'warden:' is reserved for Warden system APIs");
 		}
 		if (!NON_URI_IDENTIFIER_PATTERN.matcher(trimmed).matches()) {
@@ -645,7 +645,7 @@ public class ResourceServerService {
 		if (RESERVED_OPENID_SCOPE.equals(trimmed)) {
 			throw new IllegalArgumentException("Scope 'openid' is reserved for OpenID Connect");
 		}
-		if (trimmed.toLowerCase(Locale.ROOT).startsWith(AdminApiScopes.RESERVED_SCOPE_PREFIX)) {
+		if (trimmed.toLowerCase(Locale.ROOT).startsWith(WardenSystemScopes.RESERVED_SCOPE_PREFIX)) {
 			throw new IllegalArgumentException("Scope prefix 'warden:' is reserved for Warden system APIs");
 		}
 		return trimmed;

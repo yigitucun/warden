@@ -254,6 +254,10 @@ public class RealmApiController {
 					: updated.allowSelfServiceAccountLinking();
 			updated = this.realmService.updateAccountLinkingSettings(updated.id(), linkingMode, allowSelfService);
 		}
+		if (patch.homeRealmDiscoveryEnabled() != null) {
+			updated = this.realmService.updateHomeRealmDiscoveryEnabled(
+					updated.id(), patch.homeRealmDiscoveryEnabled());
+		}
 		return updated;
 	}
 

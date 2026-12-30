@@ -182,7 +182,10 @@ class OrganizationApiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.allowAnyOrgM2m").value(true));
 
-		assertAuditActionRecorded(AuditAction.ANY_ORGANIZATION_M2M_ACCESS_UPDATED);
+		List<AuditLog> anyOrgM2mLogs = auditLogService.findPageByRealm(
+				acmeRealm.id(), AuditAction.ANY_ORGANIZATION_M2M_ACCESS_UPDATED.name(), 0, 5).items();
+		assertThat(anyOrgM2mLogs).isNotEmpty();
+		assertThat(anyOrgM2mLogs.getFirst().targetType()).isEqualTo("CLIENT");
 	}
 
 	@Test

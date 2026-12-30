@@ -63,15 +63,17 @@ public class UserSessionQueryRepository {
 				.optional();
 	}
 
-	public int touchIfStale(String sessionId, Instant now, Instant staleCutoff) {
+	public int touchIfStale(UUID realmId, String sessionId, Instant now, Instant staleCutoff) {
 		return this.jdbcClient.sql("""
 				UPDATE user_sessions
 				SET last_accessed_at = :now
-				WHERE session_id = :sessionId
+				WHERE realm_id = :realmId
+				  AND session_id = :sessionId
 				  AND revoked_at IS NULL
 				  AND last_accessed_at <= :staleCutoff
 				""")
 				.param("now", Timestamp.from(now))
+				.param("realmId", realmId)
 				.param("sessionId", sessionId)
 				.param("staleCutoff", Timestamp.from(staleCutoff))
 				.update();

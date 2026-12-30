@@ -11,6 +11,7 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.idp.infrastructure.IdentityProviderRepository;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -108,7 +110,7 @@ class IdentityProviderUrlValidationTest {
 		KeyEncryptionService keyEncryptionService = mock(KeyEncryptionService.class);
 		when(repository.findAllByRealmId(any())).thenReturn(java.util.List.of());
 		when(repository.findByRealmIdAndAlias(any(), any())).thenReturn(Optional.empty());
-		when(keyEncryptionService.encrypt("gh-secret")).thenReturn("v1:encrypted");
+		when(keyEncryptionService.encrypt(eq("gh-secret"), any(EncryptionContext.class))).thenReturn("v2:k1:encrypted");
 		when(repository.insert(any(IdentityProvider.class))).thenAnswer(inv -> inv.getArgument(0));
 
 		OutboundUrlValidator offlineValidator = new OutboundUrlValidator(

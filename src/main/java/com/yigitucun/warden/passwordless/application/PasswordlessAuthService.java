@@ -9,8 +9,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -92,7 +94,7 @@ public class PasswordlessAuthService {
 	private final AuditLogService auditLogService;
 	private final @Nullable AttackProtectionPolicyService attackProtectionPolicyService;
 	private final WardenPublicUrl publicUrl;
-	private final byte[] otpHmacKey;
+	private final List<byte[]> otpVerificationHmacKeys;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 	private final TransactionOperations readTx;
@@ -126,7 +128,7 @@ public class PasswordlessAuthService {
 				emailTemplateService,
 				auditLogService,
 				attackProtectionPolicyService,
-				keyEncryptionService.deriveSubkey(SUBKEY_PURPOSE),
+				keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE),
 				publicUrl,
 				new SecureRandom(),
 				Clock.systemUTC(),
@@ -147,8 +149,43 @@ public class PasswordlessAuthService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
-		if (otpHmacKey == null || otpHmacKey.length < 16) {
-			throw new IllegalArgumentException("OTP HMAC key must be at least 16 bytes");
+		this(
+				challengeRepository,
+				userService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				attackProtectionPolicyService,
+				otpHmacKey != null ? List.of(otpHmacKey) : List.of(),
+				publicUrl,
+				secureRandom,
+				clock,
+				transactionManager
+		);
+	}
+
+	PasswordlessAuthService(
+			PasswordlessChallengeRepository challengeRepository,
+			UserService userService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			@Nullable AttackProtectionPolicyService attackProtectionPolicyService,
+			List<byte[]> otpVerificationHmacKeys,
+			WardenPublicUrl publicUrl,
+			SecureRandom secureRandom,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
+		if (otpVerificationHmacKeys == null || otpVerificationHmacKeys.isEmpty()) {
+			throw new IllegalArgumentException("At least one OTP HMAC key is required");
+		}
+		List<byte[]> clonedKeys = new ArrayList<>(otpVerificationHmacKeys.size());
+		for (byte[] key : otpVerificationHmacKeys) {
+			if (key == null || key.length < 16) {
+				throw new IllegalArgumentException("OTP HMAC key must be at least 16 bytes");
+			}
+			clonedKeys.add(key.clone());
 		}
 		this.challengeRepository = challengeRepository;
 		this.userService = userService;
@@ -156,7 +193,7 @@ public class PasswordlessAuthService {
 		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
-		this.otpHmacKey = otpHmacKey.clone();
+		this.otpVerificationHmacKeys = List.copyOf(clonedKeys);
 		this.publicUrl = publicUrl;
 		this.secureRandom = secureRandom != null ? secureRandom : new SecureRandom();
 		this.clock = clock != null ? clock : Clock.systemUTC();
@@ -643,8 +680,19 @@ public class PasswordlessAuthService {
 			PasswordlessChallengePurpose purpose,
 			String code
 	) {
+		return hashOtpCode(this.otpVerificationHmacKeys.getFirst(), salt, realmId, userId, purpose, code);
+	}
+
+	private static String hashOtpCode(
+			byte[] hmacKey,
+			String salt,
+			UUID realmId,
+			UUID userId,
+			PasswordlessChallengePurpose purpose,
+			String code
+	) {
 		String payload = salt + ":" + realmId + ":" + userId + ":" + purpose.name() + ":" + code;
-		return hmacSha256Hex(payload);
+		return hmacSha256Hex(hmacKey, payload);
 	}
 
 	static String sha256Hex(String input) {
@@ -682,11 +730,14 @@ public class PasswordlessAuthService {
 		}
 
 		String trimmed = submittedCode.trim();
-		String computedHash = hashOtpCode(challenge.salt(), realm.id(), user.id(), purpose, trimmed);
-		boolean matches = MessageDigest.isEqual(
-				computedHash.getBytes(StandardCharsets.UTF_8),
-				challenge.secretHash().getBytes(StandardCharsets.UTF_8)
-		);
+		byte[] storedHashBytes = challenge.secretHash().getBytes(StandardCharsets.UTF_8);
+		boolean matches = false;
+		for (byte[] key : this.otpVerificationHmacKeys) {
+			String computedHash = hashOtpCode(key, challenge.salt(), realm.id(), user.id(), purpose, trimmed);
+			if (MessageDigest.isEqual(computedHash.getBytes(StandardCharsets.UTF_8), storedHashBytes)) {
+				matches = true;
+			}
+		}
 		if (!matches) {
 			this.challengeRepository.incrementAttemptsAndInvalidateIfExhausted(realm.id(), challenge.id(), now);
 			recordFailureAudit(realm, user, failureAction, ip, userAgent, "purpose=" + purpose.name() + ",reason=invalid_code");
@@ -771,18 +822,20 @@ public class PasswordlessAuthService {
 	}
 
 	private void performDummyOtpHash() {
-		hashOtpCode("00000000000000000000000000000000", DUMMY_UUID, DUMMY_UUID,
-				PasswordlessChallengePurpose.LOGIN_EMAIL_OTP, "000000");
+		for (byte[] key : this.otpVerificationHmacKeys) {
+			hashOtpCode(key, "00000000000000000000000000000000", DUMMY_UUID, DUMMY_UUID,
+					PasswordlessChallengePurpose.LOGIN_EMAIL_OTP, "000000");
+		}
 	}
 
 	private void performDummySha256() {
 		sha256Hex("dummy-token-timing-guard");
 	}
 
-	private String hmacSha256Hex(String input) {
+	private static String hmacSha256Hex(byte[] hmacKey, String input) {
 		try {
 			Mac mac = Mac.getInstance("HmacSHA256");
-			mac.init(new SecretKeySpec(this.otpHmacKey, "HmacSHA256"));
+			mac.init(new SecretKeySpec(hmacKey, "HmacSHA256"));
 			return HEX.formatHex(mac.doFinal(input.getBytes(StandardCharsets.UTF_8)));
 		}
 		catch (GeneralSecurityException ex) {

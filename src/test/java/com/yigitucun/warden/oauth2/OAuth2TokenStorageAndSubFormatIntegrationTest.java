@@ -18,13 +18,17 @@ import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.credential.application.CredentialService;
+import java.security.SecureRandom;
+import java.util.Map;
+import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import com.yigitucun.warden.jwk.application.LegacyV1CiphertextHelper;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
 import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationService;
 import com.yigitucun.warden.realm.application.RealmContext;
-import com.yigitucun.warden.realm.application.RealmExportFormat;
-import com.yigitucun.warden.realm.application.RealmExportService;
-import com.yigitucun.warden.realm.application.RealmImportService;
-import com.yigitucun.warden.realm.application.RealmImportStrategy;
+import com.yigitucun.warden.realmconfig.application.RealmExportFormat;
+import com.yigitucun.warden.realmconfig.application.RealmExportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
@@ -103,6 +107,15 @@ class OAuth2TokenStorageAndSubFormatIntegrationTest extends AbstractIntegrationT
 
 	@Autowired
 	private JdbcClient jdbcClient;
+
+	@Autowired
+	private KeyEncryptionService keyEncryptionService;
+
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+	@Autowired
+	private org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository registeredClientRepository;
 
 	private Realm masterRealm;
 	private Realm acmeRealm;
@@ -226,7 +239,7 @@ class OAuth2TokenStorageAndSubFormatIntegrationTest extends AbstractIntegrationT
 
 			this.authorizationService.save(auth);
 
-			// Confirm DB columns hold encrypted ciphertext (v1:...) and SHA-256 hex digests, NEVER plaintext.
+			// Confirm DB columns hold encrypted ciphertext (v2:k1:...) and SHA-256 hex digests, NEVER plaintext.
 			Map<String, Object> row = this.jdbcClient.sql("""
 					SELECT state, state_hash,
 					       authorization_code_value, authorization_code_hash,
@@ -303,6 +316,31 @@ class OAuth2TokenStorageAndSubFormatIntegrationTest extends AbstractIntegrationT
 					.isNotNull()
 					.extracting(a -> a.getAccessToken().getToken().getTokenValue())
 					.isEqualTo(legacyToken);
+
+			// Verify legacy v1: encrypted row still reads seamlessly alongside v2: rows.
+			String legacyV1Id = "legacy-v1-" + UUID.randomUUID();
+			String legacyV1Token = "legacy-v1-access-token-" + UUID.randomUUID();
+			String legacyV1Ciphertext = LegacyV1CiphertextHelper.encryptLegacyV1(this.keyEncryptionService, legacyV1Token);
+			assertThat(legacyV1Ciphertext).startsWith("v1:");
+			this.jdbcClient.sql("""
+					INSERT INTO oauth2_authorizations (
+						id, realm_id, registered_client_id, principal_name, authorization_grant_type,
+						access_token_value, access_token_hash, access_token_type, access_token_scopes
+					) VALUES (
+						:id, :realmId, :clientId, 'alice', 'authorization_code',
+						:val, encode(sha256(convert_to(:rawVal, 'UTF8')), 'hex'), 'Bearer', 'openid'
+					)
+					""")
+					.param("id", legacyV1Id)
+					.param("realmId", this.acmeRealm.id())
+					.param("clientId", this.acmeClient.client().id())
+					.param("val", legacyV1Ciphertext)
+					.param("rawVal", legacyV1Token)
+					.update();
+			assertThat(this.authorizationService.findByToken(legacyV1Token, OAuth2TokenType.ACCESS_TOKEN))
+					.isNotNull()
+					.extracting(a -> a.getAccessToken().getToken().getTokenValue())
+					.isEqualTo(legacyV1Token);
 			return null;
 		});
 
@@ -455,10 +493,102 @@ class OAuth2TokenStorageAndSubFormatIntegrationTest extends AbstractIntegrationT
 		}
 	}
 
+	@Test
+	void oauth2V2TokensSurviveMasterKeyRotationNeverLeakRawCiphertextAndRejectAadTransplant() {
+		byte[] key1 = new byte[32];
+		byte[] key2 = new byte[32];
+		new SecureRandom().nextBytes(key1);
+		new SecureRandom().nextBytes(key2);
+
+		KeyEncryptionService k1Only = KeyEncryptionService.fromKeyring("k1", key1, Map.of());
+		KeyEncryptionService k2WithK1 = KeyEncryptionService.fromKeyring("k2", key2, Map.of("k1", key1));
+		KeyEncryptionService k2Only = KeyEncryptionService.fromKeyring("k2", key2, Map.of());
+
+		WardenOAuth2AuthorizationService svcK1 = new WardenOAuth2AuthorizationService(
+				this.jdbcTemplate, this.registeredClientRepository, k1Only);
+		WardenOAuth2AuthorizationService svcK2WithK1 = new WardenOAuth2AuthorizationService(
+				this.jdbcTemplate, this.registeredClientRepository, k2WithK1);
+		WardenOAuth2AuthorizationService svcK2Only = new WardenOAuth2AuthorizationService(
+				this.jdbcTemplate, this.registeredClientRepository, k2Only);
+
+		Instant now = Instant.now();
+		String rawAccessToken = "access-rot-" + UUID.randomUUID();
+		String rawRefreshToken = "refresh-rot-" + UUID.randomUUID();
+		String authId = "rot-auth-" + UUID.randomUUID();
+
+		RealmContext.callWith(this.acmeRealm, () -> {
+			var registeredClient = org.springframework.security.oauth2.server.authorization.client.RegisteredClient
+					.withId(this.acmeClient.client().id().toString())
+					.clientId(this.acmeClient.client().clientId())
+					.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+					.redirectUri(REDIRECT_URI)
+					.scope("openid")
+					.build();
+
+			OAuth2Authorization auth = OAuth2Authorization.withRegisteredClient(registeredClient)
+					.id(authId)
+					.principalName("alice")
+					.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+					.authorizedScopes(Set.of("openid"))
+					.token(new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, rawAccessToken, now, now.plusSeconds(300), Set.of("openid")))
+					.token(new OAuth2RefreshToken(rawRefreshToken, now, now.plusSeconds(3600)))
+					.build();
+
+			// 1. Save with k1 -> stored as v2:k1:
+			svcK1.save(auth);
+			String storedAccessK1 = this.jdbcClient.sql(
+							"SELECT access_token_value FROM oauth2_authorizations WHERE id = :id")
+					.param("id", authId)
+					.query(String.class)
+					.single();
+			assertThat(storedAccessK1).startsWith("v2:k1:").doesNotContain(rawAccessToken);
+			assertThat(k1Only.isEncrypted(storedAccessK1)).isTrue();
+
+			// 2. Read with k2+k1 -> decrypted cleanly (NEVER raw v2:k1:...)
+			OAuth2Authorization readUnderK2 = svcK2WithK1.findByToken(rawAccessToken, OAuth2TokenType.ACCESS_TOKEN);
+			assertThat(readUnderK2).isNotNull();
+			assertThat(readUnderK2.getAccessToken().getToken().getTokenValue()).isEqualTo(rawAccessToken);
+			assertThat(readUnderK2.getRefreshToken().getToken().getTokenValue()).isEqualTo(rawRefreshToken);
+
+			// 3. Before re-encrypting, k2-only MUST fail loudly on v2:k1: (never leak raw v2:k1:... as plaintext!)
+			org.assertj.core.api.Assertions.assertThatThrownBy(
+					() -> svcK2Only.findByToken(rawAccessToken, OAuth2TokenType.ACCESS_TOKEN))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("Unknown master key ID 'k1'");
+
+			// 4. Lazy re-encryption on save under k2 -> upgrades to v2:k2: and readable by k2-only
+			svcK2WithK1.save(readUnderK2);
+			String storedAccessK2 = this.jdbcClient.sql(
+							"SELECT access_token_value FROM oauth2_authorizations WHERE id = :id")
+					.param("id", authId)
+					.query(String.class)
+					.single();
+			assertThat(storedAccessK2).startsWith("v2:k2:").doesNotContain(rawAccessToken);
+			assertThat(svcK2Only.findByToken(rawAccessToken, OAuth2TokenType.ACCESS_TOKEN))
+					.isNotNull()
+					.extracting(a -> a.getAccessToken().getToken().getTokenValue())
+					.isEqualTo(rawAccessToken);
+
+			// 5. Cross-column AAD transplant (copying access_token ciphertext into refresh_token column) MUST fail
+			this.jdbcClient.sql("""
+					UPDATE oauth2_authorizations
+					SET refresh_token_value = access_token_value
+					WHERE id = :id
+					""")
+					.param("id", authId)
+					.update();
+			org.assertj.core.api.Assertions.assertThatThrownBy(() -> svcK2Only.findById(authId))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessageContaining("Failed to decrypt");
+
+			return null;
+		});
+	}
+
 	private static void assertEncryptedAndHashed(Map<String, Object> row, String valCol, String hashCol, String plaintext) {
 		String storedVal = (String) row.get(valCol);
 		String storedHash = (String) row.get(hashCol);
-		assertThat(storedVal).startsWith("v1:").doesNotContain(plaintext);
+		assertThat(storedVal).startsWith("v2:k1:").doesNotContain(plaintext);
 		assertThat(storedHash).hasSize(64).isEqualTo(WardenOAuth2AuthorizationService.sha256Hex(plaintext));
 	}
 

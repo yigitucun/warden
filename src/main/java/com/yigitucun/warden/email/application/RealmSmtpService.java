@@ -19,6 +19,7 @@ import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.email.infrastructure.RealmSmtpSettingsRepository;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +33,7 @@ public class RealmSmtpService {
 
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
-	private static final String CACHE_NAME = "realm-smtp";
+	private static final String CACHE_NAME = CacheInvalidationService.CACHE_REALM_SMTP;
 	private static final int MAX_EMAIL_LENGTH = 254;
 	private static final int MAX_DOMAIN_LENGTH = 253;
 	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
@@ -268,12 +269,12 @@ public class RealmSmtpService {
 		// Encrypt secrets outside the DB write transaction so crypto never holds a HikariCP connection.
 		String trimmedApiKey = rawApiKey != null ? rawApiKey.trim() : null;
 		String newEncryptedApiKey = (effectiveProvider.isHttpApi() && trimmedApiKey != null && !trimmedApiKey.isEmpty())
-				? this.keyEncryptionService.encrypt(trimmedApiKey)
+				? this.keyEncryptionService.encrypt(trimmedApiKey, EncryptionContext.smtpApiKey(realmId))
 				: null;
 
 		String trimmedPassword = rawPassword != null ? rawPassword.trim() : null;
 		String newEncryptedPassword = (effectiveProvider.isSmtp() && trimmedPassword != null && !trimmedPassword.isEmpty())
-				? this.keyEncryptionService.encrypt(trimmedPassword)
+				? this.keyEncryptionService.encrypt(trimmedPassword, EncryptionContext.smtpPassword(realmId))
 				: null;
 
 		final String finalHost = normalizedHost;
@@ -406,14 +407,20 @@ public class RealmSmtpService {
 		if (settings == null || !settings.hasPassword()) {
 			return Optional.empty();
 		}
-		return Optional.of(this.keyEncryptionService.decrypt(settings.encryptedPassword()));
+		return Optional.of(this.keyEncryptionService.decrypt(
+				settings.encryptedPassword(),
+				EncryptionContext.smtpPassword(settings.realmId())
+		));
 	}
 
 	public Optional<String> decryptApiKey(RealmSmtpSettings settings) {
 		if (settings == null || !settings.hasApiKey()) {
 			return Optional.empty();
 		}
-		return Optional.of(this.keyEncryptionService.decrypt(settings.apiKeyEncrypted()));
+		return Optional.of(this.keyEncryptionService.decrypt(
+				settings.apiKeyEncrypted(),
+				EncryptionContext.smtpApiKey(settings.realmId())
+		));
 	}
 
 	public static boolean isValidEmail(String email) {

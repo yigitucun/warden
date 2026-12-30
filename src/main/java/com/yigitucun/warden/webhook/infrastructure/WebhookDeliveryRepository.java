@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.webhook.domain.WebhookDelivery;
 import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -85,19 +86,45 @@ public class WebhookDeliveryRepository {
 				.optional();
 	}
 
-	public List<WebhookDelivery> claimDueDeliveries(Instant now, Instant leaseUntil, int limit) {
+	public List<WebhookDelivery> claimDueDeliveries(Instant now, Instant leaseUntil, int maxAttempts, int limit) {
+		int effectiveMaxAttempts = Math.max(1, maxAttempts);
+		Timestamp nowTs = Timestamp.from(now);
+		this.jdbcClient.sql("""
+				WITH exhausted AS (
+				    SELECT id
+				    FROM webhook_deliveries
+				    WHERE status IN ('PENDING', 'FAILED')
+				      AND next_attempt_at <= :now
+				      AND attempt_count >= :maxAttempts
+				    ORDER BY next_attempt_at ASC, created_at ASC
+				    LIMIT :limit
+				    FOR UPDATE SKIP LOCKED
+				)
+				UPDATE webhook_deliveries d
+				SET status = 'DEAD',
+				    last_error = COALESCE(d.last_error, 'Delivery exceeded maximum attempts after interrupted processing')
+				FROM exhausted
+				WHERE d.id = exhausted.id
+				""")
+				.param("now", nowTs)
+				.param("maxAttempts", effectiveMaxAttempts)
+				.param("limit", limit)
+				.update();
+
 		return this.jdbcClient.sql("""
 				WITH due AS (
 				    SELECT id
 				    FROM webhook_deliveries
 				    WHERE status IN ('PENDING', 'FAILED')
 				      AND next_attempt_at <= :now
+				      AND attempt_count < :maxAttempts
 				    ORDER BY next_attempt_at ASC, created_at ASC
 				    LIMIT :limit
 				    FOR UPDATE SKIP LOCKED
 				)
 				UPDATE webhook_deliveries d
-				SET next_attempt_at = :leaseUntil
+				SET next_attempt_at = :leaseUntil,
+				    attempt_count = d.attempt_count + 1
 				FROM due
 				WHERE d.id = due.id
 				RETURNING d.id, d.webhook_id, d.realm_id, d.event_id, d.event_type,
@@ -105,14 +132,15 @@ public class WebhookDeliveryRepository {
 				          d.next_attempt_at, d.last_http_status, d.last_error,
 				          d.delivered_at, d.created_at
 				""")
-				.param("now", Timestamp.from(now))
+				.param("now", nowTs)
 				.param("leaseUntil", Timestamp.from(leaseUntil))
+				.param("maxAttempts", effectiveMaxAttempts)
 				.param("limit", limit)
 				.query(WebhookDeliveryRepository::mapRow)
 				.list();
 	}
 
-	public void markSucceeded(UUID id, int attemptCount, int httpStatus, Instant deliveredAt) {
+	public void markSucceeded(UUID realmId, UUID id, int attemptCount, int httpStatus, Instant deliveredAt) {
 		this.jdbcClient.sql("""
 				UPDATE webhook_deliveries
 				SET status = 'SUCCEEDED',
@@ -120,8 +148,10 @@ public class WebhookDeliveryRepository {
 				    last_http_status = :httpStatus,
 				    last_error = NULL,
 				    delivered_at = :deliveredAt
-				WHERE id = :id
+				WHERE realm_id = :realmId
+				  AND id = :id
 				""")
+				.param("realmId", realmId)
 				.param("id", id)
 				.param("attemptCount", attemptCount)
 				.param("httpStatus", httpStatus)
@@ -130,6 +160,7 @@ public class WebhookDeliveryRepository {
 	}
 
 	public void markFailedOrDead(
+			UUID realmId,
 			UUID id,
 			WebhookDeliveryStatus status,
 			int attemptCount,
@@ -144,8 +175,10 @@ public class WebhookDeliveryRepository {
 				    next_attempt_at = :nextAttemptAt,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
-				WHERE id = :id
+				WHERE realm_id = :realmId
+				  AND id = :id
 				""")
+				.param("realmId", realmId)
 				.param("id", id)
 				.param("status", status.name())
 				.param("attemptCount", attemptCount)
@@ -170,6 +203,26 @@ public class WebhookDeliveryRepository {
 				.param("id", id)
 				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
 				.update();
+	}
+
+	public OutboxBacklogSnapshot findDueBacklog(Instant now) {
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*) AS due_count,
+				       MIN(created_at) AS oldest_created_at
+				FROM webhook_deliveries
+				WHERE status IN ('PENDING', 'FAILED')
+				  AND next_attempt_at <= :now
+				""")
+				.param("now", Timestamp.from(now))
+				.query((rs, rowNum) -> {
+					long count = rs.getLong("due_count");
+					Timestamp oldest = rs.getTimestamp("oldest_created_at");
+					return new OutboxBacklogSnapshot(count, oldest != null ? oldest.toInstant() : null);
+				})
+				.single();
+	}
+
+	public record OutboxBacklogSnapshot(long dueCount, @Nullable Instant oldestCreatedAt) {
 	}
 
 	private static WebhookDelivery mapRow(ResultSet rs, int rowNum) throws SQLException {

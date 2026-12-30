@@ -189,7 +189,7 @@ public class OrganizationDomainRepository {
 				  ON o.realm_id = d.realm_id
 				 AND o.id = d.organization_id
 				WHERE d.realm_id = :realmId
-				  AND d.domain = :domain
+				  AND LOWER(d.domain) = :domain
 				  AND d.status = 'VERIFIED'
 				  AND d.discovery_enabled = TRUE
 				""")

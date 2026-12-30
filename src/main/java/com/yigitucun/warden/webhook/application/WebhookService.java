@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import com.yigitucun.warden.webhook.domain.WebhookDelivery;
@@ -148,13 +149,17 @@ public class WebhookService {
 		String validatedUrl = this.urlValidator.validateAndResolve(targetUrl).toString();
 		List<String> validatedEvents = validateEventTypes(eventTypes);
 
+		UUID webhookId = UUID.randomUUID();
 		String rawSecret = WebhookSigner.generateSecret();
-		String encryptedSecret = this.keyEncryptionService.encrypt(rawSecret);
+		String encryptedSecret = this.keyEncryptionService.encrypt(
+				rawSecret,
+				EncryptionContext.webhookSecret(realmId, webhookId)
+		);
 
 		return executeWrite(() -> {
 			Instant timestamp = now();
 			RealmWebhook webhook = new RealmWebhook(
-					UUID.randomUUID(),
+					webhookId,
 					realmId,
 					validatedName,
 					validatedUrl,
@@ -207,8 +212,14 @@ public class WebhookService {
 
 	public WebhookWithSecret rotateSecret(UUID realmId, UUID webhookId) {
 		requireRealmId(realmId);
+		if (webhookId == null) {
+			throw new WebhookNotFoundException("Webhook not found: null");
+		}
 		String rawSecret = WebhookSigner.generateSecret();
-		String encryptedSecret = this.keyEncryptionService.encrypt(rawSecret);
+		String encryptedSecret = this.keyEncryptionService.encrypt(
+				rawSecret,
+				EncryptionContext.webhookSecret(realmId, webhookId)
+		);
 		return executeWrite(() -> {
 			RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
 					.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));

@@ -32,7 +32,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-@TestPropertySource(properties = "warden.webhooks.enabled=false")
+@TestPropertySource(properties = {
+		"warden.webhooks.enabled=false",
+		"warden.oidc.backchannel-logout.enabled=false",
+		"warden.cache.pg-notify.enabled=false"
+})
 class CacheHitConnectionCheckoutIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired

@@ -1,9 +1,30 @@
+import org.graalvm.buildtools.gradle.dsl.GraalVMExtension
+import org.springframework.boot.gradle.tasks.bundling.BootBuildImage
+
 plugins {
 	java
 	id("org.springframework.boot") version "4.1.4"
 	id("io.spring.dependency-management") version "1.1.7"
-	id("org.graalvm.buildtools.native") version "0.11.5"
+	id("org.graalvm.buildtools.native") version "0.11.5" apply false
 	id("gg.jte.gradle") version "3.2.5"
+}
+
+val nativeBuildRequested = providers.gradleProperty("native")
+	.map { it.equals("true", ignoreCase = true) }
+	.getOrElse(false)
+	|| gradle.startParameter.taskNames.any { taskName ->
+		taskName.contains("aot", ignoreCase = true)
+			|| taskName.contains("native", ignoreCase = true)
+			|| taskName.contains("bootBuildImage", ignoreCase = true)
+	}
+
+if (nativeBuildRequested) {
+	apply(plugin = "org.graalvm.buildtools.native")
+	extensions.configure<GraalVMExtension> {
+		binaries.named("main") {
+			buildArgs.add("-Os")
+		}
+	}
 }
 
 group = "com.yigitucun"
@@ -55,12 +76,19 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 jte {
 	generate()
 	binaryStaticContent = true
+}
+
+tasks.named<BootBuildImage>("bootBuildImage") {
+	// Optimize GraalVM Native Image for smaller executable footprint without overriding
+	// Paketo buildpack defaults or other configured environment variables.
+	environment.put("BP_NATIVE_IMAGE_BUILD_ARGUMENTS", "-Os")
 }
 
 tasks.withType<Test> {

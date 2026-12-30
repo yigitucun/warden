@@ -2,6 +2,7 @@ package com.yigitucun.warden.security.application;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -31,6 +33,8 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.DelegatingSecurityContextRepository;
@@ -374,6 +378,7 @@ public class LoginCompletionService {
 		request.getSession(true);
 		String newSessionId = request.changeSessionId();
 		HttpSession activeSession = request.getSession(true);
+		activeSession.removeAttribute(PendingHomeRealmLogin.SESSION_ATTRIBUTE);
 		if (mfaSatisfied) {
 			activeSession.setAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE, Boolean.TRUE);
 		}
@@ -395,10 +400,14 @@ public class LoginCompletionService {
 				true,
 				roles
 		);
+		List<GrantedAuthority> authorities = new ArrayList<>(userDetails.getAuthorities());
+		authorities.add(FactorGrantedAuthority.withAuthority(FactorGrantedAuthority.AUTHORIZATION_CODE_AUTHORITY)
+				.issuedAt(now)
+				.build());
 		UsernamePasswordAuthenticationToken authToken = UsernamePasswordAuthenticationToken.authenticated(
 				userDetails,
 				null,
-				userDetails.getAuthorities()
+				authorities
 		);
 
 		SecurityContext context = SecurityContextHolder.createEmptyContext();
@@ -502,6 +511,7 @@ public class LoginCompletionService {
 
 		HttpSession session = request.getSession(false);
 		if (session != null) {
+			session.removeAttribute(PendingHomeRealmLogin.SESSION_ATTRIBUTE);
 			if (trustedDeviceBypassed) {
 				session.setAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE, Boolean.TRUE);
 				if (this.auditLogService != null && realm != null) {

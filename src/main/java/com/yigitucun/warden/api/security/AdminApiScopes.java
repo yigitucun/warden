@@ -2,6 +2,7 @@ package com.yigitucun.warden.api.security;
 
 import java.util.Set;
 
+import com.yigitucun.warden.client.domain.WardenSystemScopes;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,11 +16,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class AdminApiScopes {
 
-	public static final String RESERVED_SCOPE_PREFIX = "warden:";
-	public static final String ADMIN_API_AUDIENCE = "warden:admin-api";
+	public static final String RESERVED_SCOPE_PREFIX = WardenSystemScopes.RESERVED_SCOPE_PREFIX;
+	public static final String ADMIN_API_AUDIENCE = WardenSystemScopes.ADMIN_API_AUDIENCE;
 
-	public static final String READ = "warden:admin:read";
-	public static final String WRITE = "warden:admin:write";
+	public static final String READ = WardenSystemScopes.ADMIN_API_READ;
+	public static final String WRITE = WardenSystemScopes.ADMIN_API_WRITE;
 
 	public static final String AUTHORITY_PREFIX = "SCOPE_";
 	public static final String AUTHORITY_READ = AUTHORITY_PREFIX + READ;
@@ -29,10 +30,7 @@ public final class AdminApiScopes {
 	}
 
 	public static boolean containsAdminApiScope(@Nullable Set<String> scopes) {
-		if (scopes == null || scopes.isEmpty()) {
-			return false;
-		}
-		return scopes.contains(READ) || scopes.contains(WRITE);
+		return WardenSystemScopes.containsAdminApiScope(scopes);
 	}
 
 }

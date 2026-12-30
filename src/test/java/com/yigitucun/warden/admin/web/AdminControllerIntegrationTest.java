@@ -21,7 +21,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
-import com.yigitucun.warden.security.infrastructure.WardenRuntimeHints;
+import com.yigitucun.warden.aot.WardenRuntimeHints;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;

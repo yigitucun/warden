@@ -193,7 +193,7 @@ public class UserSessionService {
 		if (Duration.between(session.lastAccessedAt(), now).compareTo(TOUCH_THRESHOLD) >= 0) {
 			Instant staleCutoff = now.minus(TOUCH_THRESHOLD);
 			this.writeTx.executeWithoutResult(status ->
-					this.userSessionQueryRepository.touchIfStale(sessionId, now, staleCutoff));
+					this.userSessionQueryRepository.touchIfStale(session.realmId(), sessionId, now, staleCutoff));
 		}
 		return false;
 	}
@@ -203,8 +203,13 @@ public class UserSessionService {
 		if (sessionId == null || sessionId.isBlank()) {
 			return;
 		}
-		Instant now = now();
-		this.userSessionQueryRepository.touchIfStale(sessionId, now, now.minus(TOUCH_THRESHOLD));
+		this.userSessionRepository.findBySessionId(sessionId).ifPresent(session -> {
+			if (!session.isRevoked()) {
+				Instant now = now();
+				this.userSessionQueryRepository.touchIfStale(
+						session.realmId(), sessionId, now, now.minus(TOUCH_THRESHOLD));
+			}
+		});
 	}
 
 	@Transactional(readOnly = true)

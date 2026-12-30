@@ -1,10 +1,6 @@
 package com.yigitucun.warden.ratelimit.web;
 
 import java.io.IOException;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -16,52 +12,44 @@ import com.yigitucun.warden.ratelimit.infrastructure.WardenRateLimitProperties;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.web.WardenLocaleConfiguration;
+import com.yigitucun.warden.web.SecurityErrorResponseWriter;
+import com.yigitucun.warden.web.SecurityErrorResponseWriter.ErrorResponseKind;
 import com.yigitucun.warden.web.WardenLocalizer;
 import gg.jte.TemplateEngine;
-import gg.jte.output.StringOutput;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.i18n.LocaleContext;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.InvalidMediaTypeException;
-import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
-import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.LocaleResolver;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 public class RateLimitingFilter extends OncePerRequestFilter {
+
+	public static final String METRIC_REQUESTS = "warden.ratelimit.requests";
+	static final String OUTCOME_ALLOWED = "allowed";
+	static final String OUTCOME_REJECTED = "rejected";
 
 	private static final Logger log = LoggerFactory.getLogger(RateLimitingFilter.class);
 	private static final String REALMS_PREFIX = "/realms/";
 	private static final String ADMIN_API_PREFIX = "/api/v1";
 	private static final String ADMIN_API_REALMS_PREFIX = "/api/v1/realms/";
 	private static final String TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Please try again later.";
-	private static final String CONTENT_SECURITY_POLICY =
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-					+ "font-src 'self'; img-src 'self' data:; connect-src 'self'; "
-					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
-	private static final String PERMISSIONS_POLICY =
-			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
 
 	private final WardenRateLimitProperties properties;
 	private final RateLimiter rateLimiter;
 	private final AuditLogService auditLogService;
 	private final RealmService realmService;
-	private final TemplateEngine templateEngine;
-	private final WardenLocalizer localizer;
-	private final LocaleResolver localeResolver;
-	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+	private final SecurityErrorResponseWriter errorResponseWriter;
+	private final @Nullable MeterRegistry meterRegistry;
+	private final Map<String, Counter> allowedCounters;
+	private final Map<String, Counter> rejectedCounters;
 
 	public RateLimitingFilter(
 			WardenRateLimitProperties properties,
@@ -72,13 +60,74 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 			WardenLocalizer localizer,
 			LocaleResolver localeResolver
 	) {
+		this(
+				properties,
+				rateLimiter,
+				auditLogService,
+				realmService,
+				new SecurityErrorResponseWriter(templateEngine, localizer, localeResolver),
+				null
+		);
+	}
+
+	public RateLimitingFilter(
+			WardenRateLimitProperties properties,
+			RateLimiter rateLimiter,
+			AuditLogService auditLogService,
+			RealmService realmService,
+			TemplateEngine templateEngine,
+			WardenLocalizer localizer,
+			LocaleResolver localeResolver,
+			@Nullable MeterRegistry meterRegistry
+	) {
+		this(
+				properties,
+				rateLimiter,
+				auditLogService,
+				realmService,
+				new SecurityErrorResponseWriter(templateEngine, localizer, localeResolver),
+				meterRegistry
+		);
+	}
+
+	public RateLimitingFilter(
+			WardenRateLimitProperties properties,
+			RateLimiter rateLimiter,
+			AuditLogService auditLogService,
+			RealmService realmService,
+			SecurityErrorResponseWriter errorResponseWriter,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		this.properties = properties;
 		this.rateLimiter = rateLimiter;
 		this.auditLogService = auditLogService;
 		this.realmService = realmService;
-		this.templateEngine = templateEngine;
-		this.localizer = localizer;
-		this.localeResolver = localeResolver;
+		this.errorResponseWriter = errorResponseWriter;
+		this.meterRegistry = meterRegistry;
+		if (meterRegistry != null) {
+			this.allowedCounters = Map.of(
+					RateLimiter.BUCKET_AUTH, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_AUTH, OUTCOME_ALLOWED),
+					RateLimiter.BUCKET_TOKEN, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_TOKEN, OUTCOME_ALLOWED),
+					RateLimiter.BUCKET_ADMIN_API, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_ADMIN_API, OUTCOME_ALLOWED)
+			);
+			this.rejectedCounters = Map.of(
+					RateLimiter.BUCKET_AUTH, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_AUTH, OUTCOME_REJECTED),
+					RateLimiter.BUCKET_TOKEN, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_TOKEN, OUTCOME_REJECTED),
+					RateLimiter.BUCKET_ADMIN_API, registerRequestCounter(meterRegistry, RateLimiter.BUCKET_ADMIN_API, OUTCOME_REJECTED)
+			);
+		}
+		else {
+			this.allowedCounters = Map.of();
+			this.rejectedCounters = Map.of();
+		}
+	}
+
+	private static Counter registerRequestCounter(MeterRegistry meterRegistry, String bucket, String outcome) {
+		return Counter.builder(METRIC_REQUESTS)
+				.description("Total HTTP requests evaluated by Warden rate limiter")
+				.tag("bucket", bucket)
+				.tag("outcome", outcome)
+				.register(meterRegistry);
 	}
 
 	@Override
@@ -112,6 +161,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		// Strictly resolve client IP via getRemoteAddr() without parsing X-Forwarded-For or X-Real-IP manually
 		String clientIp = request.getRemoteAddr();
 		RateLimitResult decision = this.rateLimiter.tryAcquire(matched.bucketName(), clientIp);
+		recordRateLimitDecision(matched.bucketName(), decision.allowed());
 		if (decision.allowed()) {
 			filterChain.doFilter(request, response);
 			return;
@@ -121,32 +171,44 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 			recordAuditEvent(request, matched, clientIp);
 		}
 
-		long retryAfterSeconds = Math.max(1L, decision.retryAfterSeconds());
-		response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
-		applySecurityHeaders(response);
-
+		ErrorResponseKind kind;
 		if (matched.adminApi()) {
-			writeProblemDetailJson(request, response);
+			kind = ErrorResponseKind.PROBLEM_DETAIL;
 		}
 		else if (matched.oauth2()) {
-			writeOAuth2ErrorJson(response);
-		}
-		else if (prefersHtml(request)) {
-			writeHtmlErrorPage(request, response);
+			kind = ErrorResponseKind.OAUTH2_JSON;
 		}
 		else {
-			writeApiErrorJson(response);
+			kind = ErrorResponseKind.HTML_OR_API_JSON;
 		}
+
+		this.errorResponseWriter.writeRetryableErrorResponse(
+				request,
+				response,
+				HttpStatus.TOO_MANY_REQUESTS,
+				decision.retryAfterSeconds(),
+				SecurityErrorResponseWriter.STRICT_ERROR_CSP,
+				SecurityErrorResponseWriter.DEFAULT_PERMISSIONS_POLICY,
+				kind,
+				TOO_MANY_REQUESTS_MESSAGE,
+				"too_many_requests",
+				"error.429.title",
+				"error.429.message"
+		);
 	}
 
-	private static void applySecurityHeaders(HttpServletResponse response) {
-		response.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
-		response.setHeader("X-Content-Type-Options", "nosniff");
-		response.setHeader("X-Frame-Options", "DENY");
-		response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-		response.setHeader("Permissions-Policy", PERMISSIONS_POLICY);
-		response.setHeader(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, max-age=0, must-revalidate");
+	private void recordRateLimitDecision(String bucketName, boolean allowed) {
+		if (this.meterRegistry == null) {
+			return;
+		}
+		Counter counter = (allowed ? this.allowedCounters : this.rejectedCounters).get(bucketName);
+		if (counter != null) {
+			counter.increment();
+		}
+		else {
+			registerRequestCounter(this.meterRegistry, "other", allowed ? OUTCOME_ALLOWED : OUTCOME_REJECTED)
+					.increment();
+		}
 	}
 
 	private void recordAuditEvent(HttpServletRequest request, MatchedEndpoint matched, String clientIp) {
@@ -173,114 +235,8 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		}
 	}
 
-	private void writeProblemDetailJson(HttpServletRequest request, HttpServletResponse response) throws IOException {
-		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, TOO_MANY_REQUESTS_MESSAGE);
-		problem.setTitle(HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
-		problem.setInstance(URI.create(request.getRequestURI()));
-		response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-		response.getWriter().write(this.jsonMapper.writeValueAsString(problem));
-	}
-
-	private void writeOAuth2ErrorJson(HttpServletResponse response) throws IOException {
-		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-		ObjectNode body = this.jsonMapper.createObjectNode();
-		body.put("error", "too_many_requests");
-		body.put("error_description", TOO_MANY_REQUESTS_MESSAGE);
-		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
-	}
-
-	private void writeApiErrorJson(HttpServletResponse response) throws IOException {
-		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-		ObjectNode body = this.jsonMapper.createObjectNode();
-		body.put("status", HttpStatus.TOO_MANY_REQUESTS.value());
-		body.put("error", HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
-		body.put("message", TOO_MANY_REQUESTS_MESSAGE);
-		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
-	}
-
-	private void writeHtmlErrorPage(HttpServletRequest request, HttpServletResponse response) throws IOException {
-		LocaleContext previousContext = LocaleContextHolder.getLocaleContext();
-		Locale resolvedLocale = resolveLocale(request);
-		LocaleContextHolder.setLocale(resolvedLocale);
-		try {
-			String errorTitle = this.localizer.text("error.429.title");
-			String errorMessage = this.localizer.text("error.429.message");
-			StringOutput output = new StringOutput();
-			this.templateEngine.render(
-					"pages/error.jte",
-					Map.of(
-							"localizer", this.localizer,
-							"statusCode", HttpStatus.TOO_MANY_REQUESTS.value(),
-							"errorTitle", errorTitle,
-							"errorDescription", errorMessage
-					),
-					output
-			);
-			response.setContentType(MediaType.TEXT_HTML_VALUE);
-			response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-			response.getWriter().write(output.toString());
-		}
-		finally {
-			LocaleContextHolder.setLocaleContext(previousContext);
-		}
-	}
-
-	private Locale resolveLocale(HttpServletRequest request) {
-		if (hasLanguageCookie(request)) {
-			return this.localeResolver.resolveLocale(request);
-		}
-		String acceptLanguage = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
-		if (acceptLanguage != null && !acceptLanguage.isBlank()) {
-			Locale requestLocale = request.getLocale();
-			if (requestLocale != null) {
-				return requestLocale;
-			}
-		}
-		return this.localeResolver.resolveLocale(request);
-	}
-
-	private static boolean hasLanguageCookie(HttpServletRequest request) {
-		Cookie[] cookies = request.getCookies();
-		if (cookies == null) {
-			return false;
-		}
-		for (Cookie cookie : cookies) {
-			if (WardenLocaleConfiguration.LANGUAGE_COOKIE_NAME.equals(cookie.getName())) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	static boolean prefersHtml(HttpServletRequest request) {
-		String acceptHeader = request.getHeader(HttpHeaders.ACCEPT);
-		if (acceptHeader == null || acceptHeader.isBlank()) {
-			return false;
-		}
-		try {
-			List<MediaType> mediaTypes = MediaType.parseMediaTypes(acceptHeader);
-			MimeTypeUtils.sortBySpecificity(mediaTypes);
-			for (MediaType mediaType : mediaTypes) {
-				if (mediaType.isWildcardType()) {
-					continue;
-				}
-				if (MediaType.TEXT_HTML.isCompatibleWith(mediaType)
-						|| MediaType.APPLICATION_XHTML_XML.isCompatibleWith(mediaType)) {
-					return mediaType.getQualityValue() > 0;
-				}
-				if (MediaType.APPLICATION_JSON.isCompatibleWith(mediaType)
-						|| MediaType.APPLICATION_PROBLEM_JSON.isCompatibleWith(mediaType)) {
-					return false;
-				}
-			}
-		}
-		catch (InvalidMediaTypeException ignored) {
-			return false;
-		}
-		return false;
+		return SecurityErrorResponseWriter.prefersHtml(request);
 	}
 
 	static String extractNormalizedPath(HttpServletRequest request) {
@@ -367,7 +323,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		String subPath = remainder.substring(slashIndex);
 
 		return switch (subPath) {
-			case "/login", "/login/email", "/login/email/verify", "/login/email/resend", "/login/magic",
+			case "/login", "/login/discover", "/login/email", "/login/email/verify", "/login/email/resend", "/login/magic",
 					"/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
 					"/register", "/waitlist", "/verify-email/code", "/resend-verification", "/invitations/accept",
 					"/forgot-password", "/reset-password",

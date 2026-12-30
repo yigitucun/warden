@@ -152,7 +152,7 @@ public class ClientApiController {
 				realm.id(),
 				authentication,
 				AuditAction.CLIENT_CREATED,
-				"OAUTH2_CLIENT",
+				"CLIENT",
 				client.id().toString(),
 				request,
 				client.clientId()
@@ -290,7 +290,7 @@ public class ClientApiController {
 					realm.id(),
 					authentication,
 					updated.enabled() ? AuditAction.CLIENT_ENABLED : AuditAction.CLIENT_DISABLED,
-					"OAUTH2_CLIENT",
+					"CLIENT",
 					updated.id().toString(),
 					request,
 					updated.clientId()
@@ -302,7 +302,7 @@ public class ClientApiController {
 					realm.id(),
 					authentication,
 					AuditAction.CLIENT_UPDATED,
-					"OAUTH2_CLIENT",
+					"CLIENT",
 					updated.id().toString(),
 					request,
 					updated.clientId()
@@ -325,7 +325,7 @@ public class ClientApiController {
 				realm.id(),
 				authentication,
 				AuditAction.CLIENT_DELETED,
-				"OAUTH2_CLIENT",
+				"CLIENT",
 				existing.id().toString(),
 				request,
 				existing.clientId()
@@ -347,7 +347,7 @@ public class ClientApiController {
 				realm.id(),
 				authentication,
 				AuditAction.CLIENT_SECRET_ROTATED,
-				"OAUTH2_CLIENT",
+				"CLIENT",
 				rotated.client().id().toString(),
 				request,
 				rotated.client().clientId()

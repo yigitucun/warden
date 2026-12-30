@@ -21,6 +21,7 @@ import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.attackprotection.infrastructure.RealmAttackProtectionRepository;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmCreatedEvent;
 import com.yigitucun.warden.realm.application.RealmSecurityPolicyUpdatedEvent;
@@ -393,7 +394,9 @@ public class AttackProtectionSettingsService {
 		}
 
 		// Encrypt secret outside DB transaction so crypto never holds a HikariCP connection.
-		String encryptedNewSecret = hasNewSecret ? this.keyEncryptionService.encrypt(trimmedSecret) : null;
+		String encryptedNewSecret = hasNewSecret
+				? this.keyEncryptionService.encrypt(trimmedSecret, EncryptionContext.attackProtectionBotSecret(realmId))
+				: null;
 
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
@@ -463,7 +466,10 @@ public class AttackProtectionSettingsService {
 		if (settings == null || !settings.hasTurnstileSecret()) {
 			return Optional.empty();
 		}
-		return Optional.of(this.keyEncryptionService.decrypt(settings.turnstileSecretKeyEncrypted()));
+		return Optional.of(this.keyEncryptionService.decrypt(
+				settings.turnstileSecretKeyEncrypted(),
+				EncryptionContext.attackProtectionBotSecret(settings.realmId())
+		));
 	}
 
 	@EventListener

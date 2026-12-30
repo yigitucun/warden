@@ -52,6 +52,7 @@ public class SecurityAlertRepository {
 	}
 
 	public int bumpOccurrence(
+			UUID realmId,
 			UUID alertId,
 			Instant now,
 			String title,
@@ -65,8 +66,10 @@ public class SecurityAlertRepository {
 				    title = COALESCE(:title, title),
 				    summary = COALESCE(:summary, summary),
 				    metadata_json = COALESCE(:metadataJson, metadata_json)
-				WHERE id = :alertId
+				WHERE realm_id = :realmId
+				  AND id = :alertId
 				""")
+				.param("realmId", realmId)
 				.param("alertId", alertId)
 				.param("now", Timestamp.from(now))
 				.param("title", title)

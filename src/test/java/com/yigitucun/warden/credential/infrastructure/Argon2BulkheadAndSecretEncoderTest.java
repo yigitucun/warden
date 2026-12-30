@@ -9,6 +9,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -16,6 +20,48 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class Argon2BulkheadAndSecretEncoderTest {
+
+	@Test
+	void bulkheadRecordsAvailablePermitsWaitDurationAndRejectionsInMeterRegistry() throws Exception {
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		Argon2Bulkhead bulkhead = new Argon2Bulkhead(1, 40, registry);
+
+		Gauge availableGauge = registry.get(Argon2Bulkhead.METRIC_PERMITS_AVAILABLE).gauge();
+		Timer waitTimer = registry.get(Argon2Bulkhead.METRIC_WAIT_DURATION).timer();
+		Counter rejectedCounter = registry.get(Argon2Bulkhead.METRIC_REJECTED).counter();
+
+		assertThat(availableGauge.value()).isEqualTo(1.0);
+		assertThat(waitTimer.count()).isZero();
+		assertThat(rejectedCounter.count()).isZero();
+
+		CountDownLatch insideAction = new CountDownLatch(1);
+		CountDownLatch releaseAction = new CountDownLatch(1);
+
+		try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			Future<String> inFlight = executor.submit(() -> bulkhead.execute(() -> {
+				insideAction.countDown();
+				try {
+					releaseAction.await(5, TimeUnit.SECONDS);
+				}
+				catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+				}
+				return "ok";
+			}));
+
+			assertThat(insideAction.await(2, TimeUnit.SECONDS)).isTrue();
+			assertThat(availableGauge.value()).isZero();
+
+			assertThatThrownBy(() -> bulkhead.execute(() -> "rejected"))
+					.isInstanceOf(PasswordHashingOverloadedException.class);
+			assertThat(rejectedCounter.count()).isEqualTo(1.0);
+			assertThat(waitTimer.count()).isEqualTo(2L);
+
+			releaseAction.countDown();
+			assertThat(inFlight.get(2, TimeUnit.SECONDS)).isEqualTo("ok");
+			assertThat(availableGauge.value()).isEqualTo(1.0);
+		}
+	}
 
 	@Test
 	void sha256SecretEncoderHashesAndVerifiesInConstantTime() {

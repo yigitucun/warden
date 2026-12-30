@@ -164,7 +164,7 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 				.param("userId", alice.id())
 				.query(String.class)
 				.single();
-		assertThat(storedEncrypted).startsWith("v1:").doesNotContain(base32Secret);
+		assertThat(storedEncrypted).startsWith("v2:k1:").doesNotContain(base32Secret);
 		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
 
 		// Invalid confirmation code returns 422 and keeps MFA disabled

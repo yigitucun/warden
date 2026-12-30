@@ -162,7 +162,7 @@ class RealmSmtpIntegrationTest extends AbstractIntegrationTest {
 				.param("realmId", acmeRealm.id())
 				.query(String.class)
 				.single();
-		assertThat(storedEncrypted).startsWith("v1:").doesNotContain(SMTP_SECRET);
+		assertThat(storedEncrypted).startsWith("v2:k1:").doesNotContain(SMTP_SECRET);
 
 		RealmSmtpSettings loaded = realmSmtpService.getOrDefaults(acmeRealm.id());
 		assertThat(loaded.enabled()).isTrue();

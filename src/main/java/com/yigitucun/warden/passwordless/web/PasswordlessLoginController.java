@@ -28,6 +28,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -130,7 +131,8 @@ public class PasswordlessLoginController {
 	) {
 		Realm realm = requirePasswordlessEnabled();
 		String selectedMethod = resolveMethod(realm, methodParam);
-		populateRequestModel(model, realm, csrfToken, request, selectedMethod, "",
+		String prefilledEmail = resolvePrefilledEmailFromHrd(request.getSession(false), realm);
+		populateRequestModel(model, realm, csrfToken, request, selectedMethod, prefilledEmail,
 				"magic_link".equals(sentParam), null);
 		return "pages/login_email";
 	}
@@ -460,6 +462,21 @@ public class PasswordlessLoginController {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Passwordless magic link login is disabled");
 		}
 		return realm;
+	}
+
+	private String resolvePrefilledEmailFromHrd(HttpSession session, Realm realm) {
+		if (session == null || realm == null) {
+			return "";
+		}
+		Object attr = session.getAttribute(PendingHomeRealmLogin.SESSION_ATTRIBUTE);
+		if (attr instanceof PendingHomeRealmLogin pending
+				&& realm.id().equals(pending.realmId())
+				&& !pending.isExpired(Instant.now(this.clock))
+				&& pending.loginHint() != null
+				&& !pending.loginHint().isBlank()) {
+			return pending.loginHint();
+		}
+		return "";
 	}
 
 	private static PendingPasswordlessLogin getPendingForRealm(HttpSession session, Realm realm) {

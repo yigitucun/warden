@@ -27,6 +27,7 @@
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
     <input type="hidden" name="emailAuthFieldsPresent" value="true">
     <input type="hidden" name="accountLinkingFieldsPresent" value="true">
+    <input type="hidden" name="homeRealmDiscoveryFieldsPresent" value="true">
 
     @if(selfServiceErrorMessage != null && !selfServiceErrorMessage.isBlank())
         <div role="alert" class="alert" data-variant="destructive">
@@ -312,6 +313,35 @@
                        value="true"
                        checked="${realm.allowSelfServiceAccountLinking()}">
             </label>
+        </div>
+    </div>
+
+    <div class="space-y-4 border-t border-border pt-4">
+        <div class="space-y-0.5">
+            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.homeRealmDiscovery.title")}</h3>
+            <p class="text-xs text-muted-foreground">${localizer.localize("admin.homeRealmDiscovery.description")}</p>
+        </div>
+
+        <div class="rounded-lg border border-border bg-muted/30 p-4 space-y-2">
+            <label class="flex items-start justify-between gap-4 cursor-pointer">
+                <span class="min-w-0">
+                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.homeRealmDiscovery.enabled.label")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.homeRealmDiscovery.enabled.help")}</span>
+                </span>
+                <input type="checkbox"
+                       role="switch"
+                       class="input shrink-0 mt-0.5"
+                       name="homeRealmDiscoveryEnabled"
+                       value="true"
+                       checked="${realm.homeRealmDiscoveryEnabled()}">
+            </label>
+            <p class="text-xs text-muted-foreground">
+                <span>${localizer.localize("admin.homeRealmDiscovery.enabled.orgDomainsNote")}</span>
+                <a href="/admin/realms/${realm.name()}/organizations"
+                   class="ms-1 font-medium text-foreground underline underline-offset-4">
+                    ${localizer.localize("admin.homeRealmDiscovery.action.manageOrganizations")}
+                </a>
+            </p>
         </div>
     </div>
 

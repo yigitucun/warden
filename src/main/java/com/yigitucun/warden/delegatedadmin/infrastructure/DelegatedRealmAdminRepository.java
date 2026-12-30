@@ -12,4 +12,6 @@ public interface DelegatedRealmAdminRepository extends CrudRepository<DelegatedR
 
 	boolean existsByUserIdAndTargetRealmId(UUID userId, UUID targetRealmId);
 
+	void deleteByTargetRealmIdAndId(UUID targetRealmId, UUID id);
+
 }

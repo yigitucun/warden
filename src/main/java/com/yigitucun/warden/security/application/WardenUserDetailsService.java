@@ -3,6 +3,7 @@ package com.yigitucun.warden.security.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.credential.application.CredentialService;
@@ -122,7 +123,11 @@ public class WardenUserDetailsService implements UserDetailsService {
 	public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
 		Realm realm = RealmContext.current();
 
-		User user = userService.findByUsername(realm.id(), username)
+		Optional<User> userOpt = userService.findByUsername(realm.id(), username);
+		if (userOpt.isEmpty() && username != null && username.indexOf('@') >= 0) {
+			userOpt = userService.findByEmail(realm.id(), username);
+		}
+		User user = userOpt
 				.orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
 		String passwordHash = credentialService.findPasswordHash(realm.id(), user.id())

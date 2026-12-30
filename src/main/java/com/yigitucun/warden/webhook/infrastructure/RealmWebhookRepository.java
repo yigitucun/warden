@@ -60,6 +60,10 @@ public class RealmWebhookRepository {
 				.optional();
 	}
 
+	/**
+	 * Internal batch lookup used by cross-realm outbox delivery workers to avoid N+1 queries.
+	 * Callers MUST verify {@code webhook.realmId().equals(delivery.realmId())} before using any result.
+	 */
 	public List<RealmWebhook> findByIds(Collection<UUID> ids) {
 		if (ids == null || ids.isEmpty()) {
 			return List.of();

@@ -263,7 +263,8 @@ class AuditLoggingIntegrationTest extends AbstractIntegrationTest {
 					.doesNotContain(RESET_PASSWORD)
 					.doesNotContain(rotatedSecret)
 					.doesNotContain(generatedKey.encryptedPrivateJwk())
-					.doesNotContain("v1:");
+					.doesNotContain("v1:")
+					.doesNotContain("v2:");
 		});
 
 		// Verify Audit Logs UI renders acme logs, hides globex logs, supports filtering and pagination

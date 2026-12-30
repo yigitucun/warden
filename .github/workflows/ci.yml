@@ -38,4 +38,4 @@ jobs:
         run: chmod +x ./gradlew && ./gradlew test --console=plain
 
       - name: Verify Spring AOT compilation
-        run: ./gradlew processAot compileAotJava --console=plain
+        run: ./gradlew processAot compileAotJava -Pnative=true --console=plain

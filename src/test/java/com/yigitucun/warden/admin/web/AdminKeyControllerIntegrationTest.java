@@ -249,6 +249,7 @@ class AdminKeyControllerIntegrationTest extends AbstractIntegrationTest {
 		assertThat(html)
 				.doesNotContain(key.encryptedPrivateJwk())
 				.doesNotContain("v1:")
+				.doesNotContain("v2:")
 				.doesNotContain("\"d\":")
 				.doesNotContain("\"p\":")
 				.doesNotContain("\"q\":")

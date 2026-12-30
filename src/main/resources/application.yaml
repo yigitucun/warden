@@ -64,6 +64,13 @@ management:
       probes:
         enabled: true
       show-details: ${WARDEN_HEALTH_SHOW_DETAILS:never}
+      # Keep Kubernetes liveness/readiness probes isolated from transient PG LISTEN/NOTIFY hiccups.
+      # PgCacheInvalidationHealthIndicator still contributes to the aggregate /actuator/health endpoint.
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
     prometheus:
       access: ${WARDEN_METRICS_PROMETHEUS_ACCESS:none}
   health:
@@ -85,6 +92,10 @@ warden:
   security:
     master-key: ${WARDEN_SECURITY_MASTER_KEY:}
     master-key-file: ${WARDEN_SECURITY_MASTER_KEY_FILE:}
+    master-key-id: ${WARDEN_SECURITY_MASTER_KEY_ID:k1}
+    previous-master-keys: ${WARDEN_SECURITY_PREVIOUS_MASTER_KEYS:}
+    previous-master-keys-file: ${WARDEN_SECURITY_PREVIOUS_MASTER_KEYS_FILE:}
+    master-key-reencrypt-on-startup: ${WARDEN_SECURITY_MASTER_KEY_REENCRYPT_ON_STARTUP:false}
     argon2:
       # Default (empty) resolves to Math.max(1, availableProcessors()).
       max-concurrency: ${WARDEN_ARGON2_MAX_CONCURRENCY:}

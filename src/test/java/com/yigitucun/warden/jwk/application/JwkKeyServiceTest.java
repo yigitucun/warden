@@ -82,7 +82,7 @@ class JwkKeyServiceTest {
 		assertThat(generated.active()).isTrue();
 		assertThat(generated.createdAt()).isEqualTo(FIXED_NOW);
 		assertThat(generated.rotatedAt()).isNull();
-		assertThat(generated.encryptedPrivateJwk()).startsWith("v1:");
+		assertThat(generated.encryptedPrivateJwk()).startsWith("v2:k1:");
 		assertThat(generated.toString())
 				.doesNotContain(generated.encryptedPrivateJwk())
 				.contains("encryptedPrivateJwk=[REDACTED]");
@@ -94,7 +94,8 @@ class JwkKeyServiceTest {
 		assertThat(publicKey.getAlgorithm()).isEqualTo(JWSAlgorithm.RS256);
 		assertThat(publicKey.size()).isEqualTo(2048);
 
-		RSAKey decryptedPrivateKey = RSAKey.parse(keyEncryptionService.decrypt(generated.encryptedPrivateJwk()));
+		RSAKey decryptedPrivateKey = RSAKey.parse(keyEncryptionService.decrypt(
+				generated.encryptedPrivateJwk(), EncryptionContext.jwkPrivateKey(realmId)));
 		assertThat(decryptedPrivateKey.isPrivate()).isTrue();
 		assertThat(decryptedPrivateKey.getKeyID()).isEqualTo(generated.kid());
 		assertThat(decryptedPrivateKey.getModulus()).isEqualTo(publicKey.getModulus());
@@ -198,27 +199,29 @@ class JwkKeyServiceTest {
 
 		JwkKey es256 = jwkKeyService.generateKey(realmId, JwkKey.ALGORITHM_ES256);
 		assertThat(es256.algorithm()).isEqualTo("ES256");
-		assertThat(es256.encryptedPrivateJwk()).startsWith("v1:");
+		assertThat(es256.encryptedPrivateJwk()).startsWith("v2:k1:");
 		ECKey esPublic = ECKey.parse(es256.publicJwk());
 		assertThat(esPublic.isPrivate()).isFalse();
 		assertThat(esPublic.getKeyType()).isEqualTo(KeyType.EC);
 		assertThat(esPublic.getCurve()).isEqualTo(Curve.P_256);
 		assertThat(esPublic.getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
 		assertThat(esPublic.getKeyUse()).isEqualTo(KeyUse.SIGNATURE);
-		ECKey esPrivate = ECKey.parse(keyEncryptionService.decrypt(es256.encryptedPrivateJwk()));
+		ECKey esPrivate = ECKey.parse(keyEncryptionService.decrypt(
+				es256.encryptedPrivateJwk(), EncryptionContext.jwkPrivateKey(realmId)));
 		assertThat(esPrivate.isPrivate()).isTrue();
 		assertThat(esPrivate.getKeyID()).isEqualTo(es256.kid());
 
 		JwkKey edDsa = jwkKeyService.generateKey(realmId, JwkKey.ALGORITHM_EDDSA);
 		assertThat(edDsa.algorithm()).isEqualTo("EdDSA");
-		assertThat(edDsa.encryptedPrivateJwk()).startsWith("v1:");
+		assertThat(edDsa.encryptedPrivateJwk()).startsWith("v2:k1:");
 		OctetKeyPair edPublic = OctetKeyPair.parse(edDsa.publicJwk());
 		assertThat(edPublic.isPrivate()).isFalse();
 		assertThat(edPublic.getKeyType()).isEqualTo(KeyType.OKP);
 		assertThat(edPublic.getCurve()).isEqualTo(Curve.Ed25519);
 		assertThat(edPublic.getAlgorithm()).isEqualTo(JWSAlgorithm.EdDSA);
 		assertThat(edPublic.getKeyUse()).isEqualTo(KeyUse.SIGNATURE);
-		OctetKeyPair edPrivate = OctetKeyPair.parse(keyEncryptionService.decrypt(edDsa.encryptedPrivateJwk()));
+		OctetKeyPair edPrivate = OctetKeyPair.parse(keyEncryptionService.decrypt(
+				edDsa.encryptedPrivateJwk(), EncryptionContext.jwkPrivateKey(realmId)));
 		assertThat(edPrivate.isPrivate()).isTrue();
 		assertThat(edPrivate.getKeyID()).isEqualTo(edDsa.kid());
 

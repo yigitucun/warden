@@ -174,6 +174,9 @@ public class AttackProtectionPolicyService {
 		boolean accountLocked = false;
 		if (evaluateAccountBruteForce && settings.bruteForceEnabled() && !bruteForceAllowlisted && normalizedUsername != null) {
 			Optional<User> userOpt = this.userService.findByUsername(realmId, normalizedUsername);
+			if (userOpt.isEmpty() && normalizedUsername.indexOf('@') >= 0) {
+				userOpt = this.userService.findByEmail(realmId, normalizedUsername);
+			}
 			if (userOpt.isPresent()) {
 				boolean wasAlreadyLocked = userOpt.get().isLocked(now);
 				User updated = this.userService.recordFailedLogin(

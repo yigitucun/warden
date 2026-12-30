@@ -122,6 +122,16 @@ class SecurityEventRecorderTest extends AbstractIntegrationTest {
 		);
 
 		assertThat(this.alertRepository.findByRealm(this.realm.id())).hasSize(2);
+
+		// Cross-realm bumpOccurrence must NOT mutate another realm's alert
+		UUID foreignRealmId = UUID.randomUUID();
+		int crossRealmUpdated = this.alertRepository.bumpOccurrence(
+				foreignRealmId, alerts.getFirst().id(), Instant.now(), "Hijacked", "Wrong realm", "{}");
+		assertThat(crossRealmUpdated).isZero();
+		SecurityAlert unchanged = this.alertRepository.findByRealmIdAndId(this.realm.id(), alerts.getFirst().id())
+				.orElseThrow();
+		assertThat(unchanged.occurrenceCount()).isEqualTo(2L);
+		assertThat(unchanged.title()).isEqualTo("Suspicious IP");
 	}
 
 }

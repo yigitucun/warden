@@ -16,8 +16,8 @@ import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.domain.EmailProviderType;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
-import com.yigitucun.warden.realm.application.RealmConfigDocument;
-import com.yigitucun.warden.realm.application.RealmExportService;
+import com.yigitucun.warden.realmconfig.application.RealmConfigDocument;
+import com.yigitucun.warden.realmconfig.application.RealmExportService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -291,7 +291,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 
 		RealmSmtpSettings saved = this.realmSmtpService.getOrDefaults(this.testRealm.id());
 		assertThat(saved.providerType()).isEqualTo(EmailProviderType.RESEND);
-		assertThat(saved.apiKeyEncrypted()).startsWith("v1:");
+		assertThat(saved.apiKeyEncrypted()).startsWith("v2:k1:");
 		assertThat(saved.toString()).doesNotContain(resendKey);
 
 		// Export must preserve provider metadata and NEVER export apiKey

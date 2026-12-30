@@ -370,6 +370,29 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 		assertThat(String.join("\n", planLines)).contains("idx_oauth2_authorizations_max_expiry");
 	}
 
+	@Test
+	void v53RetentionAndOutboxIndexesArePresentAndSupersededIndexIsDropped() {
+		List<String> existingIndexes = this.jdbcClient.sql("""
+				SELECT indexname
+				FROM pg_indexes
+				WHERE schemaname = current_schema()
+				  AND indexname IN (
+				      'idx_utd_revoked_at',
+				      'idx_webhook_deliveries_pending_created_at',
+				      'idx_oidc_bcl_deliveries_realm_created_id',
+				      'idx_oidc_bcl_deliveries_realm_created'
+				  )
+				""")
+				.query(String.class)
+				.list();
+
+		assertThat(existingIndexes).containsExactlyInAnyOrder(
+				"idx_utd_revoked_at",
+				"idx_webhook_deliveries_pending_created_at",
+				"idx_oidc_bcl_deliveries_realm_created_id"
+		);
+	}
+
 	private void insertAuditLog(UUID id, UUID realmId, Instant createdAt) {
 		this.jdbcClient.sql("""
 				INSERT INTO audit_logs (id, realm_id, action, created_at)

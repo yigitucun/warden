@@ -1,5 +1,6 @@
 package com.yigitucun.warden.session;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,6 +19,7 @@ import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
+import com.yigitucun.warden.session.infrastructure.UserSessionQueryRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.Cookie;
@@ -70,6 +72,9 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private UserSessionService userSessionService;
+
+	@Autowired
+	private UserSessionQueryRepository userSessionQueryRepository;
 
 	@Autowired
 	private AuditLogService auditLogService;
@@ -279,6 +284,16 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		mockMvc.perform(get("/").cookie(acmeAliceCookie))
 				.andExpect(status().is3xxRedirection())
 				.andExpect(redirectedUrl("/realms/acme/account"));
+
+		// Cross-realm touchIfStale must NOT update another realm's session row
+		UserSession acmeSession = userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id()).getFirst();
+		Instant futureNow = acmeSession.lastAccessedAt().plusSeconds(300);
+		int crossRealmTouched = userSessionQueryRepository.touchIfStale(
+				globexRealm.id(), acmeSession.sessionId(), futureNow, futureNow.minusSeconds(60));
+		assertThat(crossRealmTouched).isZero();
+		int ownRealmTouched = userSessionQueryRepository.touchIfStale(
+				acmeRealm.id(), acmeSession.sessionId(), futureNow, futureNow.minusSeconds(60));
+		assertThat(ownRealmTouched).isEqualTo(1);
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {

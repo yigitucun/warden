@@ -45,11 +45,12 @@ import com.yigitucun.warden.oauth2.application.BackChannelLogoutService;
 import com.yigitucun.warden.oauth2.application.BackChannelLogoutTokenService;
 import com.yigitucun.warden.oauth2.domain.BackChannelLogoutDelivery;
 import com.yigitucun.warden.oauth2.domain.BackChannelLogoutDeliveryStatus;
+import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutDeliveryRepository;
 import com.yigitucun.warden.oauth2.infrastructure.BackChannelLogoutWorker;
-import com.yigitucun.warden.realm.application.RealmExportFormat;
-import com.yigitucun.warden.realm.application.RealmExportService;
-import com.yigitucun.warden.realm.application.RealmImportService;
-import com.yigitucun.warden.realm.application.RealmImportStrategy;
+import com.yigitucun.warden.realmconfig.application.RealmExportFormat;
+import com.yigitucun.warden.realmconfig.application.RealmExportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.retention.application.DataRetentionResult;
@@ -138,6 +139,9 @@ class OidcBackChannelLogoutIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private BackChannelLogoutService backChannelLogoutService;
+
+	@Autowired
+	private BackChannelLogoutDeliveryRepository backChannelLogoutDeliveryRepository;
 
 	@Autowired
 	private BackChannelLogoutWorker backChannelLogoutWorker;
@@ -833,6 +837,79 @@ class OidcBackChannelLogoutIntegrationTest extends AbstractIntegrationTest {
 		assertThat(retentionResult.lockAcquired()).isTrue();
 		assertThat(retentionResult.backchannelLogoutDeliveriesDeleted()).isGreaterThanOrEqualTo(1);
 		assertThat(backChannelLogoutService.findByRealmAndId(acmeRealm.id(), oldDeliveredId)).isEmpty();
+	}
+
+	@Test
+	void poisonPillCrashLoopTransitionsToFailedAndEnforcesRealmScopedUpdates() {
+		backChannelLogoutWorker.stop();
+		try {
+			OAuth2ClientWithSecret client = createOidcClient(
+					acmeRealm.id(),
+					"rp-poison",
+					"http://127.0.0.1:" + rpPort + "/bcl/poison",
+					true
+			);
+			Instant t0 = Instant.now().minusSeconds(600);
+			UUID deliveryId = UUID.randomUUID();
+			backChannelLogoutDeliveryRepository.insert(new BackChannelLogoutDelivery(
+					deliveryId,
+					acmeRealm.id(),
+					client.client().id(),
+					client.client().clientId(),
+					aliceAcme.id(),
+					"sid-poison",
+					"http://localhost/realms/acme",
+					"http://127.0.0.1:" + rpPort + "/bcl/poison",
+					"jti-initial",
+					aliceAcme.id().toString(),
+					BackChannelLogoutDeliveryStatus.PENDING,
+					0,
+					3,
+					t0,
+					null,
+					null,
+					t0,
+					null
+			));
+
+			for (int expectedAttempt = 1; expectedAttempt <= 3; expectedAttempt++) {
+				Instant pollTime = t0.plusSeconds(expectedAttempt * 180L);
+				List<BackChannelLogoutDelivery> claimed = backChannelLogoutDeliveryRepository.claimDueDeliveries(
+						pollTime, pollTime.plusSeconds(120), 10);
+				assertThat(claimed).hasSize(1);
+				assertThat(claimed.getFirst().id()).isEqualTo(deliveryId);
+				assertThat(claimed.getFirst().attemptCount()).isEqualTo(expectedAttempt);
+			}
+
+			// Cross-realm mutation attempts must be ignored
+			backChannelLogoutDeliveryRepository.markDelivered(
+					globexRealm.id(), deliveryId, 3, "wrong-jti", 200, Instant.now());
+			backChannelLogoutDeliveryRepository.markRetryScheduled(
+					globexRealm.id(), deliveryId, 1, "wrong-jti", Instant.now().plusSeconds(60), 500, "wrong");
+			backChannelLogoutDeliveryRepository.markFailed(
+					globexRealm.id(), deliveryId, 3, "wrong-jti", 400, "wrong");
+			BackChannelLogoutDelivery untouched = backChannelLogoutDeliveryRepository
+					.findByRealmIdAndId(acmeRealm.id(), deliveryId)
+					.orElseThrow();
+			assertThat(untouched.status()).isEqualTo(BackChannelLogoutDeliveryStatus.PENDING);
+			assertThat(untouched.attemptCount()).isEqualTo(3);
+			assertThat(untouched.logoutTokenJti()).isEqualTo("jti-initial");
+
+			// 4th claim after lease expiry transitions exhausted poison pill to FAILED
+			Instant afterThirdLease = t0.plusSeconds(4 * 180L);
+			assertThat(backChannelLogoutDeliveryRepository.claimDueDeliveries(
+					afterThirdLease, afterThirdLease.plusSeconds(120), 10)).isEmpty();
+
+			BackChannelLogoutDelivery failed = backChannelLogoutDeliveryRepository
+					.findByRealmIdAndId(acmeRealm.id(), deliveryId)
+					.orElseThrow();
+			assertThat(failed.status()).isEqualTo(BackChannelLogoutDeliveryStatus.FAILED);
+			assertThat(failed.attemptCount()).isEqualTo(3);
+			assertThat(failed.lastError()).contains("exceeded maximum attempts");
+		}
+		finally {
+			backChannelLogoutWorker.start();
+		}
 	}
 
 	private void verifySpecCompliantLogoutToken(

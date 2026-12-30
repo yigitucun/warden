@@ -7,9 +7,11 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -47,7 +49,7 @@ public class AltchaService implements BotDetectionProviderVerifier {
 	private static final Duration REPLAY_CACHE_TTL = Duration.ofMinutes(35);
 	private static final HexFormat HEX = HexFormat.of();
 
-	private final byte[] hmacKey;
+	private final List<byte[]> verificationHmacKeys;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
@@ -58,14 +60,29 @@ public class AltchaService implements BotDetectionProviderVerifier {
 
 	@Autowired
 	public AltchaService(KeyEncryptionService keyEncryptionService) {
-		this(keyEncryptionService.deriveSubkey(SUBKEY_PURPOSE), Clock.systemUTC(), new SecureRandom());
+		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), Clock.systemUTC(), new SecureRandom());
+	}
+
+	AltchaService(KeyEncryptionService keyEncryptionService, Clock clock, SecureRandom secureRandom) {
+		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), clock, secureRandom);
 	}
 
 	AltchaService(byte[] hmacKey, Clock clock, SecureRandom secureRandom) {
-		if (hmacKey == null || hmacKey.length < 16) {
-			throw new IllegalArgumentException("ALTCHA HMAC key must be at least 16 bytes");
+		this(hmacKey != null ? List.of(hmacKey) : List.of(), clock, secureRandom);
+	}
+
+	AltchaService(List<byte[]> verificationHmacKeys, Clock clock, SecureRandom secureRandom) {
+		if (verificationHmacKeys == null || verificationHmacKeys.isEmpty()) {
+			throw new IllegalArgumentException("At least one ALTCHA HMAC key is required");
 		}
-		this.hmacKey = hmacKey.clone();
+		List<byte[]> cloned = new ArrayList<>(verificationHmacKeys.size());
+		for (byte[] key : verificationHmacKeys) {
+			if (key == null || key.length < 16) {
+				throw new IllegalArgumentException("ALTCHA HMAC key must be at least 16 bytes");
+			}
+			cloned.add(key.clone());
+		}
+		this.verificationHmacKeys = List.copyOf(cloned);
 		this.clock = clock != null ? clock : Clock.systemUTC();
 		this.secureRandom = secureRandom != null ? secureRandom : new SecureRandom();
 	}
@@ -185,8 +202,14 @@ public class AltchaService implements BotDetectionProviderVerifier {
 			return TurnstileService.TurnstileVerificationResult.rejected("action_mismatch");
 		}
 
-		String expectedSignature = hmacSha256Hex(challenge);
-		if (!constantTimeEqualsHex(expectedSignature, signature)) {
+		String matchedSignature = null;
+		for (byte[] key : this.verificationHmacKeys) {
+			String candidateSignature = hmacSha256Hex(key, challenge);
+			if (constantTimeEqualsHex(candidateSignature, signature) && matchedSignature == null) {
+				matchedSignature = candidateSignature;
+			}
+		}
+		if (matchedSignature == null) {
 			return TurnstileService.TurnstileVerificationResult.rejected("invalid_signature");
 		}
 
@@ -196,7 +219,7 @@ public class AltchaService implements BotDetectionProviderVerifier {
 		}
 
 		AtomicBoolean fresh = new AtomicBoolean(false);
-		this.replayCache.get(expectedSignature, ignored -> {
+		this.replayCache.get(matchedSignature, ignored -> {
 			fresh.set(true);
 			return Boolean.TRUE;
 		});
@@ -242,9 +265,13 @@ public class AltchaService implements BotDetectionProviderVerifier {
 	}
 
 	String hmacSha256Hex(String data) {
+		return hmacSha256Hex(this.verificationHmacKeys.getFirst(), data);
+	}
+
+	private static String hmacSha256Hex(byte[] key, String data) {
 		try {
 			Mac mac = Mac.getInstance("HmacSHA256");
-			mac.init(new SecretKeySpec(this.hmacKey, "HmacSHA256"));
+			mac.init(new SecretKeySpec(key, "HmacSHA256"));
 			return HEX.formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
 		}
 		catch (GeneralSecurityException ex) {

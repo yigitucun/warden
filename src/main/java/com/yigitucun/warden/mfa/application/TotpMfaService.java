@@ -17,6 +17,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.mfa.domain.UserTotpCredential;
 import com.yigitucun.warden.mfa.infrastructure.UserRecoveryCodeRepository;
@@ -107,7 +108,10 @@ public class TotpMfaService {
 		}
 
 		String base32Secret = this.totpService.generateBase32Secret();
-		String encryptedSecret = this.keyEncryptionService.encrypt(base32Secret);
+		String encryptedSecret = this.keyEncryptionService.encrypt(
+				base32Secret,
+				EncryptionContext.totpSecret(realm.id(), user.id())
+		);
 		this.totpRepository.upsertPending(realm.id(), user.id(), encryptedSecret, now());
 
 		return buildSetupData(realm, user, base32Secret);
@@ -120,7 +124,10 @@ public class TotpMfaService {
 		return this.totpRepository.findByRealmIdAndUserId(realm.id(), user.id())
 				.filter(cred -> !cred.enabled())
 				.map(cred -> {
-					String base32Secret = this.keyEncryptionService.decrypt(cred.encryptedSecret());
+					String base32Secret = this.keyEncryptionService.decrypt(
+							cred.encryptedSecret(),
+							EncryptionContext.totpSecret(cred.realmId(), cred.userId())
+					);
 					return buildSetupData(realm, user, base32Secret);
 				});
 	}
@@ -143,7 +150,10 @@ public class TotpMfaService {
 		}
 
 		Instant now = now();
-		String base32Secret = this.keyEncryptionService.decrypt(credential.encryptedSecret());
+		String base32Secret = this.keyEncryptionService.decrypt(
+				credential.encryptedSecret(),
+				EncryptionContext.totpSecret(realmId, userId)
+		);
 		OptionalLong matchedStep = this.totpService.verifyCode(base32Secret, verificationCode, now, null);
 		if (matchedStep.isEmpty()) {
 			throw new InvalidMfaCodeException("Invalid verification code");
@@ -183,7 +193,10 @@ public class TotpMfaService {
 		UserTotpCredential credential = credentialOpt.get();
 		Instant now = now();
 
-		String base32Secret = this.keyEncryptionService.decrypt(credential.encryptedSecret());
+		String base32Secret = this.keyEncryptionService.decrypt(
+				credential.encryptedSecret(),
+				EncryptionContext.totpSecret(realmId, userId)
+		);
 		OptionalLong matchedStep = this.totpService.verifyCode(
 				base32Secret,
 				submittedCode,

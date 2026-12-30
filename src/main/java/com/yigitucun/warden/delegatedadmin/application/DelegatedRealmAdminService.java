@@ -160,7 +160,7 @@ public class DelegatedRealmAdminService {
 				.orElseThrow(() -> new DelegatedAdminNotFoundException(
 						"Delegated admin assignment not found for user " + userId + " in realm " + targetRealm.name()));
 
-		this.repository.deleteById(existingView.id());
+		this.repository.deleteByTargetRealmIdAndId(targetRealm.id(), existingView.id());
 		return existingView;
 	}
 

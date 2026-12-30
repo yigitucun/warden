@@ -41,10 +41,10 @@ import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationServi
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.permission.domain.Permission;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
-import com.yigitucun.warden.realm.application.RealmExportFormat;
-import com.yigitucun.warden.realm.application.RealmExportService;
-import com.yigitucun.warden.realm.application.RealmImportService;
-import com.yigitucun.warden.realm.application.RealmImportStrategy;
+import com.yigitucun.warden.realmconfig.application.RealmExportFormat;
+import com.yigitucun.warden.realmconfig.application.RealmExportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportService;
+import com.yigitucun.warden.realmconfig.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;

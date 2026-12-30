@@ -22,6 +22,7 @@ import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.idp.infrastructure.IdentityProviderRepository;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -46,7 +47,7 @@ public class IdentityProviderService {
 	private static final Pattern ALIAS_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 	private static final long CACHE_MAX_SIZE = 2_000;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(2);
-	private static final String CACHE_NAME = "idp";
+	private static final String CACHE_NAME = CacheInvalidationService.CACHE_IDP;
 
 	private final IdentityProviderRepository repository;
 	private final RealmService realmService;
@@ -356,11 +357,15 @@ public class IdentityProviderService {
 						"Identity provider already configured for realm: " + normalizedAlias);
 			}
 
-			String encryptedSecret = this.keyEncryptionService.encrypt(rawClientSecret);
+			UUID providerId = UUID.randomUUID();
+			String encryptedSecret = this.keyEncryptionService.encrypt(
+					rawClientSecret,
+					EncryptionContext.idpClientSecret(realmId, providerId)
+			);
 			Instant now = now();
 			IdentityProviderProtocol protocol = preset.protocol();
 			IdentityProvider toInsert = new IdentityProvider(
-					UUID.randomUUID(),
+					providerId,
 					realmId,
 					preset.providerType(),
 					preset.key(),
@@ -464,7 +469,10 @@ public class IdentityProviderService {
 			String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
 
 			String encryptedSecret = (rawClientSecret != null && !rawClientSecret.isEmpty())
-					? this.keyEncryptionService.encrypt(rawClientSecret)
+					? this.keyEncryptionService.encrypt(
+							rawClientSecret,
+							EncryptionContext.idpClientSecret(existing.realmId(), existing.id())
+					)
 					: existing.encryptedClientSecret();
 
 			IdentityProvider updated = new IdentityProvider(
@@ -607,7 +615,10 @@ public class IdentityProviderService {
 		if (provider == null || !provider.hasClientSecret()) {
 			throw new IllegalArgumentException("Identity provider has no client secret configured");
 		}
-		return this.keyEncryptionService.decrypt(provider.encryptedClientSecret());
+		return this.keyEncryptionService.decrypt(
+				provider.encryptedClientSecret(),
+				EncryptionContext.idpClientSecret(provider.realmId(), provider.id())
+		);
 	}
 
 	private Instant now() {

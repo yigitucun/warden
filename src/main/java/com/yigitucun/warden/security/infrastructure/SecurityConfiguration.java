@@ -31,7 +31,6 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
@@ -65,7 +64,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
-@ImportRuntimeHints(WardenRuntimeHints.class)
 public class SecurityConfiguration {
 
 	public static final String CONTENT_SECURITY_POLICY =
@@ -207,6 +205,8 @@ public class SecurityConfiguration {
 								"/realms/{realm}/organizations/{orgId}/branding.css",
 								"/realms/{realm}/outpost/auth",
 								"/realms/{realm}/login",
+								"/realms/{realm}/login/discover",
+								"/realms/{realm}/login/discover/reset",
 								"/realms/{realm}/login/email",
 								"/realms/{realm}/login/email/verify",
 								"/realms/{realm}/login/email/resend",

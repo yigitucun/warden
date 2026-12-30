@@ -34,6 +34,10 @@ import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.jwk.domain.JwkKey;
 import com.yigitucun.warden.jwk.infrastructure.JwkKeyRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -43,11 +47,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class JwkKeyService {
 
+	public static final String CACHE_METRIC_PUBLIC_SET = "warden.jwk.public_set";
+	public static final String CACHE_METRIC_ACTIVE_SIGNING = "warden.jwk.active_signing";
+
 	private static final String RSA_ALGORITHM = "RSA";
 	private static final int RSA_KEY_SIZE = 2048;
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(5);
-	private static final String CACHE_NAME = "jwk";
+	private static final String CACHE_NAME = CacheInvalidationService.CACHE_JWK;
 
 	private final JwkKeyRepository jwkKeyRepository;
 	private final KeyEncryptionService keyEncryptionService;
@@ -59,10 +66,12 @@ public class JwkKeyService {
 	private final Cache<UUID, JWKSet> publicJwkSetCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
+			.recordStats()
 			.build();
 	private final Cache<UUID, JWK> activeSigningJwkCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
+			.recordStats()
 			.build();
 
 	@Autowired
@@ -70,9 +79,17 @@ public class JwkKeyService {
 			JwkKeyRepository jwkKeyRepository,
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService,
-			PlatformTransactionManager transactionManager
+			PlatformTransactionManager transactionManager,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
 	) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+		this(
+				jwkKeyRepository,
+				keyEncryptionService,
+				Clock.systemUTC(),
+				cacheInvalidationService,
+				transactionManager,
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
+		);
 	}
 
 	public JwkKeyService(
@@ -80,15 +97,15 @@ public class JwkKeyService {
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, null);
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, null, null);
 	}
 
 	public JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
+		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null, null);
 	}
 
 	JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService, Clock clock) {
-		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop(), null);
+		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop(), null, null);
 	}
 
 	JwkKeyService(
@@ -97,7 +114,7 @@ public class JwkKeyService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, null);
+		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, null, null);
 	}
 
 	JwkKeyService(
@@ -106,6 +123,17 @@ public class JwkKeyService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
+	) {
+		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, transactionManager, null);
+	}
+
+	JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			@Nullable MeterRegistry meterRegistry
 	) {
 		this.jwkKeyRepository = jwkKeyRepository;
 		this.keyEncryptionService = keyEncryptionService;
@@ -116,6 +144,10 @@ public class JwkKeyService {
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
+		if (meterRegistry != null) {
+			CaffeineCacheMetrics.monitor(meterRegistry, this.publicJwkSetCache, CACHE_METRIC_PUBLIC_SET);
+			CaffeineCacheMetrics.monitor(meterRegistry, this.activeSigningJwkCache, CACHE_METRIC_ACTIVE_SIGNING);
+		}
 	}
 
 	public JwkKey generateKey(UUID realmId) {
@@ -273,7 +305,10 @@ public class JwkKeyService {
 	private JwkKey prepareNewKey(UUID realmId, String algorithm, Instant createdAt) {
 		JWK jwk = generateJwk(algorithm);
 		String publicJwkJson = jwk.toPublicJWK().toJSONString();
-		String encryptedPrivateJwk = keyEncryptionService.encrypt(jwk.toJSONString());
+		String encryptedPrivateJwk = keyEncryptionService.encrypt(
+				jwk.toJSONString(),
+				EncryptionContext.jwkPrivateKey(realmId)
+		);
 		return JwkKey.create(
 				realmId,
 				jwk.getKeyID(),
@@ -285,7 +320,10 @@ public class JwkKeyService {
 	}
 
 	private JWK decryptAndParseSigningJwk(JwkKey activeKey) {
-		String decryptedJwkJson = keyEncryptionService.decrypt(activeKey.encryptedPrivateJwk());
+		String decryptedJwkJson = keyEncryptionService.decrypt(
+				activeKey.encryptedPrivateJwk(),
+				EncryptionContext.jwkPrivateKey(activeKey.realmId())
+		);
 		try {
 			return JWK.parse(decryptedJwkJson);
 		}

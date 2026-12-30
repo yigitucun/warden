@@ -153,18 +153,42 @@ public class BackChannelLogoutDeliveryRepository {
 	}
 
 	public List<BackChannelLogoutDelivery> claimDueDeliveries(Instant now, Instant leaseUntil, int limit) {
+		Timestamp nowTs = Timestamp.from(now);
+		this.jdbcClient.sql("""
+				WITH exhausted AS (
+				    SELECT id
+				    FROM oidc_backchannel_logout_deliveries
+				    WHERE status = 'PENDING'
+				      AND next_attempt_at <= :now
+				      AND attempt_count >= max_attempts
+				    ORDER BY next_attempt_at ASC, created_at ASC
+				    LIMIT :limit
+				    FOR UPDATE SKIP LOCKED
+				)
+				UPDATE oidc_backchannel_logout_deliveries d
+				SET status = 'FAILED',
+				    last_error = COALESCE(d.last_error, 'Delivery exceeded maximum attempts after interrupted processing')
+				FROM exhausted
+				WHERE d.id = exhausted.id
+				""")
+				.param("now", nowTs)
+				.param("limit", limit)
+				.update();
+
 		return this.jdbcClient.sql("""
 				WITH due AS (
 				    SELECT id
 				    FROM oidc_backchannel_logout_deliveries
 				    WHERE status = 'PENDING'
 				      AND next_attempt_at <= :now
+				      AND attempt_count < max_attempts
 				    ORDER BY next_attempt_at ASC, created_at ASC
 				    LIMIT :limit
 				    FOR UPDATE SKIP LOCKED
 				)
 				UPDATE oidc_backchannel_logout_deliveries d
-				SET next_attempt_at = :leaseUntil
+				SET next_attempt_at = :leaseUntil,
+				    attempt_count = d.attempt_count + 1
 				FROM due
 				WHERE d.id = due.id
 				RETURNING d.id, d.realm_id, d.registered_client_id, d.client_id, d.user_id, d.oidc_sid,
@@ -172,14 +196,21 @@ public class BackChannelLogoutDeliveryRepository {
 				          d.attempt_count, d.max_attempts, d.next_attempt_at,
 				          d.last_http_status, d.last_error, d.created_at, d.delivered_at
 				""")
-				.param("now", Timestamp.from(now))
+				.param("now", nowTs)
 				.param("leaseUntil", Timestamp.from(leaseUntil))
 				.param("limit", limit)
 				.query(BackChannelLogoutDeliveryRepository::mapDeliveryRow)
 				.list();
 	}
 
-	public void markDelivered(UUID id, int attemptCount, String logoutTokenJti, int httpStatus, Instant deliveredAt) {
+	public void markDelivered(
+			UUID realmId,
+			UUID id,
+			int attemptCount,
+			String logoutTokenJti,
+			int httpStatus,
+			Instant deliveredAt
+	) {
 		this.jdbcClient.sql("""
 				UPDATE oidc_backchannel_logout_deliveries
 				SET status = 'DELIVERED',
@@ -188,8 +219,10 @@ public class BackChannelLogoutDeliveryRepository {
 				    last_http_status = :httpStatus,
 				    last_error = NULL,
 				    delivered_at = :deliveredAt
-				WHERE id = :id
+				WHERE realm_id = :realmId
+				  AND id = :id
 				""")
+				.param("realmId", realmId)
 				.param("id", id)
 				.param("attemptCount", attemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
@@ -199,6 +232,7 @@ public class BackChannelLogoutDeliveryRepository {
 	}
 
 	public void markRetryScheduled(
+			UUID realmId,
 			UUID id,
 			int attemptCount,
 			String logoutTokenJti,
@@ -214,8 +248,10 @@ public class BackChannelLogoutDeliveryRepository {
 				    next_attempt_at = :nextAttemptAt,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
-				WHERE id = :id
+				WHERE realm_id = :realmId
+				  AND id = :id
 				""")
+				.param("realmId", realmId)
 				.param("id", id)
 				.param("attemptCount", attemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
@@ -226,6 +262,7 @@ public class BackChannelLogoutDeliveryRepository {
 	}
 
 	public void markFailed(
+			UUID realmId,
 			UUID id,
 			int attemptCount,
 			String logoutTokenJti,
@@ -239,8 +276,10 @@ public class BackChannelLogoutDeliveryRepository {
 				    logout_token_jti = :logoutTokenJti,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
-				WHERE id = :id
+				WHERE realm_id = :realmId
+				  AND id = :id
 				""")
+				.param("realmId", realmId)
 				.param("id", id)
 				.param("attemptCount", attemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
@@ -279,6 +318,26 @@ public class BackChannelLogoutDeliveryRepository {
 				.param("id", id)
 				.query(BackChannelLogoutDeliveryRepository::mapDeliveryRow)
 				.optional();
+	}
+
+	public OutboxBacklogSnapshot findDueBacklog(Instant now) {
+		return this.jdbcClient.sql("""
+				SELECT COUNT(*) AS due_count,
+				       MIN(created_at) AS oldest_created_at
+				FROM oidc_backchannel_logout_deliveries
+				WHERE status = 'PENDING'
+				  AND next_attempt_at <= :now
+				""")
+				.param("now", Timestamp.from(now))
+				.query((rs, rowNum) -> {
+					long count = rs.getLong("due_count");
+					Timestamp oldest = rs.getTimestamp("oldest_created_at");
+					return new OutboxBacklogSnapshot(count, oldest != null ? oldest.toInstant() : null);
+				})
+				.single();
+	}
+
+	public record OutboxBacklogSnapshot(long dueCount, @Nullable Instant oldestCreatedAt) {
 	}
 
 	private static LogoutTarget mapTargetRow(ResultSet rs, int rowNum) throws SQLException {

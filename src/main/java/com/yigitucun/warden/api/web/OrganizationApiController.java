@@ -163,7 +163,7 @@ public class OrganizationApiController {
 				realm.id(),
 				authentication,
 				AuditAction.ANY_ORGANIZATION_M2M_ACCESS_UPDATED,
-				"OAUTH2_CLIENT",
+				"CLIENT",
 				updated.id().toString(),
 				request,
 				"client=" + updated.clientId() + ", allowAnyOrgM2m=" + updated.allowAnyOrgM2m()

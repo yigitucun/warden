@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -24,6 +25,9 @@ import com.yigitucun.warden.jwk.application.Ed25519JcaSupport;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -42,14 +46,47 @@ import org.springframework.util.Assert;
  */
 public class WardenJwtEncoder implements JwtEncoder {
 
+	public static final String METRIC_TOKEN_SIGNED = "warden.oauth2.token.signed";
+	static final String ALG_RS256 = "RS256";
+	static final String ALG_ES256 = "ES256";
+	static final String ALG_EDDSA = "EdDSA";
+
 	private final JwkKeyService jwkKeyService;
 	private final NimbusJwtEncoder nimbusJwtEncoder;
+	private final @Nullable MeterRegistry meterRegistry;
+	private final Map<String, Timer> signingTimers;
 
 	public WardenJwtEncoder(JWKSource<SecurityContext> jwkSource, JwkKeyService jwkKeyService) {
+		this(jwkSource, jwkKeyService, null);
+	}
+
+	public WardenJwtEncoder(
+			JWKSource<SecurityContext> jwkSource,
+			JwkKeyService jwkKeyService,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		Assert.notNull(jwkSource, "jwkSource cannot be null");
 		Assert.notNull(jwkKeyService, "jwkKeyService cannot be null");
 		this.jwkKeyService = jwkKeyService;
 		this.nimbusJwtEncoder = new NimbusJwtEncoder(jwkSource);
+		this.meterRegistry = meterRegistry;
+		if (meterRegistry != null) {
+			this.signingTimers = Map.of(
+					ALG_RS256, registerSigningTimer(meterRegistry, ALG_RS256),
+					ALG_ES256, registerSigningTimer(meterRegistry, ALG_ES256),
+					ALG_EDDSA, registerSigningTimer(meterRegistry, ALG_EDDSA)
+			);
+		}
+		else {
+			this.signingTimers = Map.of();
+		}
+	}
+
+	private static Timer registerSigningTimer(MeterRegistry meterRegistry, String alg) {
+		return Timer.builder(METRIC_TOKEN_SIGNED)
+				.description("Duration of OAuth2/OIDC JWT signing operations")
+				.tag("alg", alg)
+				.register(meterRegistry);
 	}
 
 	@Override
@@ -57,7 +94,10 @@ public class WardenJwtEncoder implements JwtEncoder {
 		Assert.notNull(parameters, "parameters cannot be null");
 		Optional<Realm> realmOpt = RealmContext.currentOptional();
 		if (realmOpt.isEmpty()) {
-			return this.nimbusJwtEncoder.encode(parameters);
+			long startNanos = System.nanoTime();
+			Jwt jwt = this.nimbusJwtEncoder.encode(parameters);
+			recordSignedDuration(resolveAlgorithmTag(jwt, parameters.getJwsHeader()), startNanos);
+			return jwt;
 		}
 
 		JWK activeKey = this.jwkKeyService.getActiveSigningJwk(realmOpt.get().id());
@@ -65,17 +105,64 @@ public class WardenJwtEncoder implements JwtEncoder {
 		JwtClaimsSet claims = parameters.getClaims();
 
 		if (activeKey instanceof OctetKeyPair okp) {
-			return encodeEdDsa(incomingHeader, claims, okp);
+			long startNanos = System.nanoTime();
+			Jwt jwt = encodeEdDsa(incomingHeader, claims, okp);
+			recordSignedDuration(ALG_EDDSA, startNanos);
+			return jwt;
 		}
 		if (activeKey instanceof ECKey) {
+			long startNanos = System.nanoTime();
 			JwsHeader effectiveHeader = copyHeaderWithAlgorithm(incomingHeader, SignatureAlgorithm.ES256);
-			return this.nimbusJwtEncoder.encode(JwtEncoderParameters.from(effectiveHeader, claims));
+			Jwt jwt = this.nimbusJwtEncoder.encode(JwtEncoderParameters.from(effectiveHeader, claims));
+			recordSignedDuration(ALG_ES256, startNanos);
+			return jwt;
 		}
 		if (activeKey instanceof RSAKey) {
+			long startNanos = System.nanoTime();
 			JwsHeader effectiveHeader = copyHeaderWithAlgorithm(incomingHeader, SignatureAlgorithm.RS256);
-			return this.nimbusJwtEncoder.encode(JwtEncoderParameters.from(effectiveHeader, claims));
+			Jwt jwt = this.nimbusJwtEncoder.encode(JwtEncoderParameters.from(effectiveHeader, claims));
+			recordSignedDuration(ALG_RS256, startNanos);
+			return jwt;
 		}
 		throw new JwtEncodingException("Unsupported active signing JWK type: " + activeKey.getKeyType());
+	}
+
+	private void recordSignedDuration(String alg, long startNanos) {
+		if (this.meterRegistry == null) {
+			return;
+		}
+		long durationNanos = Math.max(0L, System.nanoTime() - startNanos);
+		Timer timer = this.signingTimers.get(alg);
+		if (timer != null) {
+			timer.record(durationNanos, TimeUnit.NANOSECONDS);
+		}
+		else {
+			registerSigningTimer(this.meterRegistry, "other").record(durationNanos, TimeUnit.NANOSECONDS);
+		}
+	}
+
+	private static String resolveAlgorithmTag(Jwt jwt, @Nullable JwsHeader incomingHeader) {
+		Object algHeader = jwt.getHeaders().get("alg");
+		String candidate;
+		if (algHeader instanceof String s) {
+			candidate = s;
+		}
+		else if (algHeader instanceof SignatureAlgorithm sigAlg) {
+			candidate = sigAlg.getName();
+		}
+		else if (algHeader != null) {
+			candidate = algHeader.toString();
+		}
+		else if (incomingHeader != null && incomingHeader.getAlgorithm() != null) {
+			candidate = incomingHeader.getAlgorithm().getName();
+		}
+		else {
+			candidate = null;
+		}
+		if (ALG_RS256.equals(candidate) || ALG_ES256.equals(candidate) || ALG_EDDSA.equals(candidate)) {
+			return candidate;
+		}
+		return "other";
 	}
 
 	private static JwsHeader copyHeaderWithAlgorithm(

@@ -14,8 +14,12 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.yigitucun.warden.audit.domain.AuditLog;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -25,9 +29,15 @@ import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
 import com.yigitucun.warden.webhook.domain.WebhookEventCatalog;
 import com.yigitucun.warden.webhook.infrastructure.RealmWebhookRepository;
 import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository;
+import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository.OutboxBacklogSnapshot;
 import com.yigitucun.warden.webhook.infrastructure.WebhookHttpClient;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,8 +48,17 @@ import tools.jackson.databind.node.ObjectNode;
 @Service
 public class WebhookDeliveryService {
 
+	public static final String METRIC_DELIVERY_DURATION = "warden.outbox.delivery.duration";
+	public static final String METRIC_DUE_COUNT = "warden.outbox.due.count";
+	public static final String METRIC_OLDEST_AGE_SECONDS = "warden.outbox.oldest.age.seconds";
+	public static final String QUEUE_TAG_VALUE = "webhook";
+	static final String OUTCOME_SUCCEEDED = "succeeded";
+	static final String OUTCOME_RETRY = "retry";
+	static final String OUTCOME_DEAD = "dead";
+
 	private static final Logger log = LoggerFactory.getLogger(WebhookDeliveryService.class);
 	private static final Duration CLAIM_LEASE_DURATION = Duration.ofMinutes(2);
+	private static final Duration BACKLOG_PROBE_INTERVAL = Duration.ofSeconds(10);
 	private static final Duration[] BACKOFF_SCHEDULE = new Duration[] {
 			Duration.ofSeconds(30),
 			Duration.ofMinutes(2),
@@ -57,6 +76,12 @@ public class WebhookDeliveryService {
 	private final TransactionTemplate transactionTemplate;
 	private final JsonMapper jsonMapper;
 	private final Clock clock;
+	private final @Nullable Timer succeededDeliveryTimer;
+	private final @Nullable Timer retryDeliveryTimer;
+	private final @Nullable Timer deadDeliveryTimer;
+	private final AtomicLong cachedDueCount = new AtomicLong(0L);
+	private final AtomicLong cachedOldestAgeMillis = new AtomicLong(0L);
+	private final AtomicReference<@Nullable Instant> lastBacklogProbeAt = new AtomicReference<>();
 
 	@Autowired
 	public WebhookDeliveryService(
@@ -68,7 +93,8 @@ public class WebhookDeliveryService {
 			WebhookHttpClient httpClient,
 			WebhookProperties properties,
 			PlatformTransactionManager transactionManager,
-			JsonMapper jsonMapper
+			JsonMapper jsonMapper,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
 	) {
 		this(
 				webhookRepository,
@@ -80,7 +106,8 @@ public class WebhookDeliveryService {
 				properties,
 				transactionManager,
 				jsonMapper,
-				Clock.systemUTC()
+				Clock.systemUTC(),
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
 		);
 	}
 
@@ -105,7 +132,8 @@ public class WebhookDeliveryService {
 				properties,
 				transactionManager,
 				jsonMapper,
-				clock
+				clock,
+				null
 		);
 	}
 
@@ -121,6 +149,34 @@ public class WebhookDeliveryService {
 			JsonMapper jsonMapper,
 			Clock clock
 	) {
+		this(
+				webhookRepository,
+				realmWebhookCache,
+				deliveryRepository,
+				keyEncryptionService,
+				realmService,
+				httpClient,
+				properties,
+				transactionManager,
+				jsonMapper,
+				clock,
+				null
+		);
+	}
+
+	WebhookDeliveryService(
+			RealmWebhookRepository webhookRepository,
+			RealmWebhookCache realmWebhookCache,
+			WebhookDeliveryRepository deliveryRepository,
+			KeyEncryptionService keyEncryptionService,
+			RealmService realmService,
+			WebhookHttpClient httpClient,
+			WebhookProperties properties,
+			PlatformTransactionManager transactionManager,
+			JsonMapper jsonMapper,
+			Clock clock,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		this.webhookRepository = webhookRepository;
 		this.realmWebhookCache = realmWebhookCache;
 		this.deliveryRepository = deliveryRepository;
@@ -131,6 +187,32 @@ public class WebhookDeliveryService {
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 		this.jsonMapper = jsonMapper;
 		this.clock = clock;
+		if (meterRegistry != null) {
+			this.succeededDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_SUCCEEDED);
+			this.retryDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_RETRY);
+			this.deadDeliveryTimer = registerDeliveryTimer(meterRegistry, OUTCOME_DEAD);
+			Gauge.builder(METRIC_DUE_COUNT, this.cachedDueCount, AtomicLong::doubleValue)
+					.description("Cached count of due outbox deliveries waiting to be processed")
+					.tag("queue", QUEUE_TAG_VALUE)
+					.register(meterRegistry);
+			Gauge.builder(METRIC_OLDEST_AGE_SECONDS, this.cachedOldestAgeMillis, millis -> millis.get() / 1000.0)
+					.description("Cached age in seconds of the oldest due outbox delivery (0 when empty)")
+					.tag("queue", QUEUE_TAG_VALUE)
+					.register(meterRegistry);
+		}
+		else {
+			this.succeededDeliveryTimer = null;
+			this.retryDeliveryTimer = null;
+			this.deadDeliveryTimer = null;
+		}
+	}
+
+	private static Timer registerDeliveryTimer(MeterRegistry meterRegistry, String outcome) {
+		return Timer.builder(METRIC_DELIVERY_DURATION)
+				.description("Duration of outbox delivery attempts")
+				.tag("queue", QUEUE_TAG_VALUE)
+				.tag("outcome", outcome)
+				.register(meterRegistry);
 	}
 
 	/**
@@ -201,7 +283,7 @@ public class WebhookDeliveryService {
 					WebhookEventCatalog.PING_EVENT_TYPE,
 					payloadJson,
 					WebhookDeliveryStatus.PENDING,
-					0,
+					1,
 					timestamp.plus(CLAIM_LEASE_DURATION),
 					null,
 					null,
@@ -219,7 +301,12 @@ public class WebhookDeliveryService {
 		Instant current = now();
 		Instant leaseUntil = current.plus(CLAIM_LEASE_DURATION);
 		List<WebhookDelivery> claimed = this.transactionTemplate.execute(status ->
-				this.deliveryRepository.claimDueDeliveries(current, leaseUntil, this.properties.getBatchSize()));
+				this.deliveryRepository.claimDueDeliveries(
+						current,
+						leaseUntil,
+						this.properties.getMaxAttempts(),
+						this.properties.getBatchSize()
+				));
 		if (claimed == null || claimed.isEmpty()) {
 			return 0;
 		}
@@ -293,59 +380,112 @@ public class WebhookDeliveryService {
 		deliverSinglePreloaded(delivery, webhookOpt);
 	}
 
-	private void deliverSinglePreloaded(WebhookDelivery delivery, Optional<RealmWebhook> webhookOpt) {
-
-		Instant attemptTime = now();
-		int nextAttemptNumber = delivery.attemptCount() + 1;
-
-		if (webhookOpt.isEmpty() || (!webhookOpt.get().enabled() && !WebhookEventCatalog.PING_EVENT_TYPE.equals(delivery.eventType()))) {
-			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
-					delivery.id(),
-					WebhookDeliveryStatus.DEAD,
-					nextAttemptNumber,
-					attemptTime,
-					null,
-					"Webhook is disabled or no longer exists"
-			));
+	public void refreshBacklogMetricsIfDue() {
+		Instant current = now();
+		Instant previous = this.lastBacklogProbeAt.get();
+		if (previous != null && Duration.between(previous, current).compareTo(BACKLOG_PROBE_INTERVAL) < 0) {
 			return;
 		}
-
-		RealmWebhook webhook = webhookOpt.get();
-		String decryptedSecret;
-		try {
-			decryptedSecret = this.keyEncryptionService.decrypt(webhook.secretEncrypted());
-		}
-		catch (RuntimeException ex) {
-			log.error("Failed to decrypt signing secret for webhook {} in realm {}", webhook.id(), webhook.realmId());
-			recordFailure(delivery, nextAttemptNumber, attemptTime, null, "Failed to decrypt webhook signing secret");
-			return;
-		}
-
-		long epochSeconds = attemptTime.getEpochSecond();
-		String signatureHeader = WebhookSigner.computeSignatureHeader(decryptedSecret, epochSeconds, delivery.payload());
-
-		WebhookHttpClient.DeliveryHttpResult result = this.httpClient.send(
-				webhook.targetUrl(),
-				delivery.eventType(),
-				delivery.id(),
-				signatureHeader,
-				delivery.payload()
-		);
-
-		if (result.succeeded()) {
-			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markSucceeded(
-					delivery.id(),
-					nextAttemptNumber,
-					result.httpStatus(),
-					attemptTime
-			));
-		}
-		else {
-			recordFailure(delivery, nextAttemptNumber, attemptTime, result.httpStatus(), result.errorMessage());
+		if (this.lastBacklogProbeAt.compareAndSet(previous, current)) {
+			refreshBacklogMetrics(current);
 		}
 	}
 
-	private void recordFailure(
+	public void refreshBacklogMetrics() {
+		Instant current = now();
+		this.lastBacklogProbeAt.set(current);
+		refreshBacklogMetrics(current);
+	}
+
+	private void refreshBacklogMetrics(Instant current) {
+		try {
+			OutboxBacklogSnapshot snapshot = this.deliveryRepository.findDueBacklog(current);
+			if (snapshot == null) {
+				return;
+			}
+			long dueCount = Math.max(0L, snapshot.dueCount());
+			this.cachedDueCount.set(dueCount);
+			if (dueCount == 0L || snapshot.oldestCreatedAt() == null) {
+				this.cachedOldestAgeMillis.set(0L);
+			}
+			else {
+				long ageMillis = Math.max(0L, Duration.between(snapshot.oldestCreatedAt(), current).toMillis());
+				this.cachedOldestAgeMillis.set(ageMillis);
+			}
+		}
+		catch (RuntimeException ex) {
+			log.debug("Failed to refresh webhook outbox backlog metrics: {}", ex.getMessage());
+		}
+	}
+
+	private void deliverSinglePreloaded(WebhookDelivery delivery, Optional<RealmWebhook> webhookOpt) {
+		long startNanos = System.nanoTime();
+		String outcome = null;
+		try {
+			Instant attemptTime = now();
+			int attemptNumber = Math.max(1, delivery.attemptCount());
+
+			if (webhookOpt.isEmpty() || (!webhookOpt.get().enabled() && !WebhookEventCatalog.PING_EVENT_TYPE.equals(delivery.eventType()))) {
+				this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+						delivery.realmId(),
+						delivery.id(),
+						WebhookDeliveryStatus.DEAD,
+						attemptNumber,
+						attemptTime,
+						null,
+						"Webhook is disabled or no longer exists"
+				));
+				outcome = OUTCOME_DEAD;
+				return;
+			}
+
+			RealmWebhook webhook = webhookOpt.get();
+			String decryptedSecret;
+			try {
+				decryptedSecret = this.keyEncryptionService.decrypt(
+						webhook.secretEncrypted(),
+						EncryptionContext.webhookSecret(webhook.realmId(), webhook.id())
+				);
+			}
+			catch (RuntimeException ex) {
+				log.error("Failed to decrypt signing secret for webhook {} in realm {}", webhook.id(), webhook.realmId());
+				outcome = recordFailure(delivery, attemptNumber, attemptTime, null, "Failed to decrypt webhook signing secret");
+				return;
+			}
+
+			long epochSeconds = attemptTime.getEpochSecond();
+			String signatureHeader = WebhookSigner.computeSignatureHeader(decryptedSecret, epochSeconds, delivery.payload());
+
+			WebhookHttpClient.DeliveryHttpResult result = this.httpClient.send(
+					webhook.targetUrl(),
+					delivery.eventType(),
+					delivery.id(),
+					signatureHeader,
+					delivery.payload()
+			);
+
+			if (result.succeeded()) {
+				this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markSucceeded(
+						delivery.realmId(),
+						delivery.id(),
+						attemptNumber,
+						result.httpStatus(),
+						attemptTime
+				));
+				outcome = OUTCOME_SUCCEEDED;
+			}
+			else {
+				outcome = recordFailure(delivery, attemptNumber, attemptTime, result.httpStatus(), result.errorMessage());
+			}
+		}
+		finally {
+			if (outcome != null) {
+				recordDeliveryDuration(outcome, Math.max(0L, System.nanoTime() - startNanos));
+			}
+		}
+	}
+
+	private String recordFailure(
 			WebhookDelivery delivery,
 			int attemptNumber,
 			Instant attemptTime,
@@ -355,6 +495,7 @@ public class WebhookDeliveryService {
 		int maxAttempts = this.properties.getMaxAttempts();
 		if (attemptNumber >= maxAttempts) {
 			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+					delivery.realmId(),
 					delivery.id(),
 					WebhookDeliveryStatus.DEAD,
 					attemptNumber,
@@ -362,11 +503,13 @@ public class WebhookDeliveryService {
 					httpStatus,
 					errorMessage
 			));
+			return OUTCOME_DEAD;
 		}
 		else {
 			Duration delay = computeBackoff(attemptNumber);
 			Instant nextAttemptAt = attemptTime.plus(delay);
 			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+					delivery.realmId(),
 					delivery.id(),
 					WebhookDeliveryStatus.FAILED,
 					attemptNumber,
@@ -374,6 +517,19 @@ public class WebhookDeliveryService {
 					httpStatus,
 					errorMessage
 			));
+			return OUTCOME_RETRY;
+		}
+	}
+
+	private void recordDeliveryDuration(String outcome, long durationNanos) {
+		Timer timer = switch (outcome) {
+			case OUTCOME_SUCCEEDED -> this.succeededDeliveryTimer;
+			case OUTCOME_RETRY -> this.retryDeliveryTimer;
+			case OUTCOME_DEAD -> this.deadDeliveryTimer;
+			default -> null;
+		};
+		if (timer != null) {
+			timer.record(durationNanos, TimeUnit.NANOSECONDS);
 		}
 	}
 

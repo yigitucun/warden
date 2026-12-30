@@ -74,6 +74,9 @@ class PgCacheInvalidationIntegrationTest extends AbstractIntegrationTest {
 			nodeBListener.start();
 			assertThat(nodeBListener.awaitListening(Duration.ofSeconds(5))).isTrue();
 			assertThat(nodeBListener.isRunning()).isTrue();
+			assertThat(nodeBListener.isConnected()).isTrue();
+			assertThat(nodeBListener.getReconnectCount()).isZero();
+			assertThat(nodeBListener.getLastConnectedAt()).isNotNull();
 
 			// Warm node B's Caffeine cache
 			assertThat(nodeBRealmService.findByName(slug))
@@ -156,6 +159,55 @@ class PgCacheInvalidationIntegrationTest extends AbstractIntegrationTest {
 		finally {
 			listener.stop();
 			assertThat(listener.isRunning()).isFalse();
+			assertThat(listener.isConnected()).isFalse();
+		}
+	}
+
+	@Test
+	void periodicHeartbeatAndSocketTimeoutNeverBreakIdleNotificationPolling() throws Exception {
+		CountDownLatch receivedLatch = new CountDownLatch(1);
+		String markerKey = "heartbeat-marker-" + UUID.randomUUID();
+		CacheInvalidationService listenerInvalidation = new CacheInvalidationService(null, false);
+		listenerInvalidation.register("heartbeat-cache", key -> {
+			if (markerKey.equals(key)) {
+				receivedLatch.countDown();
+			}
+		});
+
+		PgCacheInvalidationListener listener = new PgCacheInvalidationListener(
+				this.connectionDetails.getJdbcUrl(),
+				this.connectionDetails.getUsername(),
+				this.connectionDetails.getPassword(),
+				listenerInvalidation,
+				true,
+				200,
+				100L,
+				1_000L,
+				150L,
+				5,
+				null
+		);
+
+		try {
+			listener.start();
+			assertThat(listener.awaitListening(Duration.ofSeconds(5))).isTrue();
+			assertThat(listener.isConnected()).isTrue();
+
+			// Allow several idle getNotifications() + heartbeat cycles to run without disconnecting
+			Thread.sleep(600L);
+			assertThat(listener.isConnected()).isTrue();
+			assertThat(listener.getReconnectCount()).isZero();
+
+			TransactionTemplate txTemplate = new TransactionTemplate(this.transactionManager);
+			txTemplate.executeWithoutResult(status ->
+					this.nodeACacheInvalidationService.publish("heartbeat-cache", markerKey));
+
+			assertThat(receivedLatch.await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(listener.getReconnectCount()).isZero();
+		}
+		finally {
+			listener.stop();
+			assertThat(listener.isConnected()).isFalse();
 		}
 	}
 

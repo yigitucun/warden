@@ -22,6 +22,10 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
@@ -34,6 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class RealmService {
 
 	public static final int DEFAULT_SEARCH_LIMIT = 20;
+	public static final String CACHE_METRIC_BY_ID = "warden.realm.by_id";
+	public static final String CACHE_METRIC_BY_NAME = "warden.realm.by_name";
 	private static final int MAX_SEARCH_LIMIT = 50;
 	private static final int MAX_SLUG_LENGTH = 64;
 	private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
@@ -52,10 +58,12 @@ public class RealmService {
 	private final Cache<UUID, Realm> realmByIdCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
+			.recordStats()
 			.build();
 	private final Cache<String, Realm> realmByNameCache = Caffeine.newBuilder()
 			.maximumSize(CACHE_MAX_SIZE)
 			.expireAfterWrite(CACHE_TTL)
+			.recordStats()
 			.build();
 
 	@Autowired
@@ -64,25 +72,34 @@ public class RealmService {
 			RealmQueryRepository realmQueryRepository,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
-			ApplicationEventPublisher eventPublisher
+			ApplicationEventPublisher eventPublisher,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
 	) {
-		this(realmRepository, realmQueryRepository, Clock.systemUTC(), cacheInvalidationService, transactionManager, eventPublisher);
+		this(
+				realmRepository,
+				realmQueryRepository,
+				Clock.systemUTC(),
+				cacheInvalidationService,
+				transactionManager,
+				eventPublisher,
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
+		);
 	}
 
 	public RealmService(RealmRepository realmRepository, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null, null);
+		this(realmRepository, null, Clock.systemUTC(), cacheInvalidationService, null, null, null);
 	}
 
 	public RealmService(RealmRepository realmRepository) {
-		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null, null);
+		this(realmRepository, null, Clock.systemUTC(), CacheInvalidationService.noop(), null, null, null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock) {
-		this(realmRepository, null, clock, CacheInvalidationService.noop(), null, null);
+		this(realmRepository, null, clock, CacheInvalidationService.noop(), null, null, null);
 	}
 
 	RealmService(RealmRepository realmRepository, Clock clock, CacheInvalidationService cacheInvalidationService) {
-		this(realmRepository, null, clock, cacheInvalidationService, null, null);
+		this(realmRepository, null, clock, cacheInvalidationService, null, null, null);
 	}
 
 	RealmService(
@@ -91,7 +108,7 @@ public class RealmService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(realmRepository, null, clock, cacheInvalidationService, transactionManager, null);
+		this(realmRepository, null, clock, cacheInvalidationService, transactionManager, null, null);
 	}
 
 	RealmService(
@@ -101,6 +118,18 @@ public class RealmService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
 			ApplicationEventPublisher eventPublisher
+	) {
+		this(realmRepository, realmQueryRepository, clock, cacheInvalidationService, transactionManager, eventPublisher, null);
+	}
+
+	RealmService(
+			RealmRepository realmRepository,
+			RealmQueryRepository realmQueryRepository,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			ApplicationEventPublisher eventPublisher,
+			@Nullable MeterRegistry meterRegistry
 	) {
 		this.realmRepository = realmRepository;
 		this.realmQueryRepository = realmQueryRepository;
@@ -112,6 +141,10 @@ public class RealmService {
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
 		this.cacheInvalidationService.register(CACHE_NAME, this::handleRemoteInvalidation);
+		if (meterRegistry != null) {
+			CaffeineCacheMetrics.monitor(meterRegistry, this.realmByIdCache, CACHE_METRIC_BY_ID);
+			CaffeineCacheMetrics.monitor(meterRegistry, this.realmByNameCache, CACHE_METRIC_BY_NAME);
+		}
 	}
 
 	public Realm create(String name, String displayName) {
@@ -478,6 +511,18 @@ public class RealmService {
 			Realm saved = realmRepository.save(existing.withDeviceFlowSettings(
 					deviceCodeTtlSeconds,
 					devicePollingIntervalSeconds,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateHomeRealmDiscoveryEnabled(UUID id, boolean homeRealmDiscoveryEnabled) {
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withHomeRealmDiscoveryEnabled(
+					homeRealmDiscoveryEnabled,
 					Instant.now(clock)
 			));
 			evict(saved);

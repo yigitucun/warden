@@ -16,6 +16,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class CacheInvalidationService {
 
 	public static final String CHANNEL_NAME = "warden_cache_invalidation";
+	public static final String CACHE_JWK = "jwk";
+	public static final String CACHE_REALM_SMTP = "realm-smtp";
+	public static final String CACHE_IDP = "idp";
 	public static final String CACHE_FORWARD_AUTH_USER = "forward-auth-user";
 	public static final String CACHE_REALM_WEBHOOK = "realm-webhook";
 	public static final String CACHE_ATTACK_PROTECTION_SETTINGS = "attack-protection-settings";

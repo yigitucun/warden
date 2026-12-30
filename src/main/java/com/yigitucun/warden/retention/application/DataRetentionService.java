@@ -1,6 +1,7 @@
 package com.yigitucun.warden.retention.application;
 
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -8,15 +9,20 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Properties;
 import java.util.function.IntSupplier;
 
 import javax.sql.DataSource;
 
+import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -36,6 +42,9 @@ public class DataRetentionService {
 	private final DataRetentionProperties properties;
 	private final MeterRegistry meterRegistry;
 	private final Clock clock;
+	private final @Nullable String lockJdbcUrl;
+	private final @Nullable String lockUsername;
+	private final @Nullable String lockPassword;
 
 	@Autowired
 	public DataRetentionService(
@@ -43,9 +52,28 @@ public class DataRetentionService {
 			JdbcClient jdbcClient,
 			PlatformTransactionManager transactionManager,
 			DataRetentionProperties properties,
+			MeterRegistry meterRegistry,
+			ObjectProvider<JdbcConnectionDetails> connectionDetailsProvider
+	) {
+		this(
+				dataSource,
+				jdbcClient,
+				transactionManager,
+				properties,
+				meterRegistry,
+				Clock.systemUTC(),
+				connectionDetailsProvider != null ? connectionDetailsProvider.getIfAvailable() : null
+		);
+	}
+
+	public DataRetentionService(
+			DataSource dataSource,
+			JdbcClient jdbcClient,
+			PlatformTransactionManager transactionManager,
+			DataRetentionProperties properties,
 			MeterRegistry meterRegistry
 	) {
-		this(dataSource, jdbcClient, transactionManager, properties, meterRegistry, Clock.systemUTC());
+		this(dataSource, jdbcClient, transactionManager, properties, meterRegistry, Clock.systemUTC(), null);
 	}
 
 	public DataRetentionService(
@@ -56,25 +84,54 @@ public class DataRetentionService {
 			MeterRegistry meterRegistry,
 			Clock clock
 	) {
+		this(dataSource, jdbcClient, transactionManager, properties, meterRegistry, clock, null);
+	}
+
+	DataRetentionService(
+			DataSource dataSource,
+			JdbcClient jdbcClient,
+			PlatformTransactionManager transactionManager,
+			DataRetentionProperties properties,
+			MeterRegistry meterRegistry,
+			Clock clock,
+			@Nullable JdbcConnectionDetails connectionDetails
+	) {
 		this.dataSource = dataSource;
 		this.jdbcClient = jdbcClient;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
 		this.properties = properties;
 		this.meterRegistry = meterRegistry;
 		this.clock = clock;
+
+		if (connectionDetails != null && hasText(connectionDetails.getJdbcUrl())) {
+			this.lockJdbcUrl = connectionDetails.getJdbcUrl();
+			this.lockUsername = connectionDetails.getUsername();
+			this.lockPassword = connectionDetails.getPassword();
+		}
+		else if (dataSource instanceof HikariDataSource hikari && hasText(hikari.getJdbcUrl())) {
+			this.lockJdbcUrl = hikari.getJdbcUrl();
+			this.lockUsername = hikari.getUsername();
+			this.lockPassword = hikari.getPassword();
+		}
+		else {
+			this.lockJdbcUrl = null;
+			this.lockUsername = null;
+			this.lockPassword = null;
+		}
 	}
 
 	/**
 	 * Runs a single multi-node-safe retention sweep across all eligible tables.
-	 * Holds a PostgreSQL session-scoped advisory lock on a dedicated JDBC connection while
-	 * committing each delete batch in its own short transaction within the configured time budget.
+	 * Holds a PostgreSQL session-scoped advisory lock on a dedicated non-pooled JDBC connection
+	 * (falling back to the DataSource when a direct JDBC URL is unavailable) while committing
+	 * each delete batch in its own short transaction within the configured time budget.
 	 */
 	public DataRetentionResult runCleanup() {
 		Instant now = this.clock.instant();
 		Instant deadline = now.plus(this.properties.getMaxRunDuration());
 
 		DataRetentionResult result;
-		try (Connection lockConnection = this.dataSource.getConnection()) {
+		try (Connection lockConnection = openLockConnection()) {
 			if (!tryAcquireAdvisoryLock(lockConnection)) {
 				log.debug("Skipping retention cleanup; another node holds the advisory lock");
 				return DataRetentionResult.skipped();
@@ -164,6 +221,30 @@ public class DataRetentionService {
 			);
 		}
 		return result;
+	}
+
+	private Connection openLockConnection() throws SQLException {
+		if (this.lockJdbcUrl != null) {
+			Properties props = new Properties();
+			if (this.lockUsername != null) {
+				props.setProperty("user", this.lockUsername);
+			}
+			if (this.lockPassword != null) {
+				props.setProperty("password", this.lockPassword);
+			}
+			props.setProperty("ApplicationName", "warden-retention-lock");
+			props.setProperty("tcpKeepAlive", "true");
+			props.setProperty("connectTimeout", "10");
+			props.setProperty("socketTimeout", "15");
+			Connection connection = DriverManager.getConnection(this.lockJdbcUrl, props);
+			connection.setAutoCommit(true);
+			return connection;
+		}
+		return this.dataSource.getConnection();
+	}
+
+	private static boolean hasText(@Nullable String value) {
+		return value != null && !value.isBlank();
 	}
 
 	private boolean tryAcquireAdvisoryLock(Connection connection) throws SQLException {

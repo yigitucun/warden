@@ -4,6 +4,8 @@ import java.util.Map;
 
 import com.yigitucun.warden.credential.application.ImportedPasswordHashValidator;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,8 +21,15 @@ public class PasswordEncoderConfiguration {
 	private static final String ARGON2_PREFIX = "{" + ARGON2_ENCODING_ID + "}";
 
 	@Bean
-	Argon2Bulkhead argon2Bulkhead(WardenArgon2Properties properties) {
-		return new Argon2Bulkhead(properties.resolveMaxConcurrency(), properties.getAcquireTimeoutMs());
+	Argon2Bulkhead argon2Bulkhead(
+			WardenArgon2Properties properties,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
+	) {
+		return new Argon2Bulkhead(
+				properties.resolveMaxConcurrency(),
+				properties.getAcquireTimeoutMs(),
+				meterRegistryProvider.getIfAvailable()
+		);
 	}
 
 	@Bean

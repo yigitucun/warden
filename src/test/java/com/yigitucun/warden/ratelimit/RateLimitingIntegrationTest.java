@@ -349,6 +349,37 @@ class RateLimitingIntegrationTest extends AbstractIntegrationTest {
 		assertThat(retryAfter).isBetween(1L, 60L);
 	}
 
+	@Test
+	void homeRealmDiscoveryPostIsEnforcedByAuthBucketRateLimit() throws Exception {
+		realmService.updateHomeRealmDiscoveryEnabled(acmeRealm.id(), true);
+		String clientIp = "198.51.100.77";
+
+		for (int i = 0; i < 3; i++) {
+			mockMvc.perform(post("/realms/acme/login/discover")
+							.with(remoteAddr(clientIp))
+							.with(csrf())
+							.accept(MediaType.TEXT_HTML)
+							.param("identifier", "user" + i + "@unknown.test"))
+					.andExpect(status().is3xxRedirection());
+		}
+
+		mockMvc.perform(post("/realms/acme/login/discover")
+						.with(remoteAddr(clientIp))
+						.with(csrf())
+						.accept(MediaType.TEXT_HTML)
+						.param("identifier", "blocked@unknown.test"))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+
+		List<AuditLog> rateLimitLogs = auditLogService
+				.findPageByRealm(acmeRealm.id(), AuditAction.RATE_LIMIT_EXCEEDED.name(), 0, 50)
+				.items();
+		assertThat(rateLimitLogs)
+				.anyMatch(entry -> entry.details() != null
+						&& entry.details().contains("bucket=auth")
+						&& entry.details().contains("/realms/acme/login/discover"));
+	}
+
 	private static RequestPostProcessor remoteAddr(String ip) {
 		return request -> {
 			request.setRemoteAddr(ip);

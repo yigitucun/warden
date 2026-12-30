@@ -24,6 +24,8 @@ import com.yigitucun.warden.client.infrastructure.OAuth2ClientQueryRepository;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientRepository;
 import com.yigitucun.warden.credential.application.Sha256SecretPasswordEncoder;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -95,6 +97,7 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
 			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider,
+			ObjectProvider<MeterRegistry> meterRegistryProvider,
 			@Value("${warden.oidc.backchannel-logout.allow-insecure-targets:false}") boolean allowInsecureBackChannelLogoutTargets
 	) {
 		this(
@@ -107,7 +110,8 @@ public class OAuth2ClientService {
 				Clock.systemUTC(),
 				new SecureRandom(),
 				cacheInvalidationService,
-				transactionManager
+				transactionManager,
+				meterRegistryProvider != null ? meterRegistryProvider.getIfAvailable() : null
 		);
 	}
 
@@ -137,13 +141,13 @@ public class OAuth2ClientService {
 	) {
 		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
 				new ClientBackChannelLogoutUriValidator(), Clock.systemUTC(), new SecureRandom(),
-				cacheInvalidationService, null);
+				cacheInvalidationService, null, null);
 	}
 
 	public OAuth2ClientService(OAuth2ClientRepository clientRepository, PasswordEncoder passwordEncoder) {
 		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
 				new ClientBackChannelLogoutUriValidator(), Clock.systemUTC(), new SecureRandom(),
-				CacheInvalidationService.noop(), null);
+				CacheInvalidationService.noop(), null, null);
 	}
 
 	OAuth2ClientService(
@@ -153,7 +157,7 @@ public class OAuth2ClientService {
 			SecureRandom secureRandom
 	) {
 		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
-				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, CacheInvalidationService.noop(), null);
+				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, CacheInvalidationService.noop(), null, null);
 	}
 
 	OAuth2ClientService(
@@ -164,7 +168,7 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService
 	) {
 		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
-				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, cacheInvalidationService, null);
+				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, cacheInvalidationService, null, null);
 	}
 
 	OAuth2ClientService(
@@ -177,7 +181,7 @@ public class OAuth2ClientService {
 	) {
 		this(clientRepository, null, null, passwordEncoder, new ClientJwkSetUrlValidator(),
 				new ClientBackChannelLogoutUriValidator(), clock, secureRandom, cacheInvalidationService,
-				transactionManager);
+				transactionManager, null);
 	}
 
 	OAuth2ClientService(
@@ -192,6 +196,34 @@ public class OAuth2ClientService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
+		this(
+				clientRepository,
+				clientQueryRepository,
+				credentialRepository,
+				passwordEncoder,
+				jwkSetUrlValidator,
+				backChannelLogoutUriValidator,
+				clock,
+				secureRandom,
+				cacheInvalidationService,
+				transactionManager,
+				null
+		);
+	}
+
+	OAuth2ClientService(
+			OAuth2ClientRepository clientRepository,
+			OAuth2ClientQueryRepository clientQueryRepository,
+			OAuth2ClientCredentialRepository credentialRepository,
+			PasswordEncoder passwordEncoder,
+			ClientJwkSetUrlValidator jwkSetUrlValidator,
+			ClientBackChannelLogoutUriValidator backChannelLogoutUriValidator,
+			Clock clock,
+			SecureRandom secureRandom,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		this.clientRepository = clientRepository;
 		this.clientQueryRepository = clientQueryRepository;
 		this.credentialRepository = credentialRepository;
@@ -202,7 +234,7 @@ public class OAuth2ClientService {
 				: new ClientBackChannelLogoutUriValidator();
 		this.clock = clock;
 		this.secureRandom = secureRandom;
-		this.clientCache = new OAuth2ClientCache(cacheInvalidationService);
+		this.clientCache = new OAuth2ClientCache(cacheInvalidationService, meterRegistry);
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
 	}

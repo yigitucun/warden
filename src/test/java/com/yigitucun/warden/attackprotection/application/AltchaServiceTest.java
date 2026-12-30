@@ -6,12 +6,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.Map;
 import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
 import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
+import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -151,6 +153,45 @@ class AltchaServiceTest {
 		BotDetectionProviderVerifier.BotProviderTestResult result = service.testConfiguration(settings);
 		assertThat(result.reachable()).isTrue();
 		assertThat(result.validCredentials()).isTrue();
+	}
+
+	@Test
+	void verifiesChallengesIssuedUnderPreviousMasterKeyDuringRotationAndRejectsAfterRemoval() {
+		byte[] masterKey1 = new byte[32];
+		byte[] masterKey2 = new byte[32];
+		new SecureRandom().nextBytes(masterKey1);
+		new SecureRandom().nextBytes(masterKey2);
+
+		Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
+		KeyEncryptionService k1Only = KeyEncryptionService.fromKeyring("k1", masterKey1, Map.of());
+		KeyEncryptionService k2WithK1 = KeyEncryptionService.fromKeyring("k2", masterKey2, Map.of("k1", masterKey1));
+		KeyEncryptionService k2Only = KeyEncryptionService.fromKeyring("k2", masterKey2, Map.of());
+
+		AltchaService serviceK1 = new AltchaService(k1Only, fixedClock, new SecureRandom());
+		AltchaService serviceK2WithK1 = new AltchaService(k2WithK1, fixedClock, new SecureRandom());
+		AltchaService serviceK2Only = new AltchaService(k2Only, fixedClock, new SecureRandom());
+
+		RealmAttackProtection settings = altchaSettings(REALM_ID, 1_000, 300);
+
+		// 1. Challenge generated under k1 verifies cleanly on rotated node (k2 active, k1 previous)
+		AltchaService.AltchaChallenge challengeFromK1 = serviceK1.generateChallenge(REALM_ID, TurnstileFlow.LOGIN, settings);
+		String payloadFromK1 = serviceK1.encodeSolutionForTest(challengeFromK1, solve(serviceK1, challengeFromK1));
+		assertThat(serviceK2WithK1.verify(settings, TurnstileFlow.LOGIN, payloadFromK1, "127.0.0.1").allowed()).isTrue();
+
+		// Replay of the k1-signed challenge is still rejected on k2+k1 node
+		assertThat(serviceK2WithK1.verify(settings, TurnstileFlow.LOGIN, payloadFromK1, "127.0.0.1").failureReason())
+				.isEqualTo("replay_detected");
+
+		// 2. New challenges generated under k2+k1 are signed with active k2 and verify on k2-only
+		AltchaService.AltchaChallenge challengeFromK2 = serviceK2WithK1.generateChallenge(REALM_ID, TurnstileFlow.LOGIN, settings);
+		String payloadFromK2 = serviceK2WithK1.encodeSolutionForTest(challengeFromK2, solve(serviceK2WithK1, challengeFromK2));
+		assertThat(serviceK2Only.verify(settings, TurnstileFlow.LOGIN, payloadFromK2, "127.0.0.1").allowed()).isTrue();
+
+		// 3. Once k1 is removed from previous keys, a fresh k1 challenge is rejected
+		AltchaService.AltchaChallenge anotherK1 = serviceK1.generateChallenge(REALM_ID, TurnstileFlow.LOGIN, settings);
+		String anotherPayloadK1 = serviceK1.encodeSolutionForTest(anotherK1, solve(serviceK1, anotherK1));
+		assertThat(serviceK2Only.verify(settings, TurnstileFlow.LOGIN, anotherPayloadK1, "127.0.0.1").failureReason())
+				.isEqualTo("invalid_signature");
 	}
 
 	private int solve(AltchaService service, AltchaService.AltchaChallenge challenge) {

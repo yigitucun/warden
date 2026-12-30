@@ -29,6 +29,7 @@ import com.yigitucun.warden.webhook.application.WebhookWithSecret;
 import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import com.yigitucun.warden.webhook.domain.WebhookDelivery;
 import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
+import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository;
 import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryWorker;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -88,6 +89,9 @@ class WebhookIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private WebhookDeliveryService deliveryService;
+
+	@Autowired
+	private WebhookDeliveryRepository deliveryRepository;
 
 	@Autowired
 	private WebhookDeliveryWorker deliveryWorker;
@@ -207,11 +211,11 @@ class WebhookIntegrationTest extends AbstractIntegrationTest {
 				.getContentAsString();
 		assertThat(secondHtml).doesNotContain(rawSecret);
 
-		// Secret is stored encrypted in PostgreSQL (AES-GCM v1: prefix), never plaintext
+		// Secret is stored encrypted in PostgreSQL (AES-GCM v2:<kid>: prefix), never plaintext
 		List<RealmWebhook> webhooks = webhookService.findAllByRealm(acmeRealm.id());
 		assertThat(webhooks).hasSize(1);
 		RealmWebhook created = webhooks.getFirst();
-		assertThat(created.secretEncrypted()).startsWith("v1:").doesNotContain(rawSecret);
+		assertThat(created.secretEncrypted()).startsWith("v2:k1:").doesNotContain(rawSecret);
 
 		// Creating the webhook emitted WEBHOOK_CREATED audit log, which must NOT self-enqueue
 		assertThat(webhookService.findRecentDeliveries(acmeRealm.id())).isEmpty();
@@ -398,6 +402,70 @@ class WebhookIntegrationTest extends AbstractIntegrationTest {
 						.cookie(adminCookie)
 						.with(csrf()))
 				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void poisonPillCrashLoopIncrementsAttemptOnClaimAndTransitionsToDeadAndEnforcesRealmMutationGuard() {
+		deliveryWorker.stop();
+		try {
+			WebhookWithSecret created = webhookService.create(
+					acmeRealm.id(),
+					"Poison Pill Sink",
+					"http://127.0.0.1:" + serverPort + "/hook",
+					true,
+					List.of("USER_CREATED")
+			);
+
+			Instant t0 = Instant.now().minusSeconds(600);
+			UUID deliveryId = UUID.randomUUID();
+			deliveryRepository.insert(new WebhookDelivery(
+					deliveryId,
+					created.webhook().id(),
+					acmeRealm.id(),
+					UUID.randomUUID(),
+					"USER_CREATED",
+					"{\"poison\":true}",
+					WebhookDeliveryStatus.PENDING,
+					0,
+					t0,
+					null,
+					null,
+					null,
+					t0
+			));
+
+			// Simulate 3 mid-delivery pod crashes (claim succeeds, mark* is never called, lease expires)
+			for (int expectedAttempt = 1; expectedAttempt <= 3; expectedAttempt++) {
+				Instant pollTime = t0.plusSeconds(expectedAttempt * 180L);
+				List<WebhookDelivery> claimed = deliveryRepository.claimDueDeliveries(
+						pollTime, pollTime.plusSeconds(120), 3, 10);
+				assertThat(claimed).hasSize(1);
+				assertThat(claimed.getFirst().id()).isEqualTo(deliveryId);
+				assertThat(claimed.getFirst().attemptCount()).isEqualTo(expectedAttempt);
+			}
+
+			// Cross-realm markSucceeded / markFailedOrDead must NOT mutate acme's row
+			deliveryRepository.markSucceeded(globexRealm.id(), deliveryId, 3, 200, Instant.now());
+			deliveryRepository.markFailedOrDead(
+					globexRealm.id(), deliveryId, WebhookDeliveryStatus.DEAD, 3, Instant.now(), 500, "wrong realm");
+			WebhookDelivery untouched = deliveryRepository.findByRealmIdAndId(acmeRealm.id(), deliveryId).orElseThrow();
+			assertThat(untouched.status()).isEqualTo(WebhookDeliveryStatus.PENDING);
+			assertThat(untouched.attemptCount()).isEqualTo(3);
+
+			// 4th poll after lease expiry transitions exhausted poison pill to DEAD and stops claiming it
+			Instant afterThirdLease = t0.plusSeconds(4 * 180L);
+			List<WebhookDelivery> fourthClaim = deliveryRepository.claimDueDeliveries(
+					afterThirdLease, afterThirdLease.plusSeconds(120), 3, 10);
+			assertThat(fourthClaim).isEmpty();
+
+			WebhookDelivery dead = deliveryRepository.findByRealmIdAndId(acmeRealm.id(), deliveryId).orElseThrow();
+			assertThat(dead.status()).isEqualTo(WebhookDeliveryStatus.DEAD);
+			assertThat(dead.attemptCount()).isEqualTo(3);
+			assertThat(dead.lastError()).contains("exceeded maximum attempts");
+		}
+		finally {
+			deliveryWorker.start();
+		}
 	}
 
 	@Test

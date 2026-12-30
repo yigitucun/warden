@@ -1,6 +1,7 @@
 package com.yigitucun.warden.idp.web;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -38,6 +39,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -312,6 +314,23 @@ public class BrokerLoginController {
 				pendingClientId
 		);
 		HttpSession session = request.getSession(true);
+		PendingHomeRealmLogin pendingHrd = resolvePendingHomeRealmLogin(session, realm.id(), pendingClientId);
+		String loginHint = pendingHrd != null ? sanitizeLoginHint(pendingHrd.loginHint()) : null;
+		if (pendingHrd != null
+				&& pendingHrd.step() == PendingHomeRealmLogin.Step.ORGANIZATION_CHOOSER
+				&& pendingHrd.organizationId() != null) {
+			this.auditLogService.record(
+					realm.id(),
+					null,
+					null,
+					AuditAction.HOME_REALM_DISCOVERY_ROUTED,
+					"IDENTITY_PROVIDER",
+					provider.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"provider=" + provider.alias() + ", mode=chooser"
+			);
+		}
 		session.setAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE, authRequest);
 
 		UriComponentsBuilder uriBuilder = UriComponentsBuilder
@@ -329,7 +348,12 @@ public class BrokerLoginController {
 			uriBuilder.queryParam("code_challenge_method", "S256");
 		}
 
-		response.sendRedirect(uriBuilder.encode().build().toUriString());
+		String targetUrl = uriBuilder.encode().build().toUriString();
+		if (provider.isOidc() && loginHint != null) {
+			targetUrl = targetUrl + "&login_hint=" + URLEncoder.encode(loginHint, StandardCharsets.UTF_8);
+		}
+
+		response.sendRedirect(targetUrl);
 	}
 
 	@GetMapping("/realms/{realm}/broker/{alias}/callback")
@@ -653,6 +677,41 @@ public class BrokerLoginController {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException("SHA-256 algorithm not available", ex);
 		}
+	}
+
+	private @Nullable PendingHomeRealmLogin resolvePendingHomeRealmLogin(
+			@Nullable HttpSession session,
+			java.util.UUID realmId,
+			@Nullable String pendingClientId
+	) {
+		if (session == null) {
+			return null;
+		}
+		Object attr = session.getAttribute(PendingHomeRealmLogin.SESSION_ATTRIBUTE);
+		if (!(attr instanceof PendingHomeRealmLogin pending)) {
+			return null;
+		}
+		if (pending.isExpired(Instant.now(this.clock)) || !pending.matches(realmId, pendingClientId)) {
+			return null;
+		}
+		return pending;
+	}
+
+	private static @Nullable String sanitizeLoginHint(@Nullable String raw) {
+		if (raw == null) {
+			return null;
+		}
+		String trimmed = raw.trim();
+		if (trimmed.isEmpty() || trimmed.length() > 254) {
+			return null;
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (Character.isISOControl(c) || Character.isWhitespace(c)) {
+				return null;
+			}
+		}
+		return trimmed;
 	}
 
 	private static BrokerAuthorizationRequest consumePendingRequest(HttpSession session) {

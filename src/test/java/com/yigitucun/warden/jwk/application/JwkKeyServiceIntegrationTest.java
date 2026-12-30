@@ -75,7 +75,7 @@ class JwkKeyServiceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(secondCall).isEqualTo(firstCall);
 		assertThat(firstCall.active()).isTrue();
 		assertThat(firstCall.rotatedAt()).isNull();
-		assertThat(firstCall.encryptedPrivateJwk()).startsWith("v1:");
+		assertThat(firstCall.encryptedPrivateJwk()).startsWith("v2:k1:");
 		assertThat(firstCall.encryptedPrivateJwk()).doesNotContain("\"d\"");
 		assertThat(firstCall.publicJwk()).doesNotContain("\"d\"");
 		assertThat(firstCall.toString()).doesNotContain(firstCall.encryptedPrivateJwk()).contains("[REDACTED]");
@@ -123,7 +123,7 @@ class JwkKeyServiceIntegrationTest extends AbstractIntegrationTest {
 		ECKey es256Key = (ECKey) jwkKeyService.getActiveSigningJwk(realmA.id());
 		assertThat(es256Key.getKeyID()).isEqualTo(es256Meta.kid());
 		assertThat(es256Key.getCurve()).isEqualTo(Curve.P_256);
-		assertThat(es256Meta.encryptedPrivateJwk()).startsWith("v1:").doesNotContain("\"d\"");
+		assertThat(es256Meta.encryptedPrivateJwk()).startsWith("v2:k1:").doesNotContain("\"d\"");
 		SignedJWT es256Jwt = new SignedJWT(
 				new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(es256Key.getKeyID()).build(),
 				new JWTClaimsSet.Builder().issuer("https://warden.test/realms/acme").subject("alice").build()
@@ -134,7 +134,7 @@ class JwkKeyServiceIntegrationTest extends AbstractIntegrationTest {
 		OctetKeyPair edDsaKey = (OctetKeyPair) jwkKeyService.getActiveSigningJwk(realmA.id());
 		assertThat(edDsaKey.getKeyID()).isEqualTo(edDsaMeta.kid());
 		assertThat(edDsaKey.getCurve()).isEqualTo(Curve.Ed25519);
-		assertThat(edDsaMeta.encryptedPrivateJwk()).startsWith("v1:").doesNotContain("\"d\"");
+		assertThat(edDsaMeta.encryptedPrivateJwk()).startsWith("v2:k1:").doesNotContain("\"d\"");
 
 		JWKSet publicJwkSet = jwkKeyService.getPublicJwkSet(realmA.id());
 		assertThat(publicJwkSet.getKeys()).hasSize(3);
