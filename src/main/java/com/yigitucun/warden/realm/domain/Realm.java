@@ -47,6 +47,8 @@ public record Realm(
 		int passwordHistoryCount,
 		AccountLinkingMode accountLinkingMode,
 		boolean allowSelfServiceAccountLinking,
+		int deviceCodeTtlSeconds,
+		int devicePollingIntervalSeconds,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -104,6 +106,12 @@ public record Realm(
 	public static final int MAX_PASSWORD_HISTORY_COUNT = 12;
 	public static final AccountLinkingMode DEFAULT_ACCOUNT_LINKING_MODE = AccountLinkingMode.MANUAL_ONLY;
 	public static final boolean DEFAULT_ALLOW_SELF_SERVICE_ACCOUNT_LINKING = true;
+	public static final int DEFAULT_DEVICE_CODE_TTL_SECONDS = 600;
+	public static final int MIN_DEVICE_CODE_TTL_SECONDS = 60;
+	public static final int MAX_DEVICE_CODE_TTL_SECONDS = 1800;
+	public static final int DEFAULT_DEVICE_POLLING_INTERVAL_SECONDS = 5;
+	public static final int MIN_DEVICE_POLLING_INTERVAL_SECONDS = 1;
+	public static final int MAX_DEVICE_POLLING_INTERVAL_SECONDS = 60;
 
 	@PersistenceCreator
 	public Realm {
@@ -134,6 +142,98 @@ public record Realm(
 		if (accountLinkingMode == null) {
 			accountLinkingMode = DEFAULT_ACCOUNT_LINKING_MODE;
 		}
+		if (deviceCodeTtlSeconds <= 0) {
+			deviceCodeTtlSeconds = DEFAULT_DEVICE_CODE_TTL_SECONDS;
+		}
+		if (devicePollingIntervalSeconds <= 0) {
+			devicePollingIntervalSeconds = DEFAULT_DEVICE_POLLING_INTERVAL_SECONDS;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled,
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			int trustedDeviceTtlDays,
+			int passwordHistoryCount,
+			AccountLinkingMode accountLinkingMode,
+			boolean allowSelfServiceAccountLinking,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				accessMode,
+				allowlistEnabled,
+				emailVerificationLinkEnabled,
+				emailVerificationCodeEnabled,
+				passwordlessEmailOtpEnabled,
+				passwordlessMagicLinkEnabled,
+				totpMfaEnabled,
+				recoveryCodesEnabled,
+				webauthnMfaEnabled,
+				trustedDeviceEnabled,
+				trustedDeviceTtlDays,
+				passwordHistoryCount,
+				accountLinkingMode,
+				allowSelfServiceAccountLinking,
+				DEFAULT_DEVICE_CODE_TTL_SECONDS,
+				DEFAULT_DEVICE_POLLING_INTERVAL_SECONDS,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -1336,6 +1436,58 @@ public record Realm(
 				this.passwordHistoryCount,
 				effectiveMode,
 				allowSelfServiceAccountLinking,
+				this.deviceCodeTtlSeconds,
+				this.devicePollingIntervalSeconds,
+				this.createdAt,
+				now
+		);
+	}
+
+	public Realm withDeviceFlowSettings(
+			int deviceCodeTtlSeconds,
+			int devicePollingIntervalSeconds,
+			Instant now
+	) {
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
+				this.accountLinkingMode,
+				this.allowSelfServiceAccountLinking,
+				deviceCodeTtlSeconds,
+				devicePollingIntervalSeconds,
 				this.createdAt,
 				now
 		);
@@ -1415,6 +1567,8 @@ public record Realm(
 				passwordHistoryCount,
 				this.accountLinkingMode,
 				this.allowSelfServiceAccountLinking,
+				this.deviceCodeTtlSeconds,
+				this.devicePollingIntervalSeconds,
 				this.createdAt,
 				now
 		);

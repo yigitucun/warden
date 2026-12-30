@@ -173,6 +173,40 @@
                     <span class="block text-xs text-muted-foreground">${localizer.localize("admin.realms.field.requireNonVerifiableCallbackConfirmationHelp")}</span>
                 </span>
             </label>
+
+            <div class="grid gap-4 sm:grid-cols-2 pt-2">
+                <div class="space-y-2">
+                    <label for="realm-device-code-ttl" class="label">${localizer.localize("admin.realms.field.deviceCodeTtlSeconds")}</label>
+                    <input id="realm-device-code-ttl"
+                           name="deviceCodeTtlSeconds"
+                           type="number"
+                           min="${Realm.MIN_DEVICE_CODE_TTL_SECONDS}"
+                           max="${Realm.MAX_DEVICE_CODE_TTL_SECONDS}"
+                           value="${realm.deviceCodeTtlSeconds()}"
+                           class="input w-full tabular-nums"
+                           aria-describedby="realm-device-code-ttl-help"
+                           required>
+                    <p id="realm-device-code-ttl-help" class="text-xs text-muted-foreground">
+                        ${localizer.localize("admin.realms.field.deviceCodeTtlSecondsHelp", Realm.MIN_DEVICE_CODE_TTL_SECONDS, Realm.MAX_DEVICE_CODE_TTL_SECONDS)}
+                    </p>
+                </div>
+
+                <div class="space-y-2">
+                    <label for="realm-device-polling-interval" class="label">${localizer.localize("admin.realms.field.devicePollingIntervalSeconds")}</label>
+                    <input id="realm-device-polling-interval"
+                           name="devicePollingIntervalSeconds"
+                           type="number"
+                           min="${Realm.MIN_DEVICE_POLLING_INTERVAL_SECONDS}"
+                           max="${Realm.MAX_DEVICE_POLLING_INTERVAL_SECONDS}"
+                           value="${realm.devicePollingIntervalSeconds()}"
+                           class="input w-full tabular-nums"
+                           aria-describedby="realm-device-polling-interval-help"
+                           required>
+                    <p id="realm-device-polling-interval-help" class="text-xs text-muted-foreground">
+                        ${localizer.localize("admin.realms.field.devicePollingIntervalSecondsHelp", Realm.MIN_DEVICE_POLLING_INTERVAL_SECONDS, Realm.MAX_DEVICE_POLLING_INTERVAL_SECONDS)}
+                    </p>
+                </div>
+            </div>
         </fieldset>
     </div>
 

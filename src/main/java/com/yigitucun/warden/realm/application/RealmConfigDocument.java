@@ -207,8 +207,62 @@ public record RealmConfigDocument(
 			Boolean webauthnMfaEnabled,
 			Boolean trustedDeviceEnabled,
 			Integer trustedDeviceTtlDays,
-			Integer passwordHistoryCount
+			Integer passwordHistoryCount,
+			Integer deviceCodeTtlSeconds,
+			Integer devicePollingIntervalSeconds
 	) {
+
+		public SecurityPolicyConfig(
+				int passwordMinLength,
+				boolean passwordRequireUppercase,
+				boolean passwordRequireLowercase,
+				boolean passwordRequireDigit,
+				boolean passwordRequireSpecial,
+				boolean bruteForceEnabled,
+				int maxLoginFailures,
+				int lockoutDurationSeconds,
+				boolean mfaRequired,
+				Boolean passkeysEnabled,
+				Boolean requireNonVerifiableCallbackConfirmation,
+				Boolean emailMfaEnabled,
+				Integer emailMfaCodeLength,
+				Integer emailMfaCodeLifetimeMinutes,
+				String mfaPolicy,
+				String subFormat,
+				Boolean totpMfaEnabled,
+				Boolean recoveryCodesEnabled,
+				Boolean webauthnMfaEnabled,
+				Boolean trustedDeviceEnabled,
+				Integer trustedDeviceTtlDays,
+				Integer passwordHistoryCount
+		) {
+			this(
+					passwordMinLength,
+					passwordRequireUppercase,
+					passwordRequireLowercase,
+					passwordRequireDigit,
+					passwordRequireSpecial,
+					bruteForceEnabled,
+					maxLoginFailures,
+					lockoutDurationSeconds,
+					mfaRequired,
+					passkeysEnabled,
+					requireNonVerifiableCallbackConfirmation,
+					emailMfaEnabled,
+					emailMfaCodeLength,
+					emailMfaCodeLifetimeMinutes,
+					mfaPolicy,
+					subFormat,
+					totpMfaEnabled,
+					recoveryCodesEnabled,
+					webauthnMfaEnabled,
+					trustedDeviceEnabled,
+					trustedDeviceTtlDays,
+					passwordHistoryCount,
+					null,
+					null
+			);
+		}
 
 		public SecurityPolicyConfig(
 				int passwordMinLength,

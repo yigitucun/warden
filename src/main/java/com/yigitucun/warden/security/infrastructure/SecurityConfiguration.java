@@ -47,7 +47,9 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -297,7 +299,11 @@ public class SecurityConfiguration {
 						new ClientConnectionLoginFilter(clientConnectionService, auditLogService, securityEventRecorder),
 						TurnstileLoginFilter.class
 				)
-				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), SecurityContextHolderFilter.class)
+				.addFilterAfter(
+						new DeviceVerificationRealmPrincipalFilter(wardenRequestCache),
+						SecurityContextHolderFilter.class
+				)
+				.addFilterAfter(new UserSessionRevocationFilter(userSessionService), DeviceVerificationRealmPrincipalFilter.class)
 				.addFilterAfter(new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService, adminAccessService), UserSessionRevocationFilter.class)
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
@@ -336,6 +342,52 @@ public class SecurityConfiguration {
 		return RealmContext.currentOptional()
 				.map(Realm::name)
 				.orElse(Realm.MASTER_NAME);
+	}
+
+	/**
+	 * Treats a principal authenticated in a different realm as unauthenticated on
+	 * {@code /realms/{realm}/oauth2/device_verification}, preserving the GET request
+	 * (including {@code ?user_code=...}) in {@link RequestCache} without invalidating
+	 * the user's session in their home realm.
+	 */
+	private static final class DeviceVerificationRealmPrincipalFilter extends OncePerRequestFilter {
+
+		private final RequestMatcher matcher =
+				PathPatternRequestMatcher.withDefaults().matcher("/realms/{realm}/oauth2/device_verification");
+		private final RequestCache requestCache;
+
+		private DeviceVerificationRealmPrincipalFilter(RequestCache requestCache) {
+			this.requestCache = requestCache;
+		}
+
+		@Override
+		protected boolean shouldNotFilter(jakarta.servlet.http.HttpServletRequest request) {
+			return !this.matcher.matches(request);
+		}
+
+		@Override
+		protected void doFilterInternal(
+				jakarta.servlet.http.HttpServletRequest request,
+				jakarta.servlet.http.HttpServletResponse response,
+				jakarta.servlet.FilterChain filterChain
+		) throws jakarta.servlet.ServletException, java.io.IOException {
+			Realm realm = RealmContext.currentOptional().orElse(null);
+			Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+			if (realm != null
+					&& authentication != null
+					&& authentication.isAuthenticated()
+					&& authentication.getPrincipal() instanceof WardenUserDetails userDetails
+					&& !realm.id().equals(userDetails.getRealmId())) {
+				SecurityContextHolder.clearContext();
+				if ("GET".equalsIgnoreCase(request.getMethod())) {
+					this.requestCache.saveRequest(request, response);
+				}
+				response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login");
+				return;
+			}
+			filterChain.doFilter(request, response);
+		}
+
 	}
 
 }

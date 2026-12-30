@@ -106,8 +106,9 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationProvider;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceAuthorizationRequestAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceAuthorizationRequestAuthenticationToken;
-import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceVerificationAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2DeviceCodeAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.authentication.X509ClientCertificateAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -204,9 +205,12 @@ public class AuthorizationServerConfiguration {
 			PermissionService permissionService,
 			RegisteredClientRepository registeredClientRepository,
 			OAuth2AuthorizationService authorizationService,
+			WardenOAuth2AuthorizationService wardenAuthorizationService,
 			OAuth2AuthorizationConsentService authorizationConsentService,
 			RefreshTokenReuseService refreshTokenReuseService,
 			PasswordEncoder passwordEncoder,
+			JwtEncoder jwtEncoder,
+			OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer,
 			WardenJwtAssertionReplayCache jwtAssertionReplayCache,
 			AuditLogService auditLogService,
 			OrganizationLookup organizationLookup,
@@ -221,9 +225,11 @@ public class AuthorizationServerConfiguration {
 				paths.matcher("/realms/{realm}/userinfo"),
 				paths.matcher("/realms/{realm}/connect/**")
 		);
+		// Device verification (/realms/{realm}/oauth2/device_verification) is intentionally handled by
+		// SecurityConfiguration + OAuth2DeviceVerificationController so GET NEVER auto-approves (RFC 8628 §5.4).
+		RequestMatcher deviceVerificationEndpoint = paths.matcher("/realms/{realm}/oauth2/device_verification");
 		RequestMatcher interactiveOAuth2Endpoints = new OrRequestMatcher(
 				paths.matcher("/realms/{realm}/oauth2/authorize"),
-				paths.matcher("/realms/{realm}/oauth2/device_verification"),
 				paths.matcher("/realms/{realm}/oauth2/consent"),
 				paths.matcher("/realms/{realm}/oauth2/callback-confirmation")
 		);
@@ -324,47 +330,38 @@ public class AuthorizationServerConfiguration {
 										refreshProvider, authorizationService, resourceServerService,
 										clientService, organizationLookup, refreshTokenReuseService));
 							}
+							else if (provider instanceof OAuth2DeviceCodeAuthenticationProvider deviceCodeProvider) {
+								providers.set(i, new DeviceCodeTokenProvider(
+										deviceCodeProvider,
+										authorizationService,
+										wardenAuthorizationService,
+										jwtEncoder,
+										jwtTokenCustomizer
+								));
+							}
 						}
 					})
 			);
 			authorizationServer.deviceAuthorizationEndpoint(deviceAuthorization -> deviceAuthorization
 					.verificationUri("/oauth2/device_verification")
 					.deviceAuthorizationResponseHandler(AuthorizationServerConfiguration::sendRealmDeviceAuthorizationResponse)
+					.authenticationProviders(providers -> {
+						var userCodeGenerator = OAuth2DeviceCodeSupport.createUserCodeGenerator();
+						for (int i = 0; i < providers.size(); i++) {
+							if (providers.get(i) instanceof OAuth2DeviceAuthorizationRequestAuthenticationProvider deviceAuthProvider) {
+								deviceAuthProvider.setUserCodeGenerator(userCodeGenerator);
+								providers.set(i, new DeviceCodeTokenProvider.DeviceAuthorizationRequestProvider(
+										deviceAuthProvider, authorizationService));
+							}
+						}
+					})
 			);
-			authorizationServer.deviceVerificationEndpoint(deviceVerification -> deviceVerification
-					.consentPage("/oauth2/consent")
-					.deviceVerificationResponseHandler((request, response, authentication) -> {
-						String realmName = RealmContext.currentOptional()
-								.map(Realm::name)
-								.orElse(Realm.MASTER_NAME);
-						recordDeviceAuthorizationAudit(auditLogService, request, authentication, true);
-						response.sendRedirect(
-								request.getContextPath() + "/realms/" + realmName + "/oauth2/device_verification?activated=true");
-					})
-					.errorResponseHandler((request, response, exception) -> {
-						String realmName = RealmContext.currentOptional()
-								.map(Realm::name)
-								.orElse(Realm.MASTER_NAME);
-						String errorCode = (exception instanceof OAuth2AuthenticationException oauth2Ex
-								&& oauth2Ex.getError() != null)
-								? oauth2Ex.getError().getErrorCode()
-								: OAuth2ErrorCodes.INVALID_REQUEST;
-						if (OAuth2ErrorCodes.ACCESS_DENIED.equals(errorCode)) {
-							recordDeviceAuthorizationAudit(
-									auditLogService,
-									request,
-									SecurityContextHolder.getContext().getAuthentication(),
-									false
-							);
-							response.sendRedirect(
-									request.getContextPath() + "/realms/" + realmName + "/oauth2/device_verification?denied=true");
+			authorizationServer.authorizationServerMetadataEndpoint(metadataEndpoint -> metadataEndpoint
+					.authorizationServerMetadataCustomizer(builder -> builder.grantTypes(grantTypes -> {
+						if (!grantTypes.contains(AuthorizationGrantType.DEVICE_CODE.getValue())) {
+							grantTypes.add(AuthorizationGrantType.DEVICE_CODE.getValue());
 						}
-						else {
-							response.sendRedirect(
-									request.getContextPath() + "/realms/" + realmName
-											+ "/oauth2/device_verification?error=invalid_code");
-						}
-					})
+					}))
 			);
 			authorizationServer.oidc(oidc -> oidc
 					.providerConfigurationEndpoint(providerConfiguration -> providerConfiguration
@@ -372,6 +369,11 @@ public class AuthorizationServerConfiguration {
 								builder.idTokenSigningAlgorithms(algs -> {
 									algs.clear();
 									algs.addAll(JwkKey.SUPPORTED_ALGORITHMS);
+								});
+								builder.grantTypes(grantTypes -> {
+									if (!grantTypes.contains(AuthorizationGrantType.DEVICE_CODE.getValue())) {
+										grantTypes.add(AuthorizationGrantType.DEVICE_CODE.getValue());
+									}
 								});
 								builder.scopes(scopes -> {
 									for (String supportedScope : List.of(
@@ -436,7 +438,11 @@ public class AuthorizationServerConfiguration {
 					)
 			);
 			RequestMatcher endpointsMatcher = authorizationServer.getEndpointsMatcher();
-			RequestMatcher realmEndpointsMatcher = new AndRequestMatcher(oauth2RealmEndpoints, endpointsMatcher);
+			RequestMatcher realmEndpointsMatcher = new AndRequestMatcher(
+					oauth2RealmEndpoints,
+					endpointsMatcher,
+					new org.springframework.security.web.util.matcher.NegatedRequestMatcher(deviceVerificationEndpoint)
+			);
 			http.securityMatcher(realmEndpointsMatcher);
 		});
 
@@ -476,7 +482,7 @@ public class AuthorizationServerConfiguration {
 		http.addFilterAfter(orgAuthContextFilter, RealmConsentRedirectFilter.class);
 		http.addFilterAfter(callbackConfirmationFilter, OrganizationAuthorizationContextFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
-				.requestMatchers("/realms/{realm}/oauth2/authorize", "/realms/{realm}/oauth2/device_verification")
+				.requestMatchers("/realms/{realm}/oauth2/authorize")
 				.access((authenticationSupplier, context) ->
 						new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
 				)
@@ -1108,63 +1114,20 @@ public class AuthorizationServerConfiguration {
 				.build()
 				.toUriString();
 
+		int intervalSeconds = RealmContext.currentOptional()
+				.map(Realm::devicePollingIntervalSeconds)
+				.orElse(Realm.DEFAULT_DEVICE_POLLING_INTERVAL_SECONDS);
 		OAuth2DeviceAuthorizationResponse deviceAuthorizationResponse =
 				OAuth2DeviceAuthorizationResponse.with(deviceCode, userCode)
 						.verificationUri(verificationUri)
 						.verificationUriComplete(verificationUriComplete)
+						.additionalParameters(Map.of("interval", intervalSeconds))
 						.build();
 		DEVICE_AUTHORIZATION_RESPONSE_CONVERTER.write(
 				deviceAuthorizationResponse,
 				null,
 				new ServletServerHttpResponse(response)
 		);
-	}
-
-	private static void recordDeviceAuthorizationAudit(
-			AuditLogService auditLogService,
-			HttpServletRequest request,
-			@Nullable Authentication authentication,
-			boolean approved
-	) {
-		try {
-			UUID realmId = RealmContext.currentOptional().map(Realm::id).orElse(null);
-			WardenUserDetails userDetails = extractUserDetails(authentication);
-			String clientId = null;
-			if (authentication instanceof OAuth2DeviceVerificationAuthenticationToken deviceToken) {
-				clientId = deviceToken.getClientId();
-			}
-			if (clientId == null || clientId.isBlank()) {
-				clientId = request.getParameter(OAuth2ParameterNames.CLIENT_ID);
-			}
-			auditLogService.record(
-					realmId,
-					userDetails != null ? userDetails.getUserId() : null,
-					userDetails != null ? userDetails.getUsername() : null,
-					approved ? AuditAction.OAUTH2_DEVICE_AUTHORIZED : AuditAction.OAUTH2_DEVICE_DENIED,
-					"OAUTH2_DEVICE",
-					clientId,
-					request.getRemoteAddr(),
-					request.getHeader(HttpHeaders.USER_AGENT),
-					approved ? "Device authorization approved" : "Device authorization denied"
-			);
-		}
-		catch (RuntimeException ex) {
-			log.warn("Failed to record device authorization audit event", ex);
-		}
-	}
-
-	private static @Nullable WardenUserDetails extractUserDetails(@Nullable Authentication authentication) {
-		if (authentication == null) {
-			return null;
-		}
-		if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
-			return userDetails;
-		}
-		if (authentication.getPrincipal() instanceof Authentication nested
-				&& nested.getPrincipal() instanceof WardenUserDetails userDetails) {
-			return userDetails;
-		}
-		return null;
 	}
 
 	private static boolean matchesCurrentRealm(@Nullable Authentication authentication) {
@@ -1265,8 +1228,7 @@ public class AuthorizationServerConfiguration {
 		) throws ServletException, IOException {
 			Realm realm = RealmContext.currentOptional().orElse(null);
 			String path = request.getRequestURI().substring(request.getContextPath().length());
-			if (realm == null
-					|| (!path.endsWith("/oauth2/authorize") && !path.endsWith("/oauth2/device_verification"))) {
+			if (realm == null || !path.endsWith("/oauth2/authorize")) {
 				filterChain.doFilter(request, response);
 				return;
 			}

@@ -282,7 +282,9 @@ public class RealmExportService {
 				realm.webauthnMfaEnabled(),
 				realm.trustedDeviceEnabled(),
 				realm.trustedDeviceTtlDays(),
-				realm.passwordHistoryCount()
+				realm.passwordHistoryCount(),
+				realm.deviceCodeTtlSeconds(),
+				realm.devicePollingIntervalSeconds()
 		);
 
 		RealmConfigDocument.SelfServiceConfig selfService = new RealmConfigDocument.SelfServiceConfig(

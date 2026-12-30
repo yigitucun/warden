@@ -426,6 +426,8 @@ public class AdminRealmController {
 			@RequestParam(name = "passkeysEnabled", defaultValue = "false") boolean passkeysEnabled,
 			@RequestParam(name = "requireNonVerifiableCallbackConfirmation", defaultValue = "false") boolean requireNonVerifiableCallbackConfirmation,
 			@RequestParam(name = "subFormat", required = false) String subFormatRaw,
+			@RequestParam(name = "deviceCodeTtlSeconds", required = false) String deviceCodeTtlSecondsRaw,
+			@RequestParam(name = "devicePollingIntervalSeconds", required = false) String devicePollingIntervalSecondsRaw,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -466,6 +468,16 @@ public class AdminRealmController {
 			if (passwordHistoryCountRaw != null && !passwordHistoryCountRaw.isBlank()) {
 				int historyCount = Integer.parseInt(passwordHistoryCountRaw.trim());
 				updated = this.realmService.updatePasswordHistoryCount(updated.id(), historyCount);
+			}
+			if ((deviceCodeTtlSecondsRaw != null && !deviceCodeTtlSecondsRaw.isBlank())
+					|| (devicePollingIntervalSecondsRaw != null && !devicePollingIntervalSecondsRaw.isBlank())) {
+				int deviceCodeTtl = (deviceCodeTtlSecondsRaw != null && !deviceCodeTtlSecondsRaw.isBlank())
+						? Integer.parseInt(deviceCodeTtlSecondsRaw.trim())
+						: updated.deviceCodeTtlSeconds();
+				int devicePollingInterval = (devicePollingIntervalSecondsRaw != null && !devicePollingIntervalSecondsRaw.isBlank())
+						? Integer.parseInt(devicePollingIntervalSecondsRaw.trim())
+						: updated.devicePollingIntervalSeconds();
+				updated = this.realmService.updateDeviceFlowSettings(updated.id(), deviceCodeTtl, devicePollingInterval);
 			}
 			this.auditLogService.recordForActor(
 					updated.id(),

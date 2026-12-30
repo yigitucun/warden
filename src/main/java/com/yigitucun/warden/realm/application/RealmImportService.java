@@ -891,6 +891,15 @@ public class RealmImportService {
 			if (sp.passwordHistoryCount() != null) {
 				current = this.realmService.updatePasswordHistoryCount(current.id(), sp.passwordHistoryCount());
 			}
+			if (sp.deviceCodeTtlSeconds() != null || sp.devicePollingIntervalSeconds() != null) {
+				int deviceCodeTtl = sp.deviceCodeTtlSeconds() != null
+						? sp.deviceCodeTtlSeconds()
+						: current.deviceCodeTtlSeconds();
+				int devicePollingInterval = sp.devicePollingIntervalSeconds() != null
+						? sp.devicePollingIntervalSeconds()
+						: current.devicePollingIntervalSeconds();
+				current = this.realmService.updateDeviceFlowSettings(current.id(), deviceCodeTtl, devicePollingInterval);
+			}
 			if (sp.subFormat() != null && !sp.subFormat().isBlank()) {
 				current = this.realmService.updateSubFormat(current.id(), SubFormat.parse(sp.subFormat()));
 			}

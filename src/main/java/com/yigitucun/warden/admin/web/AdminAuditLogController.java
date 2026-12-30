@@ -69,7 +69,8 @@ public class AdminAuditLogController {
 				|| action.equals(AuditAction.JWK_REVOKED.name())
 				|| action.equals(AuditAction.DELEGATED_ADMIN_REVOKED.name())
 				|| action.equals(AuditAction.REFRESH_TOKEN_REUSE_DETECTED.name())
-				|| action.equals(AuditAction.RATE_LIMIT_EXCEEDED.name())) {
+				|| action.equals(AuditAction.RATE_LIMIT_EXCEEDED.name())
+				|| action.equals(AuditAction.DEVICE_AUTHORIZATION_DENIED.name())) {
 			return "destructive";
 		}
 		if (action.equals(AuditAction.DELEGATED_ADMIN_UPDATED.name())

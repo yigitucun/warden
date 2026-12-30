@@ -10,6 +10,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.domain.Realm;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -153,9 +154,13 @@ public class WardenRegisteredClientRepository implements RegisteredClientReposit
 
 		builder.clientSettings(clientSettingsBuilder.build());
 
+		int deviceCodeTtlSeconds = RealmContext.currentOptional()
+				.map(Realm::deviceCodeTtlSeconds)
+				.orElse(Realm.DEFAULT_DEVICE_CODE_TTL_SECONDS);
 		builder.tokenSettings(TokenSettings.builder()
 				.accessTokenTimeToLive(Duration.ofSeconds(client.accessTokenTtlSeconds()))
 				.refreshTokenTimeToLive(Duration.ofSeconds(client.refreshTokenTtlSeconds()))
+				.deviceCodeTimeToLive(Duration.ofSeconds(deviceCodeTtlSeconds))
 				.reuseRefreshTokens(false)
 				.x509CertificateBoundAccessTokens(client.usesMtls())
 				.build());

@@ -456,6 +456,35 @@ public class RealmService {
 		});
 	}
 
+	public Realm updateDeviceFlowSettings(
+			UUID id,
+			int deviceCodeTtlSeconds,
+			int devicePollingIntervalSeconds
+	) {
+		if (deviceCodeTtlSeconds < Realm.MIN_DEVICE_CODE_TTL_SECONDS
+				|| deviceCodeTtlSeconds > Realm.MAX_DEVICE_CODE_TTL_SECONDS) {
+			throw new IllegalArgumentException(
+					"Device code TTL must be between " + Realm.MIN_DEVICE_CODE_TTL_SECONDS
+							+ " and " + Realm.MAX_DEVICE_CODE_TTL_SECONDS + " seconds");
+		}
+		if (devicePollingIntervalSeconds < Realm.MIN_DEVICE_POLLING_INTERVAL_SECONDS
+				|| devicePollingIntervalSeconds > Realm.MAX_DEVICE_POLLING_INTERVAL_SECONDS) {
+			throw new IllegalArgumentException(
+					"Device polling interval must be between " + Realm.MIN_DEVICE_POLLING_INTERVAL_SECONDS
+							+ " and " + Realm.MAX_DEVICE_POLLING_INTERVAL_SECONDS + " seconds");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withDeviceFlowSettings(
+					deviceCodeTtlSeconds,
+					devicePollingIntervalSeconds,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
 	public Realm updateEmailMfaConfig(
 			UUID id,
 			boolean emailMfaEnabled,

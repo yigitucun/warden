@@ -223,6 +223,46 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 
 	private static final String DELETE_SQL = "DELETE FROM oauth2_authorizations WHERE realm_id = ? AND id = ?";
 
+	private static final String SELECT_DEVICE_POLL_STATE_FOR_UPDATE_SQL = """
+			SELECT id, device_last_polled_at, device_polling_interval_seconds, device_denied
+			FROM oauth2_authorizations
+			WHERE realm_id = ? AND device_code_hash = ?
+			FOR UPDATE
+			""";
+
+	private static final String UPDATE_DEVICE_POLL_ALLOWED_SQL = """
+			UPDATE oauth2_authorizations
+			SET device_last_polled_at = ?,
+			    device_polling_interval_seconds = COALESCE(device_polling_interval_seconds, ?)
+			WHERE realm_id = ? AND id = ?
+			""";
+
+	private static final String UPDATE_DEVICE_POLL_SLOW_DOWN_SQL = """
+			UPDATE oauth2_authorizations
+			SET device_last_polled_at = ?,
+			    device_polling_interval_seconds = LEAST(COALESCE(device_polling_interval_seconds, ?) + ?, ?)
+			WHERE realm_id = ? AND id = ?
+			""";
+
+	private static final String MARK_DEVICE_DENIED_SQL = """
+			UPDATE oauth2_authorizations
+			SET device_denied = TRUE
+			WHERE realm_id = ? AND id = ?
+			""";
+
+	private static final String IS_DEVICE_DENIED_SQL = """
+			SELECT device_denied
+			FROM oauth2_authorizations
+			WHERE realm_id = ? AND id = ?
+			""";
+
+	public enum DevicePollCheckResult {
+		ALLOWED,
+		SLOW_DOWN,
+		DENIED,
+		NOT_FOUND
+	}
+
 	private static final TypeReference<Map<String, Object>> MAP_TYPE_REFERENCE = new TypeReference<>() {
 	};
 
@@ -322,7 +362,9 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			results = jdbcTemplate.query(SELECT_BASE + "refresh_token_hash = ?", this.rowMapper, realmId, tokenHash);
 		}
 		else if (OAuth2ParameterNames.USER_CODE.equals(tokenType.getValue())) {
-			results = jdbcTemplate.query(SELECT_BASE + "user_code_hash = ?", this.rowMapper, realmId, tokenHash);
+			String normalizedUserCode = OAuth2DeviceCodeSupport.normalizeUserCode(token);
+			String lookupHash = normalizedUserCode != null ? sha256Hex(normalizedUserCode) : tokenHash;
+			results = jdbcTemplate.query(SELECT_BASE + "user_code_hash = ?", this.rowMapper, realmId, lookupHash);
 		}
 		else if (OAuth2ParameterNames.DEVICE_CODE.equals(tokenType.getValue())) {
 			results = jdbcTemplate.query(SELECT_BASE + "device_code_hash = ?", this.rowMapper, realmId, tokenHash);
@@ -331,6 +373,84 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 			return null;
 		}
 		return results.isEmpty() ? null : results.getFirst();
+	}
+
+	@Transactional
+	public DevicePollCheckResult recordDevicePollingAttempt(
+			UUID realmId,
+			String rawDeviceCode,
+			Instant now,
+			int defaultIntervalSeconds
+	) {
+		Assert.notNull(realmId, "realmId cannot be null");
+		Assert.hasText(rawDeviceCode, "rawDeviceCode cannot be empty");
+		Assert.notNull(now, "now cannot be null");
+		String deviceCodeHash = sha256Hex(rawDeviceCode);
+		List<DevicePollState> rows = this.jdbcTemplate.query(
+				SELECT_DEVICE_POLL_STATE_FOR_UPDATE_SQL,
+				(rs, rowNum) -> new DevicePollState(
+						rs.getString("id"),
+						rs.getTimestamp("device_last_polled_at") != null
+								? rs.getTimestamp("device_last_polled_at").toInstant()
+								: null,
+						rs.getObject("device_polling_interval_seconds", Integer.class),
+						rs.getBoolean("device_denied")
+				),
+				realmId,
+				deviceCodeHash
+		);
+		if (rows.isEmpty()) {
+			return DevicePollCheckResult.NOT_FOUND;
+		}
+		DevicePollState state = rows.getFirst();
+		if (state.denied()) {
+			return DevicePollCheckResult.DENIED;
+		}
+		int effectiveInterval = state.intervalSeconds() != null ? state.intervalSeconds() : defaultIntervalSeconds;
+		if (state.lastPolledAt() != null && now.isBefore(state.lastPolledAt().plusSeconds(effectiveInterval))) {
+			this.jdbcTemplate.update(
+					UPDATE_DEVICE_POLL_SLOW_DOWN_SQL,
+					Timestamp.from(now),
+					defaultIntervalSeconds,
+					OAuth2DeviceCodeSupport.SLOW_DOWN_BACKOFF_INCREMENT_SECONDS,
+					OAuth2DeviceCodeSupport.MAX_POLLING_INTERVAL_SECONDS,
+					realmId,
+					state.id()
+			);
+			return DevicePollCheckResult.SLOW_DOWN;
+		}
+		this.jdbcTemplate.update(
+				UPDATE_DEVICE_POLL_ALLOWED_SQL,
+				Timestamp.from(now),
+				defaultIntervalSeconds,
+				realmId,
+				state.id()
+		);
+		return DevicePollCheckResult.ALLOWED;
+	}
+
+	@Transactional
+	public void markDeviceDenied(UUID realmId, String authorizationId) {
+		Assert.notNull(realmId, "realmId cannot be null");
+		Assert.hasText(authorizationId, "authorizationId cannot be empty");
+		this.jdbcTemplate.update(MARK_DEVICE_DENIED_SQL, realmId, authorizationId);
+	}
+
+	@Transactional(readOnly = true)
+	public boolean isDeviceDenied(UUID realmId, String authorizationId) {
+		Assert.notNull(realmId, "realmId cannot be null");
+		Assert.hasText(authorizationId, "authorizationId cannot be empty");
+		List<Boolean> results = this.jdbcTemplate.queryForList(
+				IS_DEVICE_DENIED_SQL, Boolean.class, realmId, authorizationId);
+		return !results.isEmpty() && Boolean.TRUE.equals(results.getFirst());
+	}
+
+	private record DevicePollState(
+			String id,
+			@Nullable Instant lastPolledAt,
+			@Nullable Integer intervalSeconds,
+			boolean denied
+	) {
 	}
 
 	private void upsert(UUID realmId, OAuth2Authorization authorization) {
