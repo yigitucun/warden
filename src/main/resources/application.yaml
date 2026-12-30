@@ -132,7 +132,7 @@ warden:
     mode: ${WARDEN_IMPORT_MODE:skip-existing}
   rate-limit:
     enabled: ${WARDEN_RATE_LIMIT_ENABLED:true}
-    # Applied per bucket (auth + token), so total worst-case budget is 2 * max-entries per node.
+    # Applied per bucket (auth, token, and admin_api), so total worst-case budget is 3 * max-entries per node.
     # For multi-replica deployments, also enforce rate limiting at your reverse proxy / ingress.
     max-entries: ${WARDEN_RATE_LIMIT_MAX_ENTRIES:100000}
     suspicious-ip-max-entries: ${WARDEN_RATE_LIMIT_SUSPICIOUS_IP_MAX_ENTRIES:50000}

@@ -138,15 +138,21 @@ public class AdminApiExceptionHandler {
 		return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Unprocessable Content", detail, request);
 	}
 
-	@ExceptionHandler({
-			OrganizationAccessDeniedException.class,
-			SignupBlockedException.class
-	})
+	@ExceptionHandler(OrganizationAccessDeniedException.class)
 	public ResponseEntity<ProblemDetail> handleOrganizationAccessDenied(
 			OrganizationAccessDeniedException ex,
 			HttpServletRequest request
 	) {
 		String detail = safeDetail(ex.getMessage(), "Access to the requested organization is denied.");
+		return problem(HttpStatus.FORBIDDEN, "Forbidden", detail, request);
+	}
+
+	@ExceptionHandler(SignupBlockedException.class)
+	public ResponseEntity<ProblemDetail> handleSignupBlocked(
+			SignupBlockedException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Signup is blocked for this email address or domain.");
 		return problem(HttpStatus.FORBIDDEN, "Forbidden", detail, request);
 	}
 
