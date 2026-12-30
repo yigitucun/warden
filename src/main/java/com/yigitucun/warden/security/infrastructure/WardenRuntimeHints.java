@@ -67,6 +67,7 @@ import com.yigitucun.warden.api.web.dto.OrganizationApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationDomainApiDtos;
 import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
 import com.yigitucun.warden.api.web.dto.PermissionApiDtos;
+import com.yigitucun.warden.api.web.dto.RealmApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.api.web.dto.UserApiDtos;
@@ -368,6 +369,11 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		new BindingReflectionHintsRegistrar().registerReflectionHints(
 				hints.reflection(),
 				RealmConfigDocument.class,
+				RealmConfigDocument.SecurityPolicyConfig.class,
+				RealmConfigDocument.SelfServiceConfig.class,
+				RealmApiDtos.RealmResponse.class,
+				RealmApiDtos.SecurityPolicyPatch.class,
+				RealmApiDtos.SelfServicePatch.class,
 				ResourceServerApiDtos.ResourceServerResponse.class,
 				ResourceServerApiDtos.ResourceServerScopeResponse.class,
 				ResourceServerApiDtos.CreateResourceServerRequest.class,

@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
+| 1.4.x   | Yes       |
 | 1.3.x   | Yes       |
 | 1.2.x   | Yes       |
-| 1.1.x   | Yes       |
 
 Includes **`1.0.1`** security hardening (see dedicated section below) and **`1.0.0`** security controls for **Cross-Org & Cross-Realm Isolation** (org-scoped custom roles isolated from realm roles, HTTP `422` guard against realm-disabled connections), pure-Java RFC 1035 **DNS TXT Domain Verification & Squatting Protection**, proof-based **Safe Org Invitations** for existing accounts, theme-scoped **Branding** validation, strict **M2M Org Authorization**, and **Native OAuth2 Serialization Integrity** — building on **`0.9.0`** security controls for single-use SHA-256-hashed **User Invitations**, salted constant-time **Email MFA OTPs**, mandatory realm **MFA Policy (`ALWAYS`)** enforcement (blocking `uv=false` passkey bypass with admin self-lockout guard), redacted **Email Delivery** failure logging and unauthenticated plain SMTP hardening, and enabled-only **`.well-known` App Links**, **`0.8.3`** server-side `SecureRandom` 32-char Base62 `client_id` generation (bounded collision retry; explicit ID still accepted via API/import), local inline SVG icons for Bot Detection (zero external CDN assets), and `blockedIps.jte` hidden-input cleanup alongside native `alert-dialog` non-backdrop confirmation hardening, **`0.8.2`** draft `authorization_code` fail-closed handling, server-side `Third-party` consent enforcement, one-time flash secret handling, `ClientApplicationIdsValidator` validation, and **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
@@ -125,6 +125,12 @@ When submitting a report, please include:
 - **Trusted Devices (`V45`):** 256-bit `SecureRandom` tokens stored strictly as SHA-256 hex digests, delivered via realm-scoped `HttpOnly; SameSite=Lax; Path=/realms/{realm}` cookies (`warden_td_<realm>`), strictly validated per `(realm_id, user_id)`, immediately cleared on mismatch, and automatically revoked on password change, password reset, MFA reset, or revoking all sessions.
 - **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
 - **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.
+
+### `v1.4.0` Security Controls (`V50`–`V52`)
+
+- **Account Linking (`V50`):** Defaults to `MANUAL_ONLY` (preventing silent account takeover on unverified email collisions); `VERIFIED_EMAIL_AUTO` requires verified emails on both sides; self-service linking uses a CSRF-protected session-bound `LINK` flow; unlinking enforces `SELECT ... FOR UPDATE` anti-lockout protection so a user's last authentication method cannot be removed accidentally.
+- **OAuth2 Device Authorization Grant — RFC 8628 (`V51`):** Enforces explicit CSRF-protected `POST` approval on `/oauth2/device_verification` (never auto-approves on `GET` per RFC 8628 §5.4), unambiguous `XXXX-XXXX` user codes, multi-node `SELECT ... FOR UPDATE` `slow_down` interval backoff, `access_denied` / `expired_token` / single-use replay guards, rate limiting, and cross-realm session isolation.
+- **Bulk User Import & Lazy Argon2id Upgrade (`V52`):** Bounds payloads to 5 MB and 1,000 rows; rejects plaintext passwords, `{noop}`/`{...}` prefixes, MD5/SHA-1, BCrypt cost `> 14`, PBKDF2 iterations `< 10,000` or `> 1,000,000`, and oversized Argon2id parameters; executes verification and lazy Argon2id re-hashing strictly outside DB transactions via `Argon2Bulkhead` and persists upgrades via atomic SQL CAS (`credentials.secret_hash`) without logging or echoing raw hashes or `private_metadata`; `REALM_VIEWER` is blocked with `403` on UI and POST import endpoints.
 
 ### `v1.3.0` Security Controls (`V46`–`V49` & OIDC Conformance)
 

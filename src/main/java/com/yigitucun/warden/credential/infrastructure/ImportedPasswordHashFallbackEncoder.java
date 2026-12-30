@@ -50,8 +50,8 @@ final class ImportedPasswordHashFallbackEncoder implements PasswordEncoder {
 		return switch (parsed.algorithm()) {
 			case ARGON2ID -> this.argon2Encoder.matches(rawPassword, encodedPassword);
 			case BCRYPT -> matchesBcrypt(rawPassword, encodedPassword);
-			case PBKDF2_SHA256 -> matchesPbkdf2(rawPassword, parsed, "PBKDF2WithHmacSHA256");
-			case PBKDF2_SHA512 -> matchesPbkdf2(rawPassword, parsed, "PBKDF2WithHmacSHA512");
+			case PBKDF2_SHA256 -> matchesPbkdf2Sha256(rawPassword, parsed);
+			case PBKDF2_SHA512 -> matchesPbkdf2Sha512(rawPassword, parsed);
 		};
 	}
 
@@ -73,7 +73,27 @@ final class ImportedPasswordHashFallbackEncoder implements PasswordEncoder {
 		}
 	}
 
-	private static boolean matchesPbkdf2(CharSequence rawPassword, ParsedHash parsed, String jcaAlgorithm) {
+	private static boolean matchesPbkdf2Sha256(CharSequence rawPassword, ParsedHash parsed) {
+		try {
+			// Literal algorithm name ensures GraalVM Native Image registers the SunJCE provider statically.
+			return matchesPbkdf2(rawPassword, parsed, SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256"));
+		}
+		catch (GeneralSecurityException ex) {
+			return false;
+		}
+	}
+
+	private static boolean matchesPbkdf2Sha512(CharSequence rawPassword, ParsedHash parsed) {
+		try {
+			// Literal algorithm name ensures GraalVM Native Image registers the SunJCE provider statically.
+			return matchesPbkdf2(rawPassword, parsed, SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512"));
+		}
+		catch (GeneralSecurityException ex) {
+			return false;
+		}
+	}
+
+	private static boolean matchesPbkdf2(CharSequence rawPassword, ParsedHash parsed, SecretKeyFactory factory) {
 		char[] passwordChars = new char[rawPassword.length()];
 		for (int i = 0; i < rawPassword.length(); i++) {
 			passwordChars[i] = rawPassword.charAt(i);
@@ -81,7 +101,6 @@ final class ImportedPasswordHashFallbackEncoder implements PasswordEncoder {
 		PBEKeySpec spec = new PBEKeySpec(passwordChars, parsed.salt(), parsed.iterations(), parsed.hash().length * 8);
 		byte[] derived = null;
 		try {
-			SecretKeyFactory factory = SecretKeyFactory.getInstance(jcaAlgorithm);
 			derived = factory.generateSecret(spec).getEncoded();
 			return MessageDigest.isEqual(parsed.hash(), derived);
 		}

@@ -4,6 +4,15 @@ All notable changes to Warden are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - Unreleased
+
+Schema migrations: `V50`–`V52` (backward-compatible defaults for existing realms).
+
+### Added
+- **Account Linking (`V50`):** Realm-scoped `account_linking_mode` (`MANUAL_ONLY` / `VERIFIED_EMAIL_AUTO`) and `allow_self_service_account_linking`, CSRF-protected session-bound `LINK` flow, anti-takeover conflict guards, `SELECT ... FOR UPDATE` anti-lockout protection for a user's last sign-in method, Account Portal Connected Accounts, Admin UI, User REST API (`/identities`), and Realm Export/Import support.
+- **OAuth2 Device Authorization Grant — RFC 8628 (`V51`):** Multi-realm `/oauth2/device_authorization` and `/oauth2/device_verification` for public (`NONE`) and confidential clients, OIDC Discovery and Authorization Server metadata publication (`device_authorization_endpoint`, `urn:ietf:params:oauth:grant-type:device_code`), unambiguous `XXXX-XXXX` user codes, RFC 8628 §5.4 anti-phishing explicit `POST` approval (never auto-approved on `GET`), multi-node `SELECT ... FOR UPDATE` `slow_down` backoff, `access_denied` / `expired_token` / single-use replay guards, rate limiting, and full integration with `RS256`/`ES256`/`EdDSA`, `V47` Claim Templates, `V48` Permissions, and `V42` Refresh Tokens.
+- **Hash-Preserving Bulk User Import & Lazy Argon2id Upgrade (`V52`):** Synchronous bounded JSON and RFC 4180 CSV import (max 1,000 users / 5 MB), `dryRun` preview, `SKIP`/`FAIL`/`UPSERT` conflict modes, strict anti-DoS hash validation (`Argon2id`, `BCrypt` `$2a$`/`$2b$`/`$2y$` cost `4..14`, `PBKDF2-SHA256`/`PBKDF2-SHA512` `10,000..1,000,000` iterations — plaintext and weak hashes rejected), non-transactional lazy Argon2id upgrade on first successful sign-in via atomic SQL CAS (`credentials.secret_hash`), `V45` Password History compatibility, zero raw hash / `private_metadata` leakage, Admin UI (`/admin/realms/{realm}/users/import`), and REST API (`POST /api/v1/realms/{realm}/users/import`).
+
 ## [1.3.0] - Unreleased
 
 Schema migrations: `V46`–`V49` (backward-compatible defaults for existing realms).

@@ -76,6 +76,20 @@
       "allDeclaredConstructors": true,
       "allDeclaredMethods": true,
       "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.OAuth2DeviceCode",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
+    },
+    {
+      "type": "org.springframework.security.oauth2.core.OAuth2UserCode",
+      "allDeclaredFields": true,
+      "allDeclaredConstructors": true,
+      "allDeclaredMethods": true,
+      "serializable": true
     }
   ]
 }
