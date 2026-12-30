@@ -25,10 +25,18 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.users.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.description", realm.name())}</p>
                 </div>
-                <a href="/admin/realms/${realm.name()}/users/new" class="btn shrink-0 self-start sm:self-auto" data-variant="primary">
-                    @template.tag.icon(name = "plus", dataIcon = "inline-start")
-                    <span>${localizer.localize("admin.users.action.create")}</span>
-                </a>
+                <div class="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+                    @if(!layout.readOnly())
+                        <a href="/admin/realms/${realm.name()}/users/import" class="btn" data-variant="outline">
+                            @template.tag.icon(name = "upload", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.users.action.import")}</span>
+                        </a>
+                        <a href="/admin/realms/${realm.name()}/users/new" class="btn" data-variant="primary">
+                            @template.tag.icon(name = "plus", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.users.action.create")}</span>
+                        </a>
+                    @endif
+                </div>
             </div>
 
             <div class="space-y-4">

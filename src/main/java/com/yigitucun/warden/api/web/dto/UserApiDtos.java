@@ -10,6 +10,9 @@ import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userimport.application.BulkImportConflictMode;
+import com.yigitucun.warden.userimport.application.BulkUserImportError;
+import com.yigitucun.warden.userimport.application.BulkUserImportResult;
 
 public final class UserApiDtos {
 
@@ -216,6 +219,55 @@ public final class UserApiDtos {
 			Instant createdAt,
 			Instant lastUsedAt
 	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BulkUserImportErrorResponse(
+			int rowNumber,
+			String identifier,
+			String field,
+			String message
+	) {
+
+		public static BulkUserImportErrorResponse from(BulkUserImportError error) {
+			return new BulkUserImportErrorResponse(
+					error.rowNumber(),
+					error.identifier(),
+					error.field(),
+					error.message()
+			);
+		}
+
+	}
+
+	public record BulkUserImportResponse(
+			boolean dryRun,
+			BulkImportConflictMode conflictMode,
+			int total,
+			int created,
+			int updated,
+			int skipped,
+			int failed,
+			List<BulkUserImportErrorResponse> errors
+	) {
+
+		public BulkUserImportResponse {
+			errors = errors == null ? List.of() : List.copyOf(errors);
+		}
+
+		public static BulkUserImportResponse from(BulkUserImportResult result) {
+			return new BulkUserImportResponse(
+					result.dryRun(),
+					result.conflictMode(),
+					result.total(),
+					result.created(),
+					result.updated(),
+					result.skipped(),
+					result.failed(),
+					result.errors().stream().map(BulkUserImportErrorResponse::from).toList()
+			);
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

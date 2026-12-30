@@ -18,6 +18,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -32,6 +33,7 @@ public class CredentialService {
 
 	private final CredentialRepository credentialRepository;
 	private final @Nullable UserPasswordHistoryRepository passwordHistoryRepository;
+	private final @Nullable JdbcClient jdbcClient;
 	private final UserService userService;
 	private final RealmService realmService;
 	private final PasswordEncoder passwordEncoder;
@@ -43,6 +45,7 @@ public class CredentialService {
 	public CredentialService(
 			CredentialRepository credentialRepository,
 			UserPasswordHistoryRepository passwordHistoryRepository,
+			JdbcClient jdbcClient,
 			UserService userService,
 			RealmService realmService,
 			PasswordEncoder passwordEncoder,
@@ -51,6 +54,27 @@ public class CredentialService {
 		this(
 				credentialRepository,
 				passwordHistoryRepository,
+				jdbcClient,
+				userService,
+				realmService,
+				passwordEncoder,
+				Clock.systemUTC(),
+				transactionManager
+		);
+	}
+
+	public CredentialService(
+			CredentialRepository credentialRepository,
+			UserPasswordHistoryRepository passwordHistoryRepository,
+			UserService userService,
+			RealmService realmService,
+			PasswordEncoder passwordEncoder,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				credentialRepository,
+				passwordHistoryRepository,
+				null,
 				userService,
 				realmService,
 				passwordEncoder,
@@ -65,7 +89,7 @@ public class CredentialService {
 			RealmService realmService,
 			PasswordEncoder passwordEncoder
 	) {
-		this(credentialRepository, null, userService, realmService, passwordEncoder, Clock.systemUTC(), null);
+		this(credentialRepository, null, null, userService, realmService, passwordEncoder, Clock.systemUTC(), null);
 	}
 
 	CredentialService(
@@ -75,7 +99,7 @@ public class CredentialService {
 			PasswordEncoder passwordEncoder,
 			Clock clock
 	) {
-		this(credentialRepository, null, userService, realmService, passwordEncoder, clock, null);
+		this(credentialRepository, null, null, userService, realmService, passwordEncoder, clock, null);
 	}
 
 	CredentialService(
@@ -86,7 +110,7 @@ public class CredentialService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
-		this(credentialRepository, null, userService, realmService, passwordEncoder, clock, transactionManager);
+		this(credentialRepository, null, null, userService, realmService, passwordEncoder, clock, transactionManager);
 	}
 
 	CredentialService(
@@ -98,8 +122,22 @@ public class CredentialService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
+		this(credentialRepository, passwordHistoryRepository, null, userService, realmService, passwordEncoder, clock, transactionManager);
+	}
+
+	CredentialService(
+			CredentialRepository credentialRepository,
+			@Nullable UserPasswordHistoryRepository passwordHistoryRepository,
+			@Nullable JdbcClient jdbcClient,
+			UserService userService,
+			RealmService realmService,
+			PasswordEncoder passwordEncoder,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.credentialRepository = credentialRepository;
 		this.passwordHistoryRepository = passwordHistoryRepository;
+		this.jdbcClient = jdbcClient;
 		this.userService = userService;
 		this.realmService = realmService;
 		this.passwordEncoder = passwordEncoder;
@@ -131,6 +169,69 @@ public class CredentialService {
 			throw new IllegalArgumentException("Encoded password hash must not be blank");
 		}
 		return savePasswordHash(realmId, userId, encodedPasswordHash);
+	}
+
+	/**
+	 * Stores a pre-validated imported password hash directly (without running Argon2 hashing).
+	 * Used by bulk user import to preserve existing user hashes for transparent lazy upgrade.
+	 */
+	public Credential setImportedPasswordHash(UUID realmId, UUID userId, String validatedPasswordHash) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		ImportedPasswordHashValidator.validate(validatedPasswordHash);
+		return savePasswordHash(realmId, userId, validatedPasswordHash);
+	}
+
+	/**
+	 * Atomically upgrades a user's stored password hash only when it still matches
+	 * {@code expectedCurrentHash}. Returns {@code true} if upgraded, or {@code false} if a
+	 * concurrent password reset or upgrade already updated the row.
+	 *
+	 * <p>Does not record into {@code user_password_history} because the underlying password
+	 * did not change.
+	 */
+	public boolean upgradePasswordHashIfMatches(
+			UUID realmId,
+			UUID userId,
+			String expectedCurrentHash,
+			String newNativeHash
+	) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		if (expectedCurrentHash == null || expectedCurrentHash.isBlank()
+				|| newNativeHash == null || newNativeHash.isBlank()) {
+			return false;
+		}
+		return executeWrite(() -> {
+			if (this.jdbcClient != null) {
+				int updated = this.jdbcClient.sql("""
+						UPDATE credentials
+						SET secret_hash = :newHash, updated_at = :updatedAt
+						WHERE realm_id = :realmId
+						  AND user_id = :userId
+						  AND type = 'PASSWORD'
+						  AND secret_hash = :expectedHash
+						""")
+						.param("newHash", newNativeHash)
+						.param("updatedAt", java.sql.Timestamp.from(now()))
+						.param("realmId", realmId)
+						.param("userId", userId)
+						.param("expectedHash", expectedCurrentHash)
+						.update();
+				return updated > 0;
+			}
+			Optional<Credential> existingOpt = credentialRepository
+					.findByRealmIdAndUserIdAndType(realmId, userId, CredentialType.PASSWORD);
+			if (existingOpt.isEmpty()) {
+				return false;
+			}
+			Credential existing = existingOpt.get();
+			if (!expectedCurrentHash.equals(existing.secretHash())) {
+				return false;
+			}
+			credentialRepository.save(existing.withSecretHash(newNativeHash, now()));
+			return true;
+		});
 	}
 
 	/**

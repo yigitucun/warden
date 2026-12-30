@@ -75,6 +75,7 @@ public class AdminAuditLogController {
 		}
 		if (action.equals(AuditAction.DELEGATED_ADMIN_UPDATED.name())
 				|| action.equals(AuditAction.FEDERATED_IDENTITY_UNLINKED.name())
+				|| action.equals(AuditAction.USERS_BULK_IMPORTED.name())
 				|| action.contains("ROTATED")
 				|| action.contains("RESET")
 				|| action.contains("REVOKED")

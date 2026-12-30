@@ -21,6 +21,7 @@ import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.application.WardenUserDetailsPasswordService;
 import com.yigitucun.warden.security.application.WardenUserDetailsService;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -96,10 +97,12 @@ public class SecurityConfiguration {
 	@Bean
 	DaoAuthenticationProvider daoAuthenticationProvider(
 			WardenUserDetailsService userDetailsService,
+			WardenUserDetailsPasswordService userDetailsPasswordService,
 			PasswordEncoder passwordEncoder
 	) {
 		DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
 		provider.setPasswordEncoder(passwordEncoder);
+		provider.setUserDetailsPasswordService(userDetailsPasswordService);
 		provider.setPostAuthenticationChecks(user -> {
 			if (!user.isCredentialsNonExpired()) {
 				throw new CredentialsExpiredException("User credentials have expired");

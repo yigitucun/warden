@@ -52,6 +52,8 @@ import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserMetadataValidationException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
+import com.yigitucun.warden.userimport.application.BulkUserImportPayloadTooLargeException;
+import com.yigitucun.warden.userimport.application.BulkUserImportValidationException;
 import com.yigitucun.warden.webhook.application.WebhookNotFoundException;
 import com.yigitucun.warden.webhook.application.WebhookValidationException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -110,13 +112,23 @@ public class AdminApiExceptionHandler {
 		return problem(HttpStatus.BAD_REQUEST, "Bad Request", "Invalid request parameter.", request);
 	}
 
+	@ExceptionHandler(BulkUserImportPayloadTooLargeException.class)
+	public ResponseEntity<ProblemDetail> handlePayloadTooLarge(
+			BulkUserImportPayloadTooLargeException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Import payload exceeds maximum allowed size.");
+		return problem(HttpStatus.CONTENT_TOO_LARGE, "Content Too Large", detail, request);
+	}
+
 	@ExceptionHandler({
 			ClientConnectionValidationException.class,
 			OrganizationValidationException.class,
 			UserMetadataValidationException.class,
 			ClaimTemplateValidationException.class,
 			DelegatedAdminValidationException.class,
-			LastAuthMethodException.class
+			LastAuthMethodException.class,
+			BulkUserImportValidationException.class
 	})
 	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
 			RuntimeException ex,

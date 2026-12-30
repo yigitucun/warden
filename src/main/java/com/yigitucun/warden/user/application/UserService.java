@@ -338,6 +338,15 @@ public class UserService {
 		return this.userQueryRepository.findByRealmIdAndIdIn(realmId, userIds);
 	}
 
+	public List<User> findByUsernamesOrEmails(
+			UUID realmId,
+			Collection<String> usernames,
+			Collection<String> emails
+	) {
+		requireRealmId(realmId);
+		return this.userQueryRepository.findByRealmIdAndUsernamesOrEmails(realmId, usernames, emails);
+	}
+
 	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {
 		requireRealmId(realmId);
 		if (baseUsername == null || baseUsername.isBlank()) {

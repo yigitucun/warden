@@ -107,6 +107,10 @@ import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.userimport.application.BulkImportConflictMode;
+import com.yigitucun.warden.userimport.application.BulkImportFormat;
+import com.yigitucun.warden.userimport.application.BulkUserImportError;
+import com.yigitucun.warden.userimport.application.BulkUserImportResult;
 import com.yigitucun.warden.wellknown.application.WellKnownAppLinksDtos;
 import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.MemberCategory;
@@ -449,6 +453,12 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				DelegatedAdminApiDtos.GrantDelegatedAdminRequest.class,
 				DelegatedAdminApiDtos.UpdateDelegatedAdminRequest.class,
 				UserApiDtos.LinkedIdentityResponse.class,
+				UserApiDtos.BulkUserImportResponse.class,
+				UserApiDtos.BulkUserImportErrorResponse.class,
+				BulkImportFormat.class,
+				BulkImportConflictMode.class,
+				BulkUserImportResult.class,
+				BulkUserImportError.class,
 				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
 				WellKnownAppLinksDtos.AppleAppLinks.class,
 				WellKnownAppLinksDtos.AppleAppLinkDetail.class,

@@ -110,6 +110,68 @@ public class UserQueryRepository {
 				.list();
 	}
 
+	public List<User> findByRealmIdAndUsernamesOrEmails(
+			UUID realmId,
+			Collection<String> usernames,
+			Collection<String> emails
+	) {
+		boolean hasUsernames = usernames != null && !usernames.isEmpty();
+		boolean hasEmails = emails != null && !emails.isEmpty();
+		if (!hasUsernames && !hasEmails) {
+			return List.of();
+		}
+		if (hasUsernames && hasEmails) {
+			return this.jdbcClient.sql("""
+					SELECT id, realm_id, username, email, first_name, last_name,
+					       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
+					       last_failed_login_at,
+					       public_metadata::text AS public_metadata,
+					       private_metadata::text AS private_metadata,
+					       created_at, updated_at
+					FROM users
+					WHERE realm_id = :realmId
+					  AND (username IN (:usernames) OR email IN (:emails))
+					""")
+					.param("realmId", realmId)
+					.param("usernames", usernames)
+					.param("emails", emails)
+					.query(this::mapRow)
+					.list();
+		}
+		if (hasUsernames) {
+			return this.jdbcClient.sql("""
+					SELECT id, realm_id, username, email, first_name, last_name,
+					       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
+					       last_failed_login_at,
+					       public_metadata::text AS public_metadata,
+					       private_metadata::text AS private_metadata,
+					       created_at, updated_at
+					FROM users
+					WHERE realm_id = :realmId
+					  AND username IN (:usernames)
+					""")
+					.param("realmId", realmId)
+					.param("usernames", usernames)
+					.query(this::mapRow)
+					.list();
+		}
+		return this.jdbcClient.sql("""
+				SELECT id, realm_id, username, email, first_name, last_name,
+				       enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
+				       last_failed_login_at,
+				       public_metadata::text AS public_metadata,
+				       private_metadata::text AS private_metadata,
+				       created_at, updated_at
+				FROM users
+				WHERE realm_id = :realmId
+				  AND email IN (:emails)
+				""")
+				.param("realmId", realmId)
+				.param("emails", emails)
+				.query(this::mapRow)
+				.list();
+	}
+
 	public int resetFailedLoginAttempts(UUID realmId, UUID userId, Instant now) {
 		return this.jdbcClient.sql("""
 				UPDATE users

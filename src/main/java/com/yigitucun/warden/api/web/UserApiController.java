@@ -8,6 +8,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import com.yigitucun.warden.api.web.dto.UserApiDtos.BulkUserImportResponse;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.CreateUserRequest;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.LinkedIdentityResponse;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.PatchUserRequest;
@@ -39,7 +40,12 @@ import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userimport.application.BulkImportConflictMode;
+import com.yigitucun.warden.userimport.application.BulkImportFormat;
+import com.yigitucun.warden.userimport.application.BulkUserImportResult;
+import com.yigitucun.warden.userimport.application.BulkUserImportService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -70,6 +76,7 @@ public class UserApiController {
 	private final UserSessionService userSessionService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
+	private final BulkUserImportService bulkUserImportService;
 	private final AdminApiAuditHelper auditHelper;
 
 	public UserApiController(
@@ -84,6 +91,7 @@ public class UserApiController {
 			UserSessionService userSessionService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
+			BulkUserImportService bulkUserImportService,
 			AdminApiAuditHelper auditHelper
 	) {
 		this.realmService = realmService;
@@ -97,6 +105,7 @@ public class UserApiController {
 		this.userSessionService = userSessionService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
+		this.bulkUserImportService = bulkUserImportService;
 		this.auditHelper = auditHelper;
 	}
 
@@ -179,6 +188,48 @@ public class UserApiController {
 		);
 		URI location = URI.create("/api/v1/realms/" + realm.name() + "/users/" + created.id());
 		return ResponseEntity.created(location).body(toUserResponse(realm, created));
+	}
+
+	@PostMapping(path = "/import", consumes = { MediaType.APPLICATION_JSON_VALUE, "text/csv" })
+	public ResponseEntity<BulkUserImportResponse> importUsers(
+			@PathVariable("realm") String realmSlug,
+			@RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun,
+			@RequestParam(name = "conflictMode", defaultValue = "SKIP") String conflictModeParam,
+			@RequestBody byte[] payloadBytes,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		BulkImportConflictMode conflictMode = BulkImportConflictMode.parse(conflictModeParam);
+		String contentType = request.getContentType();
+		BulkImportFormat format = resolveImportFormat(contentType);
+
+		BulkUserImportResult result = this.bulkUserImportService.importUsers(
+				realm.id(), format, payloadBytes, conflictMode, dryRun);
+
+		if (result.hasChanges()) {
+			this.auditHelper.record(
+					realm.id(),
+					authentication,
+					AuditAction.USERS_BULK_IMPORTED,
+					"USER",
+					realm.name(),
+					request,
+					result.auditDetails()
+			);
+		}
+
+		HttpStatus status = (!dryRun && conflictMode == BulkImportConflictMode.FAIL && result.failed() > 0)
+				? HttpStatus.UNPROCESSABLE_CONTENT
+				: HttpStatus.OK;
+		return ResponseEntity.status(status).body(BulkUserImportResponse.from(result));
+	}
+
+	private static BulkImportFormat resolveImportFormat(String contentType) {
+		if (contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).startsWith("text/csv")) {
+			return BulkImportFormat.CSV;
+		}
+		return BulkImportFormat.JSON;
 	}
 
 	@GetMapping("/{userId}")

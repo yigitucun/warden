@@ -29,6 +29,10 @@ spring:
     jdbc:
       initialize-schema: never
       cleanup-cron: "-"
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 7MB
   web:
     resources:
       cache:
