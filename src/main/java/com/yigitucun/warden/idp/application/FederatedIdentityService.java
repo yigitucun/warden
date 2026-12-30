@@ -13,14 +13,19 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.infrastructure.FederatedIdentityRepository;
+import com.yigitucun.warden.passkey.application.PasskeyService;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,12 +38,23 @@ public class FederatedIdentityService {
 
 	private final FederatedIdentityRepository repository;
 	private final UserService userService;
+	private final @Nullable CredentialService credentialService;
+	private final @Nullable PasskeyService passkeyService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
 	@Autowired
+	public FederatedIdentityService(
+			FederatedIdentityRepository repository,
+			UserService userService,
+			CredentialService credentialService,
+			PasskeyService passkeyService
+	) {
+		this(repository, userService, credentialService, passkeyService, new SecureRandom(), Clock.systemUTC());
+	}
+
 	public FederatedIdentityService(FederatedIdentityRepository repository, UserService userService) {
-		this(repository, userService, new SecureRandom(), Clock.systemUTC());
+		this(repository, userService, null, null, new SecureRandom(), Clock.systemUTC());
 	}
 
 	FederatedIdentityService(
@@ -47,10 +63,37 @@ public class FederatedIdentityService {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(repository, userService, null, null, secureRandom, clock);
+	}
+
+	FederatedIdentityService(
+			FederatedIdentityRepository repository,
+			UserService userService,
+			@Nullable CredentialService credentialService,
+			@Nullable PasskeyService passkeyService,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.repository = repository;
 		this.userService = userService;
+		this.credentialService = credentialService;
+		this.passkeyService = passkeyService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
+	}
+
+	public Optional<FederatedIdentity> findById(UUID realmId, UUID identityId) {
+		if (realmId == null || identityId == null) {
+			return Optional.empty();
+		}
+		return this.repository.findByRealmIdAndId(realmId, identityId);
+	}
+
+	public Optional<FederatedIdentity> findByUserAndProvider(UUID realmId, UUID userId, UUID providerId) {
+		if (realmId == null || userId == null || providerId == null) {
+			return Optional.empty();
+		}
+		return this.repository.findByRealmIdAndUserIdAndProviderId(realmId, userId, providerId);
 	}
 
 	public Optional<FederatedIdentity> findByExternalIdentity(
@@ -75,6 +118,19 @@ public class FederatedIdentityService {
 		return this.repository.findAllByRealmIdAndUserId(realmId, userId);
 	}
 
+	public boolean hasOtherAuthMethodExcluding(UUID realmId, UUID userId, UUID excludeIdentityId) {
+		if (realmId == null || userId == null || excludeIdentityId == null) {
+			return false;
+		}
+		if (this.credentialService != null && this.credentialService.hasPassword(realmId, userId)) {
+			return true;
+		}
+		if (this.passkeyService != null && this.passkeyService.hasPasskeys(realmId, userId)) {
+			return true;
+		}
+		return this.repository.countOtherEnabledByRealmIdAndUserId(realmId, userId, excludeIdentityId) > 0;
+	}
+
 	@Transactional
 	public FederatedIdentity linkIdentity(
 			UUID realmId,
@@ -83,6 +139,18 @@ public class FederatedIdentityService {
 			String externalUserId,
 			String externalEmail
 	) {
+		return linkIdentity(realmId, userId, providerId, externalUserId, externalEmail, null);
+	}
+
+	@Transactional
+	public FederatedIdentity linkIdentity(
+			UUID realmId,
+			UUID userId,
+			UUID providerId,
+			String externalUserId,
+			String externalEmail,
+			@Nullable String externalUsername
+	) {
 		if (realmId == null || userId == null || providerId == null) {
 			throw new IllegalArgumentException("Realm ID, user ID, and provider ID are required");
 		}
@@ -90,7 +158,9 @@ public class FederatedIdentityService {
 			throw new IllegalArgumentException("External user ID must not be blank");
 		}
 		this.userService.getById(realmId, userId);
+		Instant timestamp = now();
 		String normalizedEmail = normalizeOptionalEmail(externalEmail);
+		String normalizedUsername = normalizeOptionalUsername(externalUsername);
 		FederatedIdentity link = new FederatedIdentity(
 				UUID.randomUUID(),
 				realmId,
@@ -98,13 +168,156 @@ public class FederatedIdentityService {
 				providerId,
 				externalUserId.trim(),
 				normalizedEmail,
-				now()
+				normalizedUsername,
+				timestamp,
+				timestamp
 		);
-		return this.repository.insert(link);
+		try {
+			return this.repository.insert(link);
+		}
+		catch (DuplicateKeyException ex) {
+			throw new FederatedIdentityConflictException(
+					"identity_conflict",
+					"Federated identity or provider link already exists",
+					ex
+			);
+		}
+	}
+
+	/**
+	 * Links an external identity to an already-authenticated Warden user.
+	 * Enforces strict anti-takeover guards: never steals an identity already linked to another user,
+	 * and allows at most one linked external identity per (realm, user, provider).
+	 */
+	@Transactional
+	public FederatedIdentity linkAuthenticatedUserIdentity(
+			Realm realm,
+			IdentityProvider provider,
+			UUID userId,
+			ExternalUserProfile profile
+	) {
+		if (realm == null || provider == null || !realm.id().equals(provider.realmId())) {
+			throw new FederatedIdentityConflictException("invalid_realm", "Realm and identity provider mismatch");
+		}
+		if (!provider.enabled()) {
+			throw new FederatedIdentityConflictException("provider_disabled", "Identity provider is disabled");
+		}
+		if (userId == null) {
+			throw new IllegalArgumentException("User ID is required");
+		}
+		if (profile == null || profile.externalUserId() == null || profile.externalUserId().isBlank()) {
+			throw new FederatedAuthenticationException("missing_external_id", "External user identifier is missing");
+		}
+
+		this.repository.lockUserForUpdate(realm.id(), userId);
+		this.userService.getById(realm.id(), userId);
+
+		String externalUserId = profile.externalUserId().trim();
+		Optional<FederatedIdentity> existingExternal = this.repository.findByRealmIdAndProviderIdAndExternalUserId(
+				realm.id(),
+				provider.id(),
+				externalUserId
+		);
+		if (existingExternal.isPresent()) {
+			if (!existingExternal.get().userId().equals(userId)) {
+				throw new FederatedIdentityConflictException(
+						"already_linked_other_user",
+						"This external account is already linked to another user in this realm"
+				);
+			}
+			throw new FederatedIdentityConflictException(
+					"already_linked_provider",
+					"This identity provider is already linked to your account"
+			);
+		}
+
+		Optional<FederatedIdentity> existingForProvider = this.repository.findByRealmIdAndUserIdAndProviderId(
+				realm.id(),
+				userId,
+				provider.id()
+		);
+		if (existingForProvider.isPresent()) {
+			throw new FederatedIdentityConflictException(
+					"already_linked_provider",
+					"This identity provider is already linked to your account"
+			);
+		}
+
+		Instant timestamp = now();
+		FederatedIdentity link = new FederatedIdentity(
+				UUID.randomUUID(),
+				realm.id(),
+				userId,
+				provider.id(),
+				externalUserId,
+				normalizeOptionalEmail(profile.email()),
+				normalizeOptionalUsername(profile.preferredUsername()),
+				timestamp,
+				timestamp
+		);
+		try {
+			return this.repository.insert(link);
+		}
+		catch (DuplicateKeyException ex) {
+			throw new FederatedIdentityConflictException(
+					"already_linked_other_user",
+					"This external account could not be linked due to a conflicting identity link",
+					ex
+			);
+		}
+	}
+
+	/**
+	 * Removes a linked federated identity on behalf of the authenticated user.
+	 * Atomically checks (with a row lock on {@code users}) that the user retains at least one
+	 * other viable sign-in method (local password, passkey, or another enabled federated identity).
+	 */
+	@Transactional
+	public FederatedIdentity unlinkIdentitySelfService(UUID realmId, UUID userId, UUID identityId) {
+		if (realmId == null || userId == null || identityId == null) {
+			throw new IllegalArgumentException("Realm ID, user ID, and identity ID are required");
+		}
+		this.repository.lockUserForUpdate(realmId, userId);
+		FederatedIdentity existing = this.repository.findByRealmIdAndUserIdAndId(realmId, userId, identityId)
+				.orElseThrow(() -> new FederatedIdentityNotFoundException("Linked identity not found: " + identityId));
+		if (!hasOtherAuthMethodExcluding(realmId, userId, existing.id())) {
+			throw new LastAuthMethodException(
+					"Cannot unlink your last remaining sign-in method. Set a password, register a passkey, or link another provider first."
+			);
+		}
+		this.repository.deleteByRealmIdAndUserIdAndId(realmId, userId, existing.id());
+		return existing;
+	}
+
+	/**
+	 * Removes a linked federated identity via an authorized administrator action.
+	 * Permitted even if it is the user's sole sign-in method (e.g., incident response),
+	 * returning whether the user retains another sign-in method for audit visibility.
+	 */
+	@Transactional
+	public AdminUnlinkResult unlinkIdentityByAdmin(UUID realmId, UUID userId, UUID identityId) {
+		if (realmId == null || userId == null || identityId == null) {
+			throw new IllegalArgumentException("Realm ID, user ID, and identity ID are required");
+		}
+		this.repository.lockUserForUpdate(realmId, userId);
+		FederatedIdentity existing = this.repository.findByRealmIdAndUserIdAndId(realmId, userId, identityId)
+				.orElseThrow(() -> new FederatedIdentityNotFoundException("Linked identity not found: " + identityId));
+		boolean hasRemainingAuthMethod = hasOtherAuthMethodExcluding(realmId, userId, existing.id());
+		this.repository.deleteByRealmIdAndUserIdAndId(realmId, userId, existing.id());
+		return new AdminUnlinkResult(existing, !hasRemainingAuthMethod);
 	}
 
 	@Transactional
 	public User resolveOrProvisionUser(
+			Realm realm,
+			IdentityProvider provider,
+			ExternalUserProfile profile
+	) {
+		return resolveOrProvisionUserWithOutcome(realm, provider, profile).user();
+	}
+
+	@Transactional
+	public ResolutionResult resolveOrProvisionUserWithOutcome(
 			Realm realm,
 			IdentityProvider provider,
 			ExternalUserProfile profile
@@ -116,32 +329,80 @@ public class FederatedIdentityService {
 			throw new FederatedAuthenticationException("missing_external_id", "External user identifier is missing");
 		}
 
+		Instant timestamp = now();
 		String externalUserId = profile.externalUserId().trim();
+		String normalizedEmail = normalizeOptionalEmail(profile.email());
+		String normalizedUsername = normalizeOptionalUsername(profile.preferredUsername());
+
 		Optional<FederatedIdentity> existingLink = this.repository.findByRealmIdAndProviderIdAndExternalUserId(
 				realm.id(),
 				provider.id(),
 				externalUserId
 		);
 		if (existingLink.isPresent()) {
-			return this.userService.findById(realm.id(), existingLink.get().userId())
+			FederatedIdentity link = existingLink.get();
+			User linkedUser = this.userService.findById(realm.id(), link.userId())
 					.orElseThrow(() -> new FederatedAuthenticationException(
 							"linked_user_missing",
 							"Federated user account no longer exists"
 					));
+			this.repository.updateUsageMetadata(
+					realm.id(),
+					link.id(),
+					normalizedEmail,
+					normalizedUsername,
+					timestamp
+			);
+			return new ResolutionResult(linkedUser, false);
+		}
+
+		if (normalizedEmail != null) {
+			Optional<User> existingUserOpt = this.userService.findByEmail(realm.id(), normalizedEmail);
+			if (existingUserOpt.isPresent()) {
+				User existingUser = existingUserOpt.get();
+				if (realm.accountLinkingMode() == AccountLinkingMode.VERIFIED_EMAIL_AUTO
+						&& profile.emailVerified()
+						&& existingUser.emailVerified()) {
+					if (this.repository.findByRealmIdAndUserIdAndProviderId(
+							realm.id(), existingUser.id(), provider.id()).isPresent()) {
+						throw new FederatedAuthenticationException(
+								"provider_already_linked",
+								"This account is already linked to a different external identity for provider " + provider.alias()
+						);
+					}
+					try {
+						this.repository.insert(new FederatedIdentity(
+								UUID.randomUUID(),
+								realm.id(),
+								existingUser.id(),
+								provider.id(),
+								externalUserId,
+								normalizedEmail,
+								normalizedUsername,
+								timestamp,
+								timestamp
+						));
+					}
+					catch (DuplicateKeyException ex) {
+						throw new FederatedAuthenticationException(
+								"identity_conflict",
+								"Conflicting federated identity link",
+								ex
+						);
+					}
+					return new ResolutionResult(existingUser, true);
+				}
+				throw new FederatedAuthenticationException(
+						"email_conflict",
+						"A user with this email address already exists in the realm"
+				);
+			}
 		}
 
 		if (!provider.autoCreateUsers()) {
 			throw new FederatedAuthenticationException(
 					"auto_create_disabled",
 					"Automatic user creation is disabled for provider " + provider.alias()
-			);
-		}
-
-		String normalizedEmail = normalizeOptionalEmail(profile.email());
-		if (normalizedEmail != null && this.userService.findByEmail(realm.id(), normalizedEmail).isPresent()) {
-			throw new FederatedAuthenticationException(
-					"email_conflict",
-					"A user with this email address already exists in the realm"
 			);
 		}
 
@@ -171,9 +432,11 @@ public class FederatedIdentityService {
 				provider.id(),
 				externalUserId,
 				normalizedEmail,
-				now()
+				normalizedUsername,
+				timestamp,
+				timestamp
 		));
-		return createdUser;
+		return new ResolutionResult(createdUser, false);
 	}
 
 	private String deriveUniqueUsername(
@@ -259,8 +522,22 @@ public class FederatedIdentityService {
 		return EMAIL_PATTERN.matcher(normalized).matches() ? normalized : null;
 	}
 
+	private static String normalizeOptionalUsername(String username) {
+		if (username == null || username.isBlank()) {
+			return null;
+		}
+		String trimmed = username.trim();
+		return trimmed.length() > 255 ? trimmed.substring(0, 255) : trimmed;
+	}
+
 	private Instant now() {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	public record ResolutionResult(User user, boolean autoLinked) {
+	}
+
+	public record AdminUnlinkResult(FederatedIdentity unlinkedIdentity, boolean removedLastAuthMethod) {
 	}
 
 }

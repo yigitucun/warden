@@ -49,6 +49,7 @@ import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.permission.domain.Permission;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
@@ -932,6 +933,16 @@ public class RealmImportService {
 			}
 			else if (ss.allowlistEnabled() != null) {
 				current = this.realmService.updateAccessSettings(current.id(), current.accessMode(), ss.allowlistEnabled());
+			}
+			if ((ss.accountLinkingMode() != null && !ss.accountLinkingMode().isBlank())
+					|| ss.allowSelfServiceAccountLinking() != null) {
+				AccountLinkingMode linkingMode = (ss.accountLinkingMode() != null && !ss.accountLinkingMode().isBlank())
+						? AccountLinkingMode.parse(ss.accountLinkingMode())
+						: current.accountLinkingMode();
+				boolean allowSelfService = ss.allowSelfServiceAccountLinking() != null
+						? ss.allowSelfServiceAccountLinking()
+						: current.allowSelfServiceAccountLinking();
+				current = this.realmService.updateAccountLinkingSettings(current.id(), linkingMode, allowSelfService);
 			}
 		}
 		if (cfg.enabled() != null && current.enabled() != cfg.enabled()) {

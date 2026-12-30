@@ -55,6 +55,7 @@
 @param String rolesStatusMessage = null
 @param String sessionsStatusMessage = null
 @param String trustedDevicesStatusMessage = null
+@param String connectedAccountsStatusMessage = null
 @param String statusUpdateMessage = null
 @param String verificationStatusMessage = null
 @param String deleteErrorMessage = null
@@ -505,57 +506,14 @@
                 </div>
 
             @elseif("connected-accounts".equals(activeTab))
-                <div class="w-full space-y-4">
-                    <div class="space-y-1">
-                        <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("admin.users.connectedAccounts.title")}</h2>
-                        <p class="text-sm text-muted-foreground">${localizer.localize("admin.users.connectedAccounts.description")}</p>
-                    </div>
-                    <div class="rounded-xl border bg-card overflow-hidden">
-                        @if(connectedAccounts.isEmpty())
-                            <div class="p-6">
-                                @template.components.empty_state(
-                                    iconName = "link-2",
-                                    title = localizer.text("admin.users.connectedAccounts.empty.title"),
-                                    description = localizer.text("admin.users.connectedAccounts.empty.description"),
-                                    bordered = false
-                                )
-                            </div>
-                        @else
-                            <div class="table-container" tabindex="0">
-                                <table class="table">
-                                    <thead>
-                                        <tr>
-                                            <th scope="col" class="text-left">${localizer.localize("admin.users.connectedAccounts.table.provider")}</th>
-                                            <th scope="col" class="text-left">${localizer.localize("admin.users.connectedAccounts.table.externalId")}</th>
-                                            <th scope="col" class="text-left">${localizer.localize("admin.users.connectedAccounts.table.email")}</th>
-                                            <th scope="col" class="text-right">${localizer.localize("admin.users.connectedAccounts.table.linkedAt")}</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @for(AdminConnectedAccountView account : connectedAccounts)
-                                            <tr>
-                                                <td class="text-left">
-                                                    <div class="flex items-center gap-2.5 min-w-0">
-                                                        @template.tag.icon(name = account.providerIconName(), className = "size-4 shrink-0 text-foreground")
-                                                        <div class="flex flex-col gap-0.5 min-w-0">
-                                                            <span class="font-medium text-foreground">${account.providerDisplayName()}</span>
-                                                            <span class="font-mono text-xs text-muted-foreground">${account.providerAlias()}</span>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td class="text-left font-mono text-xs text-foreground max-w-[14rem] truncate" title="${account.externalUserId()}">${account.externalUserId()}</td>
-                                                <td class="text-left text-sm text-muted-foreground max-w-[16rem] truncate" title="${account.externalEmail() != null ? account.externalEmail() : ""}">${account.externalEmail() != null ? account.externalEmail() : "—"}</td>
-                                                <td class="text-right text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-                                                    ${AdminLayoutModel.formatTimestamp(account.createdAt())}
-                                                </td>
-                                            </tr>
-                                        @endfor
-                                    </tbody>
-                                </table>
-                            </div>
-                        @endif
-                    </div>
-                </div>
+                @template.pages.admin.users.connectedAccountsSection(
+                    localizer = localizer,
+                    layout = layout,
+                    realm = realm,
+                    user = user,
+                    connectedAccounts = connectedAccounts,
+                    connectedAccountsStatusMessage = connectedAccountsStatusMessage
+                )
             @endif
         </div>
     `

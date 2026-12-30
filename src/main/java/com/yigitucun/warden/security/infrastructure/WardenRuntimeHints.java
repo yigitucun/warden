@@ -69,6 +69,7 @@ import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
 import com.yigitucun.warden.api.web.dto.PermissionApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
+import com.yigitucun.warden.api.web.dto.UserApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
@@ -99,6 +100,7 @@ import com.yigitucun.warden.passwordless.domain.PasswordlessChallengePurpose;
 import com.yigitucun.warden.passwordless.domain.PendingPasswordlessLogin;
 import com.yigitucun.warden.realm.application.RealmConfigDocument;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
@@ -168,12 +170,14 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				BackChannelLogoutDeliveryStatus.class,
 				SubFormat.class,
 				AccessMode.class,
+				AccountLinkingMode.class,
 				AccessRuleType.class,
 				AccessRuleMatchType.class,
 				WaitlistStatus.class,
 				InvitationStatus.class,
 				DelegatedAdminAccessLevel.class,
 				BrokerAuthorizationRequest.class,
+				BrokerAuthorizationRequest.Intent.class,
 				SecurityContextImpl.class,
 				AbstractAuthenticationToken.class,
 				UsernamePasswordAuthenticationToken.class,
@@ -444,6 +448,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				DelegatedAdminApiDtos.DelegatedAdminResponse.class,
 				DelegatedAdminApiDtos.GrantDelegatedAdminRequest.class,
 				DelegatedAdminApiDtos.UpdateDelegatedAdminRequest.class,
+				UserApiDtos.LinkedIdentityResponse.class,
 				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
 				WellKnownAppLinksDtos.AppleAppLinks.class,
 				WellKnownAppLinksDtos.AppleAppLinkDetail.class,

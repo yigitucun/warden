@@ -423,8 +423,36 @@ public record RealmConfigDocument(
 			Boolean emailVerificationLinkEnabled,
 			Boolean emailVerificationCodeEnabled,
 			Boolean passwordlessEmailOtpEnabled,
-			Boolean passwordlessMagicLinkEnabled
+			Boolean passwordlessMagicLinkEnabled,
+			String accountLinkingMode,
+			Boolean allowSelfServiceAccountLinking
 	) {
+
+		public SelfServiceConfig(
+				boolean registrationEnabled,
+				boolean emailVerificationRequired,
+				boolean passwordResetEnabled,
+				String accessMode,
+				Boolean allowlistEnabled,
+				Boolean emailVerificationLinkEnabled,
+				Boolean emailVerificationCodeEnabled,
+				Boolean passwordlessEmailOtpEnabled,
+				Boolean passwordlessMagicLinkEnabled
+		) {
+			this(
+					registrationEnabled,
+					emailVerificationRequired,
+					passwordResetEnabled,
+					accessMode,
+					allowlistEnabled,
+					emailVerificationLinkEnabled,
+					emailVerificationCodeEnabled,
+					passwordlessEmailOtpEnabled,
+					passwordlessMagicLinkEnabled,
+					null,
+					null
+			);
+		}
 
 		public SelfServiceConfig(
 				boolean registrationEnabled,
@@ -442,6 +470,8 @@ public record RealmConfigDocument(
 					null,
 					null,
 					null,
+					null,
+					null,
 					null
 			);
 		}
@@ -451,7 +481,7 @@ public record RealmConfigDocument(
 				boolean emailVerificationRequired,
 				boolean passwordResetEnabled
 		) {
-			this(registrationEnabled, emailVerificationRequired, passwordResetEnabled, null, null, null, null, null, null);
+			this(registrationEnabled, emailVerificationRequired, passwordResetEnabled, null, null, null, null, null, null, null, null);
 		}
 
 	}

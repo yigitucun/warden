@@ -7,6 +7,12 @@ import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
+import com.yigitucun.warden.idp.application.FederatedIdentityNotFoundException;
+import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.FederatedIdentityService.AdminUnlinkResult;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.FederatedIdentity;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -39,6 +45,8 @@ class AdminUserSecurityController {
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
 	private final TrustedDeviceService trustedDeviceService;
+	private final FederatedIdentityService federatedIdentityService;
+	private final IdentityProviderService identityProviderService;
 	private final AuditLogService auditLogService;
 	private final AdminUserViewSupport support;
 	private final WardenLocalizer localizer;
@@ -48,6 +56,8 @@ class AdminUserSecurityController {
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
 			TrustedDeviceService trustedDeviceService,
+			FederatedIdentityService federatedIdentityService,
+			IdentityProviderService identityProviderService,
 			AuditLogService auditLogService,
 			AdminUserViewSupport support,
 			WardenLocalizer localizer
@@ -56,6 +66,8 @@ class AdminUserSecurityController {
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
 		this.trustedDeviceService = trustedDeviceService;
+		this.federatedIdentityService = federatedIdentityService;
+		this.identityProviderService = identityProviderService;
 		this.auditLogService = auditLogService;
 		this.support = support;
 		this.localizer = localizer;
@@ -221,6 +233,64 @@ class AdminUserSecurityController {
 		}
 		redirectAttributes.addFlashAttribute("trustedDevicesStatusMessage", statusMessage);
 		return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=sessions";
+	}
+
+	@PostMapping("/{id}/identities/{identityId}/unlink")
+	public String unlinkFederatedIdentity(
+			@PathVariable("realm") String realmName,
+			@PathVariable("id") UUID userId,
+			@PathVariable("identityId") UUID identityId,
+			@RequestHeader(name = AdminUserViewSupport.HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = this.support.getRealmOrNotFound(realmName);
+		User existing = this.support.getUserOrNotFound(realm, userId);
+		try {
+			AdminUnlinkResult result = this.federatedIdentityService.unlinkIdentityByAdmin(
+					realm.id(), existing.id(), identityId);
+			FederatedIdentity unlinked = result.unlinkedIdentity();
+			IdentityProvider provider = this.identityProviderService.findById(realm.id(), unlinked.providerId())
+					.orElse(null);
+			String providerAlias = provider != null ? provider.alias() : unlinked.providerId().toString();
+			String providerDisplayName = provider != null ? provider.displayName() : providerAlias;
+			String details = "provider=" + providerAlias
+					+ ", providerId=" + unlinked.providerId()
+					+ ", targetUserId=" + existing.id()
+					+ (result.removedLastAuthMethod() ? ", removedLastAuthMethod=true" : "");
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.FEDERATED_IDENTITY_UNLINKED,
+					"USER",
+					existing.id().toString(),
+					request,
+					details
+			);
+			String statusMessage = this.localizer.text(
+					result.removedLastAuthMethod()
+							? "admin.users.connectedAccounts.status.unlinkedLastAuth"
+							: "admin.users.connectedAccounts.status.unlinked",
+					providerDisplayName
+			);
+			if (AdminUserViewSupport.isHtmxRequest(hxRequest)) {
+				AdminLayoutModel layout = this.support.createLayout(realm, authentication, csrfToken);
+				model.addAttribute("layout", layout);
+				model.addAttribute("realm", realm);
+				model.addAttribute("user", existing);
+				model.addAttribute("connectedAccounts", this.support.loadConnectedAccounts(realm, existing));
+				model.addAttribute("connectedAccountsStatusMessage", statusMessage);
+				return "pages/admin/users/connectedAccountsSection";
+			}
+			redirectAttributes.addFlashAttribute("connectedAccountsStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/users/" + existing.id() + "?tab=connected-accounts";
+		}
+		catch (FederatedIdentityNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Linked identity not found: " + identityId, ex);
+		}
 	}
 
 	@PostMapping("/{id}/mfa/reset")

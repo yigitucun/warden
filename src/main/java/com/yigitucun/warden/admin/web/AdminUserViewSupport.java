@@ -270,6 +270,7 @@ class AdminUserViewSupport {
 		model.addAttribute("activeSessions", List.of());
 		model.addAttribute("sessionsStatusMessage", null);
 		model.addAttribute("connectedAccounts", List.of());
+		model.addAttribute("connectedAccountsStatusMessage", null);
 		model.addAttribute("historyPage", null);
 		model.addAttribute("rawJson", "{}");
 		model.addAttribute("publicMetadataJson", "{}");
@@ -415,6 +416,7 @@ class AdminUserViewSupport {
 				"rolesStatusMessage",
 				"sessionsStatusMessage",
 				"trustedDevicesStatusMessage",
+				"connectedAccountsStatusMessage",
 				"metadataErrorMessage",
 				"metadataStatusMessage",
 				"statusUpdateMessage",
@@ -447,7 +449,7 @@ class AdminUserViewSupport {
 		return VALID_DETAIL_TABS.contains(normalized) ? normalized : "details";
 	}
 
-	private List<AdminConnectedAccountView> loadConnectedAccounts(Realm realm, User user) {
+	List<AdminConnectedAccountView> loadConnectedAccounts(Realm realm, User user) {
 		List<FederatedIdentity> links = this.federatedIdentityService.findAllByUser(realm.id(), user.id());
 		if (links.isEmpty()) {
 			return List.of();
@@ -457,14 +459,21 @@ class AdminUserViewSupport {
 		List<AdminConnectedAccountView> views = new ArrayList<>(links.size());
 		for (FederatedIdentity link : links) {
 			IdentityProvider provider = providersById.get(link.providerId());
+			boolean isLastAuthMethod = !this.federatedIdentityService.hasOtherAuthMethodExcluding(
+					realm.id(), user.id(), link.id());
 			views.add(new AdminConnectedAccountView(
+					link.id(),
+					link.providerId(),
 					provider != null ? provider.displayName() : link.providerId().toString(),
 					provider != null ? provider.providerType().name() : "UNKNOWN",
 					provider != null ? provider.alias() : "unknown",
 					provider != null ? provider.providerType().iconName() : "link-2",
 					link.externalUserId(),
 					link.externalEmail(),
-					link.createdAt()
+					link.externalUsername(),
+					link.createdAt(),
+					link.lastUsedAt(),
+					isLastAuthMethod
 			));
 		}
 		return views;

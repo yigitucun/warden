@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,8 +32,10 @@ import com.yigitucun.warden.email.application.RenderedEmail;
 import com.yigitucun.warden.email.application.TransactionalEmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
+import com.yigitucun.warden.idp.application.FederatedIdentityNotFoundException;
 import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.application.LastAuthMethodException;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
@@ -170,6 +173,9 @@ public class AccountController {
 	public String profile(
 			@RequestParam(name = "tab", defaultValue = "general") String tab,
 			@RequestParam(name = "q", defaultValue = "") String sessionQuery,
+			@RequestParam(name = "linkStatus", required = false) String linkStatus,
+			@RequestParam(name = "linkProvider", required = false) String linkProvider,
+			@RequestParam(name = "linkError", required = false) String linkError,
 			Authentication authentication,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
@@ -200,6 +206,21 @@ public class AccountController {
 		}
 		if (!model.containsAttribute("connectedAppsStatusMessage")) {
 			model.addAttribute("connectedAppsStatusMessage", null);
+		}
+		if ("linked".equalsIgnoreCase(linkStatus)) {
+			String displayProvider = resolveProviderDisplayName(realm.id(), linkProvider);
+			model.addAttribute("linkedIdentitiesStatusMessage",
+					this.localizer.text("account.linkedIdentities.status.linked", displayProvider));
+		}
+		else if (!model.containsAttribute("linkedIdentitiesStatusMessage")) {
+			model.addAttribute("linkedIdentitiesStatusMessage", null);
+		}
+		String mappedLinkError = resolveLinkErrorMessage(linkError);
+		if (mappedLinkError != null) {
+			model.addAttribute("linkedIdentitiesErrorMessage", mappedLinkError);
+		}
+		else if (!model.containsAttribute("linkedIdentitiesErrorMessage")) {
+			model.addAttribute("linkedIdentitiesErrorMessage", null);
 		}
 		return "pages/account/profile";
 	}
@@ -917,6 +938,80 @@ public class AccountController {
 		return "redirect:/realms/" + realm.name() + "/account/sessions";
 	}
 
+	@PostMapping("/identities/{identityId}/unlink")
+	public String unlinkIdentity(
+			@PathVariable("identityId") UUID identityId,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		if (!realm.allowSelfServiceAccountLinking()) {
+			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Self-service account linking is disabled for this realm");
+		}
+		User user = this.userService.getById(realm.id(), principal.getUserId());
+
+		try {
+			FederatedIdentity unlinked = this.federatedIdentityService.unlinkIdentitySelfService(
+					realm.id(), user.id(), identityId);
+			IdentityProvider provider = this.identityProviderService.findById(realm.id(), unlinked.providerId())
+					.orElse(null);
+			String providerAlias = provider != null ? provider.alias() : unlinked.providerId().toString();
+			String providerDisplayName = provider != null ? provider.displayName() : providerAlias;
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.FEDERATED_IDENTITY_UNLINKED,
+					"USER",
+					user.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"provider=" + providerAlias
+							+ ", providerId=" + unlinked.providerId()
+							+ ", targetUserId=" + user.id()
+			);
+			String statusMessage = this.localizer.text("account.linkedIdentities.status.unlinked", providerDisplayName);
+			if (isHtmxRequest(hxRequest)) {
+				populateCommon(model, realm, user, "profile", csrfToken);
+				populateLinkedIdentitiesAttributes(model, realm, user);
+				model.addAttribute("linkedIdentitiesStatusMessage", statusMessage);
+				model.addAttribute("linkedIdentitiesErrorMessage", null);
+				return "pages/account/linkedIdentitiesSection";
+			}
+			redirectAttributes.addFlashAttribute("linkedIdentitiesStatusMessage", statusMessage);
+			return "redirect:/realms/" + realm.name() + "/account?tab=general";
+		}
+		catch (FederatedIdentityNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Linked identity not found: " + identityId, ex);
+		}
+		catch (LastAuthMethodException ex) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			String errorMessage = this.localizer.text("account.linkedIdentities.error.lastAuthMethod");
+			populateCommon(model, realm, user, "profile", csrfToken);
+			populateLinkedIdentitiesAttributes(model, realm, user);
+			model.addAttribute("linkedIdentitiesErrorMessage", errorMessage);
+			model.addAttribute("linkedIdentitiesStatusMessage", null);
+			if (isHtmxRequest(hxRequest)) {
+				return "pages/account/linkedIdentitiesSection";
+			}
+			populateProfileSummaryAttributes(model, realm, user, "general", "", request.getSession(false));
+			model.addAttribute("email", emptyIfNull(user.email()));
+			model.addAttribute("firstName", emptyIfNull(user.firstName()));
+			model.addAttribute("lastName", emptyIfNull(user.lastName()));
+			model.addAttribute("profileErrorMessage", null);
+			model.addAttribute("profileStatusMessage", null);
+			model.addAttribute("sessionsStatusMessage", null);
+			model.addAttribute("connectedAppsStatusMessage", null);
+			return "pages/account/profile";
+		}
+	}
+
 	@PostMapping("/consents/{registeredClientId}/revoke")
 	public String revokeConsent(
 			@PathVariable("registeredClientId") UUID registeredClientId,
@@ -1012,6 +1107,70 @@ public class AccountController {
 		}
 		model.addAttribute("connectedApps",
 				this.authorizationConsentService.findConsentsByRealmAndPrincipal(realm.id(), user.username()));
+		populateLinkedIdentitiesAttributes(model, realm, user);
+	}
+
+	private void populateLinkedIdentitiesAttributes(Model model, Realm realm, User user) {
+		List<FederatedIdentity> links = this.federatedIdentityService.findAllByUser(realm.id(), user.id());
+		List<IdentityProvider> allProviders = this.identityProviderService.findAllByRealm(realm.id());
+		Map<UUID, IdentityProvider> providersById = allProviders.stream()
+				.collect(Collectors.toMap(IdentityProvider::id, p -> p));
+		Set<UUID> linkedProviderIds = links.stream()
+				.map(FederatedIdentity::providerId)
+				.collect(Collectors.toSet());
+
+		List<AccountLinkedIdentityView> linkedViews = new ArrayList<>(links.size());
+		for (FederatedIdentity link : links) {
+			IdentityProvider provider = providersById.get(link.providerId());
+			boolean canUnlink = this.federatedIdentityService.hasOtherAuthMethodExcluding(
+					realm.id(), user.id(), link.id());
+			linkedViews.add(new AccountLinkedIdentityView(
+					link.id(),
+					link.providerId(),
+					provider != null ? provider.displayName() : link.providerId().toString(),
+					provider != null ? provider.alias() : "unknown",
+					provider != null ? provider.iconName() : "link-2",
+					provider != null && provider.enabled(),
+					link.externalEmail(),
+					link.externalUsername(),
+					link.createdAt(),
+					link.lastUsedAt(),
+					canUnlink
+			));
+		}
+
+		List<IdentityProvider> availableProviders = allProviders.stream()
+				.filter(IdentityProvider::enabled)
+				.filter(p -> !linkedProviderIds.contains(p.id()))
+				.toList();
+
+		boolean showSection = !linkedViews.isEmpty() || !availableProviders.isEmpty();
+		model.addAttribute("showLinkedIdentitiesSection", showSection);
+		model.addAttribute("linkedIdentities", linkedViews);
+		model.addAttribute("availableIdentityProviders", availableProviders);
+	}
+
+	private String resolveProviderDisplayName(UUID realmId, String alias) {
+		if (alias == null || alias.isBlank()) {
+			return this.localizer.text("account.linkedIdentities.providerFallback");
+		}
+		return this.identityProviderService.findByAlias(realmId, alias.trim())
+				.map(IdentityProvider::displayName)
+				.orElse(alias.trim());
+	}
+
+	private String resolveLinkErrorMessage(String errorCode) {
+		if (errorCode == null || errorCode.isBlank()) {
+			return null;
+		}
+		return switch (errorCode.trim().toLowerCase(Locale.ROOT)) {
+			case "conflict_other_user" -> this.localizer.text("account.linkedIdentities.error.conflictOtherUser");
+			case "already_linked" -> this.localizer.text("account.linkedIdentities.error.alreadyLinked");
+			case "invalid_state" -> this.localizer.text("account.linkedIdentities.error.invalidState");
+			case "disabled" -> this.localizer.text("account.linkedIdentities.error.selfServiceDisabled");
+			case "provider_unavailable" -> this.localizer.text("account.linkedIdentities.error.providerUnavailable");
+			default -> this.localizer.text("account.linkedIdentities.error.failed");
+		};
 	}
 
 	private String resolveProviderLabel(Realm realm, User user) {

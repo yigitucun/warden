@@ -73,6 +73,7 @@ public class AdminAuditLogController {
 			return "destructive";
 		}
 		if (action.equals(AuditAction.DELEGATED_ADMIN_UPDATED.name())
+				|| action.equals(AuditAction.FEDERATED_IDENTITY_UNLINKED.name())
 				|| action.contains("ROTATED")
 				|| action.contains("RESET")
 				|| action.contains("REVOKED")

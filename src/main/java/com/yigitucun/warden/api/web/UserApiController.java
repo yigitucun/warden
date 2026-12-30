@@ -2,11 +2,14 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import com.yigitucun.warden.api.web.dto.UserApiDtos.CreateUserRequest;
+import com.yigitucun.warden.api.web.dto.UserApiDtos.LinkedIdentityResponse;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.PatchUserRequest;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.ResetPasswordRequest;
 import com.yigitucun.warden.api.web.dto.UserApiDtos.UserPageResponse;
@@ -17,6 +20,11 @@ import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.application.InheritedUserRole;
 import com.yigitucun.warden.group.domain.Group;
+import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.FederatedIdentityService.AdminUnlinkResult;
+import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.domain.FederatedIdentity;
+import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.permission.application.PermissionService;
@@ -60,6 +68,8 @@ public class UserApiController {
 	private final GroupService groupService;
 	private final PermissionService permissionService;
 	private final UserSessionService userSessionService;
+	private final FederatedIdentityService federatedIdentityService;
+	private final IdentityProviderService identityProviderService;
 	private final AdminApiAuditHelper auditHelper;
 
 	public UserApiController(
@@ -72,6 +82,8 @@ public class UserApiController {
 			GroupService groupService,
 			PermissionService permissionService,
 			UserSessionService userSessionService,
+			FederatedIdentityService federatedIdentityService,
+			IdentityProviderService identityProviderService,
 			AdminApiAuditHelper auditHelper
 	) {
 		this.realmService = realmService;
@@ -83,6 +95,8 @@ public class UserApiController {
 		this.groupService = groupService;
 		this.permissionService = permissionService;
 		this.userSessionService = userSessionService;
+		this.federatedIdentityService = federatedIdentityService;
+		this.identityProviderService = identityProviderService;
 		this.auditHelper = auditHelper;
 	}
 
@@ -415,6 +429,70 @@ public class UserApiController {
 		Realm realm = this.realmService.getByName(realmSlug);
 		User user = this.userService.getById(realm.id(), userId);
 		return this.permissionService.findEffectivePermissionNamesByUser(realm.id(), user.id());
+	}
+
+	@GetMapping("/{userId}/identities")
+	public List<LinkedIdentityResponse> listIdentities(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		List<FederatedIdentity> links = this.federatedIdentityService.findAllByUser(realm.id(), user.id());
+		if (links.isEmpty()) {
+			return List.of();
+		}
+		Map<UUID, IdentityProvider> providersById = this.identityProviderService.findAllByRealm(realm.id()).stream()
+				.collect(Collectors.toMap(IdentityProvider::id, p -> p));
+		return links.stream()
+				.map(link -> {
+					IdentityProvider provider = providersById.get(link.providerId());
+					return new LinkedIdentityResponse(
+							link.id(),
+							link.providerId(),
+							provider != null ? provider.alias() : "unknown",
+							provider != null ? provider.displayName() : link.providerId().toString(),
+							provider != null ? provider.providerType().name() : "UNKNOWN",
+							link.externalUserId(),
+							link.externalEmail(),
+							link.externalUsername(),
+							link.createdAt(),
+							link.lastUsedAt()
+					);
+				})
+				.toList();
+	}
+
+	@DeleteMapping("/{userId}/identities/{identityId}")
+	public ResponseEntity<Void> unlinkIdentity(
+			@PathVariable("realm") String realmSlug,
+			@PathVariable("userId") UUID userId,
+			@PathVariable("identityId") UUID identityId,
+			Authentication authentication,
+			HttpServletRequest request
+	) {
+		Realm realm = this.realmService.getByName(realmSlug);
+		User user = this.userService.getById(realm.id(), userId);
+		AdminUnlinkResult result = this.federatedIdentityService.unlinkIdentityByAdmin(
+				realm.id(), user.id(), identityId);
+		FederatedIdentity unlinked = result.unlinkedIdentity();
+		IdentityProvider provider = this.identityProviderService.findById(realm.id(), unlinked.providerId())
+				.orElse(null);
+		String providerAlias = provider != null ? provider.alias() : unlinked.providerId().toString();
+		String details = "provider=" + providerAlias
+				+ ", providerId=" + unlinked.providerId()
+				+ ", targetUserId=" + user.id()
+				+ (result.removedLastAuthMethod() ? ", removedLastAuthMethod=true" : "");
+		this.auditHelper.record(
+				realm.id(),
+				authentication,
+				AuditAction.FEDERATED_IDENTITY_UNLINKED,
+				"USER",
+				user.id().toString(),
+				request,
+				details
+		);
+		return ResponseEntity.noContent().build();
 	}
 
 	private UserResponse toUserResponse(Realm realm, User user) {

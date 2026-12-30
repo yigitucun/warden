@@ -342,7 +342,8 @@ class Batch3UnitTest {
 			when(idpService.decryptClientSecret(google)).thenReturn("secret");
 			when(oauthClient.exchangeCodeForProfile(eq(google), eq("secret"), eq("good-code"), any(), eq("nonce-1"), eq("verifier-1")))
 					.thenReturn(profile);
-			when(fedService.resolveOrProvisionUser(acme, google, profile)).thenReturn(alice);
+			when(fedService.resolveOrProvisionUserWithOutcome(acme, google, profile))
+					.thenReturn(new FederatedIdentityService.ResolutionResult(alice, false));
 			when(loginCompletionService.completeUserLogin(eq(acme), eq(alice), anyBoolean(), anyBoolean(), eq(validReq), eq(validResp)))
 					.thenReturn(new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, "/realms/acme/account", null, false));
 

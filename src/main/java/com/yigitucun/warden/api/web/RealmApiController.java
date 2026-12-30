@@ -11,6 +11,7 @@ import com.yigitucun.warden.api.web.dto.RealmApiDtos.SelfServicePatch;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.http.HttpServletRequest;
@@ -242,6 +243,16 @@ public class RealmApiController {
 					targetMode != null ? targetMode : updated.accessMode(),
 					patch.allowlistEnabled() != null ? patch.allowlistEnabled() : updated.allowlistEnabled()
 			);
+		}
+		if ((patch.accountLinkingMode() != null && !patch.accountLinkingMode().isBlank())
+				|| patch.allowSelfServiceAccountLinking() != null) {
+			AccountLinkingMode linkingMode = (patch.accountLinkingMode() != null && !patch.accountLinkingMode().isBlank())
+					? AccountLinkingMode.parse(patch.accountLinkingMode())
+					: updated.accountLinkingMode();
+			boolean allowSelfService = patch.allowSelfServiceAccountLinking() != null
+					? patch.allowSelfServiceAccountLinking()
+					: updated.allowSelfServiceAccountLinking();
+			updated = this.realmService.updateAccountLinkingSettings(updated.id(), linkingMode, allowSelfService);
 		}
 		return updated;
 	}

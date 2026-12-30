@@ -204,6 +204,21 @@ public final class UserApiDtos {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record LinkedIdentityResponse(
+			UUID id,
+			UUID providerId,
+			String providerAlias,
+			String providerDisplayName,
+			String providerType,
+			String externalUserId,
+			String externalEmail,
+			String externalUsername,
+			Instant createdAt,
+			Instant lastUsedAt
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record UserSessionResponse(
 			UUID id,
 			UUID userId,

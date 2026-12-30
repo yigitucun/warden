@@ -21,7 +21,9 @@ import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.idp.application.ExternalOAuthClient;
 import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
+import com.yigitucun.warden.idp.application.FederatedIdentityConflictException;
 import com.yigitucun.warden.idp.application.FederatedIdentityService;
+import com.yigitucun.warden.idp.application.FederatedIdentityService.ResolutionResult;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
@@ -36,6 +38,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -45,6 +48,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -344,7 +349,16 @@ public class BrokerLoginController {
 				.filter(IdentityProvider::enabled)
 				.orElse(null);
 		if (provider == null) {
+			if (pendingRequest != null && pendingRequest.isLink()) {
+				handleFailedLinkCallback(realm, null, sanitizeAlias(alias), "provider_unavailable", "provider_unavailable", request, response);
+				return;
+			}
 			handleFailedCallback(realm, null, sanitizeAlias(alias), "provider_unavailable", request, response);
+			return;
+		}
+
+		if (pendingRequest != null && pendingRequest.isLink()) {
+			handleLinkCallback(realm, provider, pendingRequest, code, state, error, request, response);
 			return;
 		}
 
@@ -383,6 +397,7 @@ public class BrokerLoginController {
 		}
 
 		User user;
+		boolean autoLinked;
 		try {
 			String clientSecret = this.identityProviderService.decryptClientSecret(provider);
 			ExternalUserProfile profile = this.externalOAuthClient.exchangeCodeForProfile(
@@ -393,11 +408,31 @@ public class BrokerLoginController {
 					pendingRequest.nonce(),
 					pendingRequest.codeVerifier()
 			);
-			user = this.federatedIdentityService.resolveOrProvisionUser(realm, provider, profile);
+			ResolutionResult resolution = this.federatedIdentityService.resolveOrProvisionUserWithOutcome(
+					realm, provider, profile);
+			user = resolution.user();
+			autoLinked = resolution.autoLinked();
 		}
 		catch (FederatedAuthenticationException ex) {
 			handleFailedCallback(realm, provider, provider.alias(), ex.getAuditReason(), request, response);
 			return;
+		}
+
+		if (autoLinked) {
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.FEDERATED_IDENTITY_LINKED,
+					"USER",
+					user.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					"provider=" + provider.alias()
+							+ ", providerId=" + provider.id()
+							+ ", targetUserId=" + user.id()
+							+ ", autoLinked=true"
+			);
 		}
 
 		if (!user.enabled()) {
@@ -457,6 +492,123 @@ public class BrokerLoginController {
 				request.getContextPath() + "/"
 		);
 		response.sendRedirect(redirectTarget);
+	}
+
+	private void handleLinkCallback(
+			Realm realm,
+			IdentityProvider provider,
+			BrokerAuthorizationRequest pendingRequest,
+			@Nullable String code,
+			@Nullable String state,
+			@Nullable String error,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException {
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication == null
+				|| !authentication.isAuthenticated()
+				|| !(authentication.getPrincipal() instanceof WardenUserDetails principal)) {
+			recordFailure(realm, provider, provider.alias(), "link_unauthenticated", request);
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
+			return;
+		}
+
+		Instant now = Instant.now(this.clock);
+		if (!realm.id().equals(principal.getRealmId())
+				|| pendingRequest.linkingUserId() == null
+				|| !pendingRequest.linkingUserId().equals(principal.getUserId())) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), "link_session_mismatch", "invalid_state", request, response);
+			return;
+		}
+
+		if (!isValidState(pendingRequest, realm, provider, state, now)) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), "link_invalid_state", "invalid_state", request, response);
+			return;
+		}
+
+		if (!realm.allowSelfServiceAccountLinking()) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), "self_service_linking_disabled", "disabled", request, response);
+			return;
+		}
+
+		if (error != null && !error.isBlank()) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), "link_provider_error", "failed", request, response);
+			return;
+		}
+
+		if (code == null || code.isBlank()) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), "link_missing_code", "failed", request, response);
+			return;
+		}
+
+		try {
+			String clientSecret = this.identityProviderService.decryptClientSecret(provider);
+			ExternalUserProfile profile = this.externalOAuthClient.exchangeCodeForProfile(
+					provider,
+					clientSecret,
+					code,
+					pendingRequest.redirectUri(),
+					pendingRequest.nonce(),
+					pendingRequest.codeVerifier()
+			);
+			this.federatedIdentityService.linkAuthenticatedUserIdentity(
+					realm, provider, principal.getUserId(), profile);
+		}
+		catch (FederatedIdentityConflictException ex) {
+			String errorCode = "already_linked_other_user".equals(ex.getReason())
+					? "conflict_other_user"
+					: "already_linked";
+			handleFailedLinkCallback(realm, provider, provider.alias(), ex.getReason(), errorCode, request, response);
+			return;
+		}
+		catch (FederatedAuthenticationException ex) {
+			handleFailedLinkCallback(realm, provider, provider.alias(), ex.getAuditReason(), "failed", request, response);
+			return;
+		}
+
+		this.auditLogService.record(
+				realm.id(),
+				principal.getUserId(),
+				principal.getUsername(),
+				AuditAction.FEDERATED_IDENTITY_LINKED,
+				"USER",
+				principal.getUserId().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"provider=" + provider.alias()
+						+ ", providerId=" + provider.id()
+						+ ", targetUserId=" + principal.getUserId()
+		);
+		response.sendRedirect(
+				request.getContextPath() + "/realms/" + realm.name()
+						+ "/account?tab=general&linkStatus=linked&linkProvider=" + provider.alias()
+		);
+	}
+
+	private void handleFailedLinkCallback(
+			Realm realm,
+			@Nullable IdentityProvider provider,
+			String providerAlias,
+			String reason,
+			String errorParam,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) throws IOException {
+		this.auditLogService.record(
+				realm.id(),
+				null,
+				null,
+				AuditAction.FEDERATED_LOGIN_FAILURE,
+				"IDENTITY_PROVIDER",
+				provider != null ? provider.id().toString() : providerAlias,
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				"flow=link, provider=" + providerAlias + ", reason=" + reason
+		);
+		response.sendRedirect(
+				request.getContextPath() + "/realms/" + realm.name()
+						+ "/account?tab=general&linkError=" + errorParam
+		);
 	}
 
 	private @Nullable String checkConnectionAllowed(

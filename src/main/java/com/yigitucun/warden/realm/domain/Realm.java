@@ -45,6 +45,8 @@ public record Realm(
 		boolean trustedDeviceEnabled,
 		int trustedDeviceTtlDays,
 		int passwordHistoryCount,
+		AccountLinkingMode accountLinkingMode,
+		boolean allowSelfServiceAccountLinking,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -100,6 +102,8 @@ public record Realm(
 	public static final int MIN_PASSWORD_HISTORY_COUNT = 0;
 	/** Capped at 12 to bound worst-case Argon2 checks (1 current + 12 history = 13) during password change/reset. */
 	public static final int MAX_PASSWORD_HISTORY_COUNT = 12;
+	public static final AccountLinkingMode DEFAULT_ACCOUNT_LINKING_MODE = AccountLinkingMode.MANUAL_ONLY;
+	public static final boolean DEFAULT_ALLOW_SELF_SERVICE_ACCOUNT_LINKING = true;
 
 	@PersistenceCreator
 	public Realm {
@@ -127,6 +131,91 @@ public record Realm(
 		if (passwordHistoryCount < 0) {
 			passwordHistoryCount = DEFAULT_PASSWORD_HISTORY_COUNT;
 		}
+		if (accountLinkingMode == null) {
+			accountLinkingMode = DEFAULT_ACCOUNT_LINKING_MODE;
+		}
+	}
+
+	public Realm(
+			UUID id,
+			String name,
+			String displayName,
+			boolean enabled,
+			int passwordMinLength,
+			boolean passwordRequireUppercase,
+			boolean passwordRequireLowercase,
+			boolean passwordRequireDigit,
+			boolean passwordRequireSpecial,
+			boolean bruteForceEnabled,
+			int maxLoginFailures,
+			int lockoutDurationSeconds,
+			boolean registrationEnabled,
+			boolean emailVerificationRequired,
+			boolean passwordResetEnabled,
+			boolean mfaRequired,
+			boolean passkeysEnabled,
+			boolean requireNonVerifiableCallbackConfirmation,
+			boolean emailMfaEnabled,
+			int emailMfaCodeLength,
+			int emailMfaCodeLifetimeMinutes,
+			MfaPolicy mfaPolicy,
+			SubFormat subFormat,
+			AccessMode accessMode,
+			boolean allowlistEnabled,
+			boolean emailVerificationLinkEnabled,
+			boolean emailVerificationCodeEnabled,
+			boolean passwordlessEmailOtpEnabled,
+			boolean passwordlessMagicLinkEnabled,
+			boolean totpMfaEnabled,
+			boolean recoveryCodesEnabled,
+			boolean webauthnMfaEnabled,
+			boolean trustedDeviceEnabled,
+			int trustedDeviceTtlDays,
+			int passwordHistoryCount,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(
+				id,
+				name,
+				displayName,
+				enabled,
+				passwordMinLength,
+				passwordRequireUppercase,
+				passwordRequireLowercase,
+				passwordRequireDigit,
+				passwordRequireSpecial,
+				bruteForceEnabled,
+				maxLoginFailures,
+				lockoutDurationSeconds,
+				registrationEnabled,
+				emailVerificationRequired,
+				passwordResetEnabled,
+				mfaRequired,
+				passkeysEnabled,
+				requireNonVerifiableCallbackConfirmation,
+				emailMfaEnabled,
+				emailMfaCodeLength,
+				emailMfaCodeLifetimeMinutes,
+				mfaPolicy,
+				subFormat,
+				accessMode,
+				allowlistEnabled,
+				emailVerificationLinkEnabled,
+				emailVerificationCodeEnabled,
+				passwordlessEmailOtpEnabled,
+				passwordlessMagicLinkEnabled,
+				totpMfaEnabled,
+				recoveryCodesEnabled,
+				webauthnMfaEnabled,
+				trustedDeviceEnabled,
+				trustedDeviceTtlDays,
+				passwordHistoryCount,
+				DEFAULT_ACCOUNT_LINKING_MODE,
+				DEFAULT_ALLOW_SELF_SERVICE_ACCOUNT_LINKING,
+				createdAt,
+				updatedAt
+		);
 	}
 
 	public Realm(
@@ -1203,6 +1292,55 @@ public record Realm(
 		);
 	}
 
+	public Realm withAccountLinkingSettings(
+			AccountLinkingMode accountLinkingMode,
+			boolean allowSelfServiceAccountLinking,
+			Instant now
+	) {
+		AccountLinkingMode effectiveMode = accountLinkingMode != null ? accountLinkingMode : DEFAULT_ACCOUNT_LINKING_MODE;
+		return new Realm(
+				this.id,
+				this.name,
+				this.displayName,
+				this.enabled,
+				this.passwordMinLength,
+				this.passwordRequireUppercase,
+				this.passwordRequireLowercase,
+				this.passwordRequireDigit,
+				this.passwordRequireSpecial,
+				this.bruteForceEnabled,
+				this.maxLoginFailures,
+				this.lockoutDurationSeconds,
+				this.registrationEnabled,
+				this.emailVerificationRequired,
+				this.passwordResetEnabled,
+				this.mfaRequired,
+				this.passkeysEnabled,
+				this.requireNonVerifiableCallbackConfirmation,
+				this.emailMfaEnabled,
+				this.emailMfaCodeLength,
+				this.emailMfaCodeLifetimeMinutes,
+				this.mfaPolicy,
+				this.subFormat,
+				this.accessMode,
+				this.allowlistEnabled,
+				this.emailVerificationLinkEnabled,
+				this.emailVerificationCodeEnabled,
+				this.passwordlessEmailOtpEnabled,
+				this.passwordlessMagicLinkEnabled,
+				this.totpMfaEnabled,
+				this.recoveryCodesEnabled,
+				this.webauthnMfaEnabled,
+				this.trustedDeviceEnabled,
+				this.trustedDeviceTtlDays,
+				this.passwordHistoryCount,
+				effectiveMode,
+				allowSelfServiceAccountLinking,
+				this.createdAt,
+				now
+		);
+	}
+
 	private Realm copy(
 			String displayName,
 			boolean enabled,
@@ -1275,6 +1413,8 @@ public record Realm(
 				trustedDeviceEnabled,
 				trustedDeviceTtlDays,
 				passwordHistoryCount,
+				this.accountLinkingMode,
+				this.allowSelfServiceAccountLinking,
 				this.createdAt,
 				now
 		);

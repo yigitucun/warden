@@ -1,4 +1,6 @@
 @import java.util.List
+@import com.yigitucun.warden.account.web.AccountLinkedIdentityView
+@import com.yigitucun.warden.idp.domain.IdentityProvider
 @import com.yigitucun.warden.mfa.domain.UserTrustedDevice
 @import com.yigitucun.warden.oauth2.application.UserConsentSummary
 @import com.yigitucun.warden.realm.domain.Realm
@@ -19,6 +21,11 @@
 @param List<UserSession> activeSessions = List.of()
 @param List<UserTrustedDevice> trustedDevices = List.of()
 @param List<UserConsentSummary> connectedApps = List.of()
+@param boolean showLinkedIdentitiesSection = false
+@param List<AccountLinkedIdentityView> linkedIdentities = List.of()
+@param List<IdentityProvider> availableIdentityProviders = List.of()
+@param String linkedIdentitiesStatusMessage = null
+@param String linkedIdentitiesErrorMessage = null
 @param String sessionQuery = ""
 @param String currentSessionId = ""
 @param String csrfHeaderName
@@ -107,6 +114,20 @@
                             )
                         </div>
                     </section>
+
+                    @if(showLinkedIdentitiesSection)
+                        @template.pages.account.linkedIdentitiesSection(
+                            localizer = localizer,
+                            realm = realm,
+                            realmName = realmName,
+                            csrfParameterName = csrfParameterName,
+                            csrfToken = csrfToken,
+                            linkedIdentities = linkedIdentities,
+                            availableIdentityProviders = availableIdentityProviders,
+                            linkedIdentitiesStatusMessage = linkedIdentitiesStatusMessage,
+                            linkedIdentitiesErrorMessage = linkedIdentitiesErrorMessage
+                        )
+                    @endif
 
                     <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-4">
                         <div class="space-y-1">

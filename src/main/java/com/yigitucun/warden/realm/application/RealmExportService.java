@@ -294,7 +294,9 @@ public class RealmExportService {
 				realm.emailVerificationLinkEnabled(),
 				realm.emailVerificationCodeEnabled(),
 				realm.passwordlessEmailOtpEnabled(),
-				realm.passwordlessMagicLinkEnabled()
+				realm.passwordlessMagicLinkEnabled(),
+				realm.accountLinkingMode() != null ? realm.accountLinkingMode().name() : null,
+				realm.allowSelfServiceAccountLinking()
 		);
 
 		RealmConfigDocument.BrandingConfig branding = this.realmBrandingService.findByRealmId(realmId)

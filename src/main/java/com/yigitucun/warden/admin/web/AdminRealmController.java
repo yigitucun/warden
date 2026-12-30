@@ -16,6 +16,7 @@ import com.yigitucun.warden.realm.application.RealmImportStrategy;
 import com.yigitucun.warden.realm.application.RealmImportSummary;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -516,6 +517,9 @@ public class AdminRealmController {
 			@RequestParam(name = "passwordlessEmailOtpEnabled", defaultValue = "false") boolean passwordlessEmailOtpEnabled,
 			@RequestParam(name = "passwordlessMagicLinkEnabled", defaultValue = "false") boolean passwordlessMagicLinkEnabled,
 			@RequestParam(name = "emailAuthFieldsPresent", defaultValue = "false") boolean emailAuthFieldsPresent,
+			@RequestParam(name = "accountLinkingMode", required = false) String accountLinkingModeRaw,
+			@RequestParam(name = "allowSelfServiceAccountLinking", defaultValue = "false") boolean allowSelfServiceAccountLinking,
+			@RequestParam(name = "accountLinkingFieldsPresent", defaultValue = "false") boolean accountLinkingFieldsPresent,
 			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
 			Authentication authentication,
 			CsrfToken csrfToken,
@@ -587,6 +591,35 @@ public class AdminRealmController {
 					request,
 					"accessMode=" + targetMode.name() + ",allowlistEnabled=" + targetAllowlist
 			);
+		}
+		if (accountLinkingFieldsPresent || (accountLinkingModeRaw != null && !accountLinkingModeRaw.isBlank())) {
+			AccountLinkingMode targetLinkingMode;
+			try {
+				targetLinkingMode = (accountLinkingModeRaw != null && !accountLinkingModeRaw.isBlank())
+						? AccountLinkingMode.parse(accountLinkingModeRaw)
+						: updated.accountLinkingMode();
+			}
+			catch (IllegalArgumentException ex) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				String errorMessage = this.localizer.text("admin.accountLinking.error.invalidMode");
+				AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
+				if (isHtmxRequest(hxRequest)) {
+					model.addAttribute("layout", layout);
+					model.addAttribute("realm", updated);
+					model.addAttribute("emailProviderEnabled", isEmailProviderEnabled(updated));
+					model.addAttribute("selfServiceStatusMessage", null);
+					model.addAttribute("selfServiceErrorMessage", errorMessage);
+					return "pages/admin/realms/selfServiceForm";
+				}
+				populateDetailModel(model, layout, updated, updated.displayName(), null, null, null, null, null, null, null);
+				model.addAttribute("selfServiceErrorMessage", errorMessage);
+				return "pages/admin/realms/detail";
+			}
+			boolean targetAllowSelfService = accountLinkingFieldsPresent
+					? allowSelfServiceAccountLinking
+					: updated.allowSelfServiceAccountLinking();
+			updated = this.realmService.updateAccountLinkingSettings(
+					updated.id(), targetLinkingMode, targetAllowSelfService);
 		}
 		this.auditLogService.recordForActor(
 				updated.id(),

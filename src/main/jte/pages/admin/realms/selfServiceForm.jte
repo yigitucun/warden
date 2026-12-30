@@ -1,5 +1,6 @@
 @import com.yigitucun.warden.admin.web.AdminLayoutModel
 @import com.yigitucun.warden.realm.domain.AccessMode
+@import com.yigitucun.warden.realm.domain.AccountLinkingMode
 @import com.yigitucun.warden.realm.domain.Realm
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -12,6 +13,7 @@
 
 !{
     AccessMode currentMode = realm.accessMode() != null ? realm.accessMode() : AccessMode.INVITE_ONLY;
+    AccountLinkingMode currentLinkingMode = realm.accountLinkingMode() != null ? realm.accountLinkingMode() : AccountLinkingMode.MANUAL_ONLY;
 }
 
 <form id="realm-self-service-form"
@@ -24,6 +26,7 @@
       class="space-y-5">
     <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
     <input type="hidden" name="emailAuthFieldsPresent" value="true">
+    <input type="hidden" name="accountLinkingFieldsPresent" value="true">
 
     @if(selfServiceErrorMessage != null && !selfServiceErrorMessage.isBlank())
         <div role="alert" class="alert" data-variant="destructive">
@@ -248,6 +251,67 @@
                            checked="${realm.passwordlessMagicLinkEnabled()}">
                 </label>
             </div>
+        </div>
+    </div>
+
+    <div class="space-y-4 border-t border-border pt-4">
+        <div class="space-y-0.5">
+            <h3 class="text-sm font-medium text-foreground">${localizer.localize("admin.accountLinking.title")}</h3>
+            <p class="text-xs text-muted-foreground">${localizer.localize("admin.accountLinking.description")}</p>
+        </div>
+
+        <fieldset class="fieldset space-y-2">
+            <legend class="text-sm font-medium text-foreground">${localizer.localize("admin.accountLinking.mode.label")}</legend>
+            <div role="radiogroup" class="grid gap-3 sm:grid-cols-2">
+                <label for="account-linking-manual" class="flex">
+                    <span class="field" data-orientation="horizontal">
+                        <span class="min-w-0">
+                            <strong id="account-linking-manual-label">${localizer.localize("admin.accountLinking.mode.manualOnly.title")}</strong>
+                            <span id="account-linking-manual-desc">${localizer.localize("admin.accountLinking.mode.manualOnly.description")}</span>
+                        </span>
+                        <input id="account-linking-manual"
+                               type="radio"
+                               class="input"
+                               name="accountLinkingMode"
+                               value="MANUAL_ONLY"
+                               checked="${currentLinkingMode == AccountLinkingMode.MANUAL_ONLY}"
+                               aria-labelledby="account-linking-manual-label"
+                               aria-describedby="account-linking-manual-desc">
+                    </span>
+                </label>
+
+                <label for="account-linking-verified" class="flex">
+                    <span class="field" data-orientation="horizontal">
+                        <span class="min-w-0">
+                            <strong id="account-linking-verified-label">${localizer.localize("admin.accountLinking.mode.verifiedAuto.title")}</strong>
+                            <span id="account-linking-verified-desc">${localizer.localize("admin.accountLinking.mode.verifiedAuto.description")}</span>
+                        </span>
+                        <input id="account-linking-verified"
+                               type="radio"
+                               class="input"
+                               name="accountLinkingMode"
+                               value="VERIFIED_EMAIL_AUTO"
+                               checked="${currentLinkingMode == AccountLinkingMode.VERIFIED_EMAIL_AUTO}"
+                               aria-labelledby="account-linking-verified-label"
+                               aria-describedby="account-linking-verified-desc">
+                    </span>
+                </label>
+            </div>
+        </fieldset>
+
+        <div class="rounded-lg border border-border bg-muted/30 p-4">
+            <label class="flex items-start justify-between gap-4 cursor-pointer">
+                <span class="min-w-0">
+                    <span class="block text-sm font-medium text-foreground">${localizer.localize("admin.accountLinking.selfService.label")}</span>
+                    <span class="block text-xs text-muted-foreground">${localizer.localize("admin.accountLinking.selfService.help")}</span>
+                </span>
+                <input type="checkbox"
+                       role="switch"
+                       class="input shrink-0 mt-0.5"
+                       name="allowSelfServiceAccountLinking"
+                       value="true"
+                       checked="${realm.allowSelfServiceAccountLinking()}">
+            </label>
         </div>
     </div>
 

@@ -16,6 +16,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.realm.domain.AccessMode;
+import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.realm.domain.SubFormat;
@@ -428,6 +429,26 @@ public class RealmService {
 			Realm saved = realmRepository.save(existing.withAccessSettings(
 					accessMode,
 					allowlistEnabled,
+					Instant.now(clock)
+			));
+			evict(saved);
+			return saved;
+		});
+	}
+
+	public Realm updateAccountLinkingSettings(
+			UUID id,
+			AccountLinkingMode accountLinkingMode,
+			boolean allowSelfServiceAccountLinking
+	) {
+		if (accountLinkingMode == null) {
+			throw new IllegalArgumentException("Account linking mode must not be null");
+		}
+		return executeWrite(() -> {
+			Realm existing = getById(id);
+			Realm saved = realmRepository.save(existing.withAccountLinkingSettings(
+					accountLinkingMode,
+					allowSelfServiceAccountLinking,
 					Instant.now(clock)
 			));
 			evict(saved);

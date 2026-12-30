@@ -18,8 +18,11 @@ import com.yigitucun.warden.delegatedadmin.application.DelegatedAdminValidationE
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
 import com.yigitucun.warden.group.application.GroupNotFoundException;
+import com.yigitucun.warden.idp.application.FederatedIdentityConflictException;
+import com.yigitucun.warden.idp.application.FederatedIdentityNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderAlreadyExistsException;
 import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
+import com.yigitucun.warden.idp.application.LastAuthMethodException;
 import com.yigitucun.warden.invitation.application.InvalidInvitationTokenException;
 import com.yigitucun.warden.invitation.application.InvitationResendCooldownException;
 import com.yigitucun.warden.invitation.application.UserInvitationConflictException;
@@ -112,7 +115,8 @@ public class AdminApiExceptionHandler {
 			OrganizationValidationException.class,
 			UserMetadataValidationException.class,
 			ClaimTemplateValidationException.class,
-			DelegatedAdminValidationException.class
+			DelegatedAdminValidationException.class,
+			LastAuthMethodException.class
 	})
 	public ResponseEntity<ProblemDetail> handleClientConnectionValidation(
 			RuntimeException ex,
@@ -157,6 +161,7 @@ public class AdminApiExceptionHandler {
 			UserNotFoundException.class,
 			UserSessionNotFoundException.class,
 			IdentityProviderNotFoundException.class,
+			FederatedIdentityNotFoundException.class,
 			WebhookNotFoundException.class,
 			JwkKeyNotFoundException.class,
 			ResourceServerNotFoundException.class,
@@ -190,6 +195,7 @@ public class AdminApiExceptionHandler {
 			OAuth2ClientAlreadyExistsException.class,
 			UserAlreadyExistsException.class,
 			IdentityProviderAlreadyExistsException.class,
+			FederatedIdentityConflictException.class,
 			ResourceServerAlreadyExistsException.class,
 			ResourceServerScopeAlreadyExistsException.class,
 			UserInvitationConflictException.class,
