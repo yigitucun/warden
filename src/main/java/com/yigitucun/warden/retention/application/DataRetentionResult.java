@@ -6,6 +6,7 @@ public record DataRetentionResult(
 		int backchannelLogoutDeliveriesDeleted,
 		int oauth2AuthorizationsDeleted,
 		int oauth2RefreshTokenHistoryDeleted,
+		int oauth2ClientAssertionJtisDeleted,
 		int actionTokensDeleted,
 		int passwordlessChallengesDeleted,
 		int trustedDevicesDeleted,
@@ -16,6 +17,41 @@ public record DataRetentionResult(
 		int securityAlertsDeleted,
 		boolean lockAcquired
 ) {
+
+	public DataRetentionResult(
+			int auditLogsDeleted,
+			int webhookDeliveriesDeleted,
+			int backchannelLogoutDeliveriesDeleted,
+			int oauth2AuthorizationsDeleted,
+			int oauth2RefreshTokenHistoryDeleted,
+			int actionTokensDeleted,
+			int passwordlessChallengesDeleted,
+			int trustedDevicesDeleted,
+			int userSessionsDeleted,
+			int springSessionsDeleted,
+			int securityIpBlocksDeleted,
+			int securityMetricBucketsDeleted,
+			int securityAlertsDeleted,
+			boolean lockAcquired
+	) {
+		this(
+				auditLogsDeleted,
+				webhookDeliveriesDeleted,
+				backchannelLogoutDeliveriesDeleted,
+				oauth2AuthorizationsDeleted,
+				oauth2RefreshTokenHistoryDeleted,
+				0,
+				actionTokensDeleted,
+				passwordlessChallengesDeleted,
+				trustedDevicesDeleted,
+				userSessionsDeleted,
+				springSessionsDeleted,
+				securityIpBlocksDeleted,
+				securityMetricBucketsDeleted,
+				securityAlertsDeleted,
+				lockAcquired
+		);
+	}
 
 	public DataRetentionResult(
 			int auditLogsDeleted,
@@ -38,6 +74,7 @@ public record DataRetentionResult(
 				0,
 				oauth2AuthorizationsDeleted,
 				oauth2RefreshTokenHistoryDeleted,
+				0,
 				actionTokensDeleted,
 				passwordlessChallengesDeleted,
 				trustedDevicesDeleted,
@@ -167,7 +204,7 @@ public record DataRetentionResult(
 	}
 
 	public static DataRetentionResult skipped() {
-		return new DataRetentionResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
+		return new DataRetentionResult(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false);
 	}
 
 	public int totalDeleted() {
@@ -176,6 +213,7 @@ public record DataRetentionResult(
 				+ this.backchannelLogoutDeliveriesDeleted
 				+ this.oauth2AuthorizationsDeleted
 				+ this.oauth2RefreshTokenHistoryDeleted
+				+ this.oauth2ClientAssertionJtisDeleted
 				+ this.actionTokensDeleted
 				+ this.passwordlessChallengesDeleted
 				+ this.trustedDevicesDeleted

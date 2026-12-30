@@ -80,6 +80,9 @@ management:
       enabled: true
 
 logging:
+  level:
+    # Intentional: daoAuthenticationProvider is explicitly registered alongside WardenUserDetailsService.
+    org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
   structured:
     format:
       console: ${WARDEN_LOG_FORMAT:}

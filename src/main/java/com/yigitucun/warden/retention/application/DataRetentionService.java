@@ -143,6 +143,7 @@ public class DataRetentionService {
 				int backchannelLogoutDeliveries = purgeBackChannelLogoutDeliveries(now, batchSize, deadline);
 				int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize, deadline);
 				int oauth2RefreshTokenHistory = purgeOAuth2RefreshTokenHistory(now, batchSize, deadline);
+				int oauth2ClientAssertionJtis = purgeOAuth2ClientAssertionJtis(now, batchSize, deadline);
 				int actionTokens = purgeActionTokens(now, batchSize, deadline);
 				int passwordlessChallenges = purgePasswordlessChallenges(now, batchSize, deadline);
 				int trustedDevices = purgeTrustedDevices(now, batchSize, deadline);
@@ -158,6 +159,7 @@ public class DataRetentionService {
 						backchannelLogoutDeliveries,
 						oauth2Authorizations,
 						oauth2RefreshTokenHistory,
+						oauth2ClientAssertionJtis,
 						actionTokens,
 						passwordlessChallenges,
 						trustedDevices,
@@ -182,6 +184,7 @@ public class DataRetentionService {
 		recordDeletedMetric("oidc_backchannel_logout_deliveries", result.backchannelLogoutDeliveriesDeleted());
 		recordDeletedMetric("oauth2_authorizations", result.oauth2AuthorizationsDeleted());
 		recordDeletedMetric("oauth2_refresh_token_history", result.oauth2RefreshTokenHistoryDeleted());
+		recordDeletedMetric("oauth2_client_assertion_jtis", result.oauth2ClientAssertionJtisDeleted());
 		recordDeletedMetric("user_action_tokens", result.actionTokensDeleted());
 		recordDeletedMetric("passwordless_login_challenges", result.passwordlessChallengesDeleted());
 		recordDeletedMetric("user_trusted_devices", result.trustedDevicesDeleted());
@@ -201,7 +204,7 @@ public class DataRetentionService {
 			log.info(
 					"Data retention cleanup purged {} rows (audit_logs={}, webhook_deliveries={}, "
 							+ "oidc_backchannel_logout_deliveries={}, oauth2_authorizations={}, "
-							+ "oauth2_refresh_token_history={}, user_action_tokens={}, "
+							+ "oauth2_refresh_token_history={}, oauth2_client_assertion_jtis={}, user_action_tokens={}, "
 							+ "passwordless_login_challenges={}, user_trusted_devices={}, user_sessions={}, spring_session={}, "
 							+ "security_ip_blocks={}, security_metric_buckets={}, security_alerts={})",
 					result.totalDeleted(),
@@ -210,6 +213,7 @@ public class DataRetentionService {
 					result.backchannelLogoutDeliveriesDeleted(),
 					result.oauth2AuthorizationsDeleted(),
 					result.oauth2RefreshTokenHistoryDeleted(),
+					result.oauth2ClientAssertionJtisDeleted(),
 					result.actionTokensDeleted(),
 					result.passwordlessChallengesDeleted(),
 					result.trustedDevicesDeleted(),
@@ -415,6 +419,22 @@ public class DataRetentionService {
 					WHERE expires_at < :cutoff
 					LIMIT :batchSize
 				)
+				""")
+				.param("cutoff", cutoff)
+				.param("batchSize", batchSize)
+				.update());
+	}
+
+	private int purgeOAuth2ClientAssertionJtis(Instant now, int batchSize, Instant deadline) {
+		Timestamp cutoff = Timestamp.from(now);
+		return runBoundedBatches(batchSize, deadline, () -> this.jdbcClient.sql("""
+				DELETE FROM oauth2_client_assertion_jtis
+				WHERE ctid IN (
+					SELECT ctid FROM oauth2_client_assertion_jtis
+					WHERE expires_at < :cutoff
+					LIMIT :batchSize
+				)
+				AND expires_at < :cutoff
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)

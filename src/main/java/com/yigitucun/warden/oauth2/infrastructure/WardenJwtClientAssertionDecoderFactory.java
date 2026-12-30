@@ -30,7 +30,6 @@ import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.outbound.PinnedOutboundHttpClient;
 import com.yigitucun.warden.realm.application.RealmContext;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -143,7 +142,13 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 			}
 			return OAuth2TokenValidatorResult.success();
 		};
-		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(defaultValidator, replayValidator));
+		decoder.setJwtValidator(jwt -> {
+			OAuth2TokenValidatorResult defaultResult = defaultValidator.validate(jwt);
+			if (defaultResult.hasErrors()) {
+				return defaultResult;
+			}
+			return replayValidator.validate(jwt);
+		});
 		return decoder;
 	}
 

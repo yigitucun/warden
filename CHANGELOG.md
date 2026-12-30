@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Schema migrations: `V53`–`V55` (backward-compatible defaults for existing realms).
+
+### Added
+- **Home Realm Discovery — Identifier-First Login & Org SSO Routing (`V54`):** Per-realm `home_realm_discovery_enabled` toggle (Admin Console Self-Service settings, `PATCH /api/v1/realms/{realm}`, and `RealmConfigDocument` export/import), two-step identifier-first login (`GET /realms/{realm}/login`, `POST /realms/{realm}/login/discover`, `POST /realms/{realm}/login/discover/reset`), partial lowercase verified-domain index (`idx_org_domains_realm_lower_domain_verified`), policy-intersected `DIRECT_SSO_REDIRECT` / `ORGANIZATION_CHOOSER` / `LOCAL_CREDENTIALS` routing with `login_hint` handoff, anti-enumeration fallback, and `HOME_REALM_DISCOVERY_ROUTED` audit events.
+- **Zero-Downtime Master Key Rotation Keyring:** Active key ID (`WARDEN_SECURITY_MASTER_KEY_ID`, default `k1`), read-only previous keyring (`WARDEN_SECURITY_PREVIOUS_MASTER_KEYS` / `WARDEN_SECURITY_PREVIOUS_MASTER_KEYS_FILE`), `v2:<keyId>:` AES-256-GCM envelopes with immutable AAD binding (`EncryptionContext`) across all 7 encrypted tables (`jwk_keys`, `realm_smtp_settings`, `user_totp_credentials`, `realm_identity_providers`, `realm_webhooks`, `realm_attack_protection`, `oauth2_authorizations`), seamless legacy `v1:` decryption, keyring-aware HMAC-SHA256 subkey verification (`AltchaService`, `PasswordlessAuthService`), and opt-in idempotent startup batch re-encryption (`WARDEN_SECURITY_MASTER_KEY_REENCRYPT_ON_STARTUP=true`) using keyset pagination, `FOR UPDATE SKIP LOCKED`, and atomic ciphertext CAS.
+- **Multi-Node PostgreSQL `private_key_jwt` JTI Replay Protection (`V55`):** Replaced single-node Caffeine JTI replay tracking in `WardenJwtAssertionReplayCache` with an atomic PostgreSQL upsert (`INSERT ... ON CONFLICT (realm_id, client_id, jti_hash) DO UPDATE ... WHERE expires_at <= :now`) backed by `oauth2_client_assertion_jtis` (64-char SHA-256 hex digest only, bounded `expires_at` TTL, short-circuited after standard JWT validation) and batched expired-row cleanup in `DataRetentionService`.
+- **Production IAM Observability:** Added low-cardinality Micrometer metrics for the Argon2 bulkhead (`warden.argon2.*`), PostgreSQL `LISTEN/NOTIFY` listener (`warden.cache.pg_listener.*`), core Caffeine caches (`warden.realm.*`, `warden.oauth2_client.*`, `warden.jwk.*`), webhook & back-channel logout outboxes (`warden.outbox.*`), rate limiter (`warden.ratelimit.requests`), and OAuth2/OIDC JWT signing (`warden.oauth2.token.signed`), plus liveness/readiness-isolated `PgCacheInvalidationHealthIndicator`.
+- **Operator Runbooks (`docs/`):** Added production guides for [Master Key Rotation](docs/master-key-rotation.md), [Observability & Multi-Node HA](docs/observability-and-ha.md), and [Home Realm Discovery](docs/home-realm-discovery.md).
+
+### Changed
+- **Multi-Node HA Hardening (`V53`):** Upgraded `PgCacheInvalidationListener` with 30-second JDBC `isValid` heartbeats, explicit socket timeouts, and automatic local cache flush on reconnect; extracted `PollingLifecycleWorker` (`CountDownLatch`-based graceful `SmartLifecycle` shutdown) for webhook, back-channel logout, and retention workers; added poison-pill `attempt_count` exhaustion guards to outbox claim queries; and added `V53` retention and outbox pagination indexes (`idx_utd_revoked_at`, `idx_webhook_deliveries_pending_created_at`, `idx_oidc_bcl_deliveries_realm_created_id`).
+- **Build, Architecture & Native Image Optimization:** Made the GraalVM Native Gradle plugin conditional (`-Pnative=true` or native/AOT/image tasks) and added `-Os` native binary optimization (`BP_NATIVE_IMAGE_BUILD_ARGUMENTS`); added deterministic SCC-based ArchUnit guardrails (`WardenArchitectureTest`) freezing remaining module cycle edges (32 → 16 direct cycles); decomposed `AccountController`, `AdminOrganizationController`, and `UserInvitationService` into cohesive collaborators; tightened precompiled JTE reflection hints in `WardenRuntimeHints` (412 → 188 registered JTE classes, `INVOKE_DECLARED_METHODS` only); and suppressed the intentional `InitializeUserDetailsBeanManagerConfigurer` startup `WARN` in `application.yaml`.
+
+### Security
+- **Tenant `realm_id` SQL Hardening:** Scoped `SecurityAlertRepository.bumpOccurrence`, `UserSessionQueryRepository.touchIfStale`, and `DelegatedRealmAdminRepository.deleteByTargetRealmIdAndId` explicitly by `realm_id` / `target_realm_id`, and enforced tenant-scoped `CrudRepository` usage via ArchUnit.
+
+### Fixed
+- **Spring Security 7 OIDC `FactorGrantedAuthority` `authenticationTime`:** Attached `FactorGrantedAuthority.AUTHORIZATION_CODE_AUTHORITY` with explicit `issuedAt(now)` in `LoginCompletionService` so brokered/federated and passwordless logins populate `authenticationTime` cleanly for Spring Security 7 OIDC flows.
+
 ## [1.4.0] - 2026-12-30
 
 Schema migrations: `V50`–`V52` (backward-compatible defaults for existing realms).

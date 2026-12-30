@@ -48,7 +48,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 ## Why Warden?
 
 - **GraalVM Native Image:** Standalone native binary container with ~`1.3s` cold starts and ~`135 MiB` idle RSS (`postgres:18-alpine` as the only external service).
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC. Flyway migrations cover `V1`–`V52` (`V27` uses `pg_trgm`).
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC; `private_key_jwt` `jti` replay protection is enforced atomically in PostgreSQL (`V55`). Flyway migrations cover `V1`–`V55` (`V27` uses `pg_trgm`).
 - **Server-Rendered UI:** Precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` (`nova`) — zero SPA bundle, strict `script-src 'self'` CSP, zero inline `<script>` tags or `on*=` handlers, content-hashed offline assets (`?v=<hash>`), and full **English (`en`) / Turkish (`tr`)** localization with Dark/Light mode.
 
 ## Getting Started (Docker Compose)
@@ -123,6 +123,9 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_DB_POOL_MAX_SIZE` | No | `20` | HikariCP max pool size (`+1` dedicated `LISTEN/NOTIFY` connection outside pool when enabled). |
 | `WARDEN_SECURITY_MASTER_KEY` | Yes* | — | 32-byte Base64 AES-256-GCM key (*or use `WARDEN_SECURITY_MASTER_KEY_FILE`, not both). |
 | `WARDEN_SECURITY_MASTER_KEY_FILE` | No | — | Secret file path containing the 32-byte Base64 master key. |
+| `WARDEN_SECURITY_MASTER_KEY_ID` | No | `k1` | Active master key identifier embedded in `v2:<keyId>:` envelopes (`[a-zA-Z0-9_-]{1,32}`). |
+| `WARDEN_SECURITY_PREVIOUS_MASTER_KEYS` / `*_FILE` | No | — | Comma-separated `<keyId>:<base64>` read-only previous keys for zero-downtime rotation (inline or file, not both). |
+| `WARDEN_SECURITY_MASTER_KEY_REENCRYPT_ON_STARTUP` | No | `false` | Opt-in idempotent startup batch re-encryption of long-lived encrypted tables to the active key ID. |
 | `WARDEN_ARGON2_MAX_CONCURRENCY` | No | CPU cores | Max concurrent Argon2 hash/verify ops before `503` + `Retry-After`. |
 | `WARDEN_ARGON2_ACQUIRE_TIMEOUT_MS` | No | `2000` | Wait timeout (ms) for an Argon2 concurrency permit. |
 | `WARDEN_RATE_LIMIT_MAX_ENTRIES` | No | `100000` | Max tracked IP entries **per bucket** (`auth`, `token`, `admin_api`). |
@@ -161,6 +164,12 @@ Measured against the GraalVM Native Image (`warden:local-v1.0.2`, `cpus: 2.0`, `
 *\*\*Per-request latency across the 5-step Authorization Code + PKCE flow; end-to-end 5-step flow `p95` was `677.63 ms`.*
 
 > See [benchmarks/README.md](benchmarks/README.md) for test conditions and reproduction steps.
+
+## Production Operations Guides
+
+- [Master Key Rotation Runbook](docs/master-key-rotation.md) — zero-downtime keyring rollout (`v1:` → `v2:<keyId>:`), AAD binding, HMAC continuity, and idempotent batch re-encryption.
+- [Observability & Multi-Node HA Reference](docs/observability-and-ha.md) — Micrometer/Prometheus metric inventory, Kubernetes liveness/readiness probe isolation, PostgreSQL `LISTEN/NOTIFY`, and distributed `private_key_jwt` JTI replay protection.
+- [Home Realm Discovery Guide](docs/home-realm-discovery.md) — per-realm identifier-first login, verified domain + org SSO policy routing, and anti-enumeration guarantees.
 
 ## Reverse Proxy
 
