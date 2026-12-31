@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
+| 1.5.x   | Yes       |
 | 1.4.x   | Yes       |
 | 1.3.x   | Yes       |
-| 1.2.x   | Yes       |
 
 Includes **`1.0.1`** security hardening (see dedicated section below) and **`1.0.0`** security controls for **Cross-Org & Cross-Realm Isolation** (org-scoped custom roles isolated from realm roles, HTTP `422` guard against realm-disabled connections), pure-Java RFC 1035 **DNS TXT Domain Verification & Squatting Protection**, proof-based **Safe Org Invitations** for existing accounts, theme-scoped **Branding** validation, strict **M2M Org Authorization**, and **Native OAuth2 Serialization Integrity** — building on **`0.9.0`** security controls for single-use SHA-256-hashed **User Invitations**, salted constant-time **Email MFA OTPs**, mandatory realm **MFA Policy (`ALWAYS`)** enforcement (blocking `uv=false` passkey bypass with admin self-lockout guard), redacted **Email Delivery** failure logging and unauthenticated plain SMTP hardening, and enabled-only **`.well-known` App Links**, **`0.8.3`** server-side `SecureRandom` 32-char Base62 `client_id` generation (bounded collision retry; explicit ID still accepted via API/import), local inline SVG icons for Bot Detection (zero external CDN assets), and `blockedIps.jte` hidden-input cleanup alongside native `alert-dialog` non-backdrop confirmation hardening, **`0.8.2`** draft `authorization_code` fail-closed handling, server-side `Third-party` consent enforcement, one-time flash secret handling, `ClientApplicationIdsValidator` validation, and **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
@@ -126,7 +126,7 @@ When submitting a report, please include:
 - **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
 - **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.
 
-### `v1.5.0` Security Controls (`V53`–`V55`, Unreleased)
+### `v1.5.0` Security Controls (`V53`–`V55`)
 
 - **Zero-Downtime Master Key Rotation & AAD Binding:** `KeyEncryptionService` supports a multi-key keyring (`WARDEN_SECURITY_MASTER_KEY_ID`, `WARDEN_SECURITY_PREVIOUS_MASTER_KEYS[_FILE]`), encrypts all new secrets as `v2:<keyId>:` AES-256-GCM envelopes with immutable `EncryptionContext` AAD binding across all 7 encrypted tables, maintains HMAC-SHA256 verification continuity across the keyring (`AltchaService`, `PasswordlessAuthService`), and provides idempotent `FOR UPDATE SKIP LOCKED` + CAS batch re-encryption (`WARDEN_SECURITY_MASTER_KEY_REENCRYPT_ON_STARTUP=true`). See [docs/master-key-rotation.md](docs/master-key-rotation.md).
 - **Multi-Node `private_key_jwt` JTI Replay Protection (`V55`):** Enforces single-use `jti` validation atomically across all nodes in `oauth2_client_assertion_jtis` using deterministic SHA-256 hashes (raw `jti` never persisted or logged), short-circuiting invalid JWT assertions before DB writes, and purging expired entries via `DataRetentionService`.

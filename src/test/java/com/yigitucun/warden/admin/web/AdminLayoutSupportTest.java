@@ -116,8 +116,41 @@ class AdminLayoutSupportTest {
 				"permissions", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel delegatedAdmins = new AdminLayoutModel(
 				"delegated-admins", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+		AdminLayoutModel waitlist = new AdminLayoutModel(
+				"waitlist", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+		AdminLayoutModel accessRules = new AdminLayoutModel(
+				"access-rules", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		assertThat(permissions.activeNavLabelKey()).isEqualTo("admin.nav.permissions");
 		assertThat(delegatedAdmins.activeNavLabelKey()).isEqualTo("admin.nav.delegatedAdmins");
+		assertThat(waitlist.activeNavLabelKey()).isEqualTo("admin.nav.waitlist");
+		assertThat(accessRules.activeNavLabelKey()).isEqualTo("admin.nav.accessRules");
+	}
+
+	@Test
+	void mapsEveryActiveNavToBalancedSidebarGroup() {
+		for (String nav : List.of("users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("directory");
+		}
+		for (String nav : List.of("clients", "apis", "identity-providers", "forward-auth")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("applications");
+		}
+		for (String nav : List.of("mfa", "attack-protection", "access-rules", "keys", "sessions")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("security");
+		}
+		for (String nav : List.of("security-center", "audit-logs", "webhooks")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("monitoring");
+		}
+		for (String nav : List.of("realm-settings", "email", "email-templates", "branding", "delegated-admins")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("configuration");
+		}
+		for (String nav : List.of("overview", "realms")) {
+			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEmpty();
+		}
+	}
+
+	private AdminLayoutModel layoutForNav(String activeNav) {
+		return new AdminLayoutModel(
+				activeNav, acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 	}
 
 	private static Realm realm(UUID id, String name, String displayName) {

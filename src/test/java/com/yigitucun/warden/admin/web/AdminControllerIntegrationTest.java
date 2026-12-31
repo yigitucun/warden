@@ -299,20 +299,55 @@ class AdminControllerIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(not(containsString("border-b px-4 py-3 flex flex-col gap-2"))));
 
-		// Verify sidebar command search is before Overview and Realms link is after Organizations
+		// Verify 5 balanced collapsible groups + Global Platform footer + zero-flicker SSR auto-expand
 		String overviewHtml = mockMvc.perform(get("/admin").param("realm", acmeRealm.name()).cookie(sessionCookie))
 				.andExpect(status().isOk())
 				.andReturn()
 				.getResponse()
 				.getContentAsString();
-		int searchIdx = overviewHtml.indexOf("data-sidebar-search=\"true\"");
-		int overviewNavIdx = overviewHtml.indexOf("href=\"/admin?realm=" + acmeRealm.name() + "\"", searchIdx);
-		int orgsNavIdx = overviewHtml.indexOf("href=\"/admin/realms/" + acmeRealm.name() + "/organizations\"", overviewNavIdx);
-		int realmsNavIdx = overviewHtml.indexOf("href=\"/admin/realms\"", orgsNavIdx);
-		int directoryIdx = overviewHtml.indexOf("data-sidebar-group=\"directory\"", realmsNavIdx);
+		String overviewSidebar = overviewHtml.substring(overviewHtml.indexOf("<aside id=\"sidebar\""), overviewHtml.indexOf("</aside>"));
+		int searchIdx = overviewSidebar.indexOf("data-sidebar-search=\"true\"");
+		int overviewNavIdx = overviewSidebar.indexOf("href=\"/admin?realm=" + acmeRealm.name() + "\"", searchIdx);
+		int directoryIdx = overviewSidebar.indexOf("data-sidebar-group=\"directory\"", overviewNavIdx);
+		int applicationsIdx = overviewSidebar.indexOf("data-sidebar-group=\"applications\"", directoryIdx);
+		int securityIdx = overviewSidebar.indexOf("data-sidebar-group=\"security\"", applicationsIdx);
+		int monitoringIdx = overviewSidebar.indexOf("data-sidebar-group=\"monitoring\"", securityIdx);
+		int configurationIdx = overviewSidebar.indexOf("data-sidebar-group=\"configuration\"", monitoringIdx);
+		int globalSectionIdx = overviewSidebar.indexOf("data-sidebar-section=\"global\"", configurationIdx);
+		int realmsNavIdx = overviewSidebar.indexOf("href=\"/admin/realms\"", globalSectionIdx);
 		assertThat(searchIdx).isPositive().isLessThan(overviewNavIdx);
-		assertThat(orgsNavIdx).isPositive().isLessThan(realmsNavIdx);
-		assertThat(realmsNavIdx).isLessThan(directoryIdx);
+		assertThat(overviewNavIdx).isLessThan(directoryIdx);
+		assertThat(directoryIdx).isLessThan(applicationsIdx);
+		assertThat(applicationsIdx).isLessThan(securityIdx);
+		assertThat(securityIdx).isLessThan(monitoringIdx);
+		assertThat(monitoringIdx).isLessThan(configurationIdx);
+		assertThat(configurationIdx).isLessThan(globalSectionIdx);
+		assertThat(globalSectionIdx).isLessThan(realmsNavIdx);
+		assertThat(overviewSidebar)
+				.contains("data-keep-mobile-sidebar-open=\"true\"")
+				.contains("href=\"/admin/realms/" + acmeRealm.name() + "/organizations\"")
+				.contains("href=\"/admin/realms/" + acmeRealm.name() + "/permissions\"")
+				.contains("href=\"/admin/realms/" + acmeRealm.name() + "/waitlist\"")
+				.contains("href=\"/admin/realms/" + acmeRealm.name() + "/access-rules\"")
+				.contains("href=\"/admin/realms/" + acmeRealm.name() + "/delegated-admins\"");
+
+		// Verify SSR auto-expand on an active group (clients -> applications expanded, others collapsed)
+		String clientsHtml = mockMvc.perform(get("/admin/realms/" + acmeRealm.name() + "/clients").cookie(sessionCookie))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String clientsSidebar = clientsHtml.substring(clientsHtml.indexOf("<aside id=\"sidebar\""), clientsHtml.indexOf("</aside>"));
+		assertThat(clientsSidebar)
+				.contains("data-sidebar-group=\"applications\"")
+				.containsPattern("id=\"admin-nav-applications\"[^>]*aria-expanded=\"true\"")
+				.containsPattern("<ul id=\"admin-nav-list-applications\"\\s*>")
+				.containsPattern("id=\"admin-nav-directory\"[^>]*aria-expanded=\"false\"")
+				.containsPattern("<ul id=\"admin-nav-list-directory\"[^>]*class=\"hidden\"[^>]*hidden>")
+				.containsPattern("id=\"admin-nav-security\"[^>]*aria-expanded=\"false\"")
+				.containsPattern("id=\"admin-nav-monitoring\"[^>]*aria-expanded=\"false\"")
+				.containsPattern("id=\"admin-nav-configuration\"[^>]*aria-expanded=\"false\"");
+
 		int headerStart = overviewHtml.indexOf("<header class=\"relative z-10");
 		int headerEnd = overviewHtml.indexOf("</header>", headerStart);
 		String headerHtml = overviewHtml.substring(headerStart, headerEnd);

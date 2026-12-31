@@ -304,8 +304,22 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(not(containsString("master"))));
 
 		// Can read & mutate Realm A: overview, users, Slice 1 metadata & claim templates, Slice 2 permissions
-		this.mockMvc.perform(get("/admin?realm=realm-a").cookie(adminCookie))
-				.andExpect(status().isOk());
+		MvcResult delegatedOverview = this.mockMvc.perform(get("/admin?realm=realm-a").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andReturn();
+		String delegatedOverviewHtml = delegatedOverview.getResponse().getContentAsString();
+		String delegatedSidebar = delegatedOverviewHtml.substring(
+				delegatedOverviewHtml.indexOf("<aside id=\"sidebar\""),
+				delegatedOverviewHtml.indexOf("</aside>"));
+		assertThat(delegatedSidebar)
+				.contains("data-sidebar-group=\"directory\"")
+				.contains("data-sidebar-group=\"applications\"")
+				.contains("data-sidebar-group=\"security\"")
+				.contains("data-sidebar-group=\"monitoring\"")
+				.contains("data-sidebar-group=\"configuration\"")
+				.doesNotContain("data-sidebar-section=\"global\"")
+				.doesNotContain("href=\"/admin/realms\"")
+				.doesNotContain("delegated-admins");
 		this.mockMvc.perform(post("/admin/realms/realm-a/users/" + this.realmAUser.id() + "/metadata")
 						.cookie(adminCookie)
 						.with(csrf())

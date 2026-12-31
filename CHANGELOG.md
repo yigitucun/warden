@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-31
+
 Schema migrations: `V53`–`V55` (backward-compatible defaults for existing realms).
 
 ### Added
@@ -16,6 +18,7 @@ Schema migrations: `V53`–`V55` (backward-compatible defaults for existing real
 - **Operator Runbooks (`docs/`):** Added production guides for [Master Key Rotation](docs/master-key-rotation.md), [Observability & Multi-Node HA](docs/observability-and-ha.md), and [Home Realm Discovery](docs/home-realm-discovery.md).
 
 ### Changed
+- **Admin Console Sidebar Redesign:** Reorganized Admin Console navigation into 5 balanced collapsible groups (`Directory`, `Applications`, `Security`, `Monitoring`, `Configuration`) with server-side active group auto-expansion, `localStorage` collapse-state persistence, automatic empty-group hiding for delegated admins (`REALM_ADMIN` / `REALM_VIEWER`), and full EN/TR localization.
 - **Multi-Node HA Hardening (`V53`):** Upgraded `PgCacheInvalidationListener` with 30-second JDBC `isValid` heartbeats, explicit socket timeouts, and automatic local cache flush on reconnect; extracted `PollingLifecycleWorker` (`CountDownLatch`-based graceful `SmartLifecycle` shutdown) for webhook, back-channel logout, and retention workers; added poison-pill `attempt_count` exhaustion guards to outbox claim queries; and added `V53` retention and outbox pagination indexes (`idx_utd_revoked_at`, `idx_webhook_deliveries_pending_created_at`, `idx_oidc_bcl_deliveries_realm_created_id`).
 - **Build, Architecture & Native Image Optimization:** Made the GraalVM Native Gradle plugin conditional (`-Pnative=true` or native/AOT/image tasks) and added `-Os` native binary optimization (`BP_NATIVE_IMAGE_BUILD_ARGUMENTS`); added deterministic SCC-based ArchUnit guardrails (`WardenArchitectureTest`) freezing remaining module cycle edges (32 → 16 direct cycles); decomposed `AccountController`, `AdminOrganizationController`, and `UserInvitationService` into cohesive collaborators; tightened precompiled JTE reflection hints in `WardenRuntimeHints` (412 → 188 registered JTE classes, `INVOKE_DECLARED_METHODS` only); and suppressed the intentional `InitializeUserDetailsBeanManagerConfigurer` startup `WARN` in `application.yaml`.
 
@@ -194,3 +197,19 @@ Schema migrations: `V35`–`V36`.
 - Multi-provider Bot Detection (`Cloudflare Turnstile`, self-hosted `ALTCHA`, `Google reCAPTCHA v2`, `hCaptcha`) with per-provider dynamic CSP widening.
 - Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
 - Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.
+
+[Unreleased]: https://github.com/yigitucun/warden/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/yigitucun/warden/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/yigitucun/warden/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/yigitucun/warden/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/yigitucun/warden/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/yigitucun/warden/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/yigitucun/warden/compare/v1.0.3...v1.1.0
+[1.0.3]: https://github.com/yigitucun/warden/compare/v1.0.2...v1.0.3
+[1.0.2]: https://github.com/yigitucun/warden/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/yigitucun/warden/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/yigitucun/warden/compare/v0.9.0...v1.0.0
+[0.9.0]: https://github.com/yigitucun/warden/compare/v0.8.3...v0.9.0
+[0.8.3]: https://github.com/yigitucun/warden/compare/v0.8.2...v0.8.3
+[0.8.2]: https://github.com/yigitucun/warden/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/yigitucun/warden/compare/v0.8.0...v0.8.1

@@ -137,6 +137,7 @@ public record AdminLayoutModel(
 			case "realm-settings" -> "admin.nav.settings";
 			case "users" -> "admin.nav.users";
 			case "invitations" -> "admin.nav.invitations";
+			case "waitlist" -> "admin.nav.waitlist";
 			case "groups" -> "admin.nav.groups";
 			case "organizations" -> "admin.nav.organizations";
 			case "roles" -> "admin.nav.roles";
@@ -148,6 +149,7 @@ public record AdminLayoutModel(
 			case "mfa" -> "admin.nav.mfa";
 			case "security-center" -> "admin.nav.securityCenter";
 			case "attack-protection" -> "admin.nav.attackProtection";
+			case "access-rules" -> "admin.nav.accessRules";
 			case "email" -> "admin.nav.email";
 			case "email-templates" -> "admin.nav.emailTemplates";
 			case "branding" -> "admin.nav.branding";
@@ -157,6 +159,20 @@ public record AdminLayoutModel(
 			case "audit-logs" -> "admin.nav.auditLogs";
 			case "delegated-admins" -> "admin.nav.delegatedAdmins";
 			default -> "admin.nav.overview";
+		};
+	}
+
+	public String activeSidebarGroup() {
+		if (this.activeNav == null) {
+			return "";
+		}
+		return switch (this.activeNav) {
+			case "users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist" -> "directory";
+			case "clients", "apis", "identity-providers", "forward-auth" -> "applications";
+			case "mfa", "attack-protection", "access-rules", "keys", "sessions" -> "security";
+			case "security-center", "audit-logs", "webhooks" -> "monitoring";
+			case "realm-settings", "email", "email-templates", "branding", "delegated-admins" -> "configuration";
+			default -> "";
 		};
 	}
 

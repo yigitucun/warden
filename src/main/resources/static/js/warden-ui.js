@@ -930,6 +930,9 @@
         const collapsed = readCollapsedSidebarGroups();
         const expanded = readExpandedSidebarGroups();
         document.querySelectorAll('[data-sidebar-group]').forEach((group) => {
+            if (group.dataset.sidebarUserToggled === 'true') {
+                return;
+            }
             const key = group.dataset.sidebarGroup;
             const isActive = group.dataset.groupActive === 'true';
             const defaultCollapsed = group.dataset.defaultCollapsed === 'true';
@@ -1474,6 +1477,9 @@
             const key = sidebarGroupToggle.dataset.sidebarGroupToggle;
             const expanded = sidebarGroupToggle.getAttribute('aria-expanded') === 'true';
             const nextExpanded = !expanded;
+            if (group) {
+                group.dataset.sidebarUserToggled = 'true';
+            }
             setSidebarGroupExpanded(group, nextExpanded);
             if (key) {
                 const collapsed = readCollapsedSidebarGroups();
