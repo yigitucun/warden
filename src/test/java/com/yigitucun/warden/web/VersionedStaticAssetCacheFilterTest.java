@@ -42,6 +42,18 @@ class VersionedStaticAssetCacheFilterTest {
 	}
 
 	@Test
+	void addsImmutableForBundledWoff2FontsWithoutVersionParam() throws Exception {
+		VersionedStaticAssetCacheFilter filter = new VersionedStaticAssetCacheFilter(false);
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/fonts/inter-latin.woff2");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		filter.doFilter(request, response, wrappedCacheableChain);
+
+		assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL))
+				.isEqualTo(VersionedStaticAssetCacheFilter.IMMUTABLE_CACHE_CONTROL);
+	}
+
+	@Test
 	void doesNotTouchDynamicBrandingCssEvenWithVersionParam() throws Exception {
 		VersionedStaticAssetCacheFilter filter = new VersionedStaticAssetCacheFilter(false);
 		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/realms/master/branding.css");

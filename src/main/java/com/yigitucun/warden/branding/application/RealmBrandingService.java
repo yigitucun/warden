@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.branding.infrastructure.RealmBrandingRepository;
 import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
@@ -144,25 +146,79 @@ public class RealmBrandingService {
 		String termsUrl = validateHttpsUrl(update.termsUrl(), "Terms URL");
 		String footerText = validatePlainText(update.footerText(), RealmBranding.MAX_FOOTER_TEXT_LENGTH, "Footer text");
 
+		BrandingThemeConfig validatedTheme = BrandingThemeConfig.validateAndNormalize(update.themeConfig());
+		BrandingTextOverrides validatedTextOverrides = BrandingTextOverrides.validateAndNormalize(update.textOverrides());
+
+		// Synchronize overlapping legacy columns when theme_config is updated so legacy callers remain consistent.
+		String syncedLogoUrl = logoUrl;
+		String syncedFaviconUrl = faviconUrl;
+		String syncedPrimaryLight = primaryColorLight;
+		String syncedPrimaryDark = primaryColorDark;
+		String syncedPageBgLight = pageBgLight;
+		String syncedPageBgDark = pageBgDark;
+		String syncedCardBgLight = cardBgLight;
+		String syncedCardBgDark = cardBgDark;
+		String syncedBorderRadius = borderRadius;
+
+		if (!validatedTheme.isEmpty()) {
+			if (validatedTheme.colors() != null) {
+				if (validatedTheme.colors().primaryButton() != null) {
+					syncedPrimaryLight = validatedTheme.colors().primaryButton();
+					syncedPrimaryDark = validatedTheme.colors().primaryButton();
+				}
+				if (validatedTheme.colors().widgetBackground() != null) {
+					syncedCardBgLight = validatedTheme.colors().widgetBackground();
+					syncedCardBgDark = validatedTheme.colors().widgetBackground();
+				}
+			}
+			String effectivePageBg = validatedTheme.effectivePageBackground();
+			if (effectivePageBg != null) {
+				syncedPageBgLight = effectivePageBg;
+				syncedPageBgDark = effectivePageBg;
+			}
+			if (validatedTheme.widget() != null && validatedTheme.widget().logoUrl() != null) {
+				syncedLogoUrl = validatedTheme.widget().logoUrl();
+			}
+			if (validatedTheme.page() != null && validatedTheme.page().faviconUrl() != null) {
+				syncedFaviconUrl = validatedTheme.page().faviconUrl();
+			}
+			if (validatedTheme.borders() != null && validatedTheme.borders().widgetCornerRadiusPx() != null) {
+				syncedBorderRadius = BrandingThemeConfig.mapWidgetRadiusToLegacyBucket(
+						validatedTheme.borders().widgetCornerRadiusPx());
+			}
+		}
+
+		final String finalLogoUrl = syncedLogoUrl;
+		final String finalFaviconUrl = syncedFaviconUrl;
+		final String finalPrimaryLight = syncedPrimaryLight;
+		final String finalPrimaryDark = syncedPrimaryDark;
+		final String finalPageBgLight = syncedPageBgLight;
+		final String finalPageBgDark = syncedPageBgDark;
+		final String finalCardBgLight = syncedCardBgLight;
+		final String finalCardBgDark = syncedCardBgDark;
+		final String finalBorderRadius = syncedBorderRadius;
+
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
 			RealmBranding toSave = new RealmBranding(
 					realmId,
 					displayName,
-					logoUrl,
+					finalLogoUrl,
 					logoDarkUrl,
-					faviconUrl,
-					primaryColorLight,
-					primaryColorDark,
-					pageBgLight,
-					pageBgDark,
-					cardBgLight,
-					cardBgDark,
-					borderRadius,
+					finalFaviconUrl,
+					finalPrimaryLight,
+					finalPrimaryDark,
+					finalPageBgLight,
+					finalPageBgDark,
+					finalCardBgLight,
+					finalCardBgDark,
+					finalBorderRadius,
 					supportUrl,
 					privacyUrl,
 					termsUrl,
 					footerText,
+					validatedTheme,
+					validatedTextOverrides,
 					now()
 			);
 			RealmBranding saved = this.repository.save(toSave);
@@ -352,19 +408,7 @@ public class RealmBrandingService {
 	}
 
 	private static String validateAssetUrl(String value, String fieldName) {
-		String normalized = trimToNull(value);
-		if (normalized == null) {
-			return null;
-		}
-		rejectUnsafeUrlCharacters(normalized, fieldName);
-		if (normalized.startsWith("/")) {
-			if (normalized.startsWith("//")) {
-				throw new IllegalArgumentException(fieldName + " must not be a protocol-relative URL");
-			}
-			parseStrictUri(normalized, fieldName);
-			return normalized;
-		}
-		return validateHttpsUri(normalized, fieldName);
+		return BrandingThemeConfig.validateAssetUrl(value, fieldName);
 	}
 
 	private static String validateHttpsUrl(String value, String fieldName) {

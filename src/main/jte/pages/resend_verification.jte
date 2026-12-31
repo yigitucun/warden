@@ -24,10 +24,10 @@
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
-                <p class="text-sm text-muted-foreground">${localizer.localize("resendVerification.subtitle")}</p>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("resendVerification.subtitle")}</p>
             </div>
 
             @if(errorMessage != null)
@@ -76,7 +76,7 @@
 
             <div class="border-t pt-4 text-center">
                 <a href="/realms/${realmName}/login"
-                   class="text-sm font-medium text-foreground underline-offset-4 hover:underline">
+                   class="wb-auth-link text-sm font-medium text-foreground underline-offset-4 hover:underline">
                     ${localizer.localize("forgotPassword.action.backToLogin")}
                 </a>
             </div>

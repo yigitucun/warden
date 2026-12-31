@@ -1,4 +1,5 @@
 @import java.util.List
+@import java.util.Map
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.idp.domain.IdentityProvider
@@ -47,9 +48,27 @@
 @param BotDetectionProvider botProvider = null
 @param String altchaChallengeJson = null
 
+!{
+    String effectiveOrgName = activeOrganization != null
+            ? ((orgDisplayName != null && !orgDisplayName.isBlank())
+                    ? orgDisplayName
+                    : ((activeOrganization.displayName() != null && !activeOrganization.displayName().isBlank())
+                            ? activeOrganization.displayName()
+                            : activeOrganization.name()))
+            : null;
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    String pageTitleTarget = effectiveOrgName != null ? effectiveOrgName : effectiveRealmBrand;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, effectiveOrgName, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "login", "pageTitle", "login.pageTitle", textVars, pageTitleTarget);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "login", "title", realmDisplayName, textVars);
+    String resolvedSubtitle = localizer.brandingText(realmBranding, "login", "description", "login.subtitle", textVars);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("login.pageTitle", orgDisplayName != null && !orgDisplayName.isBlank() ? orgDisplayName : (realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName)),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     orgBrandingCssUrl = orgBrandingCssUrl,
@@ -61,20 +80,13 @@
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
-                <p class="text-sm text-muted-foreground">${localizer.localize("login.subtitle")}</p>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${resolvedSubtitle}</p>
             </div>
 
-            @if(activeOrganization != null)
-                !{
-                    String effectiveOrgName = (orgDisplayName != null && !orgDisplayName.isBlank())
-                            ? orgDisplayName
-                            : ((activeOrganization.displayName() != null && !activeOrganization.displayName().isBlank())
-                                    ? activeOrganization.displayName()
-                                    : activeOrganization.name());
-                }
+            @if(activeOrganization != null && effectiveOrgName != null)
                 <div class="rounded-lg border border-border bg-muted/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="flex items-center gap-2 min-w-0">
                         @template.tag.icon(name = "building-2", className = "size-4 shrink-0 text-foreground/80")
@@ -84,7 +96,7 @@
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         <a href="/realms/${realmName}/login/organization"
-                           class="font-medium text-foreground hover:underline underline-offset-4">
+                           class="wb-auth-link font-medium text-foreground hover:underline underline-offset-4">
                             ${localizer.localize("login.org.action.switch")}
                         </a>
                         @if(allowClearOrganization)
@@ -145,7 +157,7 @@
                             ${localizer.localize("login.status.registeredVerify")}
                             @if(emailVerificationCodeEnabled)
                                 <a href="/realms/${realmName}/verify-email/code"
-                                   class="ms-1 font-medium underline underline-offset-4">
+                                   class="wb-auth-link ms-1 font-medium underline underline-offset-4">
                                     ${localizer.localize("verifyEmail.code.action.enterCode")}
                                 </a>
                             @endif
@@ -170,72 +182,76 @@
                     <section>${localizer.localize("login.error.noConnectionsAvailable")}</section>
                 </div>
             @else
-                @if(passwordEnabled)
-                    <form method="post" action="/realms/${realmName}/login" class="space-y-4">
-                        <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                        @if(forwardAuthRedirect != null && !forwardAuthRedirect.isBlank())
-                            <input type="hidden" name="rd" value="${forwardAuthRedirect}">
-                        @endif
-                        <div class="space-y-2">
-                            <label for="username" class="label">${localizer.localize("login.field.username")}</label>
-                            <input id="username"
-                                   name="username"
-                                   type="text"
-                                   class="input w-full"
-                                   placeholder="${localizer.text("login.field.usernamePlaceholder")}"
-                                   required
-                                   autocomplete="username"
-                                   autofocus>
-                        </div>
-                        <div class="space-y-2">
-                            <div class="flex items-center justify-between gap-2">
-                                <label for="password" class="label">${localizer.localize("login.field.password")}</label>
-                                @if(passwordResetEnabled)
-                                    <a href="/realms/${realmName}/forgot-password"
-                                       class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
-                                        ${localizer.localize("login.action.forgotPassword")}
-                                    </a>
-                                @endif
+                <div class="wb-auth-methods">
+                    @if(passwordEnabled)
+                        <form method="post" action="/realms/${realmName}/login" class="wb-auth-primary-method space-y-4">
+                            <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                            @if(forwardAuthRedirect != null && !forwardAuthRedirect.isBlank())
+                                <input type="hidden" name="rd" value="${forwardAuthRedirect}">
+                            @endif
+                            <div class="space-y-2">
+                                <label for="username" class="label">
+                                    ${localizer.brandingText(realmBranding, "login", "usernameLabel", "login.field.username", textVars)}
+                                </label>
+                                <input id="username"
+                                       name="username"
+                                       type="text"
+                                       class="input w-full"
+                                       placeholder="${localizer.brandingText(realmBranding, "login", "usernamePlaceholder", "login.field.usernamePlaceholder", textVars)}"
+                                       required
+                                       autocomplete="username"
+                                       autofocus>
                             </div>
-                            <input id="password"
-                                   name="password"
-                                   type="password"
-                                   class="input w-full"
-                                   placeholder="${localizer.text("login.field.passwordPlaceholder")}"
-                                   required
-                                   autocomplete="current-password">
-                        </div>
-                        @template.tag.botWidget(
-                            localizer = localizer,
-                            required = turnstileRequired,
-                            provider = botProvider,
-                            realmName = realmName,
-                            siteKey = turnstileSiteKey,
-                            action = turnstileAction,
-                            altchaChallengeJson = altchaChallengeJson
-                        )
-                        <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                            ${localizer.localize("login.action.signIn")}
-                        </button>
-                    </form>
-                @endif
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="password" class="label">
+                                        ${localizer.brandingText(realmBranding, "login", "passwordLabel", "login.field.password", textVars)}
+                                    </label>
+                                    @if(passwordResetEnabled)
+                                        <a href="/realms/${realmName}/forgot-password"
+                                           class="wb-auth-link text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline">
+                                            ${localizer.brandingText(realmBranding, "login", "forgotPasswordText", "login.action.forgotPassword", textVars)}
+                                        </a>
+                                    @endif
+                                </div>
+                                <input id="password"
+                                       name="password"
+                                       type="password"
+                                       class="input w-full"
+                                       placeholder="${localizer.brandingText(realmBranding, "login", "passwordPlaceholder", "login.field.passwordPlaceholder", textVars)}"
+                                       required
+                                       autocomplete="current-password">
+                            </div>
+                            @template.tag.botWidget(
+                                localizer = localizer,
+                                required = turnstileRequired,
+                                provider = botProvider,
+                                realmName = realmName,
+                                siteKey = turnstileSiteKey,
+                                action = turnstileAction,
+                                altchaChallengeJson = altchaChallengeJson
+                            )
+                            <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
+                                ${localizer.brandingText(realmBranding, "login", "buttonText", "login.action.signIn", textVars)}
+                            </button>
+                        </form>
+                    @endif
 
-                @if(passwordlessEmailEnabled || passkeysEnabled || !identityProviders.isEmpty())
-                    <div class="space-y-4">
+                    @if(passwordlessEmailEnabled || passkeysEnabled || !identityProviders.isEmpty())
                         @if(passwordEnabled)
-                            <div class="marker text-xs" data-variant="separator">
-                                <span>${localizer.localize("login.divider.orContinueWith")}</span>
+                            <div class="wb-auth-separator marker text-xs" data-variant="separator">
+                                <span>${localizer.brandingText(realmBranding, "login", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                             </div>
                         @endif
 
-                        <div class="space-y-2">
+                        <div class="wb-auth-social-methods space-y-2">
                             @if(passwordlessEmailEnabled)
                                 <a href="/realms/${realmName}/login/email"
                                    class="btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = "mail", dataIcon = "inline-start")
-                                    <span>${localizer.localize("login.action.signInWithEmail")}</span>
+                                    <span>${localizer.brandingText(realmBranding, "login", "passwordlessButtonText", "login.action.signInWithEmail", textVars)}</span>
                                 </a>
                             @endif
                             @if(passkeysEnabled)
@@ -254,23 +270,27 @@
                                             data-variant="outline"
                                             data-size="default">
                                         @template.tag.icon(name = "keys", dataIcon = "inline-start")
-                                        <span>${localizer.localize("login.action.signInWithPasskey")}</span>
+                                        <span>${localizer.brandingTextWithSecondaryScreen(realmBranding, "passkey", "buttonText", "login", "passkeyButtonText", "login.action.signInWithPasskey", textVars)}</span>
                                     </button>
                                     <div data-passkey-feedback class="hidden"></div>
                                 </div>
                             @endif
                             @for(IdentityProvider provider : identityProviders)
+                                !{
+                                    Map<String, String> connVars = WardenLocalizer.brandingVars(
+                                            effectiveRealmBrand, null, effectiveOrgName, provider.displayName());
+                                }
                                 <a href="/realms/${realmName}/broker/${provider.alias()}/login"
                                    class="btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
-                                    <span>${localizer.localize("login.action.continueWith", provider.displayName())}</span>
+                                    <span>${localizer.brandingText(realmBranding, "login", "federatedConnectionButtonText", "login.action.continueWith", connVars, provider.displayName())}</span>
                                 </a>
                             @endfor
                         </div>
-                    </div>
-                @endif
+                    @endif
+                </div>
 
                 @if(activeOrganization == null && showOrgDiscoveryLink)
                     <div class="border-t pt-4">
@@ -279,24 +299,24 @@
                            data-variant="outline"
                            data-size="default">
                             @template.tag.icon(name = "building-2", dataIcon = "inline-start")
-                            <span>${localizer.localize("login.org.action.signInWithOrg")}</span>
+                            <span>${localizer.brandingText(realmBranding, "login", "organizationButtonText", "login.org.action.signInWithOrg", textVars)}</span>
                         </a>
                     </div>
                 @endif
 
                 @if(registrationEnabled && activeOrganization == null)
                     <div class="border-t pt-4 text-center text-sm text-muted-foreground">
-                        <span>${localizer.localize("login.prompt.noAccount")}</span>
+                        <span>${localizer.brandingText(realmBranding, "login", "footerText", "login.prompt.noAccount", textVars)}</span>
                         <a href="/realms/${realmName}/register"
-                           class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
-                            ${localizer.localize("login.action.createAccount")}
+                           class="wb-auth-link ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                            ${localizer.brandingText(realmBranding, "login", "footerLinkText", "login.action.createAccount", textVars)}
                         </a>
                     </div>
                 @elseif(waitlistEnabled && activeOrganization == null)
                     <div class="border-t pt-4 text-center text-sm text-muted-foreground">
                         <span>${localizer.localize("login.prompt.waitlist")}</span>
                         <a href="/realms/${realmName}/waitlist"
-                           class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                           class="wb-auth-link ms-1 font-medium text-foreground underline-offset-4 hover:underline">
                             ${localizer.localize("login.action.joinWaitlist")}
                         </a>
                     </div>

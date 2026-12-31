@@ -4,7 +4,12 @@ import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.branding.application.BrandingTextResolver;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
+import com.yigitucun.warden.branding.domain.BrandingFontFamily;
+import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
+import com.yigitucun.warden.branding.domain.BrandingThemePresets;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
 import com.yigitucun.warden.group.domain.Group;
@@ -32,6 +37,9 @@ public final class RealmResourceApiDtos {
 			String privacyUrl,
 			String termsUrl,
 			String footerText,
+			BrandingThemeConfig themeConfig,
+			BrandingThemeConfig effectiveTheme,
+			BrandingTextOverrides textOverrides,
 			boolean customized,
 			Instant updatedAt
 	) {
@@ -53,6 +61,9 @@ public final class RealmResourceApiDtos {
 					branding.privacyUrl(),
 					branding.termsUrl(),
 					branding.footerText(),
+					branding.themeConfig(),
+					branding.resolveEffectiveTheme(),
+					branding.textOverrides(),
 					branding.isCustomized(),
 					branding.updatedAt()
 			);
@@ -75,8 +86,48 @@ public final class RealmResourceApiDtos {
 			String supportUrl,
 			String privacyUrl,
 			String termsUrl,
-			String footerText
+			String footerText,
+			BrandingThemeConfig themeConfig,
+			BrandingTextOverrides textOverrides
 	) {
+
+		public PutBrandingRequest(
+				String displayName,
+				String logoUrl,
+				String logoDarkUrl,
+				String faviconUrl,
+				String primaryColorLight,
+				String primaryColorDark,
+				String pageBgLight,
+				String pageBgDark,
+				String cardBgLight,
+				String cardBgDark,
+				String borderRadius,
+				String supportUrl,
+				String privacyUrl,
+				String termsUrl,
+				String footerText
+		) {
+			this(
+					displayName,
+					logoUrl,
+					logoDarkUrl,
+					faviconUrl,
+					primaryColorLight,
+					primaryColorDark,
+					pageBgLight,
+					pageBgDark,
+					cardBgLight,
+					cardBgDark,
+					borderRadius,
+					supportUrl,
+					privacyUrl,
+					termsUrl,
+					footerText,
+					null,
+					null
+			);
+		}
 
 		public RealmBrandingUpdate toUpdate() {
 			return new RealmBrandingUpdate(
@@ -94,7 +145,78 @@ public final class RealmResourceApiDtos {
 					this.supportUrl,
 					this.privacyUrl,
 					this.termsUrl,
-					this.footerText
+					this.footerText,
+					this.themeConfig,
+					this.textOverrides
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BrandingPresetResponse(
+			String id,
+			String name,
+			String description,
+			BrandingThemeConfig themeConfig
+	) {
+
+		public static BrandingPresetResponse from(BrandingThemePresets.ThemePreset preset) {
+			return new BrandingPresetResponse(
+					preset.id(),
+					preset.name(),
+					preset.description(),
+					preset.themeConfig()
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BrandingFontResponse(
+			String id,
+			String name,
+			String displayName,
+			String category,
+			String cssFamily,
+			boolean selfHosted
+	) {
+
+		public static BrandingFontResponse from(BrandingFontFamily font) {
+			return new BrandingFontResponse(
+					font.id(),
+					font.name(),
+					font.displayName(),
+					font.category(),
+					font.cssFamily(),
+					font.isSelfHosted()
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BrandingMetadataResponse(
+			List<BrandingPresetResponse> presets,
+			List<BrandingFontResponse> fonts,
+			List<String> supportedScreens,
+			List<String> supportedFields,
+			List<String> allowedTemplateVariables
+	) {
+
+		public static BrandingMetadataResponse create() {
+			List<BrandingPresetResponse> presets = BrandingThemePresets.all().stream()
+					.map(BrandingPresetResponse::from)
+					.toList();
+			List<BrandingFontResponse> fonts = java.util.Arrays.stream(BrandingFontFamily.values())
+					.map(BrandingFontResponse::from)
+					.toList();
+			return new BrandingMetadataResponse(
+					presets,
+					fonts,
+					BrandingTextOverrides.SUPPORTED_SCREENS,
+					BrandingTextOverrides.SUPPORTED_FIELDS,
+					BrandingTextResolver.ALLOWED_TEMPLATE_VARIABLES
 			);
 		}
 

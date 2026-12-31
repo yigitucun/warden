@@ -1,3 +1,4 @@
+@import java.util.Map
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -23,26 +24,29 @@
 !{
     boolean showMethodSwitcher = otpEnabled && magicLinkEnabled;
     boolean isMagicLink = "magic_link".equals(selectedMethod) && magicLinkEnabled;
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "passwordless", "pageTitle", "passwordless.pageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", realmDisplayName, textVars);
+    String resolvedSubtitle = isMagicLink
+            ? localizer.brandingText(realmBranding, "passwordless", "description", "passwordless.magicLink.subtitle", textVars)
+            : localizer.brandingText(realmBranding, "passwordless", "description", "passwordless.otp.subtitle", textVars);
 }
 
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("passwordless.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
-                <p class="text-sm text-muted-foreground">
-                    @if(isMagicLink)
-                        ${localizer.localize("passwordless.magicLink.subtitle")}
-                    @else
-                        ${localizer.localize("passwordless.otp.subtitle")}
-                    @endif
-                </p>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${resolvedSubtitle}</p>
             </div>
 
             @if(showMethodSwitcher)
@@ -81,13 +85,13 @@
                 <input type="hidden" name="method" value="${isMagicLink ? "magic_link" : "otp"}">
 
                 <div class="space-y-2">
-                    <label for="passwordless-email" class="label">${localizer.localize("admin.users.field.email")}</label>
+                    <label for="passwordless-email" class="label">${localizer.brandingText(realmBranding, "passwordless", "emailLabel", "admin.users.field.email", textVars)}</label>
                     <input id="passwordless-email"
                            name="email"
                            type="email"
                            class="input w-full"
                            value="${email}"
-                           placeholder="${localizer.text("admin.users.field.emailPlaceholder")}"
+                           placeholder="${localizer.brandingText(realmBranding, "passwordless", "emailPlaceholder", "admin.users.field.emailPlaceholder", textVars)}"
                            required
                            maxlength="254"
                            autocomplete="email"
@@ -106,17 +110,17 @@
 
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
                     @if(isMagicLink)
-                        ${localizer.localize("passwordless.magicLink.action.send")}
+                        ${localizer.brandingText(realmBranding, "passwordless", "buttonText", "passwordless.magicLink.action.send", textVars)}
                     @else
-                        ${localizer.localize("passwordless.otp.action.send")}
+                        ${localizer.brandingText(realmBranding, "passwordless", "buttonText", "passwordless.otp.action.send", textVars)}
                     @endif
                 </button>
             </form>
 
             <div class="border-t pt-4 text-center">
                 <a href="/realms/${realmName}/login"
-                   class="text-sm font-medium text-foreground underline-offset-4 hover:underline">
-                    ${localizer.localize("login.mfa.action.backToLogin")}
+                   class="wb-auth-link text-sm font-medium text-foreground underline-offset-4 hover:underline">
+                    ${localizer.brandingText(realmBranding, "passwordless", "backToLoginText", "login.mfa.action.backToLogin", textVars)}
                 </a>
             </div>
         </div>

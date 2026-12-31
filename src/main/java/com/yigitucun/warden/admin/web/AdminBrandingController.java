@@ -100,6 +100,7 @@ public class AdminBrandingController {
 			Model model
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
+		RealmBranding existing = this.realmBrandingService.getOrDefaults(realm.id());
 		RealmBrandingUpdate update = new RealmBrandingUpdate(
 				displayName,
 				logoUrl,
@@ -115,7 +116,9 @@ public class AdminBrandingController {
 				supportUrl,
 				privacyUrl,
 				termsUrl,
-				footerText
+				footerText,
+				existing.themeConfig(),
+				existing.textOverrides()
 		);
 		try {
 			RealmBranding saved = this.realmBrandingService.save(realm.id(), update);

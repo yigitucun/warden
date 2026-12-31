@@ -1,3 +1,4 @@
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -12,21 +13,29 @@
 @param String clientName = null
 @param boolean allowPersonalLogin = true
 
+!{
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, clientName, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "organization", "pageTitle", "login.org.pageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingText(realmBranding, "organization", "title", "login.org.heading", textVars);
+    String resolvedSubtitle = (clientName != null && !clientName.isBlank())
+            ? localizer.brandingText(realmBranding, "organization", "description", "login.org.subtitleWithClient", textVars, clientName)
+            : localizer.brandingText(realmBranding, "organization", "description", "login.org.subtitle", textVars);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("login.org.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     csrfToken = csrfToken,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${localizer.localize("login.org.heading")}</h1>
-                @if(clientName != null && !clientName.isBlank())
-                    <p class="text-sm text-muted-foreground">${localizer.localize("login.org.subtitleWithClient", clientName)}</p>
-                @else
-                    <p class="text-sm text-muted-foreground">${localizer.localize("login.org.subtitle")}</p>
-                @endif
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${resolvedSubtitle}</p>
             </div>
 
             @if(errorMessage != null && !errorMessage.isBlank())
@@ -41,13 +50,13 @@
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
 
                 <div class="space-y-2">
-                    <label for="org-identifier" class="label">${localizer.localize("login.org.field.identifier")}</label>
+                    <label for="org-identifier" class="label">${localizer.brandingText(realmBranding, "organization", "identifierLabel", "login.org.field.identifier", textVars)}</label>
                     <input id="org-identifier"
                            name="identifier"
                            type="text"
                            value="${identifier}"
                            class="input w-full"
-                           placeholder="${localizer.text("login.org.field.identifierPlaceholder")}"
+                           placeholder="${localizer.brandingText(realmBranding, "organization", "identifierPlaceholder", "login.org.field.identifierPlaceholder", textVars)}"
                            maxlength="254"
                            required
                            autocomplete="organization"
@@ -56,7 +65,7 @@
                 </div>
 
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                    ${localizer.localize("login.org.action.continue")}
+                    ${localizer.brandingText(realmBranding, "organization", "buttonText", "login.org.action.continue", textVars)}
                 </button>
             </form>
 
@@ -65,8 +74,8 @@
                     <form method="post" action="/realms/${realmName}/login/organization/clear" class="inline">
                         <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                         <button type="submit"
-                                class="text-sm font-medium text-muted-foreground hover:text-foreground underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
-                            ${localizer.localize("login.org.action.backToPersonal")}
+                                class="wb-auth-link text-sm font-medium text-muted-foreground hover:text-foreground underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                            ${localizer.brandingText(realmBranding, "organization", "backToLoginText", "login.org.action.backToPersonal", textVars)}
                         </button>
                     </form>
                 </div>

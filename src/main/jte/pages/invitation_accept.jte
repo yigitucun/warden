@@ -60,10 +60,10 @@
     includeTurnstile = valid && turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = (valid && turnstileRequired) ? botProvider : null,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             @if(!valid)
-                <div class="space-y-1">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                <div class="wb-auth-header space-y-1">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                 </div>
 
                 <div role="alert" class="alert" data-variant="destructive">
@@ -77,20 +77,20 @@
                 </a>
             @else
                 <div class="space-y-2">
-                    <div class="space-y-1">
+                    <div class="wb-auth-header space-y-1">
                         @if(isOrganizationInvitation && effectiveOrgName != null)
-                            <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${effectiveOrgName}</h1>
+                            <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveOrgName}</h1>
                             @if(clientName != null && !clientName.isBlank())
-                                <p class="text-sm text-muted-foreground">${localizer.localize("invitation.accept.org.subtitleWithClient", effectiveOrgName, clientName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.org.subtitleWithClient", effectiveOrgName, clientName)}</p>
                             @else
-                                <p class="text-sm text-muted-foreground">${localizer.localize("invitation.accept.org.subtitle", effectiveOrgName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.org.subtitle", effectiveOrgName)}</p>
                             @endif
                         @else
-                            <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                            <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                             @if(clientName != null && !clientName.isBlank())
-                                <p class="text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitleWithClient", realmDisplayName, clientName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitleWithClient", realmDisplayName, clientName)}</p>
                             @else
-                                <p class="text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitle", realmDisplayName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitle", realmDisplayName)}</p>
                             @endif
                         @endif
                     </div>
@@ -280,7 +280,7 @@
                 <div class="border-t pt-4 text-center text-sm text-muted-foreground">
                     <span>${localizer.localize("register.prompt.haveAccount")}</span>
                     <a href="/realms/${realmName}/login"
-                       class="ms-1 font-medium text-foreground underline-offset-4 hover:underline">
+                       class="wb-auth-link ms-1 font-medium text-foreground underline-offset-4 hover:underline">
                         ${localizer.localize("register.action.signIn")}
                     </a>
                 </div>

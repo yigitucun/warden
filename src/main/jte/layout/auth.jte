@@ -1,5 +1,6 @@
 @import gg.jte.Content
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
+@import com.yigitucun.warden.branding.domain.BrandingThemeConfig
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenAssets
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -21,17 +22,32 @@
 @param Content content
 
 !{
+    BrandingThemeConfig effectiveTheme = BrandingThemeConfig.resolveEffective(branding);
+    String pageLayout = effectiveTheme.page().pageLayout().cssValue();
+    String logoPosition = effectiveTheme.widget().logoPosition().cssValue();
+    String headerAlign = effectiveTheme.widget().headerTextAlignment().cssValue();
+    String socialLayout = effectiveTheme.widget().socialButtonsLayout().cssValue();
+
     boolean hasOrgDisplayName = orgDisplayName != null && !orgDisplayName.isBlank();
     boolean hasOrgLogo = orgLogoUrl != null && !orgLogoUrl.isBlank()
-            && (orgLogoUrl.startsWith("https://") || (orgLogoUrl.startsWith("/") && !orgLogoUrl.startsWith("//")));
+            && BrandingThemeConfig.isSafeAssetUrl(orgLogoUrl);
     String brandDisplayName = hasOrgDisplayName
             ? orgDisplayName
             : ((branding != null && branding.displayName() != null && !branding.displayName().isBlank())
                     ? branding.displayName()
                     : localizer.text("app.name"));
-    String lightLogo = hasOrgLogo ? orgLogoUrl : (branding != null ? branding.logoUrl() : null);
-    String darkLogo = hasOrgLogo ? null : (branding != null ? branding.logoDarkUrl() : null);
-    String customFavicon = branding != null ? branding.faviconUrl() : null;
+    boolean hasExplicitThemeLogo = branding != null && branding.themeConfig().hasExplicitLogoUrl();
+    String lightLogo = hasOrgLogo
+            ? orgLogoUrl
+            : (hasExplicitThemeLogo
+                    ? branding.themeConfig().widget().logoUrl()
+                    : (branding != null ? branding.logoUrl() : null));
+    String darkLogo = (hasOrgLogo || hasExplicitThemeLogo)
+            ? null
+            : (branding != null ? branding.logoDarkUrl() : null);
+    String customFavicon = (branding != null && branding.themeConfig().hasExplicitFaviconUrl())
+            ? branding.themeConfig().page().faviconUrl()
+            : (branding != null ? branding.faviconUrl() : null);
     boolean hasFooter = branding != null && (
             branding.footerText() != null
                     || branding.supportUrl() != null
@@ -51,6 +67,7 @@
         @endif
         @if(realmName != null && !realmName.isBlank())
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">
+            <link rel="stylesheet" href="/realms/${realmName}/branding/theme.css">
         @endif
         @if(orgBrandingCssUrl != null && !orgBrandingCssUrl.isBlank())
             <link rel="stylesheet" href="${orgBrandingCssUrl}">
@@ -73,29 +90,35 @@
         @endif
     `,
     content = @`
-        <main class="relative min-h-screen bg-background flex flex-col items-center justify-center px-4 py-12">
+        <main class="wb-auth-page relative min-h-screen bg-background flex flex-col justify-center px-4 py-12"
+              data-page-layout="${pageLayout}"
+              data-logo-position="${logoPosition}"
+              data-header-align="${headerAlign}"
+              data-social-layout="${socialLayout}">
             <div class="absolute top-4 right-4 z-10">
                 @template.tag.localeSwitcher(localizer = localizer)
             </div>
-            <div class="w-full ${maxWidthClass} space-y-6">
-                <div class="flex items-center justify-center gap-2.5 text-foreground">
-                    @if(lightLogo != null && darkLogo != null)
-                        <img src="${lightLogo}" alt="${brandDisplayName}" class="h-8 w-auto max-w-[180px] object-contain dark:hidden">
-                        <img src="${darkLogo}" alt="${brandDisplayName}" class="hidden h-8 w-auto max-w-[180px] object-contain dark:block">
-                    @elseif(lightLogo != null)
-                        <img src="${lightLogo}" alt="${brandDisplayName}" class="h-8 w-auto max-w-[180px] object-contain">
-                    @elseif(darkLogo != null)
-                        <img src="${darkLogo}" alt="${brandDisplayName}" class="h-8 w-auto max-w-[180px] object-contain">
-                    @else
-                        @template.tag.icon(name = "logo", className = "size-5 shrink-0")
-                    @endif
-                    <span class="text-base font-semibold tracking-tight">${brandDisplayName}</span>
-                </div>
+            <div class="wb-auth-shell w-full ${maxWidthClass} space-y-6">
+                @if(!"none".equals(logoPosition) || hasOrgLogo)
+                    <div class="wb-auth-brand flex items-center gap-2.5 text-foreground">
+                        @if(lightLogo != null && darkLogo != null)
+                            <img src="${lightLogo}" alt="${brandDisplayName}" class="wb-auth-logo w-auto max-w-[180px] object-contain dark:hidden">
+                            <img src="${darkLogo}" alt="${brandDisplayName}" class="wb-auth-logo hidden w-auto max-w-[180px] object-contain dark:block">
+                        @elseif(lightLogo != null)
+                            <img src="${lightLogo}" alt="${brandDisplayName}" class="wb-auth-logo w-auto max-w-[180px] object-contain">
+                        @elseif(darkLogo != null)
+                            <img src="${darkLogo}" alt="${brandDisplayName}" class="wb-auth-logo w-auto max-w-[180px] object-contain">
+                        @else
+                            @template.tag.icon(name = "logo", className = "size-5 shrink-0")
+                        @endif
+                        <span class="text-base font-semibold tracking-tight">${brandDisplayName}</span>
+                    </div>
+                @endif
 
                 ${content}
 
                 @if(hasFooter)
-                    <footer class="space-y-2 text-center text-xs text-muted-foreground">
+                    <footer class="wb-auth-footer space-y-2 text-center text-xs text-muted-foreground">
                         @if(branding.footerText() != null)
                             <p>${branding.footerText()}</p>
                         @endif

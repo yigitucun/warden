@@ -802,4 +802,197 @@
         white-space: pre;
         tab-size: 2;
     }
+
+    /* Universal Login Theme Engine (--wb-* CSS custom properties) */
+    .wb-auth-page {
+        font-family: var(--wb-font-family, inherit);
+        font-size: var(--wb-font-size-base, 16px);
+        background-color: var(--wb-page-bg, var(--background));
+        background-image: var(--wb-page-bg-image, none);
+        background-size: cover;
+        background-position: center;
+        background-repeat: no-repeat;
+        color: var(--wb-body-text, var(--foreground));
+        align-items: center;
+    }
+
+    @media (min-width: 768px) {
+        .wb-auth-page[data-page-layout="left"] {
+            align-items: flex-start;
+            padding-inline: clamp(2rem, 8vw, 7rem);
+        }
+
+        .wb-auth-page[data-page-layout="center"] {
+            align-items: center;
+        }
+
+        .wb-auth-page[data-page-layout="right"] {
+            align-items: flex-end;
+            padding-inline: clamp(2rem, 8vw, 7rem);
+        }
+    }
+
+    .wb-auth-brand {
+        color: var(--wb-header-text, var(--foreground));
+        justify-content: center;
+    }
+
+    .wb-auth-page[data-logo-position="left"] .wb-auth-brand {
+        justify-content: flex-start;
+    }
+
+    .wb-auth-page[data-logo-position="center"] .wb-auth-brand {
+        justify-content: center;
+    }
+
+    .wb-auth-page[data-logo-position="right"] .wb-auth-brand {
+        justify-content: flex-end;
+    }
+
+    .wb-auth-page[data-logo-position="none"] .wb-auth-brand {
+        display: none;
+    }
+
+    .wb-auth-logo {
+        height: var(--wb-logo-height, 2rem);
+        max-height: 120px;
+    }
+
+    .wb-auth-card {
+        background-color: var(--wb-widget-bg, var(--card));
+        border-width: var(--wb-widget-border-width, 1px);
+        border-style: solid;
+        border-color: var(--wb-input-border, var(--border));
+        border-radius: var(--wb-widget-radius, var(--radius-lg));
+        box-shadow: var(--wb-widget-shadow, none);
+        color: var(--wb-body-text, var(--foreground));
+    }
+
+    .wb-auth-page[data-header-align="left"] .wb-auth-header {
+        text-align: left;
+    }
+
+    .wb-auth-page[data-header-align="center"] .wb-auth-header {
+        text-align: center;
+    }
+
+    .wb-auth-page[data-header-align="right"] .wb-auth-header {
+        text-align: right;
+    }
+
+    .wb-auth-card .wb-auth-title {
+        color: var(--wb-header-text, var(--foreground));
+        font-size: var(--wb-title-size, 1.125rem);
+        font-weight: var(--wb-title-weight, 600);
+        line-height: 1.3;
+    }
+
+    .wb-auth-card .wb-auth-subtitle {
+        color: var(--wb-body-text, var(--muted-foreground));
+        font-size: var(--wb-subtitle-size, 0.875rem);
+        font-weight: var(--wb-subtitle-weight, 400);
+    }
+
+    .wb-auth-card .label {
+        color: var(--wb-header-text, var(--foreground));
+        font-size: var(--wb-label-size, 0.875rem);
+        font-weight: var(--wb-label-weight, 500);
+    }
+
+    .wb-auth-card .input:not([type="checkbox"]):not([type="radio"]),
+    .wb-auth-card .textarea {
+        background-color: var(--wb-input-bg, transparent);
+        border-width: var(--wb-input-border-width, 1px);
+        border-color: var(--wb-input-border, var(--input));
+        border-radius: var(--wb-input-radius, var(--radius-md));
+        color: var(--wb-input-text, var(--foreground));
+        font-size: var(--wb-body-size, 0.875rem);
+        font-weight: var(--wb-body-weight, 400);
+    }
+
+    .wb-auth-card .input[readonly],
+    .wb-auth-card .input:disabled {
+        background-color: var(--wb-readonly-bg, var(--muted));
+    }
+
+    .wb-auth-card .input:focus-visible,
+    .wb-auth-card .textarea:focus-visible,
+    .wb-auth-card .btn:focus-visible,
+    .wb-auth-card a:focus-visible {
+        outline-color: var(--wb-focus, var(--ring));
+        border-color: var(--wb-focus, var(--ring));
+    }
+
+    .wb-auth-card .btn[data-variant="primary"] {
+        background-color: var(--wb-primary, var(--primary));
+        color: var(--wb-primary-label, var(--primary-foreground));
+        border-width: var(--wb-btn-border-width, 1px);
+        border-color: var(--wb-primary, var(--primary));
+        border-radius: var(--wb-btn-radius, var(--radius-md));
+        font-size: var(--wb-btn-size, 0.875rem);
+        font-weight: var(--wb-btn-weight, 600);
+    }
+
+    .wb-auth-card .btn[data-variant="outline"],
+    .wb-auth-card .btn[data-variant="secondary"] {
+        background-color: transparent;
+        color: var(--wb-secondary-label, var(--foreground));
+        border-width: var(--wb-btn-border-width, 1px);
+        border-color: var(--wb-secondary-border, var(--border));
+        border-radius: var(--wb-btn-radius, var(--radius-md));
+        font-size: var(--wb-btn-size, 0.875rem);
+        font-weight: var(--wb-btn-weight, 600);
+    }
+
+    .wb-auth-card .btn[data-variant="outline"]:hover,
+    .wb-auth-card .btn[data-variant="secondary"]:hover {
+        background-color: var(--wb-hover, var(--accent));
+    }
+
+    .wb-auth-card .wb-auth-link,
+    .wb-auth-footer a {
+        color: var(--wb-link, var(--foreground));
+        font-size: var(--wb-link-size, 0.875rem);
+        font-weight: var(--wb-link-weight, 500);
+        text-decoration: var(--wb-link-decoration, none);
+    }
+
+    .wb-auth-card .wb-auth-link:hover,
+    .wb-auth-footer a:hover {
+        text-decoration: underline;
+    }
+
+    .wb-auth-footer {
+        color: var(--wb-body-text, var(--muted-foreground));
+    }
+
+    .wb-auth-methods {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+    }
+
+    .wb-auth-primary-method {
+        order: 1;
+    }
+
+    .wb-auth-separator {
+        order: 2;
+    }
+
+    .wb-auth-social-methods {
+        order: 3;
+    }
+
+    .wb-auth-page[data-social-layout="top"] .wb-auth-social-methods {
+        order: 1;
+    }
+
+    .wb-auth-page[data-social-layout="top"] .wb-auth-separator {
+        order: 2;
+    }
+
+    .wb-auth-page[data-social-layout="top"] .wb-auth-primary-method {
+        order: 3;
+    }
 }

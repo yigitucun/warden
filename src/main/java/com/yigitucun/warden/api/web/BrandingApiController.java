@@ -1,5 +1,6 @@
 package com.yigitucun.warden.api.web;
 
+import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos.BrandingMetadataResponse;
 import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos.BrandingResponse;
 import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos.PutBrandingRequest;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -41,6 +42,12 @@ public class BrandingApiController {
 	public BrandingResponse get(@PathVariable("realm") String realmSlug) {
 		Realm realm = this.realmService.getByName(realmSlug);
 		return BrandingResponse.from(this.brandingService.getOrDefaults(realm.id()));
+	}
+
+	@GetMapping("/metadata")
+	public BrandingMetadataResponse metadata(@PathVariable("realm") String realmSlug) {
+		this.realmService.getByName(realmSlug);
+		return BrandingMetadataResponse.create();
 	}
 
 	@PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)

@@ -494,7 +494,9 @@ public class RealmExportService {
 				branding.supportUrl(),
 				branding.privacyUrl(),
 				branding.termsUrl(),
-				branding.footerText()
+				branding.footerText(),
+				branding.hasThemeOverrides() ? branding.themeConfig() : null,
+				branding.hasTextOverrides() ? branding.textOverrides() : null
 		);
 	}
 

@@ -1,3 +1,4 @@
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -14,16 +15,26 @@
 @param String csrfParameterName
 @param String csrfToken
 
+!{
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "passwordless", "pageTitle", "passwordless.otp.verifyPageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", realmDisplayName, textVars);
+    String resolvedSubtitle = localizer.brandingText(realmBranding, "passwordless", "description", "passwordless.otp.verifySubtitle", textVars, maskedEmail);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("passwordless.otp.verifyPageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
-                <p class="text-sm text-muted-foreground">${localizer.localize("passwordless.otp.verifySubtitle", maskedEmail)}</p>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${resolvedSubtitle}</p>
             </div>
 
             @if(hasError)
@@ -44,7 +55,7 @@
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
 
                 <div class="space-y-2">
-                    <label for="passwordless-otp-code" class="label">${localizer.localize("passwordless.otp.field.code")}</label>
+                    <label for="passwordless-otp-code" class="label">${localizer.brandingText(realmBranding, "passwordless", "codeLabel", "passwordless.otp.field.code", textVars)}</label>
                     <input id="passwordless-otp-code"
                            name="code"
                            type="text"
@@ -64,7 +75,7 @@
                 </div>
 
                 <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                    ${localizer.localize("passwordless.otp.action.verify")}
+                    ${localizer.brandingText(realmBranding, "passwordless", "buttonText", "passwordless.otp.action.verify", textVars)}
                 </button>
             </form>
 
@@ -86,8 +97,8 @@
 
             <div class="border-t pt-4 text-center">
                 <a href="/realms/${realmName}/login"
-                   class="text-sm font-medium text-foreground underline-offset-4 hover:underline">
-                    ${localizer.localize("login.mfa.action.backToLogin")}
+                   class="wb-auth-link text-sm font-medium text-foreground underline-offset-4 hover:underline">
+                    ${localizer.brandingText(realmBranding, "passwordless", "backToLoginText", "login.mfa.action.backToLogin", textVars)}
                 </a>
             </div>
         </div>

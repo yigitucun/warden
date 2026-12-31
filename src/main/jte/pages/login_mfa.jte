@@ -1,3 +1,4 @@
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -31,11 +32,22 @@
     boolean isTotpFactor = !isEmailFactor && !isWebAuthnFactor;
     int availableCount = (totpAvailable ? 1 : 0) + (emailAvailable ? 1 : 0) + (webauthnAvailable ? 1 : 0);
     boolean showFactorSwitcher = availableCount > 1;
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "mfa", "pageTitle", "login.mfa.pageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "mfa", "title", realmDisplayName, textVars);
+    String resolvedSubtitle = isEmailFactor
+            ? localizer.brandingText(realmBranding, "mfa", "description", "login.mfa.email.subtitle", textVars, emailCodeLength, maskedEmail)
+            : (isWebAuthnFactor
+                    ? localizer.brandingText(realmBranding, "mfa", "description", "login.mfa.webauthn.subtitle", textVars, username)
+                    : localizer.brandingText(realmBranding, "mfa", "description", "login.mfa.subtitle", textVars, username));
 }
 
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("login.mfa.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     csrfHeaderName = csrfHeaderName,
@@ -43,16 +55,10 @@
     includePasskeys = isWebAuthnFactor,
     includeMfaOtp = isTotpFactor,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
-                @if(isEmailFactor)
-                    <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.email.subtitle", emailCodeLength, maskedEmail)}</p>
-                @elseif(isWebAuthnFactor)
-                    <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.webauthn.subtitle", username)}</p>
-                @else
-                    <p class="text-sm text-muted-foreground">${localizer.localize("login.mfa.subtitle", username)}</p>
-                @endif
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">${resolvedSubtitle}</p>
             </div>
 
             @if(showFactorSwitcher)
@@ -140,7 +146,7 @@
                             data-variant="primary"
                             data-size="default">
                         @template.tag.icon(name = "keys", dataIcon = "inline-start")
-                        <span>${localizer.localize("login.mfa.webauthn.action.verify")}</span>
+                        <span>${localizer.brandingTextWithSecondaryScreen(realmBranding, "passkey", "buttonText", "mfa", "buttonText", "login.mfa.webauthn.action.verify", textVars)}</span>
                     </button>
                 </div>
             @elseif(isEmailFactor)
@@ -180,7 +186,7 @@
                     @endif
 
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                        ${localizer.localize("login.mfa.action.verify")}
+                        ${localizer.brandingText(realmBranding, "mfa", "buttonText", "login.mfa.action.verify", textVars)}
                     </button>
                 </form>
 
@@ -273,15 +279,15 @@
                     @endif
 
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                        ${localizer.localize("login.mfa.action.verify")}
+                        ${localizer.brandingText(realmBranding, "mfa", "buttonText", "login.mfa.action.verify", textVars)}
                     </button>
                 </form>
             @endif
 
             <div class="border-t pt-4 text-center">
                 <a href="/realms/${realmName}/login"
-                   class="text-sm font-medium text-foreground underline-offset-4 hover:underline">
-                    ${localizer.localize("login.mfa.action.backToLogin")}
+                   class="wb-auth-link text-sm font-medium text-foreground underline-offset-4 hover:underline">
+                    ${localizer.brandingText(realmBranding, "mfa", "backToLoginText", "login.mfa.action.backToLogin", textVars)}
                 </a>
             </div>
         </div>

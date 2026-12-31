@@ -18,14 +18,14 @@
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-5">
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-5">
             <div class="flex items-start gap-3">
                 @template.tag.icon(name = "alert-triangle", className = "size-5 shrink-0 text-foreground mt-0.5")
-                <div class="space-y-1 min-w-0">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground">
+                <div class="wb-auth-header space-y-1 min-w-0">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground">
                         ${localizer.localize("callbackConfirm.title")}
                     </h1>
-                    <p class="text-sm text-muted-foreground">
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">
                         ${localizer.localize("callbackConfirm.subtitle", pending.clientName())}
                     </p>
                 </div>

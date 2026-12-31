@@ -17,8 +17,10 @@
     realmName = realmName,
     branding = realmBranding,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+            </div>
 
             @if(confirmPending)
                 <div class="space-y-2">

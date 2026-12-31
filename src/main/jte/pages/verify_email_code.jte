@@ -20,11 +20,11 @@
     realmName = realmName,
     branding = realmBranding,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-1">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-1">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
                 @if(!verified)
-                    <p class="text-sm text-muted-foreground">${localizer.localize("verifyEmail.code.subtitle", codeLength)}</p>
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("verifyEmail.code.subtitle", codeLength)}</p>
                 @endif
             </div>
 
@@ -97,10 +97,10 @@
                 </form>
 
                 <div class="border-t pt-4 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                    <a href="/realms/${realmName}/resend-verification" class="hover:text-foreground underline underline-offset-4">
+                    <a href="/realms/${realmName}/resend-verification" class="wb-auth-link hover:text-foreground underline underline-offset-4">
                         ${localizer.localize("verifyEmail.code.action.resend")}
                     </a>
-                    <a href="/realms/${realmName}/login" class="font-medium text-foreground underline underline-offset-4">
+                    <a href="/realms/${realmName}/login" class="wb-auth-link font-medium text-foreground underline underline-offset-4">
                         ${localizer.localize("verifyEmail.action.continueToLogin")}
                     </a>
                 </div>

@@ -1,4 +1,5 @@
 @import java.util.List
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.oauth2.web.ConsentScopeOption
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -22,20 +23,28 @@
 @param String csrfParameterName
 @param String csrfToken
 
+!{
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, clientName, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "device-code", "pageTitle", "device.verification.pageTitle", textVars, effectiveRealmBrand);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("device.verification.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             @if(activated)
-                <div class="space-y-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                <div class="wb-auth-header space-y-2">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">
                         ${localizer.localize("device.verification.activated.title")}
                     </h1>
-                    <p class="text-sm text-muted-foreground">
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.activated.description")}
                     </p>
                 </div>
@@ -52,11 +61,11 @@
                     </a>
                 </div>
             @elseif(denied)
-                <div class="space-y-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                <div class="wb-auth-header space-y-2">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">
                         ${localizer.localize("device.verification.denied.title")}
                     </h1>
-                    <p class="text-sm text-muted-foreground">
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.denied.description")}
                     </p>
                 </div>
@@ -73,11 +82,11 @@
                     </a>
                 </div>
             @elseif(pendingConfirmation)
-                <div class="space-y-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
+                <div class="wb-auth-header space-y-2">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">
                         ${localizer.localize("device.verification.confirm.title")}
                     </h1>
-                    <p class="text-sm text-muted-foreground">
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">
                         ${localizer.localize("device.verification.confirm.subtitle", clientName)}
                     </p>
                     <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground pt-1">
@@ -146,17 +155,17 @@
                         <input type="hidden" name="user_code" value="${userCode}">
                         <input type="hidden" name="decision" value="deny">
                         <button type="submit" class="btn w-full" data-variant="outline" data-size="default">
-                            ${localizer.localize("device.verification.confirm.deny")}
+                            ${localizer.brandingText(realmBranding, "device-code", "secondaryButtonText", "device.verification.confirm.deny", textVars)}
                         </button>
                     </form>
                 </div>
             @else
-                <div class="space-y-2">
-                    <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
-                        ${localizer.localize("device.verification.title")}
+                <div class="wb-auth-header space-y-2">
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">
+                        ${localizer.brandingText(realmBranding, "device-code", "title", "device.verification.title", textVars)}
                     </h1>
-                    <p class="text-sm text-muted-foreground">
-                        ${localizer.localize("device.verification.subtitle")}
+                    <p class="wb-auth-subtitle text-sm text-muted-foreground">
+                        ${localizer.brandingText(realmBranding, "device-code", "description", "device.verification.subtitle", textVars)}
                     </p>
                     <div class="text-xs text-muted-foreground pt-1">
                         <span>
@@ -184,13 +193,13 @@
                     <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
 
                     <div class="space-y-2">
-                        <label for="user-code" class="label">${localizer.localize("device.verification.codeLabel")}</label>
+                        <label for="user-code" class="label">${localizer.brandingText(realmBranding, "device-code", "codeLabel", "device.verification.codeLabel", textVars)}</label>
                         <input id="user-code"
                                name="user_code"
                                type="text"
                                value="${userCode}"
                                class="input w-full font-mono text-center tracking-widest uppercase"
-                               placeholder="${localizer.text("device.verification.codePlaceholder")}"
+                               placeholder="${localizer.brandingText(realmBranding, "device-code", "codePlaceholder", "device.verification.codePlaceholder", textVars)}"
                                aria-describedby="user-code-help"
                                autocomplete="off"
                                autofocus
@@ -202,7 +211,7 @@
 
                     <div class="pt-1">
                         <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                            ${localizer.localize("device.verification.submit")}
+                            ${localizer.brandingText(realmBranding, "device-code", "buttonText", "device.verification.submit", textVars)}
                         </button>
                     </div>
                 </form>

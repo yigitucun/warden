@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.yigitucun.warden.branding.domain.BrandingJsonCodec;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -25,7 +26,8 @@ public class RealmBrandingRepository {
 				SELECT realm_id, display_name, logo_url, logo_dark_url, favicon_url,
 				       primary_color_light, primary_color_dark, page_bg_light, page_bg_dark,
 				       card_bg_light, card_bg_dark, border_radius, support_url, privacy_url,
-				       terms_url, footer_text, updated_at
+				       terms_url, footer_text, theme_config::text AS theme_config,
+				       text_overrides::text AS text_overrides, updated_at
 				FROM realm_branding
 				WHERE realm_id = :realmId
 				""")
@@ -35,18 +37,21 @@ public class RealmBrandingRepository {
 	}
 
 	public RealmBranding save(RealmBranding branding) {
+		String themeJson = BrandingJsonCodec.themeConfigToJson(branding.themeConfig());
+		String textOverridesJson = BrandingJsonCodec.textOverridesToJson(branding.textOverrides());
+
 		this.jdbcClient.sql("""
 				INSERT INTO realm_branding (
 				    realm_id, display_name, logo_url, logo_dark_url, favicon_url,
 				    primary_color_light, primary_color_dark, page_bg_light, page_bg_dark,
 				    card_bg_light, card_bg_dark, border_radius, support_url, privacy_url,
-				    terms_url, footer_text, updated_at
+				    terms_url, footer_text, theme_config, text_overrides, updated_at
 				)
 				VALUES (
 				    :realmId, :displayName, :logoUrl, :logoDarkUrl, :faviconUrl,
 				    :primaryColorLight, :primaryColorDark, :pageBgLight, :pageBgDark,
 				    :cardBgLight, :cardBgDark, :borderRadius, :supportUrl, :privacyUrl,
-				    :termsUrl, :footerText, :updatedAt
+				    :termsUrl, :footerText, CAST(:themeConfig AS jsonb), CAST(:textOverrides AS jsonb), :updatedAt
 				)
 				ON CONFLICT (realm_id) DO UPDATE SET
 				    display_name = EXCLUDED.display_name,
@@ -64,6 +69,8 @@ public class RealmBrandingRepository {
 				    privacy_url = EXCLUDED.privacy_url,
 				    terms_url = EXCLUDED.terms_url,
 				    footer_text = EXCLUDED.footer_text,
+				    theme_config = EXCLUDED.theme_config,
+				    text_overrides = EXCLUDED.text_overrides,
 				    updated_at = EXCLUDED.updated_at
 				""")
 				.param("realmId", branding.realmId())
@@ -82,6 +89,8 @@ public class RealmBrandingRepository {
 				.param("privacyUrl", branding.privacyUrl())
 				.param("termsUrl", branding.termsUrl())
 				.param("footerText", branding.footerText())
+				.param("themeConfig", themeJson)
+				.param("textOverrides", textOverridesJson)
 				.param("updatedAt", Timestamp.from(branding.updatedAt()))
 				.update();
 		return branding;
@@ -112,6 +121,8 @@ public class RealmBrandingRepository {
 				rs.getString("privacy_url"),
 				rs.getString("terms_url"),
 				rs.getString("footer_text"),
+				BrandingJsonCodec.themeConfigFromJson(rs.getString("theme_config")),
+				BrandingJsonCodec.textOverridesFromJson(rs.getString("text_overrides")),
 				updatedAt != null ? updatedAt.toInstant() : Instant.EPOCH
 		);
 	}

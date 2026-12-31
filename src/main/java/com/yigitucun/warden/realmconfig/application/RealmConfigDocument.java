@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RealmConfigDocument(
@@ -588,8 +590,49 @@ public record RealmConfigDocument(
 			String supportUrl,
 			String privacyUrl,
 			String termsUrl,
-			String footerText
+			String footerText,
+			BrandingThemeConfig themeConfig,
+			BrandingTextOverrides textOverrides
 	) {
+
+		public BrandingConfig(
+				String displayName,
+				String logoUrl,
+				String logoDarkUrl,
+				String faviconUrl,
+				String primaryColorLight,
+				String primaryColorDark,
+				String pageBgLight,
+				String pageBgDark,
+				String cardBgLight,
+				String cardBgDark,
+				String borderRadius,
+				String supportUrl,
+				String privacyUrl,
+				String termsUrl,
+				String footerText
+		) {
+			this(
+					displayName,
+					logoUrl,
+					logoDarkUrl,
+					faviconUrl,
+					primaryColorLight,
+					primaryColorDark,
+					pageBgLight,
+					pageBgDark,
+					cardBgLight,
+					cardBgDark,
+					borderRadius,
+					supportUrl,
+					privacyUrl,
+					termsUrl,
+					footerText,
+					null,
+					null
+			);
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

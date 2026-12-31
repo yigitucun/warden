@@ -78,8 +78,16 @@ public class OrganizationBrandingCssController {
 			String primaryFg = RealmBranding.computePrimaryForeground(primary);
 			lightProps.append("  --primary: ").append(primary).append(";\n");
 			lightProps.append("  --primary-foreground: ").append(primaryFg).append(";\n");
+			lightProps.append("  --wb-primary: ").append(primary).append(";\n");
+			lightProps.append("  --wb-primary-label: ").append(primaryFg).append(";\n");
+			lightProps.append("  --wb-focus: ").append(primary).append(";\n");
+			lightProps.append("  --wb-link: ").append(primary).append(";\n");
 			darkProps.append("  --primary: ").append(primary).append(";\n");
 			darkProps.append("  --primary-foreground: ").append(primaryFg).append(";\n");
+			darkProps.append("  --wb-primary: ").append(primary).append(";\n");
+			darkProps.append("  --wb-primary-label: ").append(primaryFg).append(";\n");
+			darkProps.append("  --wb-focus: ").append(primary).append(";\n");
+			darkProps.append("  --wb-link: ").append(primary).append(";\n");
 		}
 		if (isValidHexColor(org.pageBackgroundColor())) {
 			String bg = org.pageBackgroundColor().toLowerCase(Locale.ROOT);
@@ -92,6 +100,10 @@ public class OrganizationBrandingCssController {
 			else {
 				lightProps.append("  --background: ").append(bg).append(";\n");
 			}
+			lightProps.append("  --wb-page-bg: ").append(bg).append(";\n");
+			lightProps.append("  --wb-page-bg-image: none;\n");
+			darkProps.append("  --wb-page-bg: ").append(bg).append(";\n");
+			darkProps.append("  --wb-page-bg-image: none;\n");
 		}
 		StringBuilder css = new StringBuilder();
 		if (!lightProps.isEmpty()) {

@@ -9,6 +9,10 @@ import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos;
+import com.yigitucun.warden.branding.domain.BrandingFontFamily;
+import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
 import com.yigitucun.warden.realmconfig.application.RealmConfigDocument;
 import org.junit.jupiter.api.Test;
 import org.springframework.aot.hint.MemberCategory;
@@ -103,6 +107,17 @@ class WardenRuntimeHintsTest {
 				RealmConfigDocument.SecurityPolicyConfig.class,
 				RealmConfigDocument.SelfServiceConfig.class,
 				RealmConfigDocument.BrandingConfig.class,
+				BrandingThemeConfig.class,
+				BrandingThemeConfig.Colors.class,
+				BrandingThemeConfig.Fonts.class,
+				BrandingThemeConfig.Borders.class,
+				BrandingThemeConfig.Widget.class,
+				BrandingThemeConfig.Page.class,
+				BrandingFontFamily.class,
+				BrandingTextOverrides.class,
+				RealmResourceApiDtos.BrandingResponse.class,
+				RealmResourceApiDtos.PutBrandingRequest.class,
+				RealmResourceApiDtos.BrandingMetadataResponse.class,
 				RealmConfigDocument.ForwardAuthConfig.class,
 				RealmConfigDocument.RoleConfig.class,
 				RealmConfigDocument.GroupConfig.class,

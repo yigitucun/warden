@@ -68,12 +68,17 @@ import com.yigitucun.warden.api.web.dto.OrganizationInvitationApiDtos;
 import com.yigitucun.warden.api.web.dto.PermissionApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
+import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
 import com.yigitucun.warden.api.web.dto.ScimTokenApiDtos;
 import com.yigitucun.warden.api.web.dto.UserApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.branding.domain.BrandingFontFamily;
+import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
+import com.yigitucun.warden.branding.domain.BrandingThemePresets;
 import com.yigitucun.warden.client.domain.ClaimTemplateRule;
 import com.yigitucun.warden.client.domain.ClaimTemplateSource;
 import com.yigitucun.warden.client.domain.ClaimTemplateTarget;
@@ -376,6 +381,27 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				RealmConfigDocument.class,
 				RealmConfigDocument.SecurityPolicyConfig.class,
 				RealmConfigDocument.SelfServiceConfig.class,
+				RealmConfigDocument.BrandingConfig.class,
+				BrandingThemeConfig.class,
+				BrandingThemeConfig.Colors.class,
+				BrandingThemeConfig.Fonts.class,
+				BrandingThemeConfig.Borders.class,
+				BrandingThemeConfig.Widget.class,
+				BrandingThemeConfig.Page.class,
+				BrandingThemeConfig.LinkStyle.class,
+				BrandingThemeConfig.ShapeStyle.class,
+				BrandingThemeConfig.LogoPosition.class,
+				BrandingThemeConfig.TextAlignment.class,
+				BrandingThemeConfig.SocialButtonsLayout.class,
+				BrandingThemeConfig.PageLayout.class,
+				BrandingFontFamily.class,
+				BrandingThemePresets.ThemePreset.class,
+				BrandingTextOverrides.class,
+				RealmResourceApiDtos.BrandingResponse.class,
+				RealmResourceApiDtos.PutBrandingRequest.class,
+				RealmResourceApiDtos.BrandingMetadataResponse.class,
+				RealmResourceApiDtos.BrandingPresetResponse.class,
+				RealmResourceApiDtos.BrandingFontResponse.class,
 				RealmApiDtos.RealmResponse.class,
 				RealmApiDtos.SecurityPolicyPatch.class,
 				RealmApiDtos.SelfServicePatch.class,
@@ -501,6 +527,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 		);
 
 		hints.resources().registerPattern("messages*.properties");
+		hints.resources().registerPattern("static/fonts/*.woff2");
 		hints.resources().registerPattern("security/disposable-email-domains.txt");
 		hints.resources().registerPattern("gg/jte/generated/precompiled/**/*.bin");
 		hints.resources().registerPattern("META-INF/services/jakarta.mail.Provider");

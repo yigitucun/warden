@@ -24,6 +24,8 @@ public record RealmBranding(
 		String privacyUrl,
 		String termsUrl,
 		String footerText,
+		BrandingThemeConfig themeConfig,
+		BrandingTextOverrides textOverrides,
 		Instant updatedAt
 ) {
 
@@ -49,6 +51,53 @@ public record RealmBranding(
 
 	public static final Set<String> ALLOWED_BORDER_RADII = BORDER_RADIUS_CSS_VALUES.keySet();
 
+	public RealmBranding {
+		themeConfig = themeConfig == null ? BrandingThemeConfig.empty() : themeConfig;
+		textOverrides = textOverrides == null ? BrandingTextOverrides.empty() : textOverrides;
+	}
+
+	public RealmBranding(
+			UUID realmId,
+			String displayName,
+			String logoUrl,
+			String logoDarkUrl,
+			String faviconUrl,
+			String primaryColorLight,
+			String primaryColorDark,
+			String pageBgLight,
+			String pageBgDark,
+			String cardBgLight,
+			String cardBgDark,
+			String borderRadius,
+			String supportUrl,
+			String privacyUrl,
+			String termsUrl,
+			String footerText,
+			Instant updatedAt
+	) {
+		this(
+				realmId,
+				displayName,
+				logoUrl,
+				logoDarkUrl,
+				faviconUrl,
+				primaryColorLight,
+				primaryColorDark,
+				pageBgLight,
+				pageBgDark,
+				cardBgLight,
+				cardBgDark,
+				borderRadius,
+				supportUrl,
+				privacyUrl,
+				termsUrl,
+				footerText,
+				BrandingThemeConfig.empty(),
+				BrandingTextOverrides.empty(),
+				updatedAt
+		);
+	}
+
 	public static RealmBranding defaults(UUID realmId) {
 		return new RealmBranding(
 				realmId,
@@ -67,6 +116,8 @@ public record RealmBranding(
 				null,
 				null,
 				null,
+				BrandingThemeConfig.empty(),
+				BrandingTextOverrides.empty(),
 				null
 		);
 	}
@@ -77,6 +128,8 @@ public record RealmBranding(
 				|| this.logoDarkUrl != null
 				|| this.faviconUrl != null
 				|| hasCssOverrides()
+				|| hasThemeOverrides()
+				|| hasTextOverrides()
 				|| this.supportUrl != null
 				|| this.privacyUrl != null
 				|| this.termsUrl != null
@@ -91,6 +144,18 @@ public record RealmBranding(
 				|| this.cardBgLight != null
 				|| this.cardBgDark != null
 				|| this.borderRadius != null;
+	}
+
+	public boolean hasThemeOverrides() {
+		return this.themeConfig != null && !this.themeConfig.isEmpty();
+	}
+
+	public boolean hasTextOverrides() {
+		return this.textOverrides != null && !this.textOverrides.isEmpty();
+	}
+
+	public BrandingThemeConfig resolveEffectiveTheme() {
+		return BrandingThemeConfig.resolveEffective(this);
 	}
 
 	public String primaryForegroundLight() {

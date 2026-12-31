@@ -1,4 +1,5 @@
 @import java.util.List
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.oauth2.web.ConsentScopeOption
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -19,20 +20,30 @@
 @param String csrfParameterName
 @param String csrfToken
 
+!{
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, clientName, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "consent", "pageTitle", "consent.pageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingText(realmBranding, "consent", "title", "consent.title", textVars);
+    String resolvedSubtitle = localizer.brandingText(realmBranding, "consent", "description", "consent.subtitle", textVars, clientName);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("consent.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <div class="space-y-2">
-                <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">
-                    ${localizer.localize("consent.title")}
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header space-y-2">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">
+                    ${resolvedTitle}
                 </h1>
-                <p class="text-sm text-muted-foreground">
-                    ${localizer.localize("consent.subtitle", clientName)}
+                <p class="wb-auth-subtitle text-sm text-muted-foreground">
+                    ${resolvedSubtitle}
                 </p>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground pt-1">
                     <span>
@@ -112,7 +123,7 @@
 
                 <div class="pt-1">
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                        ${localizer.localize("consent.action.approve")}
+                        ${localizer.brandingText(realmBranding, "consent", "buttonText", "consent.action.approve", textVars)}
                     </button>
                 </div>
             </form>
@@ -125,7 +136,7 @@
                     <input type="hidden" name="user_code" value="${userCode}">
                 @endif
                 <button type="submit" class="btn w-full" data-variant="outline" data-size="default">
-                    ${localizer.localize("consent.action.deny")}
+                    ${localizer.brandingText(realmBranding, "consent", "secondaryButtonText", "consent.action.deny", textVars)}
                 </button>
             </form>
         </div>

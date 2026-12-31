@@ -1865,7 +1865,9 @@ public class RealmImportService {
 				cfg.supportUrl(),
 				cfg.privacyUrl(),
 				cfg.termsUrl(),
-				cfg.footerText()
+				cfg.footerText(),
+				cfg.themeConfig(),
+				cfg.textOverrides()
 		);
 	}
 

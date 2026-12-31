@@ -1,3 +1,4 @@
+@import java.util.Map
 @import com.yigitucun.warden.branding.domain.RealmBranding
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -10,14 +11,25 @@
 @param String csrfParameterName = "_csrf"
 @param String csrfToken = ""
 
+!{
+    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
+            ? realmBranding.displayName()
+            : realmDisplayName;
+    Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
+    String resolvedPageTitle = localizer.brandingText(realmBranding, "passwordless", "pageTitle", "passwordless.magicLink.confirmPageTitle", textVars, effectiveRealmBrand);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", realmDisplayName, textVars);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("passwordless.magicLink.confirmPageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = resolvedPageTitle,
     realmName = realmName,
     branding = realmBranding,
     content = @`
-        <div class="bg-card border rounded-lg p-6 space-y-6">
-            <h1 class="text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+        <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
+            <div class="wb-auth-header">
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${resolvedTitle}</h1>
+            </div>
 
             @if(valid)
                 <div class="space-y-2">
@@ -29,7 +41,7 @@
                     <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                     <input type="hidden" name="token" value="${token}">
                     <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                        ${localizer.localize("passwordless.magicLink.confirm.action")}
+                        ${localizer.brandingText(realmBranding, "passwordless", "buttonText", "passwordless.magicLink.confirm.action", textVars)}
                     </button>
                 </form>
 

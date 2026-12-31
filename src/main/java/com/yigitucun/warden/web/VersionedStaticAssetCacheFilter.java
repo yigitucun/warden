@@ -57,14 +57,18 @@ public class VersionedStaticAssetCacheFilter extends OncePerRequestFilter {
 		if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)) {
 			return false;
 		}
-		String version = request.getParameter("v");
-		if (version == null || version.isBlank()) {
-			return false;
-		}
 		String path = request.getRequestURI();
 		String contextPath = request.getContextPath();
 		if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
 			path = path.substring(contextPath.length());
+		}
+		// Self-hosted immutable WOFF2 font files under /fonts/ are always cached immutably.
+		if (path.startsWith("/fonts/") && path.endsWith(".woff2")) {
+			return true;
+		}
+		String version = request.getParameter("v");
+		if (version == null || version.isBlank()) {
+			return false;
 		}
 		for (String prefix : STATIC_PREFIXES) {
 			if (path.startsWith(prefix)) {
