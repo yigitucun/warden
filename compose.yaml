@@ -21,6 +21,10 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+
     environment:
       WARDEN_PORT: ${WARDEN_PORT:-8080}
       WARDEN_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-warden}
