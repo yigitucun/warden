@@ -498,7 +498,7 @@ public class LoginController {
 				connections.allowedIdentityProviders(),
 				connections.passwordAllowed(),
 				connections.passkeyAllowed(),
-				realm.isPasswordlessEmailEnabled(),
+				connections.passwordAllowed() && realm.isPasswordlessEmailEnabled(),
 				!connections.hasAnyAllowedConnection(),
 				error,
 				effectiveRedirect
@@ -559,6 +559,7 @@ public class LoginController {
 		model.addAttribute("emailUnverifiedError", "email_unverified".equals(error));
 		model.addAttribute("botCheckError", "bot_check".equals(error));
 		model.addAttribute("connectionDisabledError", "connection_disabled".equals(error));
+		model.addAttribute("mfaDistinctFactorError", "mfa_distinct_factor".equals(error));
 		model.addAttribute("organizationAccessDeniedError",
 				orgAccessDenied || "organization".equals(error) || "organization_access_denied".equals(error));
 		model.addAttribute("activeOrganization", activeOrganization);
@@ -579,9 +580,9 @@ public class LoginController {
 				activeOrganization == null && passwordEnabled && realm.accessMode() == AccessMode.WAITLIST);
 		model.addAttribute("passwordResetEnabled", passwordEnabled && realm.passwordResetEnabled());
 		model.addAttribute("passkeysEnabled", passkeysEnabled);
-		model.addAttribute("passwordlessEmailEnabled", realm.isPasswordlessEmailEnabled());
-		model.addAttribute("passwordlessEmailOtpEnabled", realm.passwordlessEmailOtpEnabled());
-		model.addAttribute("passwordlessMagicLinkEnabled", realm.passwordlessMagicLinkEnabled());
+		model.addAttribute("passwordlessEmailEnabled", passwordEnabled && realm.isPasswordlessEmailEnabled());
+		model.addAttribute("passwordlessEmailOtpEnabled", passwordEnabled && realm.passwordlessEmailOtpEnabled());
+		model.addAttribute("passwordlessMagicLinkEnabled", passwordEnabled && realm.passwordlessMagicLinkEnabled());
 		model.addAttribute("emailVerificationCodeEnabled", realm.emailVerificationCodeEnabled());
 		model.addAttribute("identityProviders", connections.allowedIdentityProviders());
 		model.addAttribute("forwardAuthRedirect", validatedRedirect);
@@ -621,6 +622,7 @@ public class LoginController {
 		model.addAttribute("emailUnverifiedError", "email_unverified".equals(error));
 		model.addAttribute("botCheckError", "bot_check".equals(error));
 		model.addAttribute("connectionDisabledError", "connection_disabled".equals(error));
+		model.addAttribute("mfaDistinctFactorError", "mfa_distinct_factor".equals(error));
 		model.addAttribute("organizationAccessDeniedError",
 				"organization".equals(error) || "organization_access_denied".equals(error));
 		model.addAttribute("loggedOut", logout != null);
@@ -679,6 +681,7 @@ public class LoginController {
 		model.addAttribute("emailUnverifiedError", "email_unverified".equals(error));
 		model.addAttribute("botCheckError", "bot_check".equals(error));
 		model.addAttribute("connectionDisabledError", "connection_disabled".equals(error));
+		model.addAttribute("mfaDistinctFactorError", "mfa_distinct_factor".equals(error));
 		model.addAttribute("organizationAccessDeniedError",
 				"organization".equals(error) || "organization_access_denied".equals(error));
 		model.addAttribute("forwardAuthRedirect", forwardAuthRedirect);

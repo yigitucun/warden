@@ -19,6 +19,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
+import com.yigitucun.warden.web.ProtectedEndpointMatcher;
 import com.yigitucun.warden.web.WardenLocaleConfiguration;
 import com.yigitucun.warden.web.WardenLocalizer;
 import gg.jte.TemplateEngine;
@@ -39,6 +40,7 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.LocaleResolver;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -48,11 +50,10 @@ import tools.jackson.databind.node.ObjectNode;
  */
 public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 
-	private static final String REALMS_PREFIX = "/realms/";
-	private static final String ADMIN_API_PREFIX = "/api/v1";
-	private static final String ADMIN_API_REALMS_PREFIX = "/api/v1/realms/";
 	private static final long DEFAULT_RETRY_AFTER_SECONDS = 900L;
 	private static final String TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Please try again later.";
+	private static final String SCIM_MEDIA_TYPE_UTF8_VALUE = "application/scim+json;charset=UTF-8";
+	private static final String SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error";
 
 	private final AttackProtectionPolicyService policyService;
 	private final SecurityEventRecorder securityEventRecorder;
@@ -131,7 +132,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		if (isExcludedPath(path)) {
 			return true;
 		}
-		if (isAdminApiPath(path)) {
+		if (isAdminApiPath(path) || ProtectedEndpointMatcher.isScimPath(path)) {
 			return false;
 		}
 		String method = request.getMethod();
@@ -152,7 +153,17 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 	) throws ServletException, IOException {
 		String path = extractNormalizedPath(request);
 		boolean adminApi = isAdminApiPath(path);
-		String realmSlug = adminApi ? resolveAdminApiRealmSlug(path) : resolveRealmSlugOrOAuth2(path);
+		boolean scim = ProtectedEndpointMatcher.isScimPath(path);
+		String realmSlug;
+		if (adminApi) {
+			realmSlug = resolveAdminApiRealmSlug(path);
+		}
+		else if (scim) {
+			realmSlug = ProtectedEndpointMatcher.extractScimRealmSlug(path);
+		}
+		else {
+			realmSlug = resolveRealmSlugOrOAuth2(path);
+		}
 		if (realmSlug == null) {
 			filterChain.doFilter(request, response);
 			return;
@@ -187,6 +198,9 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 
 		if (adminApi) {
 			writeProblemDetailJson(request, response);
+		}
+		else if (scim) {
+			writeScimErrorJson(response);
 		}
 		else if (isOAuth2BackChannelPath(path)) {
 			writeOAuth2ErrorJson(response);
@@ -232,6 +246,17 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
 		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 		response.getWriter().write(this.jsonMapper.writeValueAsString(problem));
+	}
+
+	private void writeScimErrorJson(HttpServletResponse response) throws IOException {
+		response.setContentType(SCIM_MEDIA_TYPE_UTF8_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		ObjectNode body = this.jsonMapper.createObjectNode();
+		ArrayNode schemas = body.putArray("schemas");
+		schemas.add(SCIM_ERROR_SCHEMA);
+		body.put("status", Integer.toString(HttpStatus.TOO_MANY_REQUESTS.value()));
+		body.put("detail", TOO_MANY_REQUESTS_MESSAGE);
+		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
 	}
 
 	private void writeApiErrorJson(HttpServletResponse response) throws IOException {
@@ -319,48 +344,11 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 	}
 
 	private static String extractNormalizedPath(HttpServletRequest request) {
-		String uri = request.getRequestURI();
-		if (uri == null || uri.isEmpty()) {
-			return "/";
-		}
-		String contextPath = request.getContextPath();
-		String raw = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
-				? uri.substring(contextPath.length())
-				: uri;
-		return normalizePath(raw);
+		return ProtectedEndpointMatcher.extractNormalizedPath(request);
 	}
 
 	static String normalizePath(String rawPath) {
-		if (rawPath == null || rawPath.isEmpty()) {
-			return "/";
-		}
-		StringBuilder sb = new StringBuilder(rawPath.length());
-		boolean inMatrixParam = false;
-		boolean lastWasSlash = false;
-		for (int i = 0; i < rawPath.length(); i++) {
-			char c = rawPath.charAt(i);
-			if (c == '/') {
-				inMatrixParam = false;
-				if (!lastWasSlash) {
-					sb.append('/');
-					lastWasSlash = true;
-				}
-			}
-			else if (c == ';') {
-				inMatrixParam = true;
-			}
-			else if (!inMatrixParam) {
-				sb.append(c);
-				lastWasSlash = false;
-			}
-		}
-		if (sb.isEmpty()) {
-			return "/";
-		}
-		if (sb.length() > 1 && sb.charAt(sb.length() - 1) == '/') {
-			sb.setLength(sb.length() - 1);
-		}
-		return sb.charAt(0) == '/' ? sb.toString() : "/" + sb;
+		return ProtectedEndpointMatcher.normalizePath(rawPath);
 	}
 
 	static boolean isExcludedPath(String normalizedPath) {
@@ -376,17 +364,40 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		if (isAdminApiPath(normalizedPath)) {
 			return "admin_api";
 		}
+		if (ProtectedEndpointMatcher.isScimPath(normalizedPath)) {
+			return "scim";
+		}
 		if (normalizedPath.contains("/oauth2/")) {
 			return "oauth2";
 		}
 		if (normalizedPath.endsWith("/login/passkey/options") || normalizedPath.endsWith("/login/passkey/verify")) {
 			return "passkey";
 		}
-		if (normalizedPath.endsWith("/login/mfa") || normalizedPath.endsWith("/login/mfa/email/send")) {
+		if (normalizedPath.endsWith("/login/mfa")
+				|| normalizedPath.endsWith("/login/mfa/email/send")
+				|| normalizedPath.endsWith("/login/mfa/webauthn/options")
+				|| normalizedPath.endsWith("/login/mfa/webauthn/verify")) {
 			return "mfa";
 		}
-		if (normalizedPath.endsWith("/register") || normalizedPath.endsWith("/invitations/accept")) {
+		if (normalizedPath.endsWith("/login/email")
+				|| normalizedPath.endsWith("/login/email/verify")
+				|| normalizedPath.endsWith("/login/email/resend")
+				|| normalizedPath.endsWith("/login/magic")) {
+			return "passwordless";
+		}
+		if (normalizedPath.endsWith("/login/discover") || normalizedPath.endsWith("/login/discover/reset")) {
+			return "discovery";
+		}
+		if (normalizedPath.endsWith("/login/organization")) {
+			return "organization";
+		}
+		if (normalizedPath.endsWith("/register")
+				|| normalizedPath.endsWith("/waitlist")
+				|| normalizedPath.endsWith("/invitations/accept")) {
 			return "signup";
+		}
+		if (normalizedPath.endsWith("/verify-email/code") || normalizedPath.endsWith("/resend-verification")) {
+			return "verification";
 		}
 		if (normalizedPath.endsWith("/forgot-password") || normalizedPath.endsWith("/reset-password")) {
 			return "password_reset";
@@ -395,51 +406,28 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 	}
 
 	static boolean isAdminApiPath(String normalizedPath) {
-		return ADMIN_API_PREFIX.equals(normalizedPath) || normalizedPath.startsWith(ADMIN_API_PREFIX + "/");
+		return ProtectedEndpointMatcher.isAdminApiPath(normalizedPath);
 	}
 
 	static String resolveAdminApiRealmSlug(String normalizedPath) {
-		if (normalizedPath.startsWith(ADMIN_API_REALMS_PREFIX)) {
-			String remainder = normalizedPath.substring(ADMIN_API_REALMS_PREFIX.length());
-			int slashIndex = remainder.indexOf('/');
-			String slug = slashIndex >= 0 ? remainder.substring(0, slashIndex) : remainder;
-			if (!slug.isBlank()) {
-				return slug;
-			}
-		}
-		return Realm.MASTER_NAME;
+		return ProtectedEndpointMatcher.resolveAdminApiRealmSlug(normalizedPath);
 	}
 
 	private static boolean isOAuth2PostPath(String normalizedPath) {
-		String subPath = extractRealmSubPath(normalizedPath);
-		if (subPath == null) {
-			return false;
-		}
-		return switch (subPath) {
-			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke",
-					"/oauth2/device_authorization", "/oauth2/device_verification",
-					"/oauth2/authorize", "/oauth2/callback-confirmation" -> true;
-			default -> false;
-		};
+		String subPath = ProtectedEndpointMatcher.extractRealmSubPath(normalizedPath);
+		return ProtectedEndpointMatcher.isOAuth2TokenPostSubPath(subPath)
+				|| ProtectedEndpointMatcher.isOAuth2InteractivePostSubPath(subPath)
+				|| "/oauth2/device_verification".equals(subPath);
 	}
 
 	private static boolean isOAuth2InteractiveGetPath(String normalizedPath) {
-		String subPath = extractRealmSubPath(normalizedPath);
-		if (subPath == null) {
-			return false;
-		}
-		return "/oauth2/authorize".equals(subPath) || "/oauth2/device_verification".equals(subPath);
+		return ProtectedEndpointMatcher.isOAuth2InteractiveGetSubPath(
+				ProtectedEndpointMatcher.extractRealmSubPath(normalizedPath));
 	}
 
 	private static boolean isOAuth2BackChannelPath(String normalizedPath) {
-		String subPath = extractRealmSubPath(normalizedPath);
-		if (subPath == null) {
-			return false;
-		}
-		return switch (subPath) {
-			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke", "/oauth2/device_authorization" -> true;
-			default -> false;
-		};
+		return ProtectedEndpointMatcher.isOAuth2TokenPostSubPath(
+				ProtectedEndpointMatcher.extractRealmSubPath(normalizedPath));
 	}
 
 	private static String resolveRealmSlugOrOAuth2(String normalizedPath) {
@@ -448,45 +436,18 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			return slug;
 		}
 		if (isOAuth2PostPath(normalizedPath) || isOAuth2InteractiveGetPath(normalizedPath)) {
-			return extractRealmSlug(normalizedPath);
+			return ProtectedEndpointMatcher.extractRealmSlug(normalizedPath);
 		}
 		return null;
 	}
 
-	private static String extractRealmSlug(String normalizedPath) {
-		if (!normalizedPath.startsWith(REALMS_PREFIX)) {
-			return null;
-		}
-		String remainder = normalizedPath.substring(REALMS_PREFIX.length());
-		int slashIndex = remainder.indexOf('/');
-		return slashIndex > 0 ? remainder.substring(0, slashIndex) : null;
-	}
-
-	private static String extractRealmSubPath(String normalizedPath) {
-		if (!normalizedPath.startsWith(REALMS_PREFIX)) {
-			return null;
-		}
-		String remainder = normalizedPath.substring(REALMS_PREFIX.length());
-		int slashIndex = remainder.indexOf('/');
-		return slashIndex > 0 ? remainder.substring(slashIndex) : null;
-	}
-
 	static String resolveRealmSlug(String normalizedPath) {
-		if (!normalizedPath.startsWith(REALMS_PREFIX)) {
+		String realmSlug = ProtectedEndpointMatcher.extractRealmSlug(normalizedPath);
+		String subPath = ProtectedEndpointMatcher.extractRealmSubPath(normalizedPath);
+		if (realmSlug == null || subPath == null) {
 			return null;
 		}
-		String remainder = normalizedPath.substring(REALMS_PREFIX.length());
-		int slashIndex = remainder.indexOf('/');
-		if (slashIndex <= 0) {
-			return null;
-		}
-		String realmSlug = remainder.substring(0, slashIndex);
-		String subPath = remainder.substring(slashIndex);
-		return switch (subPath) {
-			case "/login", "/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
-					"/register", "/invitations/accept", "/forgot-password", "/reset-password" -> realmSlug;
-			default -> null;
-		};
+		return ProtectedEndpointMatcher.isProtectedAuthPostSubPath(subPath) ? realmSlug : null;
 	}
 
 }

@@ -1,5 +1,6 @@
 package com.yigitucun.warden.email.application;
 
+import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,8 +22,11 @@ import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.email.infrastructure.RealmSmtpSettingsRepository;
 import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
@@ -46,6 +50,7 @@ public class RealmSmtpService {
 	private final RealmSmtpSettingsRepository repository;
 	private final RealmService realmService;
 	private final KeyEncryptionService keyEncryptionService;
+	private final OutboundUrlValidator urlValidator;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
 	private final TransactionOperations readTx;
@@ -62,9 +67,45 @@ public class RealmSmtpService {
 			RealmService realmService,
 			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			@Value("${warden.email.allow-insecure-targets:false}") boolean allowInsecureTargets,
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+	) {
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(allowInsecureTargets, resolveDnsResolver(dnsResolverProvider)),
+				Clock.systemUTC(),
+				cacheInvalidationService,
+				transactionManager
+		);
+	}
+
+	private static OutboundUrlValidator.DnsResolver resolveDnsResolver(
+			ObjectProvider<OutboundUrlValidator.DnsResolver> dnsResolverProvider
+	) {
+		return dnsResolverProvider != null
+				? dnsResolverProvider.getIfAvailable(() -> InetAddress::getAllByName)
+				: InetAddress::getAllByName;
+	}
+
+	public RealmSmtpService(
+			RealmSmtpSettingsRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, transactionManager);
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(false),
+				Clock.systemUTC(),
+				cacheInvalidationService,
+				transactionManager
+		);
 	}
 
 	public RealmSmtpService(
@@ -72,7 +113,15 @@ public class RealmSmtpService {
 			RealmService realmService,
 			KeyEncryptionService keyEncryptionService
 	) {
-		this(repository, realmService, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null);
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(false),
+				Clock.systemUTC(),
+				CacheInvalidationService.noop(),
+				null
+		);
 	}
 
 	RealmSmtpService(
@@ -81,7 +130,32 @@ public class RealmSmtpService {
 			KeyEncryptionService keyEncryptionService,
 			Clock clock
 	) {
-		this(repository, realmService, keyEncryptionService, clock, CacheInvalidationService.noop(), null);
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(false),
+				clock,
+				CacheInvalidationService.noop(),
+				null
+		);
+	}
+
+	RealmSmtpService(
+			RealmSmtpSettingsRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			OutboundUrlValidator urlValidator
+	) {
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				urlValidator,
+				Clock.systemUTC(),
+				CacheInvalidationService.noop(),
+				null
+		);
 	}
 
 	RealmSmtpService(
@@ -92,9 +166,30 @@ public class RealmSmtpService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
+		this(
+				repository,
+				realmService,
+				keyEncryptionService,
+				new OutboundUrlValidator(false),
+				clock,
+				cacheInvalidationService,
+				transactionManager
+		);
+	}
+
+	RealmSmtpService(
+			RealmSmtpSettingsRepository repository,
+			RealmService realmService,
+			KeyEncryptionService keyEncryptionService,
+			OutboundUrlValidator urlValidator,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.realmService = realmService;
 		this.keyEncryptionService = keyEncryptionService;
+		this.urlValidator = urlValidator != null ? urlValidator : new OutboundUrlValidator(false);
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
@@ -262,6 +357,9 @@ public class RealmSmtpService {
 				normalizedDomain = null;
 				if (enabled && normalizedHost == null) {
 					throw new IllegalArgumentException("SMTP host is required when email is enabled");
+				}
+				if (normalizedHost != null) {
+					normalizedHost = this.urlValidator.validateHostForSave(normalizedHost, effectivePort, "SMTP host");
 				}
 			}
 		}

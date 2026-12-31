@@ -262,7 +262,7 @@ public class RealmImportService {
 	@Transactional
 	public RealmImportSummary importConfig(byte[] payload, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(payload, format);
-		return importDocument(document, strategy, null);
+		return importDocument(document, strategy, null, true);
 	}
 
 	@Transactional
@@ -272,6 +272,17 @@ public class RealmImportService {
 			RealmExportFormat format,
 			RealmImportStrategy strategy
 	) {
+		return importConfigForRealm(expectedRealmSlug, payload, format, strategy, true);
+	}
+
+	@Transactional
+	public RealmImportSummary importConfigForRealm(
+			String expectedRealmSlug,
+			byte[] payload,
+			RealmExportFormat format,
+			RealmImportStrategy strategy,
+			boolean allowRealmStatusChange
+	) {
 		RealmConfigDocument document = this.codec.parse(payload, format);
 		validateDocumentStructure(document);
 		String documentSlug = document.realm().slug().trim();
@@ -280,13 +291,13 @@ public class RealmImportService {
 					"Imported configuration slug '" + documentSlug
 							+ "' does not match target realm '" + expectedRealmSlug + "'");
 		}
-		return importDocument(document, strategy, null);
+		return importDocument(document, strategy, null, allowRealmStatusChange);
 	}
 
 	@Transactional
 	public RealmImportSummary importConfig(String content, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(content, format);
-		return importDocument(document, strategy, null);
+		return importDocument(document, strategy, null, true);
 	}
 
 	@Transactional
@@ -297,7 +308,7 @@ public class RealmImportService {
 			Function<String, String> customEnvResolver
 	) {
 		RealmConfigDocument document = this.codec.parse(content, format);
-		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver);
+		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver, true);
 	}
 
 	@Transactional
@@ -313,18 +324,28 @@ public class RealmImportService {
 			Function<String, String> customEnvResolver
 	) {
 		RealmConfigDocument document = this.codec.parse(payload, format);
-		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver);
+		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver, true);
 	}
 
 	@Transactional
 	public RealmImportSummary importDocument(RealmConfigDocument document, RealmImportStrategy strategy) {
-		return importDocument(document, strategy, null);
+		return importDocument(document, strategy, null, true);
+	}
+
+	@Transactional
+	public RealmImportSummary importDocument(
+			RealmConfigDocument document,
+			RealmImportStrategy strategy,
+			boolean allowRealmStatusChange
+	) {
+		return importDocument(document, strategy, null, allowRealmStatusChange);
 	}
 
 	private RealmImportSummary importDocument(
 			RealmConfigDocument document,
 			RealmImportStrategy strategy,
-			Function<String, String> activeEnvResolver
+			Function<String, String> activeEnvResolver,
+			boolean allowRealmStatusChange
 	) {
 		RealmImportStrategy effectiveStrategy = strategy != null ? strategy : RealmImportStrategy.SKIP_EXISTING;
 		validateDocumentStructure(document);
@@ -347,7 +368,7 @@ public class RealmImportService {
 				skipped++;
 			}
 			else {
-				realm = applyRealmSettings(realm, cfg, true);
+				realm = applyRealmSettings(realm, cfg, true, allowRealmStatusChange);
 				updated++;
 			}
 		}
@@ -356,7 +377,7 @@ public class RealmImportService {
 					? slug
 					: cfg.displayName().trim();
 			realm = this.realmService.create(slug, displayName);
-			realm = applyRealmSettings(realm, cfg, false);
+			realm = applyRealmSettings(realm, cfg, false, allowRealmStatusChange);
 			created++;
 		}
 
@@ -823,7 +844,16 @@ public class RealmImportService {
 		return resolved.toString();
 	}
 
-	private Realm applyRealmSettings(Realm realm, RealmConfigDocument.RealmConfig cfg, boolean existing) {
+	private Realm applyRealmSettings(
+			Realm realm,
+			RealmConfigDocument.RealmConfig cfg,
+			boolean existing,
+			boolean allowRealmStatusChange
+	) {
+		if (existing && !allowRealmStatusChange && cfg.enabled() != null && realm.enabled() != cfg.enabled()) {
+			throw new RealmStatusChangeForbiddenException(
+					"Changing realm enabled status via configuration import requires Super Admin privileges");
+		}
 		Realm current = realm;
 		if (existing && cfg.displayName() != null && !cfg.displayName().isBlank()) {
 			current = this.realmService.update(current.id(), cfg.displayName());
@@ -961,6 +991,10 @@ public class RealmImportService {
 			}
 		}
 		if (cfg.enabled() != null && current.enabled() != cfg.enabled()) {
+			if (!allowRealmStatusChange) {
+				throw new RealmStatusChangeForbiddenException(
+						"Changing realm enabled status via configuration import requires Super Admin privileges");
+			}
 			current = this.realmService.setEnabled(current.id(), cfg.enabled());
 		}
 		return current;

@@ -20,7 +20,9 @@ import com.yigitucun.warden.role.infrastructure.RoleQueryRepository;
 import com.yigitucun.warden.role.infrastructure.RoleRepository;
 import com.yigitucun.warden.role.infrastructure.UserRoleRepository;
 import com.yigitucun.warden.user.application.UserService;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +46,7 @@ public class RoleService {
 	private final RealmService realmService;
 	private final UserService userService;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final @Nullable ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
@@ -53,9 +56,39 @@ public class RoleService {
 			UserRoleRepository userRoleRepository,
 			RealmService realmService,
 			UserService userService,
+			CacheInvalidationService cacheInvalidationService,
+			@Nullable ApplicationEventPublisher eventPublisher
+	) {
+		this(
+				roleRepository,
+				roleQueryRepository,
+				userRoleRepository,
+				realmService,
+				userService,
+				cacheInvalidationService,
+				eventPublisher,
+				Clock.systemUTC()
+		);
+	}
+
+	public RoleService(
+			RoleRepository roleRepository,
+			RoleQueryRepository roleQueryRepository,
+			UserRoleRepository userRoleRepository,
+			RealmService realmService,
+			UserService userService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(roleRepository, roleQueryRepository, userRoleRepository, realmService, userService, cacheInvalidationService, Clock.systemUTC());
+		this(
+				roleRepository,
+				roleQueryRepository,
+				userRoleRepository,
+				realmService,
+				userService,
+				cacheInvalidationService,
+				null,
+				Clock.systemUTC()
+		);
 	}
 
 	RoleService(
@@ -65,7 +98,7 @@ public class RoleService {
 			UserService userService,
 			Clock clock
 	) {
-		this(roleRepository, null, userRoleRepository, realmService, userService, CacheInvalidationService.noop(), clock);
+		this(roleRepository, null, userRoleRepository, realmService, userService, CacheInvalidationService.noop(), null, clock);
 	}
 
 	RoleService(
@@ -76,7 +109,7 @@ public class RoleService {
 			CacheInvalidationService cacheInvalidationService,
 			Clock clock
 	) {
-		this(roleRepository, null, userRoleRepository, realmService, userService, cacheInvalidationService, clock);
+		this(roleRepository, null, userRoleRepository, realmService, userService, cacheInvalidationService, null, clock);
 	}
 
 	RoleService(
@@ -86,6 +119,19 @@ public class RoleService {
 			RealmService realmService,
 			UserService userService,
 			CacheInvalidationService cacheInvalidationService,
+			Clock clock
+	) {
+		this(roleRepository, roleQueryRepository, userRoleRepository, realmService, userService, cacheInvalidationService, null, clock);
+	}
+
+	RoleService(
+			RoleRepository roleRepository,
+			RoleQueryRepository roleQueryRepository,
+			UserRoleRepository userRoleRepository,
+			RealmService realmService,
+			UserService userService,
+			CacheInvalidationService cacheInvalidationService,
+			@Nullable ApplicationEventPublisher eventPublisher,
 			Clock clock
 	) {
 		this.roleRepository = roleRepository;
@@ -96,6 +142,7 @@ public class RoleService {
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -217,6 +264,9 @@ public class RoleService {
 				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
 				realmId + "/" + userId
 		);
+		if (isMasterAdminRole(realmId, role)) {
+			evictSuperAdminCacheForUser(userId);
+		}
 	}
 
 	@Transactional
@@ -241,6 +291,10 @@ public class RoleService {
 					CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
 					realmId + "/" + userId
 			);
+			boolean assignedMasterAdmin = addedRoles.stream().anyMatch(role -> isMasterAdminRole(realmId, role));
+			if (assignedMasterAdmin) {
+				evictSuperAdminCacheForUser(userId);
+			}
 		}
 		return List.copyOf(addedRoles);
 	}
@@ -257,6 +311,12 @@ public class RoleService {
 				CacheInvalidationService.CACHE_FORWARD_AUTH_USER,
 				realmId + "/" + userId
 		);
+		if (isMasterAdminRole(realmId, role)) {
+			evictSuperAdminCacheForUser(userId);
+			if (this.eventPublisher != null) {
+				this.eventPublisher.publishEvent(new MasterAdminRoleRevokedEvent(realmId, Set.of(userId)));
+			}
+		}
 	}
 
 	public List<Role> findRolesByUser(UUID realmId, UUID userId) {
@@ -311,6 +371,22 @@ public class RoleService {
 		requireRealmId(realmId);
 		requireId(roleId, "Role ID");
 		return this.userRoleRepository.hasAnyUserWithRole(realmId, roleId);
+	}
+
+	private boolean isMasterAdminRole(UUID realmId, Role role) {
+		if (role == null || !Role.ADMIN_ROLE_NAME.equals(role.name())) {
+			return false;
+		}
+		return this.realmService.findById(realmId)
+				.map(Realm::isMaster)
+				.orElse(false);
+	}
+
+	private void evictSuperAdminCacheForUser(UUID userId) {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_SUPER_ADMIN,
+				userId.toString()
+		);
 	}
 
 	private Instant now() {

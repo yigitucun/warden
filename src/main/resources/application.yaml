@@ -114,15 +114,23 @@ warden:
     allow-insecure-targets: ${WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS:false}
     max-attempts: ${WARDEN_WEBHOOKS_MAX_ATTEMPTS:5}
     poll-interval-ms: ${WARDEN_WEBHOOKS_POLL_INTERVAL_MS:2000}
+    batch-size: ${WARDEN_WEBHOOKS_BATCH_SIZE:10}
+    max-concurrency: ${WARDEN_WEBHOOKS_MAX_CONCURRENCY:8}
   oidc:
     backchannel-logout:
       enabled: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_ENABLED:true}
       allow-insecure-targets: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_ALLOW_INSECURE_TARGETS:false}
       max-attempts: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_MAX_ATTEMPTS:5}
       poll-interval-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_POLL_INTERVAL_MS:2000}
+      batch-size: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_BATCH_SIZE:10}
+      max-concurrency: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_MAX_CONCURRENCY:8}
       token-ttl-seconds: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_TOKEN_TTL_SECONDS:120}
       connect-timeout-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_CONNECT_TIMEOUT_MS:3000}
       read-timeout-ms: ${WARDEN_OIDC_BACKCHANNEL_LOGOUT_READ_TIMEOUT_MS:5000}
+  idp:
+    allow-insecure-targets: ${WARDEN_IDP_ALLOW_INSECURE_TARGETS:false}
+  email:
+    allow-insecure-targets: ${WARDEN_EMAIL_ALLOW_INSECURE_TARGETS:false}
   retention:
     enabled: ${WARDEN_RETENTION_ENABLED:true}
     interval: ${WARDEN_RETENTION_INTERVAL:6h}
@@ -156,6 +164,9 @@ warden:
     token:
       capacity: ${WARDEN_RATE_LIMIT_TOKEN_CAPACITY:60}
       window: ${WARDEN_RATE_LIMIT_TOKEN_WINDOW:60s}
+    admin-api:
+      capacity: ${WARDEN_RATE_LIMIT_ADMIN_API_CAPACITY:120}
+      window: ${WARDEN_RATE_LIMIT_ADMIN_API_WINDOW:60s}
   dns:
     nameservers: ${WARDEN_DNS_NAMESERVERS:}
     timeout-ms: ${WARDEN_DNS_TIMEOUT_MS:3000}

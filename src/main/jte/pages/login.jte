@@ -16,6 +16,7 @@
 @param boolean emailUnverifiedError = false
 @param boolean botCheckError = false
 @param boolean connectionDisabledError = false
+@param boolean mfaDistinctFactorError = false
 @param boolean organizationAccessDeniedError = false
 @param Organization activeOrganization = null
 @param String orgBrandingCssUrl = null
@@ -111,6 +112,8 @@
                             ${localizer.localize("login.error.emailNotVerified")}
                         @elseif(connectionDisabledError)
                             ${localizer.localize("login.error.connectionDisabled")}
+                        @elseif(mfaDistinctFactorError)
+                            ${localizer.localize("login.error.mfaDistinctFactorRequired")}
                         @elseif(organizationAccessDeniedError)
                             ${localizer.localize("login.org.error.notFoundOrUnavailable")}
                         @else

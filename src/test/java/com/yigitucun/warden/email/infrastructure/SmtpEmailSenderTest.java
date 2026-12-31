@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -26,7 +27,12 @@ import ch.qos.logback.core.read.ListAppender;
 import com.yigitucun.warden.email.application.EmailDeliveryException;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
+import com.yigitucun.warden.outbound.OutboundUrlValidator;
+import com.yigitucun.warden.outbound.PinnedAddressSocketFactory;
+import com.yigitucun.warden.outbound.PinnedAddressSslSocketFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
@@ -194,7 +200,8 @@ class SmtpEmailSenderTest {
 					Instant.now()
 			);
 
-			sender.send(settings, "noreply@warden.local", "Warden", "ops@example.com", "Test", "Hello plain", "<p>Hello html</p>");
+			SmtpEmailSender localTestSender = new SmtpEmailSender(realmSmtpService, new OutboundUrlValidator(true));
+			localTestSender.send(settings, "noreply@warden.local", "Warden", "ops@example.com", "Test", "Hello plain", "<p>Hello html</p>");
 			serverTask.get(5, TimeUnit.SECONDS);
 
 			assertThat(commands).anyMatch(cmd -> cmd.toUpperCase(java.util.Locale.ROOT).startsWith("MAIL FROM:"));
@@ -232,8 +239,9 @@ class SmtpEmailSenderTest {
 		);
 		when(realmSmtpService.decryptPassword(settings)).thenReturn(Optional.of(secretPassword));
 
+		SmtpEmailSender localTestSender = new SmtpEmailSender(realmSmtpService, new OutboundUrlValidator(true));
 		try {
-			assertThatThrownBy(() -> sender.send(
+			assertThatThrownBy(() -> localTestSender.send(
 					settings,
 					"noreply@example.com",
 					"Warden",
@@ -255,6 +263,161 @@ class SmtpEmailSenderTest {
 		finally {
 			logger.detachAppender(appender);
 		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"127.0.0.1",
+			"::1",
+			"[::1]",
+			"localhost",
+			"169.254.169.254",
+			"10.0.0.1",
+			"172.16.0.1",
+			"192.168.1.10",
+			"fc00::1",
+			"mail.internal",
+			"relay.local",
+			"2130706433"
+	})
+	void rejectsDisallowedSmtpHostsWhenAllowInsecureTargetsIsFalse(String blockedHost) {
+		RealmSmtpSettings settings = new RealmSmtpSettings(
+				UUID.randomUUID(),
+				true,
+				blockedHost,
+				587,
+				"",
+				null,
+				"noreply@example.com",
+				"Warden",
+				true,
+				false,
+				Instant.now()
+		);
+
+		assertThatThrownBy(() -> sender.send(
+				settings,
+				"noreply@example.com",
+				"Warden",
+				"ops@example.com",
+				"Test",
+				"Body",
+				null
+		))
+				.isInstanceOf(EmailDeliveryException.class)
+				.hasMessageContaining("SMTP host is not allowed");
+		verifyNoInteractions(realmSmtpService);
+	}
+
+	@Test
+	void pinsJavaMailSocketToPreValidatedAddressAndPreventsDnsRebinding() throws Exception {
+		List<String> commands = new CopyOnWriteArrayList<>();
+		try (ServerSocket serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+				ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			int port = serverSocket.getLocalPort();
+			Future<?> serverTask = executor.submit(() -> {
+				try (Socket socket = serverSocket.accept();
+						BufferedReader reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+						BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8))) {
+					writer.write("220 pinned.test ESMTP Mock\r\n");
+					writer.flush();
+
+					String line;
+					boolean inData = false;
+					while ((line = reader.readLine()) != null) {
+						if (inData) {
+							if (".".equals(line)) {
+								inData = false;
+								writer.write("250 2.0.0 Ok\r\n");
+								writer.flush();
+							}
+							continue;
+						}
+						commands.add(line);
+						String upper = line.toUpperCase(java.util.Locale.ROOT);
+						if (upper.startsWith("EHLO") || upper.startsWith("HELO")) {
+							writer.write("250-pinned.test\r\n250 OK\r\n");
+						}
+						else if (upper.equals("DATA")) {
+							inData = true;
+							writer.write("354 End data with <CR><LF>.<CR><LF>\r\n");
+						}
+						else if (upper.equals("QUIT")) {
+							writer.write("221 2.0.0 Bye\r\n");
+							writer.flush();
+							break;
+						}
+						else {
+							writer.write("250 OK\r\n");
+						}
+						writer.flush();
+					}
+				}
+				return null;
+			});
+
+			AtomicInteger dnsCalls = new AtomicInteger();
+			OutboundUrlValidator.DnsResolver rebindingResolver = host -> {
+				int call = dnsCalls.incrementAndGet();
+				if (call == 1) {
+					return new InetAddress[] { InetAddress.getLoopbackAddress() };
+				}
+				return new InetAddress[] { InetAddress.getByName("169.254.169.254") };
+			};
+			// Hostname does not exist in OS DNS; JavaMail only connects if the socket is pinned to the pre-resolved IP.
+			SmtpEmailSender pinnedSender = new SmtpEmailSender(
+					realmSmtpService,
+					new OutboundUrlValidator(true, rebindingResolver)
+			);
+			RealmSmtpSettings settings = new RealmSmtpSettings(
+					UUID.randomUUID(),
+					true,
+					"smtp-pinned-nonexistent.example.invalid",
+					port,
+					"",
+					null,
+					"noreply@example.com",
+					"Warden",
+					false,
+					false,
+					Instant.now()
+			);
+
+			pinnedSender.send(settings, "noreply@example.com", "Warden", "ops@example.com", "Pinned", "Hello", null);
+			serverTask.get(5, TimeUnit.SECONDS);
+
+			assertThat(dnsCalls.get()).isEqualTo(1);
+			assertThat(commands).anyMatch(cmd -> cmd.toUpperCase(java.util.Locale.ROOT).startsWith("MAIL FROM:"));
+		}
+	}
+
+	@Test
+	void configuresPinnedSocketFactoriesAndHostnameVerificationForStartTlsAndImplicitSsl() throws Exception {
+		InetAddress pinnedIp = InetAddress.getByName("93.184.216.34");
+
+		RealmSmtpSettings startTlsSettings = new RealmSmtpSettings(
+				UUID.randomUUID(), true, "smtp.example.com", 587, "", null,
+				"noreply@example.com", "Warden", true, false, Instant.now()
+		);
+		Properties startTlsProps = sender.createMailSender(startTlsSettings, pinnedIp).getJavaMailProperties();
+		assertThat(startTlsProps.get("mail.smtp.socketFactory")).isInstanceOf(PinnedAddressSocketFactory.class);
+		assertThat(((PinnedAddressSocketFactory) startTlsProps.get("mail.smtp.socketFactory")).pinnedAddress())
+				.isEqualTo(pinnedIp);
+		assertThat(startTlsProps.get("mail.smtp.ssl.socketFactory")).isInstanceOf(PinnedAddressSslSocketFactory.class);
+		assertThat(startTlsProps.getProperty("mail.smtp.socketFactory.fallback")).isEqualTo("false");
+		assertThat(startTlsProps.getProperty("mail.smtp.ssl.socketFactory.fallback")).isEqualTo("false");
+		assertThat(startTlsProps.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
+
+		RealmSmtpSettings implicitSslSettings = new RealmSmtpSettings(
+				UUID.randomUUID(), true, "smtp.example.com", 465, "", null,
+				"noreply@example.com", "Warden", false, true, Instant.now()
+		);
+		Properties sslProps = sender.createMailSender(implicitSslSettings, pinnedIp).getJavaMailProperties();
+		assertThat(sslProps.get("mail.smtp.socketFactory")).isInstanceOf(PinnedAddressSocketFactory.class);
+		assertThat(sslProps.get("mail.smtp.ssl.socketFactory")).isInstanceOf(PinnedAddressSocketFactory.class);
+		assertThat(((PinnedAddressSocketFactory) sslProps.get("mail.smtp.ssl.socketFactory")).pinnedAddress())
+				.isEqualTo(pinnedIp);
+		assertThat(sslProps.getProperty("mail.smtp.ssl.checkserveridentity")).isEqualTo("true");
 	}
 
 }

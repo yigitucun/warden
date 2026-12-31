@@ -34,6 +34,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenAssets;
@@ -344,7 +345,10 @@ class Batch3UnitTest {
 					.thenReturn(profile);
 			when(fedService.resolveOrProvisionUserWithOutcome(acme, google, profile))
 					.thenReturn(new FederatedIdentityService.ResolutionResult(alice, false));
-			when(loginCompletionService.completeUserLogin(eq(acme), eq(alice), anyBoolean(), anyBoolean(), eq(validReq), eq(validResp)))
+			when(loginCompletionService.completeUserLogin(
+					eq(acme), eq(alice), anyBoolean(), anyBoolean(),
+					eq(PendingMfaAuthentication.PrimaryAuthMethod.FEDERATED_IDP), eq(null),
+					eq(validReq), eq(validResp)))
 					.thenReturn(new LoginCompletionResult(LoginCompletionResult.Status.AUTHENTICATED, "/realms/acme/account", null, false));
 
 			controller.handleCallback("google", "good-code", "valid-state-xyz", null, validReq, validResp);

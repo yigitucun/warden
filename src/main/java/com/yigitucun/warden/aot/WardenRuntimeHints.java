@@ -163,6 +163,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				PendingHomeRealmLogin.class,
 				PendingHomeRealmLogin.Step.class,
 				PendingMfaAuthentication.class,
+				PendingMfaAuthentication.PrimaryAuthMethod.class,
 				PendingPasswordlessLogin.class,
 				PasswordlessChallengePurpose.class,
 				EmailTemplateKey.class,

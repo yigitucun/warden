@@ -38,7 +38,17 @@ public class OutboundUrlValidator {
 
 	}
 
+	public record ResolvedHost(String host, int port, List<InetAddress> addresses) {
+
+		public ResolvedHost {
+			Objects.requireNonNull(host, "host must not be null");
+			addresses = addresses == null ? List.of() : List.copyOf(addresses);
+		}
+
+	}
+
 	public static final int DEFAULT_MAX_URL_LENGTH = 2048;
+	public static final int DEFAULT_MAX_HOST_LENGTH = 255;
 
 	private static final Pattern IPV4_LITERAL_PATTERN = Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}$");
 	private static final Pattern DECIMAL_OR_HEX_IP_PATTERN = Pattern.compile("^(?:0x[0-9a-fA-F]+|\\d+)$");
@@ -111,6 +121,116 @@ public class OutboundUrlValidator {
 			}
 		}
 		return new ResolvedTarget(uri, List.of(resolvedAddresses));
+	}
+
+	/**
+	 * Validates a raw hostname (such as a custom SMTP relay host) and port at save time,
+	 * enforcing literal IP/hostname SSRF rules and checking DNS results when resolvable.
+	 */
+	public String validateHostForSave(String rawHost, int port, String fieldName) {
+		ValidatedHost validated = validateBaseHost(rawHost, port, fieldName);
+		try {
+			InetAddress[] resolved = this.dnsResolver.resolve(validated.canonicalHost());
+			if (resolved != null) {
+				for (InetAddress address : resolved) {
+					if (address == null || isBlockedHostAddress(address)) {
+						throw new IllegalArgumentException(fieldName + " resolves to a disallowed IP address");
+					}
+				}
+			}
+		}
+		catch (UnknownHostException ignored) {
+			// Fail closed at runtime connect in validateAndResolveHost().
+		}
+		return validated.normalizedHost();
+	}
+
+	/**
+	 * Validates a raw hostname and port strictly at connect time (failing closed on
+	 * unresolvable hostnames) and returns pre-validated {@link InetAddress} targets
+	 * so outbound TCP/TLS sockets can be pinned against DNS-rebinding TOCTOU.
+	 */
+	public ResolvedHost validateAndResolveHost(String rawHost, int port, String fieldName) {
+		ValidatedHost validated = validateBaseHost(rawHost, port, fieldName);
+		InetAddress[] resolvedAddresses;
+		try {
+			resolvedAddresses = this.dnsResolver.resolve(validated.canonicalHost());
+		}
+		catch (UnknownHostException ex) {
+			throw new IllegalArgumentException(fieldName + " hostname could not be resolved", ex);
+		}
+		if (resolvedAddresses == null || resolvedAddresses.length == 0) {
+			throw new IllegalArgumentException(fieldName + " hostname resolved to no IP addresses");
+		}
+		for (InetAddress address : resolvedAddresses) {
+			if (address == null || isBlockedHostAddress(address)) {
+				throw new IllegalArgumentException(fieldName + " resolves to a disallowed IP address");
+			}
+		}
+		return new ResolvedHost(validated.normalizedHost(), port, List.of(resolvedAddresses));
+	}
+
+	private ValidatedHost validateBaseHost(String rawHost, int port, String fieldName) {
+		if (rawHost == null || rawHost.isBlank()) {
+			throw new IllegalArgumentException(fieldName + " must not be blank");
+		}
+		if (port < 1 || port > 65535) {
+			throw new IllegalArgumentException(fieldName + " port must be between 1 and 65535");
+		}
+		String trimmed = rawHost.trim();
+		if (trimmed.length() > DEFAULT_MAX_HOST_LENGTH) {
+			throw new IllegalArgumentException(fieldName + " must not exceed " + DEFAULT_MAX_HOST_LENGTH + " characters");
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (Character.isWhitespace(c) || c < 0x20 || c == 0x7F
+					|| c == '*' || c == '/' || c == '\\' || c == '?' || c == '#' || c == '@') {
+				throw new IllegalArgumentException(fieldName + " contains invalid characters");
+			}
+		}
+		String unbracketed = stripIpv6Brackets(trimmed);
+		int firstColon = unbracketed.indexOf(':');
+		if (firstColon >= 0 && unbracketed.indexOf(':', firstColon + 1) < 0) {
+			throw new IllegalArgumentException(fieldName + " must be a hostname or IP literal without a port");
+		}
+		String lowerHost = unbracketed.toLowerCase(Locale.ROOT);
+		String canonicalHost = stripTrailingDots(lowerHost);
+		if (canonicalHost.isEmpty()) {
+			throw new IllegalArgumentException(fieldName + " must include a valid hostname");
+		}
+		if (!this.allowInsecureTargets) {
+			if (canonicalHost.equals("localhost") || canonicalHost.endsWith(".localhost")) {
+				throw new IllegalArgumentException(fieldName + " must not target localhost");
+			}
+			if (canonicalHost.endsWith(".local") || canonicalHost.endsWith(".internal")) {
+				throw new IllegalArgumentException(fieldName + " must not target internal or .local hostnames");
+			}
+		}
+		if (isObfuscatedNumericIpv4(canonicalHost)) {
+			throw new IllegalArgumentException(fieldName + " must not use obfuscated numeric IP addresses");
+		}
+		if (isIpLiteral(canonicalHost)) {
+			try {
+				InetAddress literal = InetAddress.getByName(canonicalHost);
+				if (isBlockedHostAddress(literal)) {
+					throw new IllegalArgumentException(fieldName + " targets a disallowed IP address");
+				}
+			}
+			catch (UnknownHostException ex) {
+				throw new IllegalArgumentException(fieldName + " contains an invalid IP address", ex);
+			}
+		}
+		return new ValidatedHost(trimmed, canonicalHost);
+	}
+
+	private boolean isBlockedHostAddress(InetAddress address) {
+		if (!this.allowInsecureTargets) {
+			return isBlockedAddress(address);
+		}
+		return address.isAnyLocalAddress() || address.isMulticastAddress();
+	}
+
+	private record ValidatedHost(String normalizedHost, String canonicalHost) {
 	}
 
 	private URI validateBaseUri(String rawUrl, String fieldName, int maxLength) {

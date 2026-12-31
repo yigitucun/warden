@@ -1,5 +1,7 @@
 package com.yigitucun.warden.scim.infrastructure;
 
+import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
+import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.scim.application.ScimTokenService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -17,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.context.NullSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 @Configuration(proxyBeanMethods = false)
@@ -27,7 +30,9 @@ public class ScimSecurityConfiguration {
 	SecurityFilterChain scimSecurityFilterChain(
 			HttpSecurity http,
 			ScimTokenService scimTokenService,
-			RealmService realmService
+			RealmService realmService,
+			RateLimitingFilter rateLimitingFilter,
+			IpBlockEnforcementFilter ipBlockEnforcementFilter
 	) throws Exception {
 		AuthenticationEntryPoint entryPoint = (request, response, authException) ->
 				ScimErrorResponseWriter.writeError(
@@ -52,6 +57,8 @@ public class ScimSecurityConfiguration {
 				.logout(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
+				.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class)
+				.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class)
 				.addFilterBefore(
 						new ScimBearerTokenAuthenticationFilter(scimTokenService, realmService),
 						AnonymousAuthenticationFilter.class

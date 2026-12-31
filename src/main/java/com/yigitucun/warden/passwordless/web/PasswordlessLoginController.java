@@ -19,7 +19,12 @@ import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
+import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.passwordless.application.PasswordlessAuthService;
 import com.yigitucun.warden.passwordless.domain.PasswordlessChallengePurpose;
 import com.yigitucun.warden.passwordless.domain.PendingPasswordlessLogin;
@@ -29,6 +34,7 @@ import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -36,6 +42,7 @@ import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -59,11 +66,13 @@ public class PasswordlessLoginController {
 	private final AuditLogService auditLogService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
+	private final @Nullable ClientConnectionService clientConnectionService;
+	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
+	private final @Nullable OrganizationLookup organizationLookup;
 	private final WardenLocalizer localizer;
 	private final WardenPublicUrl publicUrl;
 	private final Clock clock;
 
-	@Autowired
 	public PasswordlessLoginController(
 			PasswordlessAuthService passwordlessAuthService,
 			LoginCompletionService loginCompletionService,
@@ -87,6 +96,45 @@ public class PasswordlessLoginController {
 				auditLogService,
 				securityEventRecorder,
 				oauth2ClientService,
+				null,
+				null,
+				null,
+				localizer,
+				publicUrl,
+				Clock.systemUTC()
+		);
+	}
+
+	@Autowired
+	public PasswordlessLoginController(
+			PasswordlessAuthService passwordlessAuthService,
+			LoginCompletionService loginCompletionService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			TurnstileService turnstileService,
+			AltchaService altchaService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			@Nullable ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup,
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
+	) {
+		this(
+				passwordlessAuthService,
+				loginCompletionService,
+				attackProtectionSettingsService,
+				attackProtectionPolicyService,
+				turnstileService,
+				altchaService,
+				auditLogService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				organizationAuthContextService,
+				organizationLookup,
 				localizer,
 				publicUrl,
 				Clock.systemUTC()
@@ -107,6 +155,42 @@ public class PasswordlessLoginController {
 			WardenPublicUrl publicUrl,
 			Clock clock
 	) {
+		this(
+				passwordlessAuthService,
+				loginCompletionService,
+				attackProtectionSettingsService,
+				attackProtectionPolicyService,
+				turnstileService,
+				altchaService,
+				auditLogService,
+				securityEventRecorder,
+				oauth2ClientService,
+				null,
+				null,
+				null,
+				localizer,
+				publicUrl,
+				clock
+		);
+	}
+
+	PasswordlessLoginController(
+			PasswordlessAuthService passwordlessAuthService,
+			LoginCompletionService loginCompletionService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			TurnstileService turnstileService,
+			AltchaService altchaService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			@Nullable ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup,
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl,
+			Clock clock
+	) {
 		this.passwordlessAuthService = passwordlessAuthService;
 		this.loginCompletionService = loginCompletionService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
@@ -116,6 +200,9 @@ public class PasswordlessLoginController {
 		this.auditLogService = auditLogService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
+		this.clientConnectionService = clientConnectionService;
+		this.organizationAuthContextService = organizationAuthContextService;
+		this.organizationLookup = organizationLookup;
 		this.localizer = localizer;
 		this.publicUrl = publicUrl;
 		this.clock = clock;
@@ -130,6 +217,11 @@ public class PasswordlessLoginController {
 			Model model
 	) {
 		Realm realm = requirePasswordlessEnabled();
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, false);
+		if (connectionError != null) {
+			clearPending(request.getSession(false));
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		String selectedMethod = resolveMethod(realm, methodParam);
 		String prefilledEmail = resolvePrefilledEmailFromHrd(request.getSession(false), realm);
 		populateRequestModel(model, realm, csrfToken, request, selectedMethod, prefilledEmail,
@@ -147,6 +239,11 @@ public class PasswordlessLoginController {
 			Model model
 	) {
 		Realm realm = requirePasswordlessEnabled();
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, true);
+		if (connectionError != null) {
+			clearPending(request.getSession(false));
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		String selectedMethod = resolveMethod(realm, methodParam);
 		String trimmedEmail = email.trim();
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
@@ -211,6 +308,11 @@ public class PasswordlessLoginController {
 			Model model
 	) {
 		Realm realm = requireEmailOtpEnabled();
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, false);
+		if (connectionError != null) {
+			clearPending(request.getSession(false));
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		PendingPasswordlessLogin pending = getPendingForRealm(request.getSession(false), realm);
 		if (pending == null || pending.isExpired(Instant.now(this.clock))) {
 			clearPending(request.getSession(false));
@@ -240,6 +342,12 @@ public class PasswordlessLoginController {
 	) throws IOException {
 		Realm realm = requireEmailOtpEnabled();
 		HttpSession session = request.getSession(false);
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, true);
+		if (connectionError != null) {
+			clearPending(session);
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error=" + connectionError);
+			return;
+		}
 		PendingPasswordlessLogin pending = getPendingForRealm(session, realm);
 		if (pending == null || pending.isExpired(Instant.now(this.clock))) {
 			clearPending(session);
@@ -260,13 +368,25 @@ public class PasswordlessLoginController {
 		}
 
 		clearPending(session);
-		completePasswordlessLogin(realm, verifiedOpt.get(), "email_otp", request, response);
+		completePasswordlessLogin(
+				realm,
+				verifiedOpt.get(),
+				"email_otp",
+				PendingMfaAuthentication.PrimaryAuthMethod.EMAIL_OTP,
+				request,
+				response
+		);
 	}
 
 	@PostMapping("/realms/{realm}/login/email/resend")
 	public String resendOtp(HttpServletRequest request) {
 		Realm realm = requireEmailOtpEnabled();
 		HttpSession session = request.getSession(false);
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, true);
+		if (connectionError != null) {
+			clearPending(session);
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		PendingPasswordlessLogin pending = getPendingForRealm(session, realm);
 		if (pending == null || pending.isExpired(Instant.now(this.clock))) {
 			clearPending(session);
@@ -289,11 +409,17 @@ public class PasswordlessLoginController {
 	public String magicLinkConfirm(
 			@RequestParam(name = "token", defaultValue = "") String token,
 			CsrfToken csrfToken,
+			HttpServletRequest request,
 			HttpServletResponse response,
 			Model model
 	) {
 		applySensitiveHeaders(response);
 		Realm realm = requireMagicLinkEnabled();
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, false);
+		if (connectionError != null) {
+			clearPending(request.getSession(false));
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		boolean valid = this.passwordlessAuthService.isMagicLinkTokenValid(realm, token);
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());
@@ -316,6 +442,11 @@ public class PasswordlessLoginController {
 	) throws IOException {
 		applySensitiveHeaders(response);
 		Realm realm = requireMagicLinkEnabled();
+		String connectionError = checkLocalDatabaseConnectionAllowed(realm, request, true);
+		if (connectionError != null) {
+			clearPending(request.getSession(false));
+			return "redirect:/realms/" + realm.name() + "/login?error=" + connectionError;
+		}
 		Optional<User> verifiedOpt = this.passwordlessAuthService.consumeMagicLinkLogin(
 				realm,
 				token,
@@ -333,7 +464,14 @@ public class PasswordlessLoginController {
 			return "pages/login_magic_confirm";
 		}
 
-		completePasswordlessLogin(realm, verifiedOpt.get(), "magic_link", request, response);
+		completePasswordlessLogin(
+				realm,
+				verifiedOpt.get(),
+				"magic_link",
+				PendingMfaAuthentication.PrimaryAuthMethod.MAGIC_LINK,
+				request,
+				response
+		);
 		return null;
 	}
 
@@ -347,12 +485,13 @@ public class PasswordlessLoginController {
 			Realm realm,
 			User user,
 			String method,
+			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod,
 			HttpServletRequest request,
 			HttpServletResponse response
 	) throws IOException {
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
-				realm, user, false, true, request, response);
+				realm, user, false, true, primaryAuthMethod, null, request, response);
 
 		if (!result.isDenied()) {
 			this.auditLogService.record(
@@ -430,6 +569,76 @@ public class PasswordlessLoginController {
 		model.addAttribute("turnstileAction", TurnstileFlow.LOGIN.actionName());
 		model.addAttribute("botProvider", botProvider);
 		model.addAttribute("altchaChallengeJson", altchaChallengeJson);
+	}
+
+	private @Nullable String checkLocalDatabaseConnectionAllowed(
+			Realm realm,
+			HttpServletRequest request,
+			boolean recordFailureAudit
+	) {
+		if (this.clientConnectionService == null) {
+			return null;
+		}
+		String pendingClientId = ClientKeyResolver.resolvePendingOAuth2ClientId(request, realm.name());
+		ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService != null
+				? this.organizationAuthContextService.resolveForClient(realm, request, pendingClientId)
+				: null;
+		if (pendingClientId == null
+				&& (orgContext == null || orgContext.status() == ResolvedOrganizationAuthContext.Status.NONE)) {
+			return null;
+		}
+		if (orgContext != null && (orgContext.isDenied() || orgContext.requiresDiscovery())) {
+			if (recordFailureAudit) {
+				this.auditLogService.record(
+						realm.id(),
+						null,
+						null,
+						AuditAction.LOGIN_FAILURE,
+						"ORGANIZATION",
+						pendingClientId,
+						request.getRemoteAddr(),
+						request.getHeader("User-Agent"),
+						"reason=organization_access_denied, method=passwordless"
+				);
+			}
+			return "organization";
+		}
+		EffectiveClientConnections policy =
+				this.clientConnectionService.resolveEffectivePolicy(realm, pendingClientId);
+		if (orgContext != null && orgContext.isActive() && this.organizationLookup != null) {
+			policy = this.organizationLookup.intersectOrganizationConnections(
+					realm, orgContext.organization().id(), policy);
+		}
+		if (!policy.passwordAllowed()) {
+			if (recordFailureAudit) {
+				String resourceId = policy.registeredClientId() != null
+						? policy.registeredClientId().toString()
+						: (orgContext != null && orgContext.isActive()
+								? orgContext.organization().publicId()
+								: pendingClientId);
+				this.auditLogService.record(
+						realm.id(),
+						null,
+						null,
+						AuditAction.LOGIN_FAILURE,
+						"CLIENT",
+						resourceId,
+						request.getRemoteAddr(),
+						request.getHeader("User-Agent"),
+						"reason=connection_disabled, method=passwordless, clientId=" + pendingClientId
+				);
+				if (this.securityEventRecorder != null) {
+					this.securityEventRecorder.recordEvent(
+							realm.id(),
+							SecurityEventType.LOGIN_FAILURE,
+							pendingClientId,
+							"passwordless_disabled"
+					);
+				}
+			}
+			return "connection_disabled";
+		}
+		return null;
 	}
 
 	private static String resolveMethod(Realm realm, String methodParam) {

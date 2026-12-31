@@ -23,6 +23,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.servlet.LocaleResolver;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -41,6 +42,8 @@ public class SecurityErrorResponseWriter {
 
 	public static final String DEFAULT_PERMISSIONS_POLICY =
 			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
+	private static final String SCIM_MEDIA_TYPE_UTF8_VALUE = "application/scim+json;charset=UTF-8";
+	private static final String SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error";
 
 	private final TemplateEngine templateEngine;
 	private final WardenLocalizer localizer;
@@ -78,6 +81,7 @@ public class SecurityErrorResponseWriter {
 		switch (kind) {
 			case PROBLEM_DETAIL -> writeProblemDetailJson(request, response, status, message);
 			case OAUTH2_JSON -> writeOAuth2ErrorJson(response, oauth2ErrorCode, message);
+			case SCIM_JSON -> writeScimErrorJson(response, status, message);
 			case HTML_OR_API_JSON -> {
 				if (prefersHtml(request)) {
 					writeHtmlErrorPage(request, response, status, htmlTitleKey, htmlDescriptionKey);
@@ -126,6 +130,21 @@ public class SecurityErrorResponseWriter {
 		ObjectNode body = this.jsonMapper.createObjectNode();
 		body.put("error", errorCode);
 		body.put("error_description", description);
+		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
+	}
+
+	public void writeScimErrorJson(
+			HttpServletResponse response,
+			HttpStatus status,
+			String detail
+	) throws IOException {
+		response.setContentType(SCIM_MEDIA_TYPE_UTF8_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		ObjectNode body = this.jsonMapper.createObjectNode();
+		ArrayNode schemas = body.putArray("schemas");
+		schemas.add(SCIM_ERROR_SCHEMA);
+		body.put("status", Integer.toString(status.value()));
+		body.put("detail", detail);
 		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
 	}
 
@@ -234,6 +253,7 @@ public class SecurityErrorResponseWriter {
 	public enum ErrorResponseKind {
 		PROBLEM_DETAIL,
 		OAUTH2_JSON,
+		SCIM_JSON,
 		HTML_OR_API_JSON
 	}
 

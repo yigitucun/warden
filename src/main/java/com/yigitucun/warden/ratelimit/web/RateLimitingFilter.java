@@ -12,6 +12,7 @@ import com.yigitucun.warden.ratelimit.infrastructure.WardenRateLimitProperties;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.web.ProtectedEndpointMatcher;
 import com.yigitucun.warden.web.SecurityErrorResponseWriter;
 import com.yigitucun.warden.web.SecurityErrorResponseWriter.ErrorResponseKind;
 import com.yigitucun.warden.web.WardenLocalizer;
@@ -37,9 +38,6 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	static final String OUTCOME_REJECTED = "rejected";
 
 	private static final Logger log = LoggerFactory.getLogger(RateLimitingFilter.class);
-	private static final String REALMS_PREFIX = "/realms/";
-	private static final String ADMIN_API_PREFIX = "/api/v1";
-	private static final String ADMIN_API_REALMS_PREFIX = "/api/v1/realms/";
 	private static final String TOO_MANY_REQUESTS_MESSAGE = "Too many requests. Please try again later.";
 
 	private final WardenRateLimitProperties properties;
@@ -139,7 +137,7 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		if (isSkippedPath(path)) {
 			return true;
 		}
-		if (isAdminApiPath(path)) {
+		if (isAdminApiPath(path) || ProtectedEndpointMatcher.isScimPath(path)) {
 			return false;
 		}
 		return !"POST".equalsIgnoreCase(request.getMethod());
@@ -174,6 +172,9 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 		ErrorResponseKind kind;
 		if (matched.adminApi()) {
 			kind = ErrorResponseKind.PROBLEM_DETAIL;
+		}
+		else if (matched.scim()) {
+			kind = ErrorResponseKind.SCIM_JSON;
 		}
 		else if (matched.oauth2()) {
 			kind = ErrorResponseKind.OAUTH2_JSON;
@@ -240,48 +241,11 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	}
 
 	static String extractNormalizedPath(HttpServletRequest request) {
-		String uri = request.getRequestURI();
-		if (uri == null || uri.isEmpty()) {
-			return "/";
-		}
-		String contextPath = request.getContextPath();
-		String raw = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
-				? uri.substring(contextPath.length())
-				: uri;
-		return normalizePath(raw);
+		return ProtectedEndpointMatcher.extractNormalizedPath(request);
 	}
 
 	static String normalizePath(String rawPath) {
-		if (rawPath == null || rawPath.isEmpty()) {
-			return "/";
-		}
-		StringBuilder sb = new StringBuilder(rawPath.length());
-		boolean inMatrixParam = false;
-		boolean lastWasSlash = false;
-		for (int i = 0; i < rawPath.length(); i++) {
-			char c = rawPath.charAt(i);
-			if (c == '/') {
-				inMatrixParam = false;
-				if (!lastWasSlash) {
-					sb.append('/');
-					lastWasSlash = true;
-				}
-			}
-			else if (c == ';') {
-				inMatrixParam = true;
-			}
-			else if (!inMatrixParam) {
-				sb.append(c);
-				lastWasSlash = false;
-			}
-		}
-		if (sb.isEmpty()) {
-			return "/";
-		}
-		if (sb.length() > 1 && sb.charAt(sb.length() - 1) == '/') {
-			sb.setLength(sb.length() - 1);
-		}
-		return sb.charAt(0) == '/' ? sb.toString() : "/" + sb;
+		return ProtectedEndpointMatcher.normalizePath(rawPath);
 	}
 
 	static boolean isSkippedPath(String path) {
@@ -295,51 +259,37 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 	}
 
 	static boolean isAdminApiPath(String normalizedPath) {
-		return ADMIN_API_PREFIX.equals(normalizedPath) || normalizedPath.startsWith(ADMIN_API_PREFIX + "/");
+		return ProtectedEndpointMatcher.isAdminApiPath(normalizedPath);
 	}
 
 	static MatchedEndpoint resolveTarget(String normalizedPath) {
-		if (isAdminApiPath(normalizedPath)) {
-			String realmSlug = Realm.MASTER_NAME;
-			if (normalizedPath.startsWith(ADMIN_API_REALMS_PREFIX)) {
-				String remainder = normalizedPath.substring(ADMIN_API_REALMS_PREFIX.length());
-				int slashIndex = remainder.indexOf('/');
-				String candidate = slashIndex >= 0 ? remainder.substring(0, slashIndex) : remainder;
-				if (!candidate.isBlank()) {
-					realmSlug = candidate;
-				}
-			}
-			return new MatchedEndpoint(RateLimiter.BUCKET_ADMIN_API, false, true, realmSlug, normalizedPath);
+		if (ProtectedEndpointMatcher.isAdminApiPath(normalizedPath)) {
+			String realmSlug = ProtectedEndpointMatcher.resolveAdminApiRealmSlug(normalizedPath);
+			return new MatchedEndpoint(RateLimiter.BUCKET_ADMIN_API, false, true, false, realmSlug, normalizedPath);
 		}
-		if (!normalizedPath.startsWith(REALMS_PREFIX)) {
+		String scimRealm = ProtectedEndpointMatcher.extractScimRealmSlug(normalizedPath);
+		if (scimRealm != null) {
+			return new MatchedEndpoint(RateLimiter.BUCKET_ADMIN_API, false, false, true, scimRealm, normalizedPath);
+		}
+		String realmSlug = ProtectedEndpointMatcher.extractRealmSlug(normalizedPath);
+		String subPath = ProtectedEndpointMatcher.extractRealmSubPath(normalizedPath);
+		if (realmSlug == null || subPath == null) {
 			return null;
 		}
-		String remainder = normalizedPath.substring(REALMS_PREFIX.length());
-		int slashIndex = remainder.indexOf('/');
-		if (slashIndex <= 0) {
-			return null;
+		if (ProtectedEndpointMatcher.isProtectedAuthPostSubPath(subPath)) {
+			return new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, false, false, realmSlug, normalizedPath);
 		}
-		String realmSlug = remainder.substring(0, slashIndex);
-		String subPath = remainder.substring(slashIndex);
-
-		return switch (subPath) {
-			case "/login", "/login/discover", "/login/email", "/login/email/verify", "/login/email/resend", "/login/magic",
-					"/login/mfa", "/login/mfa/email/send", "/login/passkey/options", "/login/passkey/verify",
-					"/register", "/waitlist", "/verify-email/code", "/resend-verification", "/invitations/accept",
-					"/forgot-password", "/reset-password",
-					"/oauth2/device_verification" ->
-					new MatchedEndpoint(RateLimiter.BUCKET_AUTH, false, false, realmSlug, normalizedPath);
-			case "/oauth2/token", "/oauth2/introspect", "/oauth2/revoke",
-					"/oauth2/device_authorization" ->
-					new MatchedEndpoint(RateLimiter.BUCKET_TOKEN, true, false, realmSlug, normalizedPath);
-			default -> null;
-		};
+		if (ProtectedEndpointMatcher.isOAuth2TokenPostSubPath(subPath)) {
+			return new MatchedEndpoint(RateLimiter.BUCKET_TOKEN, true, false, false, realmSlug, normalizedPath);
+		}
+		return null;
 	}
 
 	record MatchedEndpoint(
 			String bucketName,
 			boolean oauth2,
 			boolean adminApi,
+			boolean scim,
 			String realmSlug,
 			String normalizedPath
 	) {

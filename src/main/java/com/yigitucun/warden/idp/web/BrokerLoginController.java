@@ -40,6 +40,7 @@ import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -480,7 +481,15 @@ public class BrokerLoginController {
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
-				realm, user, false, true, request, response);
+				realm,
+				user,
+				false,
+				true,
+				PendingMfaAuthentication.PrimaryAuthMethod.FEDERATED_IDP,
+				null,
+				request,
+				response
+		);
 		if (result.isDenied() || (result.authentication() == null && !result.isMfaPending())) {
 			recordFailure(realm, provider, provider.alias(), "organization_access_denied", request);
 			String deniedTarget = SafeRedirectValidator.resolvePostLoginRedirect(

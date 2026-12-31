@@ -40,6 +40,7 @@ import com.yigitucun.warden.permission.application.PermissionAlreadyExistsExcept
 import com.yigitucun.warden.permission.application.PermissionNotFoundException;
 import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realmconfig.application.RealmConfigException;
+import com.yigitucun.warden.realmconfig.application.RealmStatusChangeForbiddenException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerAlreadyExistsException;
 import com.yigitucun.warden.resourceserver.application.ResourceServerNotFoundException;
@@ -155,6 +156,15 @@ public class AdminApiExceptionHandler {
 			HttpServletRequest request
 	) {
 		String detail = safeDetail(ex.getMessage(), "Signup is blocked for this email address or domain.");
+		return problem(HttpStatus.FORBIDDEN, "Forbidden", detail, request);
+	}
+
+	@ExceptionHandler(RealmStatusChangeForbiddenException.class)
+	public ResponseEntity<ProblemDetail> handleRealmStatusChangeForbidden(
+			RealmStatusChangeForbiddenException ex,
+			HttpServletRequest request
+	) {
+		String detail = safeDetail(ex.getMessage(), "Changing realm status requires master realm privileges.");
 		return problem(HttpStatus.FORBIDDEN, "Forbidden", detail, request);
 	}
 

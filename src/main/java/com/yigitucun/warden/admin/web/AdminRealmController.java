@@ -14,6 +14,7 @@ import com.yigitucun.warden.realmconfig.application.RealmExportService;
 import com.yigitucun.warden.realmconfig.application.RealmImportService;
 import com.yigitucun.warden.realmconfig.application.RealmImportStrategy;
 import com.yigitucun.warden.realmconfig.application.RealmImportSummary;
+import com.yigitucun.warden.realmconfig.application.RealmStatusChangeForbiddenException;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.AccountLinkingMode;
@@ -323,8 +324,9 @@ public class AdminRealmController {
 						model
 				);
 			}
+			boolean allowRealmStatusChange = this.layoutSupport.isSuperAdmin(authentication);
 			RealmImportSummary summary = this.realmImportService.importConfigForRealm(
-					realm.name(), bytes, format, strategy);
+					realm.name(), bytes, format, strategy, allowRealmStatusChange);
 			this.auditLogService.recordForActor(
 					summary.realmId(),
 					authentication,
@@ -346,6 +348,18 @@ public class AdminRealmController {
 			);
 			redirectAttributes.addFlashAttribute("importStatusMessage", statusMessage);
 			return "redirect:/admin/realms/" + summary.realmSlug();
+		}
+		catch (RealmStatusChangeForbiddenException ex) {
+			return renderImportError(
+					realm,
+					ex.getMessage(),
+					selectedStrategy,
+					HttpStatus.FORBIDDEN,
+					authentication,
+					csrfToken,
+					response,
+					model
+			);
 		}
 		catch (IOException ex) {
 			return renderImportError(
@@ -835,7 +849,29 @@ public class AdminRealmController {
 			HttpServletResponse response,
 			Model model
 	) {
-		response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+		return renderImportError(
+				realm,
+				errorMessage,
+				selectedStrategy,
+				HttpStatus.UNPROCESSABLE_CONTENT,
+				authentication,
+				csrfToken,
+				response,
+				model
+		);
+	}
+
+	private String renderImportError(
+			Realm realm,
+			String errorMessage,
+			String selectedStrategy,
+			HttpStatus status,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletResponse response,
+			Model model
+	) {
+		response.setStatus(status.value());
 		AdminLayoutModel layout = this.layoutSupport.createLayout("realm-settings", realm.name(), authentication, csrfToken);
 		populateDetailModel(model, layout, realm, realm.displayName(), null, null, null, null, null, null, null);
 		model.addAttribute("importErrorMessage", errorMessage);

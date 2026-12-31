@@ -244,7 +244,7 @@ class OrgMembershipDenialControllersTest {
 				eq(this.realm), eq(this.user.email()), eq("654321"), any(), any()))
 				.thenReturn(Optional.of(this.user));
 		when(this.loginCompletionService.completeUserLogin(
-				eq(this.realm), eq(this.user), anyBoolean(), anyBoolean(), any(), any()))
+				eq(this.realm), eq(this.user), anyBoolean(), anyBoolean(), any(), any(), any(), any()))
 				.thenReturn(new LoginCompletionResult(
 						LoginCompletionResult.Status.DENIED,
 						"/realms/acme/login?error=organization",

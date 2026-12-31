@@ -1,5 +1,8 @@
 package com.yigitucun.warden.passkey.web;
 
+import java.util.Base64;
+
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
@@ -21,6 +24,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,6 +56,7 @@ public class PasskeyLoginController {
 	private final ClientConnectionService clientConnectionService;
 	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
 	private final @Nullable OrganizationLookup organizationLookup;
+	private final @Nullable AttackProtectionSettingsService attackProtectionSettingsService;
 	private final JsonMapper jsonMapper;
 
 	public PasskeyLoginController(
@@ -74,6 +79,34 @@ public class PasskeyLoginController {
 				clientConnectionService,
 				jsonMapper,
 				null,
+				null,
+				null
+		);
+	}
+
+	public PasskeyLoginController(
+			PasskeyService passkeyService,
+			UserService userService,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			JsonMapper jsonMapper,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup
+	) {
+		this(
+				passkeyService,
+				userService,
+				loginCompletionService,
+				auditLogService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				jsonMapper,
+				organizationAuthContextService,
+				organizationLookup,
 				null
 		);
 	}
@@ -89,7 +122,8 @@ public class PasskeyLoginController {
 			ClientConnectionService clientConnectionService,
 			JsonMapper jsonMapper,
 			@Nullable OrganizationAuthContextService organizationAuthContextService,
-			@Nullable OrganizationLookup organizationLookup
+			@Nullable OrganizationLookup organizationLookup,
+			@Nullable AttackProtectionSettingsService attackProtectionSettingsService
 	) {
 		this.passkeyService = passkeyService;
 		this.userService = userService;
@@ -100,6 +134,7 @@ public class PasskeyLoginController {
 		this.clientConnectionService = clientConnectionService;
 		this.organizationAuthContextService = organizationAuthContextService;
 		this.organizationLookup = organizationLookup;
+		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.jsonMapper = jsonMapper;
 	}
 
@@ -125,12 +160,15 @@ public class PasskeyLoginController {
 							: "Passkey sign-in is not enabled for this application");
 		}
 
+		boolean preventUserEnumeration = this.attackProtectionSettingsService != null
+				&& this.attackProtectionSettingsService.getOrDefaults(realm.id()).preventUserEnumeration();
 		User optionalUser = null;
-		if (body != null && body.username() != null && !body.username().isBlank()) {
+		if (!preventUserEnumeration && body != null && body.username() != null && !body.username().isBlank()) {
 			optionalUser = this.userService.findByUsername(realm.id(), body.username().trim()).orElse(null);
 		}
 
-		PasskeyAuthenticationStart start = this.passkeyService.beginAuthentication(realm, optionalUser);
+		PasskeyAuthenticationStart start = this.passkeyService.beginAuthentication(
+				realm, optionalUser, preventUserEnumeration);
 		HttpSession session = request.getSession(true);
 		session.setAttribute(PendingPasskeyChallenge.AUTHENTICATION_SESSION_ATTRIBUTE, start.pendingChallenge());
 
@@ -224,12 +262,17 @@ public class PasskeyLoginController {
 		boolean uvVerified = authResult.uvVerified();
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		HttpServletRequest effectiveRequest = withRedirectParamIfMissing(request, payload.redirectParam());
+		String primaryCredentialId = !uvVerified && authResult.passkey().credentialId() != null
+				? Base64.getUrlEncoder().withoutPadding().encodeToString(authResult.passkey().credentialId())
+				: null;
 
 		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
 				realm,
 				user,
 				uvVerified,
 				!uvVerified,
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_NON_UV,
+				primaryCredentialId,
 				effectiveRequest,
 				response
 		);

@@ -422,16 +422,34 @@ public class PasskeyService {
 	}
 
 	public PasskeyAuthenticationStart beginAuthentication(Realm realm, User optionalUser) {
-		return beginAuthenticationInternal(realm, optionalUser, realm != null && realm.mfaRequired());
+		return beginAuthentication(realm, optionalUser, false);
+	}
+
+	public PasskeyAuthenticationStart beginAuthentication(
+			Realm realm,
+			User optionalUser,
+			boolean preventUserEnumeration
+	) {
+		User effectiveUser = preventUserEnumeration ? null : optionalUser;
+		return beginAuthenticationInternal(
+				realm,
+				effectiveUser,
+				realm != null && realm.mfaRequired(),
+				preventUserEnumeration
+		);
 	}
 
 	/**
 	 * Starts a user-scoped WebAuthn second-factor challenge reusing the user's enrolled passkeys.
-	 * Uses {@code userVerification=preferred} so hardware security keys without PIN/biometric UV
+	 * Uses {@code userVerification=preferred} by default so hardware security keys without PIN/biometric UV
 	 * can still satisfy possession-based 2FA after password authentication, while enforcing full
 	 * rpId, origin, challenge, realm, user, and atomic {@code signCount} verification.
 	 */
 	public PasskeyAuthenticationStart beginSecondFactorAuthentication(Realm realm, User user) {
+		return beginSecondFactorAuthentication(realm, user, false);
+	}
+
+	public PasskeyAuthenticationStart beginSecondFactorAuthentication(Realm realm, User user, boolean uvRequired) {
 		validateRealmPasskeysEnabled(realm);
 		if (!realm.webauthnMfaEnabled()) {
 			throw new PasskeyVerificationException("WebAuthn 2FA is disabled for this realm");
@@ -440,13 +458,14 @@ public class PasskeyService {
 		if (!hasPasskeys(realm.id(), user.id())) {
 			throw new PasskeyVerificationException("No WebAuthn credentials enrolled for this user");
 		}
-		return beginAuthenticationInternal(realm, user, false);
+		return beginAuthenticationInternal(realm, user, uvRequired, false);
 	}
 
 	private PasskeyAuthenticationStart beginAuthenticationInternal(
 			Realm realm,
 			User optionalUser,
-			boolean uvRequired
+			boolean uvRequired,
+			boolean alwaysIncludeAllowCredentials
 	) {
 		validateRealmPasskeysEnabled(realm);
 		Instant now = now();
@@ -487,7 +506,7 @@ public class PasskeyService {
 		options.put("rpId", this.settings.rpId());
 		options.put("timeout", TIMEOUT_MS);
 		options.put("userVerification", userVerification);
-		if (!allowDescriptors.isEmpty()) {
+		if (!allowDescriptors.isEmpty() || alwaysIncludeAllowCredentials) {
 			options.put("allowCredentials", allowDescriptors);
 		}
 

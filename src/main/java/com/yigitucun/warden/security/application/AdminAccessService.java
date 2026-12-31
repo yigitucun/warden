@@ -1,13 +1,20 @@
 package com.yigitucun.warden.security.application;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
+import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
+import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -15,6 +22,7 @@ import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
@@ -23,44 +31,129 @@ import org.springframework.stereotype.Service;
  * Super Admin vs Delegated Realm Admin ({@code REALM_ADMIN} / {@code REALM_VIEWER}) boundaries,
  * immediate revocation, read-only enforcement, secret-export blocking, and conditional MFA policy.
  *
- * <p>All delegated grants are queried live from PostgreSQL so revocations take effect immediately
- * even for active HTTP sessions.
+ * <p>Both Super Admin ({@code master} realm {@code ADMIN} role membership, direct or via group)
+ * and delegated grants are verified live against PostgreSQL (with short-lived Caffeine caching
+ * invalidated across nodes via {@link CacheInvalidationService}) so role revocations take effect
+ * immediately even for active HTTP sessions.
  */
 @Service
 public class AdminAccessService {
 
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 	private static final String ADMIN_REALMS_PREFIX = "/admin/realms/";
+	private static final long SUPER_ADMIN_CACHE_MAX_SIZE = 5_000;
+	private static final Duration SUPER_ADMIN_CACHE_TTL = Duration.ofSeconds(30);
 
 	private final RealmService realmService;
 	private final DelegatedRealmAdminService delegatedRealmAdminService;
+	private final @Nullable GroupService groupService;
+	private final CacheInvalidationService cacheInvalidationService;
+	private final AtomicLong superAdminCacheVersion = new AtomicLong();
+	private final Cache<UUID, Boolean> superAdminCache = Caffeine.newBuilder()
+			.maximumSize(SUPER_ADMIN_CACHE_MAX_SIZE)
+			.expireAfterWrite(SUPER_ADMIN_CACHE_TTL)
+			.build();
+
+	@Autowired
+	public AdminAccessService(
+			RealmService realmService,
+			DelegatedRealmAdminService delegatedRealmAdminService,
+			GroupService groupService,
+			CacheInvalidationService cacheInvalidationService
+	) {
+		this.realmService = realmService;
+		this.delegatedRealmAdminService = delegatedRealmAdminService;
+		this.groupService = groupService;
+		this.cacheInvalidationService = cacheInvalidationService != null
+				? cacheInvalidationService
+				: CacheInvalidationService.noop();
+		this.cacheInvalidationService.register(
+				CacheInvalidationService.CACHE_SUPER_ADMIN,
+				this::handleSuperAdminCacheInvalidation
+		);
+	}
 
 	public AdminAccessService(
 			RealmService realmService,
 			DelegatedRealmAdminService delegatedRealmAdminService
 	) {
-		this.realmService = realmService;
-		this.delegatedRealmAdminService = delegatedRealmAdminService;
+		this(realmService, delegatedRealmAdminService, null, CacheInvalidationService.noop());
 	}
 
 	public boolean isMasterRealmUser(@Nullable Authentication authentication) {
-		if (authentication == null || !authentication.isAuthenticated()) {
-			return false;
-		}
-		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			return false;
-		}
-		return this.realmService.findByName(Realm.MASTER_NAME)
-				.map(master -> master.id().equals(userDetails.getRealmId()))
-				.orElse(false);
+		return resolveMasterRealmForPrincipal(authentication).isPresent();
 	}
 
 	public boolean isSuperAdmin(@Nullable Authentication authentication) {
-		if (!isMasterRealmUser(authentication)) {
+		Optional<Realm> masterOpt = resolveMasterRealmForPrincipal(authentication);
+		if (masterOpt.isEmpty()) {
 			return false;
 		}
-		return authentication.getAuthorities().stream()
-				.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+		if (this.groupService == null) {
+			return authentication.getAuthorities().stream()
+					.anyMatch(authority -> ADMIN_AUTHORITY.equals(authority.getAuthority()));
+		}
+		WardenUserDetails userDetails = (WardenUserDetails) authentication.getPrincipal();
+		UUID masterRealmId = masterOpt.get().id();
+		UUID userId = userDetails.getUserId();
+		if (CacheInvalidationService.isInWriteTransaction()) {
+			return hasLiveMasterAdminRole(masterRealmId, userId);
+		}
+		Boolean cached = this.superAdminCache.getIfPresent(userId);
+		if (cached != null) {
+			return cached;
+		}
+		long version = this.superAdminCacheVersion.get();
+		boolean live = hasLiveMasterAdminRole(masterRealmId, userId);
+		if (this.superAdminCacheVersion.get() == version) {
+			this.superAdminCache.put(userId, live);
+		}
+		return live;
+	}
+
+	public void evictSuperAdminCacheForUser(@Nullable UUID userId) {
+		this.superAdminCacheVersion.incrementAndGet();
+		if (userId == null) {
+			this.superAdminCache.invalidateAll();
+		}
+		else {
+			this.superAdminCache.invalidate(userId);
+		}
+	}
+
+	public void clearSuperAdminCache() {
+		this.superAdminCacheVersion.incrementAndGet();
+		this.superAdminCache.invalidateAll();
+	}
+
+	private Optional<Realm> resolveMasterRealmForPrincipal(@Nullable Authentication authentication) {
+		if (authentication == null || !authentication.isAuthenticated()) {
+			return Optional.empty();
+		}
+		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
+			return Optional.empty();
+		}
+		return this.realmService.findByName(Realm.MASTER_NAME)
+				.filter(master -> master.id().equals(userDetails.getRealmId()));
+	}
+
+	private boolean hasLiveMasterAdminRole(UUID masterRealmId, UUID userId) {
+		return this.groupService.findEffectiveRoleNamesByUser(masterRealmId, userId).stream()
+				.anyMatch(Role.ADMIN_ROLE_NAME::equals);
+	}
+
+	private void handleSuperAdminCacheInvalidation(String key) {
+		if (CacheInvalidationPayload.WILDCARD.equals(key)) {
+			clearSuperAdminCache();
+			return;
+		}
+		try {
+			UUID userId = UUID.fromString(key);
+			evictSuperAdminCacheForUser(userId);
+		}
+		catch (IllegalArgumentException ignored) {
+			clearSuperAdminCache();
+		}
 	}
 
 	public boolean hasAdminConsoleAccess(@Nullable Authentication authentication) {

@@ -352,27 +352,83 @@ public class LoginCompletionService {
 			HttpServletRequest request,
 			HttpServletResponse response
 	) {
+		return completeUserLogin(
+				realm,
+				user,
+				mfaSatisfied,
+				checkMfaEnrollment,
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD,
+				null,
+				request,
+				response
+		);
+	}
+
+	public LoginCompletionResult completeUserLogin(
+			Realm realm,
+			User user,
+			boolean mfaSatisfied,
+			boolean checkMfaEnrollment,
+			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod,
+			@Nullable String primaryCredentialId,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
 		LoginCompletionResult orgDenied = enforceOrganizationMembership(
 				realm, realm.name(), user.id(), user.username(), request, response);
 		if (orgDenied != null) {
 			return orgDenied;
 		}
+		PendingMfaAuthentication.PrimaryAuthMethod effectivePrimary =
+				primaryAuthMethod != null ? primaryAuthMethod : PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD;
 		Instant now = Instant.now(this.clock);
-		if (!mfaSatisfied && isInteractiveMfaAvailable(realm, user)) {
-			clearSecurityContext(request, response);
-			request.getSession(true);
-			request.changeSessionId();
-			HttpSession pendingSession = request.getSession(true);
-			pendingSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
-			pendingSession.setAttribute(
-					PendingMfaAuthentication.SESSION_ATTRIBUTE,
-					PendingMfaAuthentication.create(realm.id(), realm.name(), user.id(), user.username(), now)
-			);
-			return new LoginCompletionResult(
-					LoginCompletionResult.Status.MFA_REQUIRED,
-					request.getContextPath() + "/realms/" + realm.name() + "/login/mfa",
-					null
-			);
+		if (!mfaSatisfied) {
+			if (hasDistinctInteractiveMfaAvailable(realm, user, effectivePrimary)) {
+				clearSecurityContext(request, response);
+				request.getSession(true);
+				request.changeSessionId();
+				HttpSession pendingSession = request.getSession(true);
+				pendingSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
+				pendingSession.setAttribute(
+						PendingMfaAuthentication.SESSION_ATTRIBUTE,
+						PendingMfaAuthentication.create(
+								realm.id(),
+								realm.name(),
+								user.id(),
+								user.username(),
+								now,
+								effectivePrimary,
+								primaryCredentialId
+						)
+				);
+				return new LoginCompletionResult(
+						LoginCompletionResult.Status.MFA_REQUIRED,
+						request.getContextPath() + "/realms/" + realm.name() + "/login/mfa",
+						null
+				);
+			}
+			if (isInteractiveMfaAvailable(realm, user)) {
+				clearSecurityContext(request, response);
+				if (this.auditLogService != null) {
+					this.auditLogService.record(
+							realm.id(),
+							user.id(),
+							user.username(),
+							AuditAction.LOGIN_FAILURE,
+							"USER",
+							user.id().toString(),
+							request.getRemoteAddr(),
+							request.getHeader("User-Agent"),
+							"reason=mfa_distinct_factor_required, primary=" + effectivePrimary.name()
+					);
+				}
+				return new LoginCompletionResult(
+						LoginCompletionResult.Status.DENIED,
+						request.getContextPath() + "/realms/" + realm.name() + "/login?error=mfa_distinct_factor",
+						null,
+						false
+				);
+			}
 		}
 
 		request.getSession(true);
@@ -499,7 +555,9 @@ public class LoginCompletionService {
 							realmName,
 							userDetails.getUserId(),
 							userDetails.getUsername(),
-							Instant.now(this.clock)
+							Instant.now(this.clock),
+							PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD,
+							null
 					)
 			);
 			return new LoginCompletionResult(
@@ -575,6 +633,24 @@ public class LoginCompletionService {
 		return SafeRedirectValidator.sanitizeRelativePath("/realms/" + realmSlug + "/account", null);
 	}
 
+	private boolean hasDistinctInteractiveMfaAvailable(
+			Realm realm,
+			User user,
+			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod
+	) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+			return true;
+		}
+		boolean emailAllowed = primaryAuthMethod != PendingMfaAuthentication.PrimaryAuthMethod.EMAIL_OTP
+				&& primaryAuthMethod != PendingMfaAuthentication.PrimaryAuthMethod.MAGIC_LINK;
+		if (emailAllowed && this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user)) {
+			return true;
+		}
+		return this.passkeyService != null
+				&& realm.isWebAuthnMfaUsable()
+				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
+	}
+
 	private boolean isInteractiveMfaAvailable(Realm realm, User user) {
 		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
 			return true;
@@ -602,6 +678,9 @@ public class LoginCompletionService {
 	}
 
 	private boolean isMasterAdmin(Authentication authentication, Realm resolvedRealm) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.isSuperAdmin(authentication);
+		}
 		if (authentication == null || !authentication.isAuthenticated()) {
 			return false;
 		}

@@ -3,6 +3,7 @@ package com.yigitucun.warden.api.web;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+import com.yigitucun.warden.api.security.AdminApiPrincipal;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos.RealmImportResponse;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.realmconfig.application.RealmConfigCodec;
@@ -125,7 +126,11 @@ public class RealmExportImportApiController {
 					"Configuration realm slug '" + documentSlug + "' does not match target realm '" + realm.name() + "'");
 		}
 
-		RealmImportSummary summary = this.realmImportService.importDocument(document, importStrategy);
+		boolean allowRealmStatusChange = AdminApiPrincipal.from(authentication)
+				.map(AdminApiPrincipal::masterRealm)
+				.orElse(false);
+		RealmImportSummary summary = this.realmImportService.importDocument(
+				document, importStrategy, allowRealmStatusChange);
 		this.auditHelper.record(
 				realm.id(),
 				authentication,

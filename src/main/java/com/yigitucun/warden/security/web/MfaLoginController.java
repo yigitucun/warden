@@ -218,13 +218,13 @@ public class MfaLoginController {
 
 		User user = userOpt.get();
 		boolean totpAvailable = realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id());
-		boolean emailAvailable = this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user);
+		boolean emailAvailable = isEmailFactorAvailable(realm, user, pending);
 		boolean webauthnAvailable = this.passkeyService != null
 				&& realm.isWebAuthnMfaUsable()
 				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
 		if (!totpAvailable && !emailAvailable && !webauthnAvailable) {
 			session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
-			return "redirect:/realms/" + realm.name() + "/login?error";
+			return "redirect:/realms/" + realm.name() + "/login?error=mfa_distinct_factor";
 		}
 
 		MfaFactorType activeFactor = resolveActiveFactor(factorParam, totpAvailable, emailAvailable, webauthnAvailable);
@@ -326,6 +326,11 @@ public class MfaLoginController {
 			return;
 		}
 
+		if (!pending.isEmailFactorAllowed()) {
+			recordSameFactorMfaRejection(realm, user, request, "factor=email,reason=same_factor_as_primary");
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa?error");
+			return;
+		}
 		if (this.emailMfaService == null || !this.emailMfaService.isEmailMfaUsable(realm, user)) {
 			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa");
 			return;
@@ -392,13 +397,20 @@ public class MfaLoginController {
 		}
 
 		boolean totpAvailable = realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), user.id());
-		boolean emailAvailable = this.emailMfaService != null && this.emailMfaService.isEmailMfaUsable(realm, user);
+		boolean emailAvailable = isEmailFactorAvailable(realm, user, pending);
 		boolean webauthnAvailable = this.passkeyService != null
 				&& realm.isWebAuthnMfaUsable()
 				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
 		if (!totpAvailable && !emailAvailable && !webauthnAvailable) {
 			session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
-			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error");
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login?error=mfa_distinct_factor");
+			return;
+		}
+
+		MfaFactorType requestedFactor = MfaFactorType.parse(factorParam);
+		if (requestedFactor == MfaFactorType.EMAIL && !pending.isEmailFactorAllowed()) {
+			recordSameFactorMfaRejection(realm, user, request, "factor=email,reason=same_factor_as_primary");
+			response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa?error");
 			return;
 		}
 
@@ -410,6 +422,11 @@ public class MfaLoginController {
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 
 		if (activeFactor == MfaFactorType.EMAIL) {
+			if (!pending.isEmailFactorAllowed()) {
+				recordSameFactorMfaRejection(realm, user, request, "factor=email,reason=same_factor_as_primary");
+				response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login/mfa?error");
+				return;
+			}
 			boolean verified = this.emailMfaService != null
 					&& this.emailMfaService.verifyChallenge(
 							realm,
@@ -509,7 +526,8 @@ public class MfaLoginController {
 		}
 		PasskeyAuthenticationStart start;
 		try {
-			start = this.passkeyService.beginSecondFactorAuthentication(realm, user);
+			start = this.passkeyService.beginSecondFactorAuthentication(
+					realm, user, pending.isPasskeyPrimaryWithoutUv());
 		}
 		catch (PasskeyException ex) {
 			return mfaJsonError(HttpStatus.BAD_REQUEST, ex.getMessage());
@@ -553,6 +571,11 @@ public class MfaLoginController {
 			recordWebAuthnMfaFailure(realm, user, request, "Invalid or missing WebAuthn 2FA challenge");
 			return mfaJsonError(HttpStatus.UNAUTHORIZED, "WebAuthn verification failed");
 		}
+		if (pending.isPasskeyPrimaryWithoutUv() && !pendingChallenge.userVerificationRequired()) {
+			recordWebAuthnMfaFailure(realm, user, request, "Non-UV WebAuthn challenge rejected after non-UV passkey login");
+			return mfaJsonError(HttpStatus.FORBIDDEN,
+					"User verification or a distinct second factor is required");
+		}
 
 		ExtractedWebAuthnMfaPayload payload = extractWebAuthnMfaPayload(rawBody);
 		if (payload == null || payload.credentialJson() == null || payload.credentialJson().isBlank()) {
@@ -572,6 +595,11 @@ public class MfaLoginController {
 		if (!pending.userId().equals(authResult.user().id())) {
 			recordWebAuthnMfaFailure(realm, user, request, "WebAuthn credential user mismatch");
 			return mfaJsonError(HttpStatus.UNAUTHORIZED, "WebAuthn verification failed");
+		}
+		if (pending.isPasskeyPrimaryWithoutUv() && !authResult.uvVerified()) {
+			recordWebAuthnMfaFailure(realm, user, request, "Non-UV WebAuthn assertion rejected after non-UV passkey login");
+			return mfaJsonError(HttpStatus.FORBIDDEN,
+					"User verification or a distinct second factor is required");
 		}
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
@@ -686,6 +714,28 @@ public class MfaLoginController {
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent"),
 					"factor=webauthn,reason=" + (reason != null && reason.length() > 80 ? reason.substring(0, 80) : reason)
+			);
+		}
+	}
+
+	private boolean isEmailFactorAvailable(Realm realm, User user, PendingMfaAuthentication pending) {
+		return pending.isEmailFactorAllowed()
+				&& this.emailMfaService != null
+				&& this.emailMfaService.isEmailMfaUsable(realm, user);
+	}
+
+	private void recordSameFactorMfaRejection(Realm realm, User user, HttpServletRequest request, String details) {
+		if (this.auditLogService != null) {
+			this.auditLogService.record(
+					realm.id(),
+					user.id(),
+					user.username(),
+					AuditAction.MFA_CHALLENGE_FAILURE,
+					"USER",
+					user.id().toString(),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent"),
+					details
 			);
 		}
 	}

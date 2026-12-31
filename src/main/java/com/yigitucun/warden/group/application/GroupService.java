@@ -16,18 +16,23 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.cache.application.CacheInvalidationPayload;
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.group.infrastructure.GroupQueryRepository;
 import com.yigitucun.warden.group.infrastructure.GroupRepository;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.MasterAdminRoleRevokedEvent;
 import com.yigitucun.warden.role.application.RolePage;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +58,7 @@ public class GroupService {
 	private final UserService userService;
 	private final RoleService roleService;
 	private final CacheInvalidationService cacheInvalidationService;
+	private final @Nullable ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 
 	@Autowired
@@ -62,9 +68,39 @@ public class GroupService {
 			RealmService realmService,
 			UserService userService,
 			RoleService roleService,
+			CacheInvalidationService cacheInvalidationService,
+			@Nullable ApplicationEventPublisher eventPublisher
+	) {
+		this(
+				groupRepository,
+				groupQueryRepository,
+				realmService,
+				userService,
+				roleService,
+				cacheInvalidationService,
+				eventPublisher,
+				Clock.systemUTC()
+		);
+	}
+
+	public GroupService(
+			GroupRepository groupRepository,
+			GroupQueryRepository groupQueryRepository,
+			RealmService realmService,
+			UserService userService,
+			RoleService roleService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(groupRepository, groupQueryRepository, realmService, userService, roleService, cacheInvalidationService, Clock.systemUTC());
+		this(
+				groupRepository,
+				groupQueryRepository,
+				realmService,
+				userService,
+				roleService,
+				cacheInvalidationService,
+				null,
+				Clock.systemUTC()
+		);
 	}
 
 	GroupService(
@@ -75,7 +111,7 @@ public class GroupService {
 			RoleService roleService,
 			Clock clock
 	) {
-		this(groupRepository, groupQueryRepository, realmService, userService, roleService, CacheInvalidationService.noop(), clock);
+		this(groupRepository, groupQueryRepository, realmService, userService, roleService, CacheInvalidationService.noop(), null, clock);
 	}
 
 	GroupService(
@@ -87,6 +123,19 @@ public class GroupService {
 			CacheInvalidationService cacheInvalidationService,
 			Clock clock
 	) {
+		this(groupRepository, groupQueryRepository, realmService, userService, roleService, cacheInvalidationService, null, clock);
+	}
+
+	GroupService(
+			GroupRepository groupRepository,
+			GroupQueryRepository groupQueryRepository,
+			RealmService realmService,
+			UserService userService,
+			RoleService roleService,
+			CacheInvalidationService cacheInvalidationService,
+			@Nullable ApplicationEventPublisher eventPublisher,
+			Clock clock
+	) {
 		this.groupRepository = groupRepository;
 		this.groupQueryRepository = groupQueryRepository;
 		this.realmService = realmService;
@@ -95,6 +144,7 @@ public class GroupService {
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
 				: CacheInvalidationService.noop();
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 	}
 
@@ -207,8 +257,14 @@ public class GroupService {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
 		Group existing = getById(realmId, groupId);
+		boolean masterAdminGroup = isMasterAdminGroup(realmId, existing.id());
+		List<UUID> affectedMemberIds = masterAdminGroup ? findMemberIds(realmId, existing.id()) : List.of();
 		this.groupRepository.deleteByRealmIdAndId(realmId, existing.id());
 		evictForwardAuthRealm(realmId);
+		if (masterAdminGroup) {
+			evictAllSuperAdminCache();
+			publishMasterAdminRevoked(realmId, affectedMemberIds);
+		}
 	}
 
 	public Optional<Group> findById(UUID realmId, UUID groupId) {
@@ -274,6 +330,9 @@ public class GroupService {
 		User user = this.userService.getById(realmId, userId);
 		this.groupQueryRepository.addMember(realmId, group.id(), user.id());
 		evictForwardAuthUser(realmId, user.id());
+		if (isMasterAdminGroup(realmId, group.id())) {
+			evictSuperAdminCacheForUser(user.id());
+		}
 	}
 
 	@Transactional
@@ -286,6 +345,9 @@ public class GroupService {
 		boolean added = this.groupQueryRepository.addMember(realmId, group.id(), user.id());
 		if (added) {
 			evictForwardAuthUser(realmId, user.id());
+			if (isMasterAdminGroup(realmId, group.id())) {
+				evictSuperAdminCacheForUser(user.id());
+			}
 		}
 		return added;
 	}
@@ -300,11 +362,15 @@ public class GroupService {
 		for (UUID userId : uniqueIds) {
 			validatedUsers.add(this.userService.getById(realmId, userId));
 		}
+		boolean masterAdminGroup = isMasterAdminGroup(realmId, group.id());
 		List<User> addedUsers = new ArrayList<>();
 		for (User user : validatedUsers) {
 			if (this.groupQueryRepository.addMember(realmId, group.id(), user.id())) {
 				addedUsers.add(user);
 				evictForwardAuthUser(realmId, user.id());
+				if (masterAdminGroup) {
+					evictSuperAdminCacheForUser(user.id());
+				}
 			}
 		}
 		return List.copyOf(addedUsers);
@@ -328,6 +394,9 @@ public class GroupService {
 		}
 		if (!addedGroups.isEmpty()) {
 			evictForwardAuthUser(realmId, user.id());
+			if (isMasterRealm(realmId)) {
+				evictSuperAdminCacheForUser(user.id());
+			}
 		}
 		return List.copyOf(addedGroups);
 	}
@@ -339,8 +408,13 @@ public class GroupService {
 		requireId(userId, "User ID");
 		Group group = getById(realmId, groupId);
 		User user = this.userService.getById(realmId, userId);
+		boolean masterAdminGroup = isMasterAdminGroup(realmId, group.id());
 		this.groupQueryRepository.removeMember(realmId, group.id(), user.id());
 		evictForwardAuthUser(realmId, user.id());
+		if (masterAdminGroup) {
+			evictSuperAdminCacheForUser(user.id());
+			publishMasterAdminRevoked(realmId, List.of(user.id()));
+		}
 	}
 
 	@Transactional
@@ -349,9 +423,14 @@ public class GroupService {
 		requireId(groupId, "Group ID");
 		requireId(userId, "User ID");
 		Group group = getById(realmId, groupId);
+		boolean masterAdminGroup = isMasterAdminGroup(realmId, group.id());
 		boolean removed = this.groupQueryRepository.removeMemberIfPresent(realmId, group.id(), userId);
 		if (removed) {
 			evictForwardAuthUser(realmId, userId);
+			if (masterAdminGroup) {
+				evictSuperAdminCacheForUser(userId);
+				publishMasterAdminRevoked(realmId, List.of(userId));
+			}
 		}
 		return removed;
 	}
@@ -448,6 +527,9 @@ public class GroupService {
 		Role role = this.roleService.getById(realmId, roleId);
 		this.groupQueryRepository.addRole(realmId, group.id(), role.id());
 		evictForwardAuthRealm(realmId);
+		if (isMasterRealm(realmId) && Role.ADMIN_ROLE_NAME.equals(role.name())) {
+			evictAllSuperAdminCache();
+		}
 	}
 
 	@Transactional
@@ -468,6 +550,10 @@ public class GroupService {
 		}
 		if (!addedRoles.isEmpty()) {
 			evictForwardAuthRealm(realmId);
+			if (isMasterRealm(realmId)
+					&& addedRoles.stream().anyMatch(role -> Role.ADMIN_ROLE_NAME.equals(role.name()))) {
+				evictAllSuperAdminCache();
+			}
 		}
 		return List.copyOf(addedRoles);
 	}
@@ -479,8 +565,14 @@ public class GroupService {
 		requireId(roleId, "Role ID");
 		Group group = getById(realmId, groupId);
 		Role role = this.roleService.getById(realmId, roleId);
+		boolean masterAdminRole = isMasterRealm(realmId) && Role.ADMIN_ROLE_NAME.equals(role.name());
+		List<UUID> affectedMemberIds = masterAdminRole ? findMemberIds(realmId, group.id()) : List.of();
 		this.groupQueryRepository.removeRole(realmId, group.id(), role.id());
 		evictForwardAuthRealm(realmId);
+		if (masterAdminRole) {
+			evictAllSuperAdminCache();
+			publishMasterAdminRevoked(realmId, affectedMemberIds);
+		}
 	}
 
 	public List<Role> findRoles(UUID realmId, UUID groupId) {
@@ -573,6 +665,49 @@ public class GroupService {
 		requireRealmId(realmId);
 		requireId(userId, "User ID");
 		return this.groupQueryRepository.findEffectiveRoleNamesByRealmAndUser(realmId, userId);
+	}
+
+	private boolean isMasterRealm(UUID realmId) {
+		return this.realmService.findById(realmId)
+				.map(Realm::isMaster)
+				.orElse(false);
+	}
+
+	private boolean isMasterAdminGroup(UUID realmId, UUID groupId) {
+		if (this.groupQueryRepository == null || !isMasterRealm(realmId)) {
+			return false;
+		}
+		return this.groupQueryRepository.findRolesByRealmAndGroup(realmId, groupId).stream()
+				.anyMatch(role -> Role.ADMIN_ROLE_NAME.equals(role.name()));
+	}
+
+	private List<UUID> findMemberIds(UUID realmId, UUID groupId) {
+		if (this.groupQueryRepository == null) {
+			return List.of();
+		}
+		return this.groupQueryRepository.findMembersByRealmAndGroup(realmId, groupId).stream()
+				.map(User::id)
+				.toList();
+	}
+
+	private void publishMasterAdminRevoked(UUID realmId, List<UUID> userIds) {
+		if (this.eventPublisher != null && userIds != null && !userIds.isEmpty()) {
+			this.eventPublisher.publishEvent(new MasterAdminRoleRevokedEvent(realmId, userIds));
+		}
+	}
+
+	private void evictSuperAdminCacheForUser(UUID userId) {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_SUPER_ADMIN,
+				userId.toString()
+		);
+	}
+
+	private void evictAllSuperAdminCache() {
+		this.cacheInvalidationService.publishAndInvalidateLocal(
+				CacheInvalidationService.CACHE_SUPER_ADMIN,
+				CacheInvalidationPayload.WILDCARD
+		);
 	}
 
 	private void evictForwardAuthUser(UUID realmId, UUID userId) {
