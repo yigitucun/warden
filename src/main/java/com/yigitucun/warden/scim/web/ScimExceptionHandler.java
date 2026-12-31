@@ -1,5 +1,7 @@
 package com.yigitucun.warden.scim.web;
 
+import com.yigitucun.warden.group.application.GroupAlreadyExistsException;
+import com.yigitucun.warden.group.application.GroupNotFoundException;
 import com.yigitucun.warden.organization.application.OrganizationNotFoundException;
 import com.yigitucun.warden.realm.application.RealmNotFoundException;
 import com.yigitucun.warden.scim.domain.ScimErrorType;
@@ -60,6 +62,7 @@ public class ScimExceptionHandler {
 
 	@ExceptionHandler({
 			UserNotFoundException.class,
+			GroupNotFoundException.class,
 			OrganizationNotFoundException.class,
 			RealmNotFoundException.class,
 			NoResourceFoundException.class
@@ -72,11 +75,19 @@ public class ScimExceptionHandler {
 		);
 	}
 
-	@ExceptionHandler({ UserAlreadyExistsException.class, DuplicateKeyException.class })
+	@ExceptionHandler({
+			UserAlreadyExistsException.class,
+			GroupAlreadyExistsException.class,
+			DuplicateKeyException.class
+	})
 	public ResponseEntity<ScimErrorResponse> handleUniquenessConflict(Exception ex) {
-		String detail = ex instanceof UserAlreadyExistsException
-				? safeDetail(ex.getMessage(), "A user with the same unique attribute already exists.")
-				: "A user with the same unique attribute already exists.";
+		String detail;
+		if (ex instanceof UserAlreadyExistsException || ex instanceof GroupAlreadyExistsException) {
+			detail = safeDetail(ex.getMessage(), "A resource with the same unique attribute already exists.");
+		}
+		else {
+			detail = "A resource with the same unique attribute already exists.";
+		}
 		return scimError(HttpStatus.CONFLICT.value(), ScimErrorType.UNIQUENESS, detail);
 	}
 

@@ -6,6 +6,7 @@ public final class ScimConstants {
 	public static final String SCIM_MEDIA_TYPE_UTF8_VALUE = "application/scim+json;charset=UTF-8";
 
 	public static final String SCHEMA_CORE_USER = "urn:ietf:params:scim:schemas:core:2.0:User";
+	public static final String SCHEMA_CORE_GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group";
 	public static final String SCHEMA_LIST_RESPONSE = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 	public static final String SCHEMA_ERROR = "urn:ietf:params:scim:api:messages:2.0:Error";
 	public static final String SCHEMA_PATCH_OP = "urn:ietf:params:scim:api:messages:2.0:PatchOp";

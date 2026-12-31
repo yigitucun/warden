@@ -1,7 +1,7 @@
 package com.yigitucun.warden.scim.domain;
 
 /**
- * Explicit allowlist of SCIM User attributes permitted in RFC 7644 {@code filter} queries.
+ * Explicit allowlist of SCIM User and Group attributes permitted in RFC 7644 {@code filter} queries.
  */
 public enum ScimFilterAttribute {
 
@@ -12,7 +12,8 @@ public enum ScimFilterAttribute {
 	GIVEN_NAME(false),
 	FAMILY_NAME(false),
 	DISPLAY_NAME(false),
-	ID(false);
+	ID(false),
+	MEMBER_VALUE(false);
 
 	private final boolean booleanAttribute;
 

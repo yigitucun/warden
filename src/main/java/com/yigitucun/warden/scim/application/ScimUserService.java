@@ -1,6 +1,7 @@
 package com.yigitucun.warden.scim.application;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -10,8 +11,10 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.scim.application.ScimUserModels.ParsedName;
+import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserGroupView;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserInput;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserPage;
+import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserView;
 import com.yigitucun.warden.scim.domain.ScimConstants;
 import com.yigitucun.warden.scim.domain.ScimException;
 import com.yigitucun.warden.scim.domain.ScimFilter;
@@ -68,6 +71,16 @@ public class ScimUserService {
 			@Nullable Integer startIndexParam,
 			@Nullable Integer countParam
 	) {
+		return listUsers(principal, rawFilter, startIndexParam, countParam, false);
+	}
+
+	public ScimUserPage listUsers(
+			ScimPrincipal principal,
+			@Nullable String rawFilter,
+			@Nullable Integer startIndexParam,
+			@Nullable Integer countParam,
+			boolean excludeGroups
+	) {
 		ScimFilter filter = ScimFilterParser.parse(rawFilter);
 		int startIndex = (startIndexParam == null || startIndexParam < 1)
 				? ScimConstants.DEFAULT_START_INDEX
@@ -83,7 +96,7 @@ public class ScimUserService {
 		);
 		long offsetLong = (long) startIndex - 1L;
 		if (count == 0 || totalResults == 0 || offsetLong >= totalResults || offsetLong > Integer.MAX_VALUE) {
-			return new ScimUserPage(List.of(), totalResults, startIndex);
+			return new ScimUserPage(List.of(), excludeGroups ? null : Map.of(), totalResults, startIndex);
 		}
 		List<User> users = this.queryRepository.findUsers(
 				principal.realmId(),
@@ -92,7 +105,33 @@ public class ScimUserService {
 				count,
 				(int) offsetLong
 		);
-		return new ScimUserPage(users, totalResults, startIndex);
+		Map<UUID, List<ScimUserGroupView>> groupsByUserId = null;
+		if (!excludeGroups && !users.isEmpty()) {
+			List<UUID> userIds = users.stream().map(User::id).toList();
+			groupsByUserId = this.queryRepository.findGroupsForUsers(
+					principal.realmId(),
+					principal.organizationId(),
+					userIds
+			);
+		}
+		return new ScimUserPage(users, groupsByUserId, totalResults, startIndex);
+	}
+
+	public ScimUserView getUserView(ScimPrincipal principal, String rawUserId, boolean excludeGroups) {
+		User user = getUser(principal, rawUserId);
+		if (excludeGroups) {
+			return new ScimUserView(user, null);
+		}
+		List<ScimUserGroupView> groups = findUserGroups(principal, user.id());
+		return new ScimUserView(user, groups);
+	}
+
+	public List<ScimUserGroupView> findUserGroups(ScimPrincipal principal, UUID userId) {
+		return this.queryRepository.findGroupsForUsers(
+				principal.realmId(),
+				principal.organizationId(),
+				List.of(userId)
+		).getOrDefault(userId, List.of());
 	}
 
 	public User getUser(ScimPrincipal principal, String rawUserId) {

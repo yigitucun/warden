@@ -1,6 +1,8 @@
 package com.yigitucun.warden.scim.application;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import com.yigitucun.warden.user.domain.User;
 import org.jspecify.annotations.Nullable;
@@ -20,14 +22,36 @@ public final class ScimUserModels {
 	) {
 	}
 
+	public record ScimUserGroupView(
+			UUID groupId,
+			String displayName
+	) {
+	}
+
+	public record ScimUserView(
+			User user,
+			@Nullable List<ScimUserGroupView> groups
+	) {
+
+		public ScimUserView {
+			groups = groups == null ? null : List.copyOf(groups);
+		}
+
+	}
+
 	public record ScimUserPage(
 			List<User> users,
+			@Nullable Map<UUID, List<ScimUserGroupView>> groupsByUserId,
 			long totalResults,
 			int startIndex
 	) {
 
 		public ScimUserPage {
 			users = users == null ? List.of() : List.copyOf(users);
+		}
+
+		public ScimUserPage(List<User> users, long totalResults, int startIndex) {
+			this(users, Map.of(), totalResults, startIndex);
 		}
 
 	}

@@ -13,7 +13,11 @@ public interface GroupRepository extends CrudRepository<Group, UUID> {
 
 	Optional<Group> findByRealmIdAndName(UUID realmId, String name);
 
+	Optional<Group> findByRealmIdAndScimExternalId(UUID realmId, String scimExternalId);
+
 	boolean existsByRealmIdAndName(UUID realmId, String name);
+
+	boolean existsByRealmIdAndScimExternalId(UUID realmId, String scimExternalId);
 
 	List<Group> findAllByRealmIdOrderByNameAsc(UUID realmId);
 

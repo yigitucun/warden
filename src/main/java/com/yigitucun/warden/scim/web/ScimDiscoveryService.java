@@ -156,6 +156,151 @@ public class ScimDiscoveryService {
 					"default",
 					"none",
 					null
+			),
+			new SchemaAttribute(
+					"groups",
+					"complex",
+					true,
+					"A list of groups to which the user belongs, either through direct membership, through nested groups, or dynamically calculated.",
+					false,
+					null,
+					"readOnly",
+					"default",
+					"none",
+					List.of(
+							new SchemaAttribute(
+									"value",
+									"string",
+									false,
+									"The identifier of the User's group.",
+									false,
+									false,
+									"readOnly",
+									"default",
+									"none",
+									null
+							),
+							new SchemaAttribute(
+									"$ref",
+									"reference",
+									false,
+									"The URI of the corresponding 'Group' resource to which the user belongs.",
+									false,
+									false,
+									"readOnly",
+									"default",
+									"none",
+									null,
+									List.of("Group"),
+									null
+							),
+							new SchemaAttribute(
+									"display",
+									"string",
+									false,
+									"A human-readable name, primarily used for display purposes.",
+									false,
+									false,
+									"readOnly",
+									"default",
+									"none",
+									null
+							),
+							new SchemaAttribute(
+									"type",
+									"string",
+									false,
+									"A label indicating the attribute's function, e.g., 'direct' or 'indirect'.",
+									false,
+									false,
+									"readOnly",
+									"default",
+									"none",
+									null,
+									null,
+									List.of("direct", "indirect")
+							)
+					)
+			)
+	);
+
+	private static final List<SchemaAttribute> GROUP_ATTRIBUTES = List.of(
+			new SchemaAttribute(
+					"displayName",
+					"string",
+					false,
+					"A human-readable name for the Group.",
+					true,
+					false,
+					"readWrite",
+					"default",
+					"server",
+					null
+			),
+			new SchemaAttribute(
+					"members",
+					"complex",
+					true,
+					"A list of members of the Group.",
+					false,
+					null,
+					"readWrite",
+					"default",
+					"none",
+					List.of(
+							new SchemaAttribute(
+									"value",
+									"string",
+									false,
+									"Identifier of the member of this Group.",
+									false,
+									false,
+									"immutable",
+									"default",
+									"none",
+									null
+							),
+							new SchemaAttribute(
+									"$ref",
+									"reference",
+									false,
+									"The URI corresponding to a SCIM resource that is a member of this Group.",
+									false,
+									false,
+									"immutable",
+									"default",
+									"none",
+									null,
+									List.of("User"),
+									null
+							),
+							new SchemaAttribute(
+									"display",
+									"string",
+									false,
+									"A human-readable name for the Group member.",
+									false,
+									false,
+									"readOnly",
+									"default",
+									"none",
+									null
+							),
+							new SchemaAttribute(
+									"type",
+									"string",
+									false,
+									"A label indicating the type of resource, e.g., 'User'.",
+									false,
+									false,
+									"immutable",
+									"default",
+									"none",
+									null,
+									null,
+									List.of("User")
+							)
+					)
 			)
 	);
 
@@ -180,7 +325,7 @@ public class ScimDiscoveryService {
 	}
 
 	public List<ResourceTypeResponse> getResourceTypes(String scimBaseUrl) {
-		return List.of(buildUserResourceType(scimBaseUrl));
+		return List.of(buildUserResourceType(scimBaseUrl), buildGroupResourceType(scimBaseUrl));
 	}
 
 	public Optional<ResourceTypeResponse> findResourceType(String scimBaseUrl, String id) {
@@ -193,7 +338,7 @@ public class ScimDiscoveryService {
 	}
 
 	public List<SchemaResponse> getSchemas(String scimBaseUrl) {
-		return List.of(buildUserSchema(scimBaseUrl));
+		return List.of(buildUserSchema(scimBaseUrl), buildGroupSchema(scimBaseUrl));
 	}
 
 	public Optional<SchemaResponse> findSchema(String scimBaseUrl, String id) {
@@ -218,6 +363,19 @@ public class ScimDiscoveryService {
 		);
 	}
 
+	private static ResourceTypeResponse buildGroupResourceType(String scimBaseUrl) {
+		return new ResourceTypeResponse(
+				List.of(ScimConstants.SCHEMA_RESOURCE_TYPE),
+				"Group",
+				"Group",
+				"/Groups",
+				"Group",
+				ScimConstants.SCHEMA_CORE_GROUP,
+				List.of(),
+				new ScimMeta("ResourceType", null, null, scimBaseUrl + "/ResourceTypes/Group")
+		);
+	}
+
 	private static SchemaResponse buildUserSchema(String scimBaseUrl) {
 		return new SchemaResponse(
 				List.of(ScimConstants.SCHEMA_SCHEMA),
@@ -226,6 +384,17 @@ public class ScimDiscoveryService {
 				"User Account",
 				USER_ATTRIBUTES,
 				new ScimMeta("Schema", null, null, scimBaseUrl + "/Schemas/" + ScimConstants.SCHEMA_CORE_USER)
+		);
+	}
+
+	private static SchemaResponse buildGroupSchema(String scimBaseUrl) {
+		return new SchemaResponse(
+				List.of(ScimConstants.SCHEMA_SCHEMA),
+				ScimConstants.SCHEMA_CORE_GROUP,
+				"Group",
+				"Group",
+				GROUP_ATTRIBUTES,
+				new ScimMeta("Schema", null, null, scimBaseUrl + "/Schemas/" + ScimConstants.SCHEMA_CORE_GROUP)
 		);
 	}
 

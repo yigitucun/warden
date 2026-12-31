@@ -189,10 +189,13 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(header().string(HttpHeaders.CONTENT_TYPE, containsString("application/scim+json")))
 				.andExpect(jsonPath("$.schemas[0]").value(ScimConstants.SCHEMA_LIST_RESPONSE))
-				.andExpect(jsonPath("$.totalResults").value(1))
+				.andExpect(jsonPath("$.totalResults").value(2))
 				.andExpect(jsonPath("$.Resources[0].id").value("User"))
 				.andExpect(jsonPath("$.Resources[0].endpoint").value("/Users"))
-				.andExpect(jsonPath("$.Resources[0].schema").value(ScimConstants.SCHEMA_CORE_USER));
+				.andExpect(jsonPath("$.Resources[0].schema").value(ScimConstants.SCHEMA_CORE_USER))
+				.andExpect(jsonPath("$.Resources[1].id").value("Group"))
+				.andExpect(jsonPath("$.Resources[1].endpoint").value("/Groups"))
+				.andExpect(jsonPath("$.Resources[1].schema").value(ScimConstants.SCHEMA_CORE_GROUP));
 
 		mockMvc.perform(get("/realms/{realm}/scim/v2/ResourceTypes/User", realmA.name())
 						.header(HttpHeaders.AUTHORIZATION, bearer(realmAToken.rawToken())))
@@ -212,11 +215,15 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, bearer(realmAToken.rawToken())))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.schemas[0]").value(ScimConstants.SCHEMA_LIST_RESPONSE))
-				.andExpect(jsonPath("$.totalResults").value(1))
+				.andExpect(jsonPath("$.totalResults").value(2))
 				.andExpect(jsonPath("$.Resources[0].id").value(ScimConstants.SCHEMA_CORE_USER))
 				.andExpect(jsonPath("$.Resources[0].attributes[*].name", hasItem("userName")))
 				.andExpect(jsonPath("$.Resources[0].attributes[*].name", hasItem("emails")))
-				.andExpect(jsonPath("$.Resources[0].attributes[*].name", hasItem("active")));
+				.andExpect(jsonPath("$.Resources[0].attributes[*].name", hasItem("active")))
+				.andExpect(jsonPath("$.Resources[0].attributes[*].name", hasItem("groups")))
+				.andExpect(jsonPath("$.Resources[1].id").value(ScimConstants.SCHEMA_CORE_GROUP))
+				.andExpect(jsonPath("$.Resources[1].attributes[*].name", hasItem("displayName")))
+				.andExpect(jsonPath("$.Resources[1].attributes[*].name", hasItem("members")));
 
 		mockMvc.perform(get("/realms/{realm}/scim/v2/Schemas/{id}", realmA.name(), ScimConstants.SCHEMA_CORE_USER)
 						.header(HttpHeaders.AUTHORIZATION, bearer(realmAToken.rawToken())))

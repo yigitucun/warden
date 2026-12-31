@@ -3,12 +3,15 @@ package com.yigitucun.warden.scim.infrastructure;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserGroupView;
 import com.yigitucun.warden.scim.domain.ScimFilter;
 import com.yigitucun.warden.scim.domain.ScimFilterAttribute;
 import com.yigitucun.warden.scim.domain.ScimFilterOperator;
@@ -75,6 +78,68 @@ public class ScimUserQueryRepository {
 			spec = spec.param(entry.getKey(), entry.getValue());
 		}
 		return spec.query(this::mapUserRow).list();
+	}
+
+	/**
+	 * Batch-fetches direct group memberships for all {@code userIds} in a single parameterized query
+	 * (zero N+1). When {@code organizationId} is non-null, only groups linked to that organization
+	 * are included.
+	 */
+	public Map<UUID, List<ScimUserGroupView>> findGroupsForUsers(
+			UUID realmId,
+			@Nullable UUID organizationId,
+			Collection<UUID> userIds
+	) {
+		if (userIds == null || userIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, List<ScimUserGroupView>> result = new LinkedHashMap<>();
+		if (organizationId != null) {
+			this.jdbcClient.sql("""
+					SELECT ug.user_id, g.id AS group_id, g.name AS group_name
+					FROM user_groups ug
+					INNER JOIN groups g ON g.id = ug.group_id AND g.realm_id = ug.realm_id
+					INNER JOIN organization_groups og
+					        ON og.realm_id = g.realm_id
+					       AND og.group_id = g.id
+					       AND og.organization_id = :organizationId
+					WHERE ug.realm_id = :realmId
+					  AND ug.user_id IN (:userIds)
+					ORDER BY ug.user_id ASC, g.name ASC, g.id ASC
+					""")
+					.param("realmId", realmId)
+					.param("organizationId", organizationId)
+					.param("userIds", userIds)
+					.query(rs -> {
+						UUID userId = rs.getObject("user_id", UUID.class);
+						ScimUserGroupView group = new ScimUserGroupView(
+								rs.getObject("group_id", UUID.class),
+								rs.getString("group_name")
+						);
+						result.computeIfAbsent(userId, ignored -> new ArrayList<>()).add(group);
+					});
+		}
+		else {
+			this.jdbcClient.sql("""
+					SELECT ug.user_id, g.id AS group_id, g.name AS group_name
+					FROM user_groups ug
+					INNER JOIN groups g ON g.id = ug.group_id AND g.realm_id = ug.realm_id
+					WHERE ug.realm_id = :realmId
+					  AND ug.user_id IN (:userIds)
+					ORDER BY ug.user_id ASC, g.name ASC, g.id ASC
+					""")
+					.param("realmId", realmId)
+					.param("userIds", userIds)
+					.query(rs -> {
+						UUID userId = rs.getObject("user_id", UUID.class);
+						ScimUserGroupView group = new ScimUserGroupView(
+								rs.getObject("group_id", UUID.class),
+								rs.getString("group_name")
+						);
+						result.computeIfAbsent(userId, ignored -> new ArrayList<>()).add(group);
+					});
+		}
+		return result;
 	}
 
 	public boolean isUserInOrganization(UUID realmId, UUID organizationId, UUID userId) {
@@ -185,6 +250,7 @@ public class ScimUserQueryRepository {
 			case DISPLAY_NAME -> sql.append("(" + DISPLAY_NAME_EXPR + " IS NOT NULL AND " + DISPLAY_NAME_EXPR + " <> '')");
 			case ID -> sql.append("(u.id IS NOT NULL)");
 			case ACTIVE -> sql.append("TRUE");
+			case MEMBER_VALUE -> throw new IllegalStateException("Unexpected SCIM User filter attribute: " + attribute);
 		}
 	}
 

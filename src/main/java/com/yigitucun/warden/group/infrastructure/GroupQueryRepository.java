@@ -216,14 +216,80 @@ public class GroupQueryRepository {
 	}
 
 	public void removeMember(UUID realmId, UUID groupId, UUID userId) {
-		this.jdbcClient.sql("""
+		removeMemberIfPresent(realmId, groupId, userId);
+	}
+
+	public boolean removeMemberIfPresent(UUID realmId, UUID groupId, UUID userId) {
+		return this.jdbcClient.sql("""
 				DELETE FROM user_groups
 				WHERE realm_id = :realmId AND group_id = :groupId AND user_id = :userId
 				""")
 				.param("realmId", realmId)
 				.param("groupId", groupId)
 				.param("userId", userId)
-				.update();
+				.update() > 0;
+	}
+
+	public boolean existsByRealmIdAndNameIgnoreCase(UUID realmId, String name, UUID excludeGroupId) {
+		if (excludeGroupId != null) {
+			return this.jdbcClient.sql("""
+					SELECT 1
+					FROM groups
+					WHERE realm_id = :realmId
+					  AND LOWER(name) = LOWER(:name)
+					  AND id <> :excludeGroupId
+					LIMIT 1
+					""")
+					.param("realmId", realmId)
+					.param("name", name)
+					.param("excludeGroupId", excludeGroupId)
+					.query(Integer.class)
+					.optional()
+					.isPresent();
+		}
+		return this.jdbcClient.sql("""
+				SELECT 1
+				FROM groups
+				WHERE realm_id = :realmId
+				  AND LOWER(name) = LOWER(:name)
+				LIMIT 1
+				""")
+				.param("realmId", realmId)
+				.param("name", name)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
+	}
+
+	public boolean existsByRealmIdAndScimExternalId(UUID realmId, String scimExternalId, UUID excludeGroupId) {
+		if (excludeGroupId != null) {
+			return this.jdbcClient.sql("""
+					SELECT 1
+					FROM groups
+					WHERE realm_id = :realmId
+					  AND scim_external_id = :scimExternalId
+					  AND id <> :excludeGroupId
+					LIMIT 1
+					""")
+					.param("realmId", realmId)
+					.param("scimExternalId", scimExternalId)
+					.param("excludeGroupId", excludeGroupId)
+					.query(Integer.class)
+					.optional()
+					.isPresent();
+		}
+		return this.jdbcClient.sql("""
+				SELECT 1
+				FROM groups
+				WHERE realm_id = :realmId
+				  AND scim_external_id = :scimExternalId
+				LIMIT 1
+				""")
+				.param("realmId", realmId)
+				.param("scimExternalId", scimExternalId)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
 	}
 
 	public List<User> findMembersByRealmAndGroup(UUID realmId, UUID groupId) {

@@ -6,6 +6,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.scim.domain.ScimConstants;
 import com.yigitucun.warden.scim.domain.ScimErrorType;
 import com.yigitucun.warden.user.domain.User;
@@ -86,6 +87,24 @@ public final class ScimDtos {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ScimUserGroup(
+			String value,
+			@JsonProperty("$ref") String ref,
+			String display,
+			String type
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ScimGroupMember(
+			String value,
+			@JsonProperty("$ref") String ref,
+			@Nullable String display,
+			String type
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record ScimUserResource(
 			List<String> schemas,
 			String id,
@@ -95,10 +114,19 @@ public final class ScimDtos {
 			String displayName,
 			@Nullable List<ScimEmail> emails,
 			boolean active,
+			@Nullable List<ScimUserGroup> groups,
 			ScimMeta meta
 	) {
 
 		public static ScimUserResource from(User user, String userLocation) {
+			return from(user, userLocation, List.of());
+		}
+
+		public static ScimUserResource from(
+				User user,
+				String userLocation,
+				@Nullable List<ScimUserGroup> groups
+		) {
 			String formattedName = buildFormattedName(user.firstName(), user.lastName());
 			ScimName name = (user.firstName() != null || user.lastName() != null)
 					? new ScimName(formattedName, user.firstName(), user.lastName())
@@ -117,6 +145,7 @@ public final class ScimDtos {
 					displayName,
 					emails,
 					user.enabled(),
+					groups != null ? List.copyOf(groups) : null,
 					meta
 			);
 		}
@@ -134,6 +163,34 @@ public final class ScimDtos {
 				return lastName.trim();
 			}
 			return null;
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record ScimGroupResource(
+			List<String> schemas,
+			String id,
+			@Nullable String externalId,
+			String displayName,
+			@Nullable List<ScimGroupMember> members,
+			ScimMeta meta
+	) {
+
+		public static ScimGroupResource from(
+				Group group,
+				@Nullable List<ScimGroupMember> members,
+				String groupLocation
+		) {
+			ScimMeta meta = new ScimMeta("Group", group.createdAt(), group.updatedAt(), groupLocation);
+			return new ScimGroupResource(
+					List.of(ScimConstants.SCHEMA_CORE_GROUP),
+					group.id().toString(),
+					group.scimExternalId(),
+					group.name(),
+					members != null ? List.copyOf(members) : null,
+					meta
+			);
 		}
 
 	}
@@ -202,8 +259,27 @@ public final class ScimDtos {
 			String mutability,
 			String returned,
 			String uniqueness,
-			@Nullable List<SchemaAttribute> subAttributes
+			@Nullable List<SchemaAttribute> subAttributes,
+			@Nullable List<String> referenceTypes,
+			@Nullable List<String> canonicalValues
 	) {
+
+		public SchemaAttribute(
+				String name,
+				String type,
+				boolean multiValued,
+				String description,
+				boolean required,
+				@Nullable Boolean caseExact,
+				String mutability,
+				String returned,
+				String uniqueness,
+				@Nullable List<SchemaAttribute> subAttributes
+		) {
+			this(name, type, multiValued, description, required, caseExact, mutability, returned,
+					uniqueness, subAttributes, null, null);
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

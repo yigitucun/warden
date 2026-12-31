@@ -2,12 +2,17 @@ package com.yigitucun.warden.scim.web;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.scim.application.ScimPatchParser;
+import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserGroupView;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserInput;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserPage;
+import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserView;
 import com.yigitucun.warden.scim.application.ScimUserPayloadParser;
 import com.yigitucun.warden.scim.application.ScimUserService;
 import com.yigitucun.warden.scim.domain.ScimConstants;
@@ -15,10 +20,12 @@ import com.yigitucun.warden.scim.domain.ScimException;
 import com.yigitucun.warden.scim.domain.ScimPrincipal;
 import com.yigitucun.warden.scim.domain.ScimUserPatchAction;
 import com.yigitucun.warden.scim.web.ScimDtos.ScimListResponse;
+import com.yigitucun.warden.scim.web.ScimDtos.ScimUserGroup;
 import com.yigitucun.warden.scim.web.ScimDtos.ScimUserResource;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -63,14 +70,30 @@ public class ScimUsersController {
 			@RequestParam(name = "filter", required = false) String filter,
 			@RequestParam(name = "startIndex", required = false) Integer startIndex,
 			@RequestParam(name = "count", required = false) Integer count,
+			@RequestParam(name = "excludedAttributes", required = false) List<String> excludedAttributes,
 			Authentication authentication
 	) {
 		Realm realm = resolveAuthorizedRealm(realmSlug, authentication);
 		ScimPrincipal principal = ScimWebSupport.requirePrincipal(authentication);
-		ScimUserPage page = this.scimUserService.listUsers(principal, filter, startIndex, count);
+		Set<String> excluded = ScimWebSupport.parseExcludedAttributes(
+				excludedAttributes, ScimConstants.SCHEMA_CORE_USER);
+		boolean excludeGroups = excluded.contains("groups");
+
+		ScimUserPage page = this.scimUserService.listUsers(principal, filter, startIndex, count, excludeGroups);
 		String usersBase = usersBaseUrl(realm);
+		String groupsBase = groupsBaseUrl(realm);
+		Map<UUID, List<ScimUserGroupView>> groupsByUserId = page.groupsByUserId();
+
 		List<ScimUserResource> resources = page.users().stream()
-				.map(user -> ScimUserResource.from(user, usersBase + "/" + user.id()))
+				.map(user -> {
+					List<ScimUserGroup> groups = excludeGroups
+							? null
+							: toScimUserGroups(
+									groupsByUserId != null ? groupsByUserId.getOrDefault(user.id(), List.of()) : List.of(),
+									groupsBase
+							);
+					return ScimUserResource.from(user, usersBase + "/" + user.id(), groups);
+				})
 				.toList();
 		return ResponseEntity.ok()
 				.contentType(ScimDtos.SCIM_MEDIA_TYPE)
@@ -81,14 +104,22 @@ public class ScimUsersController {
 	public ResponseEntity<ScimUserResource> getUser(
 			@PathVariable("realm") String realmSlug,
 			@PathVariable("id") String userId,
+			@RequestParam(name = "excludedAttributes", required = false) List<String> excludedAttributes,
 			Authentication authentication
 	) {
 		Realm realm = resolveAuthorizedRealm(realmSlug, authentication);
 		ScimPrincipal principal = ScimWebSupport.requirePrincipal(authentication);
-		User user = this.scimUserService.getUser(principal, userId);
+		Set<String> excluded = ScimWebSupport.parseExcludedAttributes(
+				excludedAttributes, ScimConstants.SCHEMA_CORE_USER);
+		boolean excludeGroups = excluded.contains("groups");
+
+		ScimUserView view = this.scimUserService.getUserView(principal, userId, excludeGroups);
+		List<ScimUserGroup> groups = view.groups() == null
+				? null
+				: toScimUserGroups(view.groups(), groupsBaseUrl(realm));
 		return ResponseEntity.ok()
 				.contentType(ScimDtos.SCIM_MEDIA_TYPE)
-				.body(ScimUserResource.from(user, userLocation(realm, user)));
+				.body(ScimUserResource.from(view.user(), userLocation(realm, view.user()), groups));
 	}
 
 	@PostMapping(consumes = { ScimConstants.SCIM_MEDIA_TYPE_VALUE, MediaType.APPLICATION_JSON_VALUE })
@@ -111,7 +142,7 @@ public class ScimUsersController {
 		return ResponseEntity.status(HttpStatus.CREATED)
 				.location(URI.create(location))
 				.contentType(ScimDtos.SCIM_MEDIA_TYPE)
-				.body(ScimUserResource.from(created, location));
+				.body(ScimUserResource.from(created, location, List.of()));
 	}
 
 	@PutMapping(
@@ -135,9 +166,13 @@ public class ScimUsersController {
 				request.getRemoteAddr(),
 				request.getHeader(HttpHeaders.USER_AGENT)
 		);
+		List<ScimUserGroup> groups = toScimUserGroups(
+				this.scimUserService.findUserGroups(principal, updated.id()),
+				groupsBaseUrl(realm)
+		);
 		return ResponseEntity.ok()
 				.contentType(ScimDtos.SCIM_MEDIA_TYPE)
-				.body(ScimUserResource.from(updated, userLocation(realm, updated)));
+				.body(ScimUserResource.from(updated, userLocation(realm, updated), groups));
 	}
 
 	@PatchMapping(
@@ -161,9 +196,13 @@ public class ScimUsersController {
 				request.getRemoteAddr(),
 				request.getHeader(HttpHeaders.USER_AGENT)
 		);
+		List<ScimUserGroup> groups = toScimUserGroups(
+				this.scimUserService.findUserGroups(principal, updated.id()),
+				groupsBaseUrl(realm)
+		);
 		return ResponseEntity.ok()
 				.contentType(ScimDtos.SCIM_MEDIA_TYPE)
-				.body(ScimUserResource.from(updated, userLocation(realm, updated)));
+				.body(ScimUserResource.from(updated, userLocation(realm, updated), groups));
 	}
 
 	@DeleteMapping("/{id}")
@@ -197,8 +236,29 @@ public class ScimUsersController {
 		return this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/scim/v2/Users";
 	}
 
+	private String groupsBaseUrl(Realm realm) {
+		return this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/scim/v2/Groups";
+	}
+
 	private String userLocation(Realm realm, User user) {
 		return usersBaseUrl(realm) + "/" + user.id();
+	}
+
+	private static List<ScimUserGroup> toScimUserGroups(
+			@Nullable List<ScimUserGroupView> groupViews,
+			String groupsBaseUrl
+	) {
+		if (groupViews == null || groupViews.isEmpty()) {
+			return List.of();
+		}
+		return groupViews.stream()
+				.map(g -> new ScimUserGroup(
+						g.groupId().toString(),
+						groupsBaseUrl + "/" + g.groupId(),
+						g.displayName(),
+						"direct"
+				))
+				.toList();
 	}
 
 }

@@ -42,6 +42,8 @@ public class GroupService {
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_CANDIDATE_LIMIT = 50;
 	private static final int MAX_NAME_LENGTH = 64;
+	private static final int MAX_SCIM_GROUP_NAME_LENGTH = 255;
+	private static final int MAX_SCIM_EXTERNAL_ID_LENGTH = 255;
 	private static final int MAX_DESCRIPTION_LENGTH = 255;
 	private static final Pattern GROUP_NAME_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._:-]*$");
 
@@ -141,6 +143,66 @@ public class GroupService {
 	}
 
 	@Transactional
+	public Group createScimGroup(UUID realmId, String displayName, String scimExternalId) {
+		requireRealmId(realmId);
+		this.realmService.getById(realmId);
+		String normalizedName = normalizeScimGroupName(displayName);
+		String normalizedExternalId = normalizeScimExternalId(scimExternalId);
+
+		if (existsByNameIgnoreCase(realmId, normalizedName, null)) {
+			throw new GroupAlreadyExistsException("Group already exists with displayName: " + normalizedName);
+		}
+		if (normalizedExternalId != null && existsByScimExternalId(realmId, normalizedExternalId, null)) {
+			throw new GroupAlreadyExistsException("Group already exists with externalId: " + normalizedExternalId);
+		}
+
+		try {
+			return this.groupRepository.save(Group.createForScim(realmId, normalizedName, normalizedExternalId, now()));
+		}
+		catch (DuplicateKeyException ex) {
+			throw new GroupAlreadyExistsException("Group already exists in realm", ex);
+		}
+	}
+
+	@Transactional
+	public Group updateScimGroup(UUID realmId, UUID groupId, String displayName, String scimExternalId) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		String normalizedName = normalizeScimGroupName(displayName);
+		String normalizedExternalId = normalizeScimExternalId(scimExternalId);
+
+		Group existing = getById(realmId, groupId);
+		boolean nameChanged = !Objects.equals(existing.name(), normalizedName);
+		if (nameChanged && existsByNameIgnoreCase(realmId, normalizedName, existing.id())) {
+			throw new GroupAlreadyExistsException("Group already exists with displayName: " + normalizedName);
+		}
+		boolean externalIdChanged = !Objects.equals(existing.scimExternalId(), normalizedExternalId);
+		if (externalIdChanged && normalizedExternalId != null
+				&& existsByScimExternalId(realmId, normalizedExternalId, existing.id())) {
+			throw new GroupAlreadyExistsException("Group already exists with externalId: " + normalizedExternalId);
+		}
+
+		try {
+			Group saved = this.groupRepository.save(existing.withScimAttributes(normalizedName, normalizedExternalId, now()));
+			if (nameChanged) {
+				evictForwardAuthRealm(realmId);
+			}
+			return saved;
+		}
+		catch (DuplicateKeyException ex) {
+			throw new GroupAlreadyExistsException("Group already exists in realm", ex);
+		}
+	}
+
+	public Optional<Group> findByScimExternalId(UUID realmId, String scimExternalId) {
+		requireRealmId(realmId);
+		if (scimExternalId == null || scimExternalId.isBlank()) {
+			return Optional.empty();
+		}
+		return this.groupRepository.findByRealmIdAndScimExternalId(realmId, scimExternalId.trim());
+	}
+
+	@Transactional
 	public void delete(UUID realmId, UUID groupId) {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
@@ -215,6 +277,20 @@ public class GroupService {
 	}
 
 	@Transactional
+	public boolean addMemberIfAbsent(UUID realmId, UUID groupId, UUID userId) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		requireId(userId, "User ID");
+		Group group = getById(realmId, groupId);
+		User user = this.userService.getById(realmId, userId);
+		boolean added = this.groupQueryRepository.addMember(realmId, group.id(), user.id());
+		if (added) {
+			evictForwardAuthUser(realmId, user.id());
+		}
+		return added;
+	}
+
+	@Transactional
 	public List<User> addMembers(UUID realmId, UUID groupId, Collection<UUID> userIds) {
 		requireRealmId(realmId);
 		requireId(groupId, "Group ID");
@@ -265,6 +341,19 @@ public class GroupService {
 		User user = this.userService.getById(realmId, userId);
 		this.groupQueryRepository.removeMember(realmId, group.id(), user.id());
 		evictForwardAuthUser(realmId, user.id());
+	}
+
+	@Transactional
+	public boolean removeMemberIfPresent(UUID realmId, UUID groupId, UUID userId) {
+		requireRealmId(realmId);
+		requireId(groupId, "Group ID");
+		requireId(userId, "User ID");
+		Group group = getById(realmId, groupId);
+		boolean removed = this.groupQueryRepository.removeMemberIfPresent(realmId, group.id(), userId);
+		if (removed) {
+			evictForwardAuthUser(realmId, userId);
+		}
+		return removed;
 	}
 
 	public List<User> findMembers(UUID realmId, UUID groupId) {
@@ -533,6 +622,56 @@ public class GroupService {
 			throw new IllegalArgumentException(fieldName + " must not exceed " + MAX_BULK_ASSIGN_SIZE + " items");
 		}
 		return List.copyOf(unique);
+	}
+
+	private boolean existsByNameIgnoreCase(UUID realmId, String name, UUID excludeGroupId) {
+		if (this.groupQueryRepository != null) {
+			return this.groupQueryRepository.existsByRealmIdAndNameIgnoreCase(realmId, name, excludeGroupId);
+		}
+		return this.groupRepository.existsByRealmIdAndName(realmId, name);
+	}
+
+	private boolean existsByScimExternalId(UUID realmId, String scimExternalId, UUID excludeGroupId) {
+		if (this.groupQueryRepository != null) {
+			return this.groupQueryRepository.existsByRealmIdAndScimExternalId(realmId, scimExternalId, excludeGroupId);
+		}
+		return this.groupRepository.existsByRealmIdAndScimExternalId(realmId, scimExternalId);
+	}
+
+	private static String normalizeScimGroupName(String name) {
+		if (name == null || name.isBlank()) {
+			throw new IllegalArgumentException("displayName must not be blank");
+		}
+		String trimmed = name.trim();
+		if (trimmed.length() > MAX_SCIM_GROUP_NAME_LENGTH) {
+			throw new IllegalArgumentException(
+					"displayName must not exceed " + MAX_SCIM_GROUP_NAME_LENGTH + " characters");
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c < 0x20 || c == 0x7F) {
+				throw new IllegalArgumentException("displayName must not contain control characters");
+			}
+		}
+		return trimmed;
+	}
+
+	private static String normalizeScimExternalId(String externalId) {
+		if (externalId == null || externalId.isBlank()) {
+			return null;
+		}
+		String trimmed = externalId.trim();
+		if (trimmed.length() > MAX_SCIM_EXTERNAL_ID_LENGTH) {
+			throw new IllegalArgumentException(
+					"externalId must not exceed " + MAX_SCIM_EXTERNAL_ID_LENGTH + " characters");
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c < 0x20 || c == 0x7F) {
+				throw new IllegalArgumentException("externalId must not contain control characters");
+			}
+		}
+		return trimmed;
 	}
 
 	private static String normalizeName(String name) {
