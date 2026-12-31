@@ -35,6 +35,7 @@
 @param OrganizationApplicationsView applicationsView = null
 @param List<OrganizationDomain> domains = List.of()
 @param OrganizationM2mView m2mView = null
+@param long activeOrgScimTokenCount = 0
 @param String statusMessage = null
 @param String errorMessage = null
 
@@ -60,7 +61,7 @@
                     @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                     <span>${localizer.localize("admin.organizations.action.backToList")}</span>
                 </a>
-                <div class="flex items-center justify-between gap-4 min-w-0">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between min-w-0">
                     <div class="flex min-w-0 items-center gap-3.5">
                         @if(hasSafeLogo)
                             <div class="size-12 shrink-0 rounded-lg border border-border bg-muted/60 flex items-center justify-center overflow-hidden p-1"
@@ -99,6 +100,17 @@
                             </div>
                         </div>
                     </div>
+                    @if(layout.canEditActiveRealm())
+                        <a href="/admin/realms/${realm.name()}/scim?organizationId=${organization.id().toString()}"
+                           class="btn shrink-0 self-start sm:self-center"
+                           data-variant="outline">
+                            @template.tag.icon(name = "arrow-left-right", dataIcon = "inline-start")
+                            <span>${localizer.localize("admin.organizations.action.manageScim")}</span>
+                            @if(activeOrgScimTokenCount > 0)
+                                <span class="badge tabular-nums" data-variant="secondary">${activeOrgScimTokenCount}</span>
+                            @endif
+                        </a>
+                    @endif
                 </div>
 
                 <div class="border-b border-border overflow-x-auto pt-1">

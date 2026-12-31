@@ -69,6 +69,7 @@ import com.yigitucun.warden.api.web.dto.PermissionApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmApiDtos;
 import com.yigitucun.warden.api.web.dto.RealmIntegrationApiDtos;
 import com.yigitucun.warden.api.web.dto.ResourceServerApiDtos;
+import com.yigitucun.warden.api.web.dto.ScimTokenApiDtos;
 import com.yigitucun.warden.api.web.dto.UserApiDtos;
 import com.yigitucun.warden.api.web.dto.UserInvitationApiDtos;
 import com.yigitucun.warden.attackprotection.application.TurnstileService;
@@ -491,7 +492,10 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				ScimDtos.SchemaExtension.class,
 				ScimDtos.ResourceTypeResponse.class,
 				ScimDtos.SchemaAttribute.class,
-				ScimDtos.SchemaResponse.class
+				ScimDtos.SchemaResponse.class,
+				ScimTokenApiDtos.CreateScimTokenRequest.class,
+				ScimTokenApiDtos.ScimTokenResponse.class,
+				ScimTokenApiDtos.ScimTokenCreatedResponse.class
 		);
 
 		hints.resources().registerPattern("messages*.properties");

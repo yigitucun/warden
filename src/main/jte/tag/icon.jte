@@ -490,6 +490,11 @@
     @elseif("corner-down-left".equals(name))
         <polyline points="9 10 4 15 9 20"></polyline>
         <path d="M20 4v7a4 4 0 0 1-4 4H4"></path>
+    @elseif("arrow-left-right".equals(name))
+        <path d="M8 3 4 7l4 4"></path>
+        <path d="M4 7h16"></path>
+        <path d="m16 21 4-4-4-4"></path>
+        <path d="M20 17H4"></path>
     @endif
 </svg>
 @endif

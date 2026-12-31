@@ -120,15 +120,18 @@ class AdminLayoutSupportTest {
 				"waitlist", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel accessRules = new AdminLayoutModel(
 				"access-rules", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+		AdminLayoutModel scim = new AdminLayoutModel(
+				"scim", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		assertThat(permissions.activeNavLabelKey()).isEqualTo("admin.nav.permissions");
 		assertThat(delegatedAdmins.activeNavLabelKey()).isEqualTo("admin.nav.delegatedAdmins");
 		assertThat(waitlist.activeNavLabelKey()).isEqualTo("admin.nav.waitlist");
 		assertThat(accessRules.activeNavLabelKey()).isEqualTo("admin.nav.accessRules");
+		assertThat(scim.activeNavLabelKey()).isEqualTo("admin.nav.scim");
 	}
 
 	@Test
 	void mapsEveryActiveNavToBalancedSidebarGroup() {
-		for (String nav : List.of("users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist")) {
+		for (String nav : List.of("users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist", "scim")) {
 			assertThat(layoutForNav(nav).activeSidebarGroup()).as(nav).isEqualTo("directory");
 		}
 		for (String nav : List.of("clients", "apis", "identity-providers", "forward-auth")) {

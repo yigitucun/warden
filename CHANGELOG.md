@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+Schema migrations: `V56` (backward-compatible additions for existing realms).
+
+### Added
+- **SCIM 2.0 Provisioning — RFC 7643 / RFC 7644 (`V56`):**
+  - **Core Schema & Bearer Auth (`V56`):** Added `scim_tokens` (256-bit `wscim_` bearer tokens stored strictly as lowercase SHA-256 hex digests, optional expiry, throttled `last_used_at` tracking, realm-wide or organization-scoped), realm-scoped `scim_external_id` columns and partial unique indexes on `users` and `groups`, stateless `ScimSecurityConfiguration` (`/realms/{realm}/scim/v2/**`), and `ON DELETE SET NULL (user_id)` on `oidc_backchannel_logout_deliveries` so hard-deleted users' Back-Channel Logout notifications still deliver.
+  - **SCIM Discovery, `/Users` & `/Groups` Endpoints:** Implemented RFC 7643/7644 `application/scim+json` Discovery (`/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`) and full CRUD + `PATCH` lifecycle for `/Users` and `/Groups`, with a pure-Java allowlisted recursive-descent RFC 7644 filter parser (`eq`, `co`, `sw`, `pr`, `and`, `or`, `not`, `emails[...]` / `members[...]` value paths), zero-N+1 batch membership queries, and `excludedAttributes=members|groups` support.
+  - **Okta & Microsoft Entra ID `PATCH` Compatibility:** Handled case-insensitive `op` (`Add`/`Replace`/`Remove`), Entra ID string booleans (`"True"`/`"False"`), path-less object and dotted-key patches, `emails[type eq "work"].value`, Okta `members[value eq "..."]` and Entra ID value-array group member removals, and graceful ignoring of unmapped optional attributes.
+  - **Immediate Deprovisioning Kill-Switch & Org-Scoped Isolation:** Deactivating (`active: false`) or deleting a user immediately disables/deletes the account, revokes active HTTP sessions and OAuth2 authorizations/refresh tokens, revokes trusted MFA devices, enqueues OIDC Back-Channel Logout deliveries, and emits audit/webhook events. Organization-scoped tokens enforce zero cross-org enumeration and multi-org safe delete semantics (preserving users/groups still active in other organizations).
+  - **Admin Console UI, Admin REST API & Operator Docs:** Added `/api/v1/realms/{realm}/scim/tokens` (`GET`, `GET /{tokenId}`, `POST`, `DELETE /{tokenId}` with OpenAPI docs & `WardenRuntimeHints`), **Directory → SCIM Provisioning** (`/admin/realms/{realm}/scim`) with copyable Base URL, one-time PRG token reveal banner, scope/expiration creation modal, delegated-admin `REALM_VIEWER` guard, Organization detail shortcut with active token count, full EN/TR i18n (`SCIM_TOKEN_CREATED` / `SCIM_TOKEN_REVOKED`), and [SCIM 2.0 Provisioning Guide](docs/scim-provisioning.md).
+
 ## [1.5.0] - 2026-12-31
 
 Schema migrations: `V53`–`V55` (backward-compatible defaults for existing realms).

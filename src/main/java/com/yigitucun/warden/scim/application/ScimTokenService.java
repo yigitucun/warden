@@ -82,6 +82,20 @@ public class ScimTokenService {
 			@Nullable Instant expiresAt,
 			@Nullable String createdBy
 	) {
+		return createToken(realmId, organizationId, name, expiresAt, null, createdBy, null, null);
+	}
+
+	@Transactional
+	public ScimTokenCreated createToken(
+			UUID realmId,
+			@Nullable UUID organizationId,
+			String name,
+			@Nullable Instant expiresAt,
+			@Nullable UUID actorUserId,
+			@Nullable String createdBy,
+			@Nullable String ipAddress,
+			@Nullable String userAgent
+	) {
 		requireId(realmId, "Realm ID");
 		this.realmService.getById(realmId);
 		if (organizationId != null) {
@@ -124,13 +138,13 @@ public class ScimTokenService {
 					+ (organizationId != null ? ", organizationId=" + organizationId : ", scope=realm");
 			this.auditLogService.record(
 					realmId,
-					null,
+					actorUserId,
 					normalizedCreatedBy,
 					AuditAction.SCIM_TOKEN_CREATED,
 					"SCIM_TOKEN",
 					saved.id().toString(),
-					null,
-					null,
+					normalizeOptionalText(ipAddress, 64),
+					normalizeOptionalText(userAgent, 512),
 					details
 			);
 		}
@@ -202,19 +216,31 @@ public class ScimTokenService {
 
 	@Transactional
 	public boolean revokeToken(UUID realmId, UUID tokenId, @Nullable String actorUsername) {
+		return revokeToken(realmId, tokenId, null, actorUsername, null, null);
+	}
+
+	@Transactional
+	public boolean revokeToken(
+			UUID realmId,
+			UUID tokenId,
+			@Nullable UUID actorUserId,
+			@Nullable String actorUsername,
+			@Nullable String ipAddress,
+			@Nullable String userAgent
+	) {
 		requireId(realmId, "Realm ID");
 		requireId(tokenId, "Token ID");
 		boolean revoked = this.tokenRepository.revoke(realmId, tokenId, now());
 		if (revoked && this.auditLogService != null) {
 			this.auditLogService.record(
 					realmId,
-					null,
+					actorUserId,
 					normalizeOptionalText(actorUsername, 128),
 					AuditAction.SCIM_TOKEN_REVOKED,
 					"SCIM_TOKEN",
 					tokenId.toString(),
-					null,
-					null,
+					normalizeOptionalText(ipAddress, 64),
+					normalizeOptionalText(userAgent, 512),
 					"tokenId=" + tokenId
 			);
 		}

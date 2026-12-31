@@ -76,6 +76,13 @@
                     @template.tag.icon(name = "groups", className = "size-4 shrink-0 text-muted-foreground")
                     <span class="truncate">${localizer.localize("admin.nav.groups")}</span>
                 </a>
+                @if(layout.canEditActiveRealm())
+                    <a href="/admin/realms/${realmName}/scim" role="option" data-keywords="scim provisioning okta entra sync tokens directory"
+                       class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground">
+                        @template.tag.icon(name = "arrow-left-right", className = "size-4 shrink-0 text-muted-foreground")
+                        <span class="truncate">${localizer.localize("admin.nav.scim")}</span>
+                    </a>
+                @endif
                 <a href="/admin/realms/${realmName}/roles" role="option" data-keywords="roles rbac permissions"
                    class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground">
                     @template.tag.icon(name = "shield", className = "size-4 shrink-0 text-muted-foreground")

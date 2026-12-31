@@ -48,7 +48,7 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 ## Why Warden?
 
 - **GraalVM Native Image:** Standalone native binary container with ~`1.3s` cold starts and ~`135 MiB` idle RSS (`postgres:18-alpine` as the only external service).
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC; `private_key_jwt` `jti` replay protection is enforced atomically in PostgreSQL (`V55`). Flyway migrations cover `V1`–`V55` (`V27` uses `pg_trgm`).
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC; `private_key_jwt` `jti` replay protection is enforced atomically in PostgreSQL (`V55`). Flyway migrations cover `V1`–`V56` (`V27` uses `pg_trgm`).
 - **Server-Rendered UI:** Precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` (`nova`) — zero SPA bundle, strict `script-src 'self'` CSP, zero inline `<script>` tags or `on*=` handlers, content-hashed offline assets (`?v=<hash>`), and full **English (`en`) / Turkish (`tr`)** localization with Dark/Light mode.
 
 ## Getting Started (Docker Compose)
@@ -79,6 +79,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.
 - **Account Linking & Hash-Preserving Bulk Migration (`V50`, `V52`):** Realm-scoped federated **Account Linking** (`MANUAL_ONLY` / `VERIFIED_EMAIL_AUTO`) with self-service link/unlink and last-auth-method anti-lockout protection, plus **JSON/CSV Bulk User Import** (max 1,000 users / 5 MB, `dryRun`, `SKIP`/`FAIL`/`UPSERT`) preserving `Argon2id`, `BCrypt` (`$2a$`/`$2b$`/`$2y$`), and `PBKDF2-SHA256`/`512` hashes with transparent non-transactional lazy upgrade to Warden Argon2id on first sign-in.
 - **Custom User Metadata & Declarative Claim Templates (`V47`):** Realm-scoped `public_metadata` and `private_metadata` (`JSONB`, 16 KB / 5-level guard) plus zero-script per-client claim mapping rules with 20 reserved JWT claims protected.
 - **Fine-Grained RBAC & Delegated Realm Admin (`V48`–`V49`):** Realm permissions (`Role → Permission`) with direct + group-inherited resolution and conditional Access Token `"permissions"` emission, plus `REALM_ADMIN` / `REALM_VIEWER` delegated admin scoping with immediate revocation, read-only / export / `private_metadata` guards, and `ADMINS_ONLY` MFA enforcement.
+- **SCIM 2.0 Provisioning (`V56`):** Standards-compliant RFC 7643/7644 `/realms/{realm}/scim/v2` Discovery, `/Users`, and `/Groups` endpoints with SHA-256 hashed `wscim_` bearer tokens (realm-wide or organization-scoped with zero cross-org enumeration and multi-org safe delete semantics), tested Okta & Microsoft Entra ID `PATCH` dialect compatibility, immediate deprovisioning kill-switch (user disable/delete, session & OAuth2 token revocation, trusted-device revocation, OIDC Back-Channel Logout, and audit/webhook dispatch), plus Admin Console UI and Admin REST API token management.
 - **B2B Organizations (`V39`–`V40`):** Per-organization branding with live preview, metadata, members (`LIMIT 25` + `text_pattern_ops` prefix search), linked groups, org-scoped roles, invitations, connections, app policies, pure-Java RFC 1035 DNS TXT domain verification with Organization Discovery, explicit/Any-Org M2M access, and `org_id`/`org_name`/`org_roles` JWT claims.
 - **Access Control & Signup Abuse Protection (`V43`):** Per-realm `access_mode` (`OPEN`, `INVITE_ONLY`, `WAITLIST`), public waitlist submission with Admin approval/rejection, Email & Domain Allowlist/Blocklist rules, offline disposable email domain blocking, and optional `+tag` email alias blocking.
 - **Authentication, Passkeys & Passwordless (`V44`):** Local password login (Argon2id + concurrency bulkhead), **Passkeys / WebAuthn** primary login, **Passwordless Email OTP & Magic Link** login (link-scanner-safe `GET` confirm + `POST` consume), configurable email verification modes (`link` / `code` / both), and social/enterprise SSO presets (Google, GitHub, Microsoft, Discord, GitLab, LinkedIn, Facebook, X, Generic OIDC/OAuth2).
@@ -96,6 +97,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.
 | `/admin/realms/{realm}/permissions` | Realm Permissions (`V48`) and role-permission assignments |
 | `/admin/realms/{realm}/delegated-admins` | Delegated Realm Admin (`REALM_ADMIN` / `REALM_VIEWER`) grants (`V49`) |
 | `/admin/realms/{realm}/organizations` | B2B Organizations, members, groups, roles, invitations, connections, domains, and M2M access |
+| `/admin/realms/{realm}/scim` | SCIM 2.0 Provisioning base URL and realm-wide / org-scoped bearer token management (`V56`) |
 | `/admin/realms/{realm}/waitlist` & `/access-rules` | Access Mode waitlist queue and Email/Domain Allowlist & Blocklist management |
 | `/admin/realms/{realm}/mfa` | Conditional MFA policy (`NEVER`/`ADMINS_ONLY`/`ALWAYS`), factor toggles, and Trusted Devices |
 | `/admin/realms/{realm}/security-center` | Overview, Threat Monitoring, Blocked IPs, and Alert History |
@@ -107,6 +109,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.
 | `/realms/{realm}/account` | User Account Portal (profile, passkeys, MFA, password, sessions, trusted devices, theme, language) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
 | `/realms/{realm}/.well-known/jwks.json` | Realm-specific JWKS (`RS256`, `ES256`, `EdDSA`/`Ed25519`) |
+| `/realms/{realm}/scim/v2/**` | SCIM 2.0 Discovery, `/Users`, and `/Groups` endpoints (`application/scim+json`, `wscim_` bearer auth) |
 | `/api/v1/realms/{realm}/**` | JWT-authenticated Admin REST API (`aud: "warden:admin-api"`) |
 | `/actuator/health` | Liveness and readiness health probes |
 
@@ -170,6 +173,7 @@ Measured against the GraalVM Native Image (`warden:local-v1.0.2`, `cpus: 2.0`, `
 - [Master Key Rotation Runbook](docs/master-key-rotation.md) — zero-downtime keyring rollout (`v1:` → `v2:<keyId>:`), AAD binding, HMAC continuity, and idempotent batch re-encryption.
 - [Observability & Multi-Node HA Reference](docs/observability-and-ha.md) — Micrometer/Prometheus metric inventory, Kubernetes liveness/readiness probe isolation, PostgreSQL `LISTEN/NOTIFY`, and distributed `private_key_jwt` JTI replay protection.
 - [Home Realm Discovery Guide](docs/home-realm-discovery.md) — per-realm identifier-first login, verified domain + org SSO policy routing, and anti-enumeration guarantees.
+- [SCIM 2.0 Provisioning Guide](docs/scim-provisioning.md) — Okta & Microsoft Entra ID setup, realm-wide vs org-scoped bearer tokens, deprovisioning kill-switch, filter grammar, and Admin REST API examples.
 
 ## Reverse Proxy
 

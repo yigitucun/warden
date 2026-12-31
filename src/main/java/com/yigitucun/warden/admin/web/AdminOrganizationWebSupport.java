@@ -1,5 +1,6 @@
 package com.yigitucun.warden.admin.web;
 
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -25,6 +26,7 @@ import com.yigitucun.warden.organization.domain.OrganizationMetadataEntry;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.scim.application.ScimTokenService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -59,6 +61,7 @@ class AdminOrganizationWebSupport {
 	private final OrganizationService organizationService;
 	private final OrganizationDomainService domainService;
 	private final UserInvitationService invitationService;
+	private final ScimTokenService scimTokenService;
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 
@@ -67,6 +70,7 @@ class AdminOrganizationWebSupport {
 			OrganizationService organizationService,
 			OrganizationDomainService domainService,
 			UserInvitationService invitationService,
+			ScimTokenService scimTokenService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport
 	) {
@@ -74,6 +78,7 @@ class AdminOrganizationWebSupport {
 		this.organizationService = organizationService;
 		this.domainService = domainService;
 		this.invitationService = invitationService;
+		this.scimTokenService = scimTokenService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 	}
@@ -180,6 +185,13 @@ class AdminOrganizationWebSupport {
 		model.addAttribute("applicationsView", applicationsView);
 		model.addAttribute("domains", domains);
 		model.addAttribute("m2mView", m2mView);
+		Instant now = Instant.now();
+		long activeOrgScimTokenCount = layout.canEditActiveRealm()
+				? this.scimTokenService.listByRealmAndOrganization(realm.id(), org.id()).stream()
+						.filter(token -> token.isActive(now))
+						.count()
+				: 0L;
+		model.addAttribute("activeOrgScimTokenCount", activeOrgScimTokenCount);
 		if (!model.containsAttribute("statusMessage")) {
 			model.addAttribute("statusMessage", null);
 		}

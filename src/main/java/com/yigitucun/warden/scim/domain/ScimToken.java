@@ -43,6 +43,16 @@ public record ScimToken(
 		return this.organizationId != null;
 	}
 
+	public String status(Instant now) {
+		if (isRevoked() || !this.enabled) {
+			return "REVOKED";
+		}
+		if (isExpired(now)) {
+			return "EXPIRED";
+		}
+		return "ACTIVE";
+	}
+
 	@Override
 	public String toString() {
 		return "ScimToken[id=" + id

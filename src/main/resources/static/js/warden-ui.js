@@ -721,6 +721,16 @@
             setSectionVisibility(section, visible);
         });
 
+        document.querySelectorAll('[data-reveal-for-select]').forEach((section) => {
+            const selectName = section.dataset.revealForSelect;
+            const targetValue = section.dataset.revealValue;
+            if (!selectName || targetValue === undefined) return;
+            const scope = section.closest('form') || document;
+            const select = scope.querySelector(`select[name="${CSS.escape(selectName)}"]`);
+            const visible = Boolean(select && select.value === targetValue);
+            setSectionVisibility(section, visible);
+        });
+
         document.querySelectorAll('[data-master-toggle]').forEach((toggle) => {
             syncMasterTogglePill(toggle);
         });
@@ -1781,6 +1791,10 @@
         }
         const radioInput = e.target?.closest?.('input[type="radio"]');
         if (radioInput && document.querySelector('[data-reveal-for-radio], [data-reveal-any-radio]')) {
+            syncAttackProtectionControls();
+        }
+        const revealSelect = e.target?.closest?.('select');
+        if (revealSelect && document.querySelector('[data-reveal-for-select]')) {
             syncAttackProtectionControls();
         }
         const autoSubmit = e.target?.closest?.('[data-auto-submit]');

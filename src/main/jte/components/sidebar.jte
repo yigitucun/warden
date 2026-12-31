@@ -132,6 +132,15 @@
                                 <span>${localizer.localize("admin.nav.waitlist")}</span>
                             </a>
                         </li>
+                        @if(layout.canEditActiveRealm())
+                            <li>
+                                <a href="/admin/realms/${realmName}/scim"
+                                   aria-current="${"scim".equals(nav) ? "page" : null}">
+                                    @template.tag.icon(name = "arrow-left-right")
+                                    <span>${localizer.localize("admin.nav.scim")}</span>
+                                </a>
+                            </li>
+                        @endif
                     </ul>
                 </div>
             @endif

@@ -277,8 +277,9 @@ public class AdminAccessService {
 				if (!isReadMethod) {
 					return false;
 				}
-				// Secret-exposure guard: block realm config export for REALM_VIEWER
-				if (subPath.equals("/export") || subPath.startsWith("/export/")) {
+				// Secret-exposure guard: block realm config export and SCIM token management for REALM_VIEWER
+				if (subPath.equals("/export") || subPath.startsWith("/export/")
+						|| subPath.equals("/scim") || subPath.startsWith("/scim/")) {
 					return false;
 				}
 			}

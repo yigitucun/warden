@@ -138,6 +138,7 @@ public record AdminLayoutModel(
 			case "users" -> "admin.nav.users";
 			case "invitations" -> "admin.nav.invitations";
 			case "waitlist" -> "admin.nav.waitlist";
+			case "scim" -> "admin.nav.scim";
 			case "groups" -> "admin.nav.groups";
 			case "organizations" -> "admin.nav.organizations";
 			case "roles" -> "admin.nav.roles";
@@ -167,7 +168,7 @@ public record AdminLayoutModel(
 			return "";
 		}
 		return switch (this.activeNav) {
-			case "users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist" -> "directory";
+			case "users", "organizations", "groups", "roles", "permissions", "invitations", "waitlist", "scim" -> "directory";
 			case "clients", "apis", "identity-providers", "forward-auth" -> "applications";
 			case "mfa", "attack-protection", "access-rules", "keys", "sessions" -> "security";
 			case "security-center", "audit-logs", "webhooks" -> "monitoring";

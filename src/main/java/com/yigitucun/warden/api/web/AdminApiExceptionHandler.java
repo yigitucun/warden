@@ -48,6 +48,7 @@ import com.yigitucun.warden.resourceserver.application.ResourceServerScopeNotFou
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
+import com.yigitucun.warden.scim.application.ScimTokenNotFoundException;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserMetadataValidationException;
@@ -190,7 +191,8 @@ public class AdminApiExceptionHandler {
 			OrganizationDomainNotFoundException.class,
 			WaitlistNotFoundException.class,
 			AccessRuleNotFoundException.class,
-			DelegatedAdminNotFoundException.class
+			DelegatedAdminNotFoundException.class,
+			ScimTokenNotFoundException.class
 	})
 	public ResponseEntity<ProblemDetail> handleNotFound(RuntimeException ex, HttpServletRequest request) {
 		String detail = safeDetail(ex.getMessage(), "Requested resource was not found.");
