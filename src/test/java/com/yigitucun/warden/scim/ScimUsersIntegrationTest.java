@@ -27,6 +27,8 @@ import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.scim.application.ScimTokenCreated;
 import com.yigitucun.warden.scim.application.ScimTokenService;
 import com.yigitucun.warden.scim.domain.ScimConstants;
@@ -92,6 +94,9 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 	private RealmService realmService;
 
 	@Autowired
+	private RoleService roleService;
+
+	@Autowired
 	private OrganizationService organizationService;
 
 	@Autowired
@@ -145,11 +150,14 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 		jdbcClient.sql("DELETE FROM oidc_backchannel_logout_deliveries").update();
 		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
 		jdbcClient.sql("DELETE FROM oauth2_refresh_token_history").update();
+		jdbcClient.sql("DELETE FROM user_trusted_devices").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
 		jdbcClient.sql("DELETE FROM SPRING_SESSION").update();
 		jdbcClient.sql("DELETE FROM webhook_deliveries").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
 		jdbcClient.sql("DELETE FROM jwk_keys").update();
+		jdbcClient.sql("DELETE FROM user_roles").update();
+		jdbcClient.sql("DELETE FROM roles").update();
 		for (Realm realm : realmService.findAll()) {
 			if (!realm.isMaster()) {
 				clientService.findAllByRealm(realm.id()).forEach(c -> clientService.delete(realm.id(), c.id()));
@@ -825,17 +833,28 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 		// Beta user remains completely untouched
 		assertThat(userService.getById(realmA.id(), betaUserId).enabled()).isTrue();
 
-		// Multi-org user safety: add alphaUser to Org B as well + record an active session
+		// Multi-org user safety: add alphaUser to Org B as well + record an active session & trusted device
+		Realm mfaRealmA = realmService.updateMfaSettings(
+				realmA.id(), true, true, false, true, 30, realmA.mfaPolicy());
+		User alphaUser = userService.getById(realmA.id(), alphaUserId);
+		User betaUser = userService.getById(realmA.id(), betaUserId);
+
 		organizationService.addMember(realmA.id(), orgB.id(), alphaUserId);
 		userSessionService.recordSession(realmA.id(), alphaUserId, "sess-multi-org-1", "127.0.0.1", "TestAgent");
+		MockHttpServletRequest tdReq = new MockHttpServletRequest();
+		tdReq.setRemoteAddr("127.0.0.1");
+		tdReq.addHeader("User-Agent", "Mozilla/5.0 Chrome/130.0");
+		trustedDeviceService.issueTrustedDevice(mfaRealmA, alphaUser, tdReq, new MockHttpServletResponse());
 		assertThat(userSessionService.findActiveByUser(realmA.id(), alphaUserId)).hasSize(1);
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), alphaUserId)).hasSize(1);
 
-		// Org A deletes alphaUser -> MUST revoke session + unlink from Org A, MUST NOT hard-delete since user is in Org B
+		// Org A deletes alphaUser -> unlinks from Org A ONLY; MUST NOT wipe Org-B sessions/trusted devices or hard-delete
 		mockMvc.perform(delete("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), alphaUserId)
 						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken())))
 				.andExpect(status().isNoContent());
 
-		assertThat(userSessionService.findActiveByUser(realmA.id(), alphaUserId)).isEmpty();
+		assertThat(userSessionService.findActiveByUser(realmA.id(), alphaUserId)).hasSize(1);
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), alphaUserId)).hasSize(1);
 		assertThat(organizationService.isDirectMember(realmA.id(), orgA.id(), alphaUserId)).isFalse();
 		assertThat(organizationService.isDirectMember(realmA.id(), orgB.id(), alphaUserId)).isTrue();
 		assertThat(userService.findById(realmA.id(), alphaUserId))
@@ -853,11 +872,201 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.active").value(true));
 
-		// Single-org user delete: betaUser belongs ONLY to Org B -> Org B DELETE cleanly hard-deletes betaUser
+		// Single-org user delete: betaUser belongs ONLY to Org B -> Org B DELETE revokes sessions/devices & hard-deletes
+		userSessionService.recordSession(realmA.id(), betaUserId, "sess-single-org-beta", "127.0.0.1", "TestAgent");
+		trustedDeviceService.issueTrustedDevice(mfaRealmA, betaUser, tdReq, new MockHttpServletResponse());
+		assertThat(userSessionService.findActiveByUser(realmA.id(), betaUserId)).hasSize(1);
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), betaUserId)).hasSize(1);
+
 		mockMvc.perform(delete("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), betaUserId)
 						.header(HttpHeaders.AUTHORIZATION, bearer(orgBToken.rawToken())))
 				.andExpect(status().isNoContent());
 		assertThat(userService.findById(realmA.id(), betaUserId)).isEmpty();
+		assertThat(userSessionService.findActiveByUser(realmA.id(), betaUserId)).isEmpty();
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), betaUserId)).isEmpty();
+	}
+
+	@Test
+	void orgScopedScimPreventsMultiOrgIdentityHijackCrossOrgLockoutAndUniquenessEnumeration() throws Exception {
+		Organization orgA = organizationService.create(realmA.id(), "hard-org-a", "Hard Org A");
+		Organization orgB = organizationService.create(realmA.id(), "hard-org-b", "Hard Org B");
+		ScimTokenCreated orgAToken = scimTokenService.createToken(realmA.id(), orgA.id(), "Hard Org A SCIM", null, "admin");
+		ScimTokenCreated orgBToken = scimTokenService.createToken(realmA.id(), orgB.id(), "Hard Org B SCIM", null, "admin");
+
+		Realm mfaRealm = realmService.updateMfaSettings(
+				realmA.id(), true, true, false, true, 30, realmA.mfaPolicy());
+
+		// Provision shared multi-org user belonging to both Org A and Org B
+		User sharedUser = userService.createScimUser(
+				realmA.id(), "shared@corp.test", "shared@corp.test", "Shared", "User", "ext-shared-1", true);
+		organizationService.addMember(realmA.id(), orgA.id(), sharedUser.id());
+		organizationService.addMember(realmA.id(), orgB.id(), sharedUser.id());
+		userSessionService.recordSession(realmA.id(), sharedUser.id(), "sess-shared-keep", "127.0.0.1", "OrgBBrowser");
+		MockHttpServletRequest tdReq = new MockHttpServletRequest();
+		tdReq.setRemoteAddr("127.0.0.1");
+		tdReq.addHeader("User-Agent", "Mozilla/5.0 Chrome/130.0");
+		trustedDeviceService.issueTrustedDevice(mfaRealm, sharedUser, tdReq, new MockHttpServletResponse());
+
+		// 1. Org-A CANNOT mutate email or userName on multi-org user via PATCH or PUT (403 Forbidden)
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), sharedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [
+								    { "op": "replace", "path": "emails[type eq \\"work\\"].value", "value": "attacker@evil.test" }
+								  ]
+								}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.status").value("403"));
+
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), sharedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [
+								    { "op": "replace", "path": "userName", "value": "attacker@evil.test" }
+								  ]
+								}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.status").value("403"));
+
+		mockMvc.perform(put("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), sharedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "userName": "hijacked@evil.test",
+								  "emails": [{ "value": "hijacked@evil.test", "primary": true }],
+								  "active": true
+								}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.status").value("403"));
+
+		User unchanged = userService.getById(realmA.id(), sharedUser.id());
+		assertThat(unchanged.username()).isEqualTo("shared@corp.test");
+		assertThat(unchanged.email()).isEqualTo("shared@corp.test");
+
+		// 2. Org-A CANNOT mutate email/userName of a user holding realm-level roles (403 Forbidden)
+		Role realmRole = roleService.create(realmA.id(), "realm-operator", "Realm Operator");
+		User privilegedUser = userService.createScimUser(
+				realmA.id(), "realm.op@corp.test", "realm.op@corp.test", "Realm", "Op", null, true);
+		organizationService.addMember(realmA.id(), orgA.id(), privilegedUser.id());
+		roleService.assignRoleToUser(realmA.id(), privilegedUser.id(), realmRole.id());
+
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), privilegedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [
+								    { "op": "replace", "path": "emails[type eq \\"work\\"].value", "value": "takeover@evil.test" }
+								  ]
+								}
+								"""))
+				.andExpect(status().isForbidden());
+		assertThat(userService.getById(realmA.id(), privilegedUser.id()).email()).isEqualTo("realm.op@corp.test");
+
+		// 3. Org-A PATCH active=false on multi-org user unlinks from Org-A instead of globally disabling or wiping sessions
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), sharedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [
+								    { "op": "replace", "path": "active", "value": false }
+								  ]
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.active").value(false));
+
+		assertThat(organizationService.isDirectMember(realmA.id(), orgA.id(), sharedUser.id())).isFalse();
+		assertThat(organizationService.isDirectMember(realmA.id(), orgB.id(), sharedUser.id())).isTrue();
+		assertThat(userService.getById(realmA.id(), sharedUser.id()).enabled()).isTrue();
+		assertThat(userSessionService.findActiveByUser(realmA.id(), sharedUser.id())).hasSize(1);
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), sharedUser.id())).hasSize(1);
+
+		// Re-link to Org-A and verify PUT active=false follows identical safe unlink semantics
+		organizationService.addMember(realmA.id(), orgA.id(), sharedUser.id());
+		mockMvc.perform(put("/realms/{realm}/scim/v2/Users/{id}", realmA.name(), sharedUser.id())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "userName": "shared@corp.test",
+								  "emails": [{ "value": "shared@corp.test", "primary": true }],
+								  "active": false
+								}
+								"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.active").value(false));
+
+		assertThat(organizationService.isDirectMember(realmA.id(), orgA.id(), sharedUser.id())).isFalse();
+		assertThat(userService.getById(realmA.id(), sharedUser.id()).enabled()).isTrue();
+		assertThat(userSessionService.findActiveByUser(realmA.id(), sharedUser.id())).hasSize(1);
+		assertThat(trustedDeviceService.listActiveDevices(realmA.id(), sharedUser.id())).hasSize(1);
+
+		// 4. P2-5: Org-scoped uniqueness conflicts return generic 409 detail without leaking field or value
+		mockMvc.perform(post("/realms/{realm}/scim/v2/Users", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgBToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "externalId": "secret-orgb-ext-id",
+								  "userName": "secret.orgb@beta.test",
+								  "emails": [{ "value": "secret.orgb.mail@beta.test", "primary": true }]
+								}
+								"""))
+				.andExpect(status().isCreated());
+
+		MvcResult usernameCollision = mockMvc.perform(post("/realms/{realm}/scim/v2/Users", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "userName": "secret.orgb@beta.test"
+								}
+								"""))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.scimType").value("uniqueness"))
+				.andReturn();
+		String detail1 = JSON_MAPPER.readTree(usernameCollision.getResponse().getContentAsString()).get("detail").asString();
+
+		MvcResult externalIdCollision = mockMvc.perform(post("/realms/{realm}/scim/v2/Users", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "externalId": "secret-orgb-ext-id",
+								  "userName": "distinct.user@alpha.test"
+								}
+								"""))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.scimType").value("uniqueness"))
+				.andReturn();
+		String detail2 = JSON_MAPPER.readTree(externalIdCollision.getResponse().getContentAsString()).get("detail").asString();
+
+		assertThat(detail1).isEqualTo(detail2);
+		assertThat(detail1)
+				.doesNotContainIgnoringCase("userName")
+				.doesNotContainIgnoringCase("email")
+				.doesNotContainIgnoringCase("externalId")
+				.doesNotContain("secret.orgb")
+				.doesNotContain("secret-orgb-ext-id");
 	}
 
 	private static String bearer(String rawToken) {

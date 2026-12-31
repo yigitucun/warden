@@ -354,33 +354,35 @@ public class PasswordlessLoginController {
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, false, true, request, response);
 
-		this.auditLogService.record(
-				realm.id(),
-				user.id(),
-				user.username(),
-				AuditAction.PASSWORDLESS_LOGIN_SUCCESS,
-				"USER",
-				user.id().toString(),
-				request.getRemoteAddr(),
-				request.getHeader("User-Agent"),
-				"method=" + method + ",status=" + result.status().name()
-		);
-		if (result.status() == LoginCompletionResult.Status.AUTHENTICATED
-				|| result.status() == LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED) {
+		if (!result.isDenied()) {
 			this.auditLogService.record(
 					realm.id(),
 					user.id(),
 					user.username(),
-					AuditAction.LOGIN_SUCCESS,
+					AuditAction.PASSWORDLESS_LOGIN_SUCCESS,
 					"USER",
 					user.id().toString(),
 					request.getRemoteAddr(),
 					request.getHeader("User-Agent"),
-					"method=" + method
+					"method=" + method + ",status=" + result.status().name()
 			);
-			if (this.securityEventRecorder != null) {
-				this.securityEventRecorder.recordEvent(
-						realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, "passwordless_" + method);
+			if (result.status() == LoginCompletionResult.Status.AUTHENTICATED
+					|| result.status() == LoginCompletionResult.Status.MFA_ENROLLMENT_REQUIRED) {
+				this.auditLogService.record(
+						realm.id(),
+						user.id(),
+						user.username(),
+						AuditAction.LOGIN_SUCCESS,
+						"USER",
+						user.id().toString(),
+						request.getRemoteAddr(),
+						request.getHeader("User-Agent"),
+						"method=" + method
+				);
+				if (this.securityEventRecorder != null) {
+					this.securityEventRecorder.recordEvent(
+							realm.id(), SecurityEventType.LOGIN_SUCCESS, clientKey, "passwordless_" + method);
+				}
 			}
 		}
 

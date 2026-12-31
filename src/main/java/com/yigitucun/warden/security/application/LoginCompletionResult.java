@@ -21,11 +21,16 @@ public record LoginCompletionResult(
 	public enum Status {
 		AUTHENTICATED,
 		MFA_REQUIRED,
-		MFA_ENROLLMENT_REQUIRED
+		MFA_ENROLLMENT_REQUIRED,
+		DENIED
 	}
 
 	public boolean isMfaPending() {
 		return this.status == Status.MFA_REQUIRED;
+	}
+
+	public boolean isDenied() {
+		return this.status == Status.DENIED;
 	}
 
 }

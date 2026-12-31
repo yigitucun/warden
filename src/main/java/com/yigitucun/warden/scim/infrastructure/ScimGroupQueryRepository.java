@@ -258,6 +258,29 @@ public class ScimGroupQueryRepository {
 				.isPresent();
 	}
 
+	public boolean hasMembersOutsideOrganization(UUID realmId, UUID organizationId, UUID groupId) {
+		return this.jdbcClient.sql("""
+				SELECT 1
+				FROM user_groups ug
+				WHERE ug.realm_id = :realmId
+				  AND ug.group_id = :groupId
+				  AND NOT EXISTS (
+				      SELECT 1
+				      FROM organization_members om
+				      WHERE om.realm_id = ug.realm_id
+				        AND om.organization_id = :organizationId
+				        AND om.user_id = ug.user_id
+				  )
+				LIMIT 1
+				""")
+				.param("realmId", realmId)
+				.param("organizationId", organizationId)
+				.param("groupId", groupId)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
+	}
+
 	private static void appendScopeAndFilter(
 			StringBuilder sql,
 			Map<String, Object> params,

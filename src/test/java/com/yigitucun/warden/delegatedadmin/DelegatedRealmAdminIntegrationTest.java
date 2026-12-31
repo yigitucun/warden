@@ -234,9 +234,8 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 						this.delegatedViewerUser.id(),
 						this.regularMasterUser.id()))
 				.update();
-		this.jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :realmId AND client_id = :clientId")
+		this.jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :realmId AND client_id IN ('master-api-client', 'master-web-mfa-test')")
 				.param("realmId", this.masterRealm.id())
-				.param("clientId", "master-api-client")
 				.update();
 		for (UUID userId : List.of(
 				this.superAdmin.id(),
@@ -500,6 +499,36 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 		assertThat(sessionCookie).isNotNull();
 		// MfaEnforcementFilter blocks /admin/realms/realm-a until MFA is enrolled
 		this.mockMvc.perform(get("/admin/realms/realm-a").cookie(sessionCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/master/account/security?mfaRequired"));
+
+		// P2-2: OAuth2 chain MfaEnforcementFilter MUST ALSO block /realms/master/oauth2/authorize for delegated admins
+		this.clientService.create(
+				this.masterRealm.id(),
+				"master-web-mfa-test",
+				new OAuth2ClientSettings(
+						"Master Web MFA Test",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://master-app.test/callback"),
+						List.of(),
+						List.of("openid", "profile"),
+						true,
+						false,
+						900,
+						3600
+				)
+		);
+		this.mockMvc.perform(get("/realms/master/oauth2/authorize")
+						.cookie(sessionCookie)
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "master-web-mfa-test")
+						.queryParam("redirect_uri", "https://master-app.test/callback")
+						.queryParam("scope", "openid")
+						.queryParam("state", "delegated-mfa-check")
+						.queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+						.queryParam("code_challenge_method", "S256"))
 				.andExpect(status().is3xxRedirection())
 				.andExpect(redirectedUrl("/realms/master/account/security?mfaRequired"));
 	}

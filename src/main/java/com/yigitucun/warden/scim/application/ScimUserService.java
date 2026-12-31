@@ -1,14 +1,13 @@
 package com.yigitucun.warden.scim.application;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
-import com.yigitucun.warden.credential.application.CredentialService;
-import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.scim.application.ScimUserModels.ParsedName;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserGroupView;
@@ -21,11 +20,12 @@ import com.yigitucun.warden.scim.domain.ScimFilter;
 import com.yigitucun.warden.scim.domain.ScimPrincipal;
 import com.yigitucun.warden.scim.domain.ScimUserPatchAction;
 import com.yigitucun.warden.scim.infrastructure.ScimUserQueryRepository;
-import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService.UserStatusChangeResult;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,34 +34,42 @@ import org.springframework.transaction.annotation.Transactional;
  * SCIM 2.0 {@code /Users} lifecycle application service with strict realm/organization isolation
  * and immediate deprovisioning (session revocation, OAuth2 token revocation, Back-Channel Logout,
  * trusted-device revocation, and audit/webhook emission).
+ *
+ * <p>For organization-scoped tokens operating on multi-org or realm-privileged users:
+ * <ul>
+ *   <li>Global login identity mutations ({@code userName}, {@code email}) are rejected with RFC 7644
+ *       HTTP {@code 403 Forbidden} to prevent cross-org account takeover.</li>
+ *   <li>Deactivation ({@code active=false}) and deletion unlink the user from the caller's
+ *       organization without globally disabling the user or wiping sessions/trusted devices held
+ *       in other organizations.</li>
+ *   <li>Uniqueness conflicts ({@code 409 uniqueness}) return a generic detail message so out-of-org
+ *       attributes cannot be enumerated by field name.</li>
+ * </ul>
  */
 @Service
 @Transactional(readOnly = true)
 public class ScimUserService {
 
+	private static final String GENERIC_USER_UNIQUENESS_DETAIL =
+			"A user with a conflicting unique attribute already exists.";
+
 	private final UserService userService;
 	private final ScimUserQueryRepository queryRepository;
 	private final OrganizationService organizationService;
-	private final UserSessionService userSessionService;
-	private final TrustedDeviceService trustedDeviceService;
-	private final CredentialService credentialService;
+	private final UserLifecycleService userLifecycleService;
 	private final AuditLogService auditLogService;
 
 	public ScimUserService(
 			UserService userService,
 			ScimUserQueryRepository queryRepository,
 			OrganizationService organizationService,
-			UserSessionService userSessionService,
-			TrustedDeviceService trustedDeviceService,
-			CredentialService credentialService,
+			UserLifecycleService userLifecycleService,
 			AuditLogService auditLogService
 	) {
 		this.userService = userService;
 		this.queryRepository = queryRepository;
 		this.organizationService = organizationService;
-		this.userSessionService = userSessionService;
-		this.trustedDeviceService = trustedDeviceService;
-		this.credentialService = credentialService;
+		this.userLifecycleService = userLifecycleService;
 		this.auditLogService = auditLogService;
 	}
 
@@ -170,7 +178,7 @@ public class ScimUserService {
 			);
 		}
 		catch (UserAlreadyExistsException ex) {
-			throw ScimException.uniqueness(ex.getMessage());
+			throw ScimException.uniqueness(resolveUniquenessDetail(principal, ex));
 		}
 		catch (IllegalArgumentException ex) {
 			throw ScimException.invalidValue(ex.getMessage());
@@ -293,13 +301,9 @@ public class ScimUserService {
 		User existing = getUser(principal, rawUserId);
 		UUID realmId = principal.realmId();
 
-		// Always revoke active sessions, OAuth2 tokens, trusted devices, and enqueue Back-Channel Logout first.
-		int revokedSessions = this.userSessionService.revokeAllUserSessions(realmId, existing.id());
-		this.trustedDeviceService.revokeAllDevices(realmId, existing.id());
-
 		if (principal.isOrganizationScoped()) {
 			UUID orgId = principal.organizationId();
-			boolean belongsToOtherOrgs = this.queryRepository.belongsToOtherOrganizations(realmId, orgId, existing.id());
+			boolean sharedOutsideOrg = this.queryRepository.isSharedOutsideOrganization(realmId, orgId, existing.id());
 			this.organizationService.removeMember(realmId, orgId, existing.id());
 			recordAudit(
 					principal,
@@ -311,28 +315,16 @@ public class ScimUserService {
 					buildAuditDetails(principal,
 							"userId=" + existing.id()
 									+ ", username=" + existing.username()
-									+ ", multiOrgPreserved=" + belongsToOtherOrgs)
+									+ ", multiOrgPreserved=" + sharedOutsideOrg)
 			);
-			if (belongsToOtherOrgs) {
-				// Safe cross-org semantics: preserve user account for their other organizations.
-				recordAudit(
-						principal,
-						AuditAction.USER_SESSIONS_REVOKED,
-						"USER",
-						existing.id().toString(),
-						ipAddress,
-						userAgent,
-						buildAuditDetails(principal,
-								"username=" + existing.username()
-										+ ", reason=scim_org_delete_unlink"
-										+ ", sessionsRevoked=" + revokedSessions)
-				);
+			if (sharedOutsideOrg) {
+				// Safe cross-org semantics: preserve user account, active sessions, OAuth2 tokens,
+				// and trusted devices for their other organizations or realm-level roles.
 				return;
 			}
 		}
 
-		this.credentialService.deleteAllForUser(realmId, existing.id());
-		this.userService.delete(realmId, existing.id());
+		int revokedSessions = this.userLifecycleService.deleteUser(realmId, existing.id());
 		recordAudit(
 				principal,
 				AuditAction.USER_DELETED,
@@ -362,15 +354,58 @@ public class ScimUserService {
 		boolean deactivating = existing.enabled() && !targetActive;
 		boolean reactivating = !existing.enabled() && targetActive;
 
+		boolean sharedOutsideOrg = principal.isOrganizationScoped()
+				&& this.queryRepository.isSharedOutsideOrganization(realmId, principal.organizationId(), existing.id());
+		if (sharedOutsideOrg) {
+			String normalizedNextUsername = nextUsername != null ? nextUsername.trim() : "";
+			String normalizedNextEmail = normalizeEmailForComparison(nextEmail);
+			boolean usernameChanged = !existing.username().equalsIgnoreCase(normalizedNextUsername);
+			boolean emailChanged = !Objects.equals(existing.email(), normalizedNextEmail);
+			if (usernameChanged || emailChanged) {
+				throw ScimException.forbidden(
+						"Organization-scoped SCIM tokens cannot modify userName or email for a shared user.");
+			}
+			if (reactivating) {
+				throw ScimException.forbidden(
+						"Organization-scoped SCIM tokens cannot re-enable a globally disabled shared user.");
+			}
+			if (deactivating) {
+				UUID orgId = principal.organizationId();
+				this.organizationService.removeMember(realmId, orgId, existing.id());
+				recordAudit(
+						principal,
+						AuditAction.ORGANIZATION_MEMBER_REMOVED,
+						"ORGANIZATION",
+						orgId.toString(),
+						ipAddress,
+						userAgent,
+						buildAuditDetails(principal,
+								"userId=" + existing.id()
+										+ ", username=" + existing.username()
+										+ ", reason=scim_org_deactivate_unlink"
+										+ ", multiOrgPreserved=true")
+				);
+				// Return an org-scoped representation reflecting inactive status in this organization
+				// while preserving the user's persisted enabled status for other organizations.
+				return existing.withEnabled(false, existing.updatedAt());
+			}
+			// Preserve exact existing identity fields when org-scoped PUT echoes a case variant.
+			nextUsername = existing.username();
+			nextEmail = existing.email();
+			profileChanged = !Objects.equals(existing.firstName(), normalizeOptionalText(nextFirstName))
+					|| !Objects.equals(existing.lastName(), normalizeOptionalText(nextLastName))
+					|| !Objects.equals(existing.scimExternalId(), normalizeOptionalText(nextExternalId));
+		}
+
 		User current = existing;
 		int revokedSessions = 0;
 
 		// Run deprovisioning kill-switch before mutating username so OAuth2 authorizations keyed by
 		// existing.username() are deterministically revoked and Back-Channel Logout notifications enqueue cleanly.
 		if (deactivating) {
-			current = this.userService.setEnabled(realmId, current.id(), false);
-			revokedSessions = this.userSessionService.revokeAllUserSessions(realmId, current.id());
-			this.trustedDeviceService.revokeAllDevices(realmId, current.id());
+			UserStatusChangeResult statusResult = this.userLifecycleService.setUserEnabled(realmId, current.id(), false);
+			current = statusResult.user();
+			revokedSessions = statusResult.revokedSessions();
 		}
 
 		if (profileChanged) {
@@ -386,7 +421,7 @@ public class ScimUserService {
 				);
 			}
 			catch (UserAlreadyExistsException ex) {
-				throw ScimException.uniqueness(ex.getMessage());
+				throw ScimException.uniqueness(resolveUniquenessDetail(principal, ex));
 			}
 			catch (UserNotFoundException ex) {
 				throw ScimException.notFound(ex.getMessage());
@@ -430,7 +465,7 @@ public class ScimUserService {
 			);
 		}
 		else if (reactivating) {
-			current = this.userService.setEnabled(realmId, current.id(), true);
+			current = this.userLifecycleService.setUserEnabled(realmId, current.id(), true).user();
 			recordAudit(
 					principal,
 					AuditAction.USER_ENABLED,
@@ -443,6 +478,24 @@ public class ScimUserService {
 		}
 
 		return current;
+	}
+
+	private static String resolveUniquenessDetail(ScimPrincipal principal, UserAlreadyExistsException ex) {
+		return principal.isOrganizationScoped() ? GENERIC_USER_UNIQUENESS_DETAIL : ex.getMessage();
+	}
+
+	private static @Nullable String normalizeEmailForComparison(@Nullable String email) {
+		if (email == null || email.isBlank()) {
+			return null;
+		}
+		return email.trim().toLowerCase(Locale.ROOT);
+	}
+
+	private static @Nullable String normalizeOptionalText(@Nullable String value) {
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		return value.trim();
 	}
 
 	private void recordAudit(

@@ -161,6 +161,9 @@ public class PasswordRecoveryService {
 				return null;
 			}
 			User user = userOpt.get();
+			if (realm.emailVerificationRequired() && !user.emailVerified()) {
+				return null;
+			}
 			IssuedActionToken issued = this.actionTokenService.issueToken(
 					realm.id(),
 					user.id(),

@@ -24,10 +24,12 @@ import com.yigitucun.warden.credential.application.PasswordReuseException;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import com.yigitucun.warden.userimport.application.BulkImportConflictMode;
@@ -45,6 +47,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCrypt;
@@ -100,6 +104,12 @@ class BulkUserImportIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private BulkUserImportService bulkUserImportService;
+
+	@Autowired
+	private UserSessionService userSessionService;
+
+	@Autowired
+	private TrustedDeviceService trustedDeviceService;
 
 	@Autowired
 	private OAuth2ClientService clientService;
@@ -167,7 +177,9 @@ class BulkUserImportIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		this.jdbcClient.sql("DELETE FROM user_password_history").update();
+		this.jdbcClient.sql("DELETE FROM user_trusted_devices").update();
 		this.jdbcClient.sql("DELETE FROM user_sessions").update();
+		this.jdbcClient.sql("DELETE FROM SPRING_SESSION").update();
 		this.jdbcClient.sql("DELETE FROM delegated_realm_admins").update();
 		this.jdbcClient.sql("DELETE FROM audit_logs WHERE realm_id IN (:a, :b)")
 				.param("a", this.alpha.id())
@@ -526,6 +538,72 @@ class BulkUserImportIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("bulk-import-results")));
 		assertThat(this.userService.findByUsername(this.alpha.id(), "ui-imported")).isPresent();
+	}
+
+	@Test
+	void upsertDisablingUserRevokesActiveSessionsOAuth2TokensAndTrustedDevices() throws Exception {
+		Realm alphaWithTd = this.realmService.updateMfaSettings(
+				this.alpha.id(), true, true, false, true, 30, this.alpha.mfaPolicy());
+		User victim = this.userService.create(
+				this.alpha.id(), "bulk-disable-victim", "victim@import.test", "Bulk", "Victim");
+		this.credentialService.setPassword(this.alpha.id(), victim.id(), IMPORT_PASSWORD);
+
+		Cookie victimSession = loginAs(this.alpha.name(), victim.username(), IMPORT_PASSWORD);
+		this.mockMvc.perform(get("/realms/" + this.alpha.name() + "/account").cookie(victimSession))
+				.andExpect(status().isOk());
+
+		MockHttpServletRequest tdReq = new MockHttpServletRequest();
+		tdReq.setRemoteAddr("127.0.0.1");
+		tdReq.addHeader("User-Agent", "Mozilla/5.0 Chrome/130.0");
+		this.trustedDeviceService.issueTrustedDevice(alphaWithTd, victim, tdReq, new MockHttpServletResponse());
+
+		OAuth2ClientWithSecret appClient = this.clientService.create(
+				this.alpha.id(),
+				"bulk-disable-app",
+				new OAuth2ClientSettings(
+						"Bulk Disable App",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://app.import.test/cb"),
+						List.of(),
+						List.of("openid"),
+						true,
+						false,
+						300,
+						3600
+				)
+		);
+		this.jdbcClient.sql("""
+				INSERT INTO oauth2_authorizations (id, realm_id, registered_client_id, principal_name, authorization_grant_type)
+				VALUES ('auth-bulk-disable', :realmId, :clientId, :principal, 'authorization_code')
+				""")
+				.param("realmId", this.alpha.id())
+				.param("clientId", appClient.client().id())
+				.param("principal", victim.username())
+				.update();
+
+		assertThat(this.userSessionService.findActiveByUser(this.alpha.id(), victim.id())).hasSize(1);
+		assertThat(this.trustedDeviceService.listActiveDevices(this.alpha.id(), victim.id())).hasSize(1);
+
+		// Bulk UPSERT disabling the user MUST revoke active HTTP sessions, OAuth2 authorizations, and trusted devices
+		String payload = "[{\"username\":\"bulk-disable-victim\",\"enabled\":false}]";
+		BulkUserImportResult result = this.bulkUserImportService.importUsers(
+				this.alpha.id(), BulkImportFormat.JSON, payload, BulkImportConflictMode.UPSERT, false);
+		assertThat(result.updated()).isEqualTo(1);
+		assertThat(this.userService.getById(this.alpha.id(), victim.id()).enabled()).isFalse();
+		assertThat(this.userSessionService.findActiveByUser(this.alpha.id(), victim.id())).isEmpty();
+		assertThat(this.trustedDeviceService.listActiveDevices(this.alpha.id(), victim.id())).isEmpty();
+
+		Long remainingAuths = this.jdbcClient.sql(
+				"SELECT COUNT(*) FROM oauth2_authorizations WHERE realm_id = :realmId AND principal_name = :principal")
+				.param("realmId", this.alpha.id())
+				.param("principal", victim.username())
+				.query(Long.class)
+				.single();
+		assertThat(remainingAuths).isZero();
+
+		this.mockMvc.perform(get("/realms/" + this.alpha.name() + "/account").cookie(victimSession))
+				.andExpect(status().is3xxRedirection());
 	}
 
 	private Cookie loginAs(String realmName, String username, String password) throws Exception {

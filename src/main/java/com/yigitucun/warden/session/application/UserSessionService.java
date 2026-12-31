@@ -164,29 +164,58 @@ public class UserSessionService {
 	@Transactional(readOnly = true)
 	public boolean isRevoked(String sessionId) {
 		if (sessionId == null || sessionId.isBlank()) {
-			return false;
+			return true;
 		}
-		return this.userSessionRepository.findBySessionId(sessionId)
-				.map(UserSession::isRevoked)
-				.orElse(false);
+		return this.userSessionQueryRepository.findSessionValidation(sessionId)
+				.map(row -> row.revokedAt() != null || !row.userEnabled())
+				.orElse(true);
 	}
 
 	/**
-	 * Performs a single {@code user_sessions} lookup to verify revocation status and conditionally
-	 * updates {@code last_accessed_at} only when at least 60 seconds have elapsed.
+	 * Performs a single fail-closed lookup joining {@code user_sessions} and {@code users} to
+	 * verify that the tracking row exists, is not revoked, and belongs to an enabled user, and
+	 * conditionally updates {@code last_accessed_at} only when at least 60 seconds have elapsed.
 	 *
-	 * @return {@code true} if the session is revoked, {@code false} otherwise
+	 * @return {@code true} if the session is invalid/revoked (fail-closed), {@code false} if valid
 	 */
 	public boolean checkRevokedAndTouch(String sessionId) {
+		return checkRevokedAndTouchInternal(null, null, sessionId);
+	}
+
+	/**
+	 * Fail-closed session validation that additionally verifies the tracked {@code user_sessions}
+	 * row matches the authenticated principal's {@code realmId} and {@code userId}.
+	 *
+	 * @return {@code true} if the session is invalid/revoked (fail-closed), {@code false} if valid
+	 */
+	public boolean checkRevokedAndTouch(UUID expectedRealmId, UUID expectedUserId, String sessionId) {
+		if (expectedRealmId == null || expectedUserId == null) {
+			return true;
+		}
+		return checkRevokedAndTouchInternal(expectedRealmId, expectedUserId, sessionId);
+	}
+
+	private boolean checkRevokedAndTouchInternal(
+			@Nullable UUID expectedRealmId,
+			@Nullable UUID expectedUserId,
+			String sessionId
+	) {
 		if (sessionId == null || sessionId.isBlank()) {
-			return false;
+			return true;
 		}
-		Optional<UserSession> found = this.readTx.execute(status -> this.userSessionRepository.findBySessionId(sessionId));
+		Optional<UserSessionQueryRepository.SessionValidationRow> found =
+				this.readTx.execute(status -> this.userSessionQueryRepository.findSessionValidation(sessionId));
 		if (found == null || found.isEmpty()) {
-			return false;
+			return true;
 		}
-		UserSession session = found.get();
-		if (session.isRevoked()) {
+		UserSessionQueryRepository.SessionValidationRow session = found.get();
+		if (session.revokedAt() != null || !session.userEnabled()) {
+			return true;
+		}
+		if (expectedRealmId != null && !expectedRealmId.equals(session.realmId())) {
+			return true;
+		}
+		if (expectedUserId != null && !expectedUserId.equals(session.userId())) {
 			return true;
 		}
 		Instant now = now();

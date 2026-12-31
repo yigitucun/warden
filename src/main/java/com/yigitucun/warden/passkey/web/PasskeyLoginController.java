@@ -233,7 +233,7 @@ public class PasskeyLoginController {
 				effectiveRequest,
 				response
 		);
-		if (completion.authentication() == null && !completion.isMfaPending()) {
+		if (completion.isDenied() || (completion.authentication() == null && !completion.isMfaPending())) {
 			recordFailureAudit(realm, request, "Organization access denied");
 			return ResponseEntity.status(HttpStatus.FORBIDDEN)
 					.contentType(MediaType.APPLICATION_JSON)

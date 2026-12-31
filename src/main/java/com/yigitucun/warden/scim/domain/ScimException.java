@@ -59,6 +59,15 @@ public class ScimException extends RuntimeException {
 		return new ScimException(401, null, detail);
 	}
 
+	/**
+	 * RFC 7644 Section 3.12 HTTP 403 Forbidden: the operation is not permitted based on the
+	 * supplied authorization (for example, an organization-scoped SCIM token attempting to
+	 * mutate global identity attributes of a multi-org/shared user or shared group).
+	 */
+	public static ScimException forbidden(String detail) {
+		return new ScimException(403, null, detail);
+	}
+
 	public static ScimException notFound(String detail) {
 		return new ScimException(404, null, detail);
 	}

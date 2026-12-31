@@ -674,7 +674,7 @@ public class LoginCompletionService {
 			);
 		}
 		return new LoginCompletionResult(
-				LoginCompletionResult.Status.AUTHENTICATED,
+				LoginCompletionResult.Status.DENIED,
 				request.getContextPath() + "/realms/" + realmName + "/login?error=organization",
 				null,
 				false

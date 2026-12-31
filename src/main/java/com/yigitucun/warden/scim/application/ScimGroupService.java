@@ -39,6 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class ScimGroupService {
 
+	private static final String GENERIC_GROUP_UNIQUENESS_DETAIL =
+			"A group with a conflicting unique attribute already exists.";
+
 	private final GroupService groupService;
 	private final ScimGroupQueryRepository queryRepository;
 	private final OrganizationService organizationService;
@@ -123,7 +126,7 @@ public class ScimGroupService {
 			created = this.groupService.createScimGroup(realmId, input.displayName(), input.externalId());
 		}
 		catch (GroupAlreadyExistsException ex) {
-			throw ScimException.uniqueness(ex.getMessage());
+			throw ScimException.uniqueness(resolveUniquenessDetail(principal, ex));
 		}
 		catch (IllegalArgumentException ex) {
 			throw ScimException.invalidValue(ex.getMessage());
@@ -309,8 +312,7 @@ public class ScimGroupService {
 
 		if (principal.isOrganizationScoped()) {
 			UUID orgId = principal.organizationId();
-			boolean linkedToOtherOrgs = this.queryRepository.isGroupLinkedToOtherOrganizations(
-					realmId, orgId, existing.id());
+			boolean sharedOutsideOrg = isGroupSharedOutsideOrganization(realmId, orgId, existing.id());
 			this.organizationService.unlinkGroup(realmId, orgId, existing.id());
 			recordAudit(
 					principal,
@@ -322,10 +324,10 @@ public class ScimGroupService {
 					buildAuditDetails(principal,
 							"groupId=" + existing.id()
 									+ ", groupName=" + existing.name()
-									+ ", multiOrgPreserved=" + linkedToOtherOrgs)
+									+ ", multiOrgPreserved=" + sharedOutsideOrg)
 			);
-			if (linkedToOtherOrgs) {
-				// Safe cross-org semantics: preserve group for its other organizations.
+			if (sharedOutsideOrg) {
+				// Safe cross-org semantics: preserve group for its other organizations or out-of-org members.
 				return;
 			}
 		}
@@ -365,10 +367,19 @@ public class ScimGroupService {
 			@Nullable String ipAddress,
 			@Nullable String userAgent
 	) {
-		boolean changed = !Objects.equals(existing.name(), nextDisplayName)
-				|| !Objects.equals(existing.scimExternalId(), nextExternalId);
+		String normalizedDisplayName = nextDisplayName != null ? nextDisplayName.trim() : null;
+		String normalizedExternalId = (nextExternalId == null || nextExternalId.isBlank())
+				? null
+				: nextExternalId.trim();
+		boolean changed = !Objects.equals(existing.name(), normalizedDisplayName)
+				|| !Objects.equals(existing.scimExternalId(), normalizedExternalId);
 		if (!changed) {
 			return existing;
+		}
+		if (principal.isOrganizationScoped()
+				&& isGroupSharedOutsideOrganization(principal.realmId(), principal.organizationId(), existing.id())) {
+			throw ScimException.forbidden(
+					"Organization-scoped SCIM tokens cannot modify displayName or externalId of a shared group.");
 		}
 		Group updated;
 		try {
@@ -380,7 +391,7 @@ public class ScimGroupService {
 			);
 		}
 		catch (GroupAlreadyExistsException ex) {
-			throw ScimException.uniqueness(ex.getMessage());
+			throw ScimException.uniqueness(resolveUniquenessDetail(principal, ex));
 		}
 		catch (GroupNotFoundException ex) {
 			throw ScimException.notFound(ex.getMessage());
@@ -399,6 +410,15 @@ public class ScimGroupService {
 				buildAuditDetails(principal, "name=" + updated.name())
 		);
 		return updated;
+	}
+
+	private boolean isGroupSharedOutsideOrganization(UUID realmId, UUID organizationId, UUID groupId) {
+		return this.queryRepository.isGroupLinkedToOtherOrganizations(realmId, organizationId, groupId)
+				|| this.queryRepository.hasMembersOutsideOrganization(realmId, organizationId, groupId);
+	}
+
+	private static String resolveUniquenessDetail(ScimPrincipal principal, GroupAlreadyExistsException ex) {
+		return principal.isOrganizationScoped() ? GENERIC_GROUP_UNIQUENESS_DETAIL : ex.getMessage();
 	}
 
 	private void applyMembershipDiff(

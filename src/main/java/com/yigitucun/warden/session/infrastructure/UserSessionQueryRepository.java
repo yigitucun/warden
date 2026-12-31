@@ -6,9 +6,11 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.session.domain.UserSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -47,6 +49,41 @@ public class UserSessionQueryRepository {
 				.param("now", ts)
 				.query(this::mapRow)
 				.single();
+	}
+
+	public record SessionValidationRow(
+			UUID realmId,
+			UUID userId,
+			Instant lastAccessedAt,
+			@Nullable Instant revokedAt,
+			boolean userEnabled
+	) {
+	}
+
+	/**
+	 * Fetches session tracking state joined with the owning user in a single query for fail-closed
+	 * revocation checks. Returns empty when either the {@code user_sessions} row or {@code users}
+	 * row no longer exists.
+	 */
+	public Optional<SessionValidationRow> findSessionValidation(String sessionId) {
+		return this.jdbcClient.sql("""
+				SELECT s.realm_id, s.user_id, s.last_accessed_at, s.revoked_at, u.enabled AS user_enabled
+				FROM user_sessions s
+				INNER JOIN users u ON u.realm_id = s.realm_id AND u.id = s.user_id
+				WHERE s.session_id = :sessionId
+				""")
+				.param("sessionId", sessionId)
+				.query((rs, rowNum) -> {
+					Timestamp revokedAt = rs.getTimestamp("revoked_at");
+					return new SessionValidationRow(
+							rs.getObject("realm_id", UUID.class),
+							rs.getObject("user_id", UUID.class),
+							rs.getTimestamp("last_accessed_at").toInstant(),
+							revokedAt != null ? revokedAt.toInstant() : null,
+							rs.getBoolean("user_enabled")
+					);
+				})
+				.optional();
 	}
 
 	public java.util.Optional<String> findActiveOidcSid(UUID realmId, String sessionId) {

@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketAddress;
+import java.util.Objects;
 
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
@@ -27,10 +29,10 @@ public final class PinnedAddressSslSocketFactory extends SSLSocketFactory {
 			String expectedHost,
 			int connectTimeoutMs
 	) {
-		this.delegate = delegate;
-		this.pinnedAddress = pinnedAddress;
-		this.expectedHost = expectedHost;
-		this.connectTimeoutMs = connectTimeoutMs;
+		this.delegate = Objects.requireNonNull(delegate, "delegate must not be null");
+		this.pinnedAddress = Objects.requireNonNull(pinnedAddress, "pinnedAddress must not be null");
+		this.expectedHost = Objects.requireNonNull(expectedHost, "expectedHost must not be null");
+		this.connectTimeoutMs = Math.max(0, connectTimeoutMs);
 	}
 
 	@Override
@@ -45,7 +47,7 @@ public final class PinnedAddressSslSocketFactory extends SSLSocketFactory {
 
 	@Override
 	public Socket createSocket() {
-		return new Socket();
+		return new PinnedSocket(this.pinnedAddress, this.connectTimeoutMs);
 	}
 
 	@Override
@@ -76,7 +78,8 @@ public final class PinnedAddressSslSocketFactory extends SSLSocketFactory {
 	}
 
 	private Socket connectPinned(int port) throws IOException {
-		Socket rawSocket = new Socket();
+		validatePort(port);
+		Socket rawSocket = new PinnedSocket(this.pinnedAddress, this.connectTimeoutMs);
 		try {
 			rawSocket.connect(new InetSocketAddress(this.pinnedAddress, port), this.connectTimeoutMs);
 			Socket sslSocket = this.delegate.createSocket(rawSocket, this.expectedHost, port, true);
@@ -94,12 +97,50 @@ public final class PinnedAddressSslSocketFactory extends SSLSocketFactory {
 		}
 	}
 
+	private static void validatePort(int port) {
+		if (port <= 0 || port > 65535) {
+			throw new IllegalArgumentException("Invalid target port: " + port);
+		}
+	}
+
 	private static void enableHttpsEndpointVerification(Socket socket) {
 		if (socket instanceof SSLSocket sslSocket) {
 			SSLParameters params = sslSocket.getSSLParameters();
 			params.setEndpointIdentificationAlgorithm("HTTPS");
 			sslSocket.setSSLParameters(params);
 		}
+	}
+
+	/**
+	 * Unconnected {@link Socket} whose {@code connect(...)} methods ignore any hostname or IP
+	 * provided in the {@link SocketAddress} argument and connect unconditionally to the
+	 * pre-validated {@code pinnedAddress}, preserving only the validated target port.
+	 */
+	private static final class PinnedSocket extends Socket {
+
+		private final InetAddress pinnedAddress;
+		private final int defaultConnectTimeoutMs;
+
+		private PinnedSocket(InetAddress pinnedAddress, int defaultConnectTimeoutMs) {
+			this.pinnedAddress = pinnedAddress;
+			this.defaultConnectTimeoutMs = defaultConnectTimeoutMs;
+		}
+
+		@Override
+		public void connect(SocketAddress endpoint) throws IOException {
+			connect(endpoint, this.defaultConnectTimeoutMs);
+		}
+
+		@Override
+		public void connect(SocketAddress endpoint, int timeout) throws IOException {
+			if (!(endpoint instanceof InetSocketAddress inetEndpoint)) {
+				throw new IllegalArgumentException("Pinned socket requires an InetSocketAddress endpoint");
+			}
+			int port = inetEndpoint.getPort();
+			validatePort(port);
+			super.connect(new InetSocketAddress(this.pinnedAddress, port), timeout);
+		}
+
 	}
 
 }

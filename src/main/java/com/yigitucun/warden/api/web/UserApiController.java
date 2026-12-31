@@ -27,14 +27,12 @@ import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
-import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
-import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserMetadataUpdateResult;
 import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserPage;
@@ -44,6 +42,7 @@ import com.yigitucun.warden.userimport.application.BulkImportConflictMode;
 import com.yigitucun.warden.userimport.application.BulkImportFormat;
 import com.yigitucun.warden.userimport.application.BulkUserImportResult;
 import com.yigitucun.warden.userimport.application.BulkUserImportService;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -67,13 +66,12 @@ public class UserApiController {
 
 	private final RealmService realmService;
 	private final UserService userService;
+	private final UserLifecycleService userLifecycleService;
 	private final CredentialService credentialService;
 	private final TotpMfaService totpMfaService;
-	private final TrustedDeviceService trustedDeviceService;
 	private final RoleService roleService;
 	private final GroupService groupService;
 	private final PermissionService permissionService;
-	private final UserSessionService userSessionService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
 	private final BulkUserImportService bulkUserImportService;
@@ -82,13 +80,12 @@ public class UserApiController {
 	public UserApiController(
 			RealmService realmService,
 			UserService userService,
+			UserLifecycleService userLifecycleService,
 			CredentialService credentialService,
 			TotpMfaService totpMfaService,
-			TrustedDeviceService trustedDeviceService,
 			RoleService roleService,
 			GroupService groupService,
 			PermissionService permissionService,
-			UserSessionService userSessionService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
 			BulkUserImportService bulkUserImportService,
@@ -96,13 +93,12 @@ public class UserApiController {
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
+		this.userLifecycleService = userLifecycleService;
 		this.credentialService = credentialService;
 		this.totpMfaService = totpMfaService;
-		this.trustedDeviceService = trustedDeviceService;
 		this.roleService = roleService;
 		this.groupService = groupService;
 		this.permissionService = permissionService;
-		this.userSessionService = userSessionService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
 		this.bulkUserImportService = bulkUserImportService;
@@ -303,10 +299,7 @@ public class UserApiController {
 			}
 		}
 		if (body.enabled() != null && body.enabled() != current.enabled()) {
-			current = this.userService.setEnabled(realm.id(), current.id(), body.enabled());
-			if (!current.enabled()) {
-				this.userSessionService.revokeAllUserSessions(realm.id(), current.id());
-			}
+			current = this.userLifecycleService.setUserEnabled(realm.id(), current.id(), body.enabled()).user();
 			this.auditHelper.record(
 					realm.id(),
 					authentication,
@@ -330,8 +323,7 @@ public class UserApiController {
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
 		User existing = this.userService.getById(realm.id(), userId);
-		this.credentialService.deleteAllForUser(realm.id(), existing.id());
-		this.userService.delete(realm.id(), existing.id());
+		this.userLifecycleService.deleteUser(realm.id(), existing.id());
 		this.auditHelper.record(
 				realm.id(),
 				authentication,
@@ -357,17 +349,21 @@ public class UserApiController {
 		}
 		Realm realm = this.realmService.getByName(realmSlug);
 		User existing = this.userService.getById(realm.id(), userId);
-		// Admin reset allows override when needed for recovery, while CredentialService still archives history.
-		this.credentialService.setPassword(realm.id(), existing.id(), body.password());
-		this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
-		this.auditHelper.record(
+		// Admin reset allows override when needed for recovery, while CredentialService still archives history
+		// and UserLifecycleService atomically revokes active sessions, OAuth2 tokens, and trusted devices.
+		this.userLifecycleService.resetPasswordByAdmin(
 				realm.id(),
-				authentication,
-				AuditAction.USER_PASSWORD_RESET,
-				"USER",
-				existing.id().toString(),
-				request,
-				existing.username()
+				existing.id(),
+				body.password(),
+				() -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.USER_PASSWORD_RESET,
+						"USER",
+						existing.id().toString(),
+						request,
+						existing.username()
+				)
 		);
 		return ResponseEntity.noContent().build();
 	}

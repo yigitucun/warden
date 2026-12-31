@@ -387,6 +387,8 @@ class OrganizationAuthUnitTest {
 		when(authContextService.isMemberAllowed(realm, orgCtx, user.id())).thenReturn(false);
 
 		LoginCompletionResult result = service.completeUserLogin(realm, user, false, true, request, response);
+		assertThat(result.status()).isEqualTo(LoginCompletionResult.Status.DENIED);
+		assertThat(result.isDenied()).isTrue();
 		assertThat(result.authentication()).isNull();
 		assertThat(result.targetUrl()).isEqualTo("/realms/acme/login?error=organization");
 		verify(authContextService).clearPendingContext(request);

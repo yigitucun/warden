@@ -5,17 +5,16 @@ import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
-import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
 import com.yigitucun.warden.email.application.RealmSmtpService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.registration.application.RegistrationService;
-import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserPage;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
 import com.yigitucun.warden.web.WardenLocalizer;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,10 +39,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdminUserController {
 
 	private final UserService userService;
-	private final CredentialService credentialService;
+	private final UserLifecycleService userLifecycleService;
 	private final RealmSmtpService realmSmtpService;
 	private final RegistrationService registrationService;
-	private final UserSessionService userSessionService;
 	private final AuditLogService auditLogService;
 	private final AdminUserViewSupport support;
 	private final WardenLocalizer localizer;
@@ -51,20 +49,18 @@ public class AdminUserController {
 
 	public AdminUserController(
 			UserService userService,
-			CredentialService credentialService,
+			UserLifecycleService userLifecycleService,
 			RealmSmtpService realmSmtpService,
 			RegistrationService registrationService,
-			UserSessionService userSessionService,
 			AuditLogService auditLogService,
 			AdminUserViewSupport support,
 			WardenLocalizer localizer,
 			WardenPublicUrl publicUrl
 	) {
 		this.userService = userService;
-		this.credentialService = credentialService;
+		this.userLifecycleService = userLifecycleService;
 		this.realmSmtpService = realmSmtpService;
 		this.registrationService = registrationService;
-		this.userSessionService = userSessionService;
 		this.auditLogService = auditLogService;
 		this.support = support;
 		this.localizer = localizer;
@@ -141,17 +137,17 @@ public class AdminUserController {
 		}
 
 		try {
-			if (passwordProvided) {
-				this.credentialService.validatePassword(realm.id(), password);
-			}
-			User created = this.userService.create(
-					realm.id(), trimmedUsername, trimmedEmail, trimmedFirstName, trimmedLastName);
-			if (passwordProvided) {
-				this.credentialService.setPassword(realm.id(), created.id(), password);
-			}
-			this.auditLogService.recordForActor(
-					realm.id(), authentication, AuditAction.USER_CREATED, "USER",
-					created.id().toString(), request, created.username());
+			User created = this.userLifecycleService.createUserWithOptionalPassword(
+					realm.id(),
+					trimmedUsername,
+					trimmedEmail,
+					trimmedFirstName,
+					trimmedLastName,
+					passwordProvided ? password : null,
+					saved -> this.auditLogService.recordForActor(
+							realm.id(), authentication, AuditAction.USER_CREATED, "USER",
+							saved.id().toString(), request, saved.username())
+			);
 			String redirectTarget = "/admin/realms/" + realm.name() + "/users/" + created.id();
 			if (AdminUserViewSupport.isHtmxRequest(hxRequest)) {
 				response.setHeader(AdminUserViewSupport.HX_REDIRECT_HEADER, redirectTarget);
@@ -312,10 +308,7 @@ public class AdminUserController {
 		Realm realm = this.support.getRealmOrNotFound(realmName);
 		User existing = this.support.getUserOrNotFound(realm, userId);
 		try {
-			User updated = this.userService.setEnabled(realm.id(), existing.id(), enabled);
-			if (!updated.enabled()) {
-				this.userSessionService.revokeAllUserSessions(realm.id(), updated.id());
-			}
+			User updated = this.userLifecycleService.setUserEnabled(realm.id(), existing.id(), enabled).user();
 			this.auditLogService.recordForActor(
 					realm.id(),
 					authentication,
@@ -432,7 +425,7 @@ public class AdminUserController {
 		Realm realm = this.support.getRealmOrNotFound(realmName);
 		User existing = this.support.getUserOrNotFound(realm, userId);
 		try {
-			this.userService.delete(realm.id(), existing.id());
+			this.userLifecycleService.deleteUser(realm.id(), existing.id());
 			this.auditLogService.recordForActor(
 					realm.id(), authentication, AuditAction.USER_DELETED, "USER",
 					existing.id().toString(), request, existing.username());

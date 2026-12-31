@@ -555,6 +555,40 @@ class PasswordlessEmailIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void unverifiedUserCannotRequestPasswordlessOtpOrMagicLinkWhenEmailVerificationRequired() throws Exception {
+		realmService.updateSelfServiceSettings(realmA.id(), true, true, true);
+		realmService.updateEmailAuthSettings(realmA.id(), true, false, true, true);
+
+		User unverified = userService.create(
+				realmA.id(), "unverified-pwless", "unverified-pwless@alpha.test", "Un", "Verified");
+		assertThat(unverified.emailVerified()).isFalse();
+
+		// Both Email OTP and Magic Link return neutral anti-enumeration redirects without sending emails or creating challenges
+		mockMvc.perform(post("/realms/pwless-a/login/email")
+						.with(csrf())
+						.param("method", "otp")
+						.param("email", "unverified-pwless@alpha.test"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/pwless-a/login/email/verify?sent"));
+
+		mockMvc.perform(post("/realms/pwless-a/login/email")
+						.with(csrf())
+						.param("method", "magic_link")
+						.param("email", "unverified-pwless@alpha.test"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/pwless-a/login/email?method=magic_link&sent=magic_link"));
+
+		verify(emailSender, never()).send(eq(realmA.id()), eq("unverified-pwless@alpha.test"), any(), any(), any());
+		Long challengeCount = jdbcClient.sql(
+				"SELECT COUNT(*) FROM passwordless_login_challenges WHERE realm_id = :realmId AND user_id = :userId")
+				.param("realmId", realmA.id())
+				.param("userId", unverified.id())
+				.query(Long.class)
+				.single();
+		assertThat(challengeCount).isZero();
+	}
+
+	@Test
 	void passwordlessCannotBypassTotpWhenMfaPolicyAlways() throws Exception {
 		realmService.updateEmailAuthSettings(realmA.id(), true, false, false, true);
 		realmService.updateMfaPolicy(realmA.id(), MfaPolicy.ALWAYS);

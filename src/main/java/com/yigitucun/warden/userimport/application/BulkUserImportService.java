@@ -21,6 +21,7 @@ import com.yigitucun.warden.user.application.UserMetadataValidationException;
 import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -44,6 +45,7 @@ public class BulkUserImportService {
 	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
 
 	private final UserService userService;
+	private final UserLifecycleService userLifecycleService;
 	private final CredentialService credentialService;
 	private final RoleService roleService;
 	private final GroupService groupService;
@@ -51,12 +53,14 @@ public class BulkUserImportService {
 
 	public BulkUserImportService(
 			UserService userService,
+			UserLifecycleService userLifecycleService,
 			CredentialService credentialService,
 			RoleService roleService,
 			GroupService groupService,
 			PlatformTransactionManager transactionManager
 	) {
 		this.userService = userService;
+		this.userLifecycleService = userLifecycleService;
 		this.credentialService = credentialService;
 		this.roleService = roleService;
 		this.groupService = groupService;
@@ -295,7 +299,7 @@ public class BulkUserImportService {
 					existing = this.userService.setEmailVerified(realmId, existing.id(), row.emailVerified());
 				}
 				if (row.enabled() != null) {
-					existing = this.userService.setEnabled(realmId, existing.id(), row.enabled());
+					existing = this.userLifecycleService.setUserEnabled(realmId, existing.id(), row.enabled()).user();
 				}
 				if (row.publicMetadata() != null || row.privateMetadata() != null) {
 					existing = this.userService.updateMetadata(

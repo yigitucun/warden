@@ -578,6 +578,16 @@ public class MfaLoginController {
 		session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
 		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
 				realm, user, true, false, request, response);
+		if (completion.isDenied()) {
+			return ResponseEntity.status(HttpStatus.FORBIDDEN)
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PasskeyWebDtos.PasskeyErrorResponse(
+							HttpStatus.FORBIDDEN.value(),
+							HttpStatus.FORBIDDEN.getReasonPhrase(),
+							"Organization access denied",
+							completion.targetUrl()
+					));
+		}
 
 		if (payload.trustDevice() && realm.trustedDeviceEnabled() && this.trustedDeviceService != null) {
 			this.trustedDeviceService.issueTrustedDevice(realm, user, request, response);
@@ -608,10 +618,12 @@ public class MfaLoginController {
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, true, false, request, response);
 
-		if (trustDevice && realm.trustedDeviceEnabled() && this.trustedDeviceService != null) {
-			this.trustedDeviceService.issueTrustedDevice(realm, user, request, response);
+		if (!result.isDenied()) {
+			if (trustDevice && realm.trustedDeviceEnabled() && this.trustedDeviceService != null) {
+				this.trustedDeviceService.issueTrustedDevice(realm, user, request, response);
+			}
+			recordSuccessAudits(realm, user, mfaAction, mfaAuditDetails, securityEventDetail, clientKey, request);
 		}
-		recordSuccessAudits(realm, user, mfaAction, mfaAuditDetails, securityEventDetail, clientKey, request);
 
 		String redirectTarget = SafeRedirectValidator.resolvePostLoginRedirect(
 				result.targetUrl(),

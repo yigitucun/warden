@@ -192,6 +192,51 @@ public class ScimUserQueryRepository {
 				.isPresent();
 	}
 
+	/**
+	 * Checks whether the user is shared outside {@code excludeOrganizationId} within the realm,
+	 * either through membership in another organization, direct realm-level role assignments,
+	 * or delegated realm admin grants.
+	 */
+	public boolean isSharedOutsideOrganization(UUID realmId, UUID excludeOrganizationId, UUID userId) {
+		return this.jdbcClient.sql("""
+				SELECT 1
+				WHERE EXISTS (
+				    SELECT 1
+				    FROM organization_members om
+				    WHERE om.realm_id = :realmId
+				      AND om.user_id = :userId
+				      AND om.organization_id <> :excludeOrgId
+				)
+				OR EXISTS (
+				    SELECT 1
+				    FROM organization_groups og
+				    INNER JOIN user_groups ug
+				            ON ug.realm_id = og.realm_id
+				           AND ug.group_id = og.group_id
+				    WHERE og.realm_id = :realmId
+				      AND ug.user_id = :userId
+				      AND og.organization_id <> :excludeOrgId
+				)
+				OR EXISTS (
+				    SELECT 1
+				    FROM user_roles ur
+				    WHERE ur.realm_id = :realmId
+				      AND ur.user_id = :userId
+				)
+				OR EXISTS (
+				    SELECT 1
+				    FROM delegated_realm_admins dra
+				    WHERE dra.user_id = :userId
+				)
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("excludeOrgId", excludeOrganizationId)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
+	}
+
 	private static void appendScopeAndFilter(
 			StringBuilder sql,
 			Map<String, Object> params,

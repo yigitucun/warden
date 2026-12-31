@@ -546,9 +546,45 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void passwordResetRejectsUnverifiedEmailSilentlyWhenVerificationRequired() throws Exception {
+		realmService.updateSelfServiceSettings(acmeRealm.id(), true, true, true);
+		User unverified = userService.create(acmeRealm.id(), "unverified-reset", "unverified@acme.test", "Un", "Verified");
+		credentialService.setPassword(acmeRealm.id(), unverified.id(), INITIAL_PASSWORD);
+		assertThat(unverified.emailVerified()).isFalse();
+
+		// Anti-enumeration: identical redirect to ?sent, but NO email sent, NO token issued, NO audit recorded
+		mockMvc.perform(post("/realms/acme/forgot-password")
+						.with(csrf())
+						.param("email", "unverified@acme.test"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/forgot-password?sent"));
+
+		verify(emailSender, never()).send(any(), anyString(), anyString(), anyString(), anyString());
+		Long tokenCount = jdbcClient.sql("SELECT COUNT(*) FROM user_action_tokens WHERE user_id = :userId")
+				.param("userId", unverified.id())
+				.query(Long.class)
+				.single();
+		assertThat(tokenCount).isZero();
+		assertThat(auditLogService.findPageByRealm(acmeRealm.id(), AuditAction.PASSWORD_RESET_REQUESTED.name(), 0, 10).items())
+				.isEmpty();
+
+		// Once verified, password reset succeeds normally
+		userService.setEmailVerified(acmeRealm.id(), unverified.id(), true);
+		mockMvc.perform(post("/realms/acme/forgot-password")
+						.with(csrf())
+						.param("email", "unverified@acme.test"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/forgot-password?sent"));
+
+		verify(emailSender).send(
+				eq(acmeRealm.id()), eq("unverified@acme.test"), anyString(), anyString(), anyString());
+	}
+
+	@Test
 	void spoofedHostAndForwardedHeadersCannotPoisonPasswordResetOrVerificationLinks() throws Exception {
 		realmService.updateSelfServiceSettings(acmeRealm.id(), true, true, true);
 		User alice = userService.create(acmeRealm.id(), "alice", "alice@acme.test", "Alice", "Smith");
+		userService.setEmailVerified(acmeRealm.id(), alice.id(), true);
 		credentialService.setPassword(acmeRealm.id(), alice.id(), INITIAL_PASSWORD);
 
 		// 1. Password reset request with spoofed Host and X-Forwarded-* headers

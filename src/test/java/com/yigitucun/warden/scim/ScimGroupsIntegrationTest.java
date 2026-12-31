@@ -602,6 +602,133 @@ class ScimGroupsIntegrationTest extends AbstractIntegrationTest {
 		assertThat(groupService.findById(realmA.id(), betaGroupId)).isEmpty();
 	}
 
+	@Test
+	void orgScopedScimPreventsSharedGroupRenameExternalIdMutationAndUniquenessEnumeration() throws Exception {
+		Organization orgA = organizationService.create(realmA.id(), "shared-grp-a", "Shared Grp Org A");
+		Organization orgB = organizationService.create(realmA.id(), "shared-grp-b", "Shared Grp Org B");
+		ScimTokenCreated orgAToken = scimTokenService.createToken(realmA.id(), orgA.id(), "Org A SCIM", null, "admin");
+		ScimTokenCreated orgBToken = scimTokenService.createToken(realmA.id(), orgB.id(), "Org B SCIM", null, "admin");
+
+		UUID userA1 = createScimUser(realmA, orgAToken, "ga1@alpha.test", "Alpha", "One");
+		UUID userA2 = createScimUser(realmA, orgAToken, "ga2@alpha.test", "Alpha", "Two");
+		UUID userOutside = userService.create(realmA.id(), "outsider", "outsider@realm.test", "Out", "Sider").id();
+
+		// 1. Group linked to BOTH Org-A and Org-B
+		UUID sharedGroupId = groupService.createScimGroup(realmA.id(), "Shared Platform", "ext-shared-grp").id();
+		organizationService.linkGroup(realmA.id(), orgA.id(), sharedGroupId);
+		organizationService.linkGroup(realmA.id(), orgB.id(), sharedGroupId);
+		groupService.addMember(realmA.id(), sharedGroupId, userA1);
+
+		// Org-A CANNOT rename or change externalId via PATCH or PUT (403 Forbidden)
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Groups/{id}", realmA.name(), sharedGroupId)
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [{ "op": "replace", "path": "displayName", "value": "Hijacked Name" }]
+								}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.status").value("403"));
+
+		mockMvc.perform(put("/realms/{realm}/scim/v2/Groups/{id}", realmA.name(), sharedGroupId)
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+								  "displayName": "Shared Platform",
+								  "externalId": "hijacked-ext-id",
+								  "members": [{ "value": "%s" }]
+								}
+								""".formatted(userA1)))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.status").value("403"));
+
+		assertThat(groupService.getById(realmA.id(), sharedGroupId).name()).isEqualTo("Shared Platform");
+		assertThat(groupService.getById(realmA.id(), sharedGroupId).scimExternalId()).isEqualTo("ext-shared-grp");
+
+		// Membership-only update on shared group WITHOUT mutating displayName/externalId STILL succeeds
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Groups/{id}", realmA.name(), sharedGroupId)
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [{ "op": "add", "path": "members", "value": [{ "value": "%s" }] }]
+								}
+								""".formatted(userA2)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.members", hasSize(2)));
+
+		// 2. Group linked only to Org-A but containing a member outside Org-A -> cannot rename/change externalId
+		UUID outMemberGroupId = groupService.createScimGroup(realmA.id(), "Cross-Boundary Group", "ext-cross-grp").id();
+		organizationService.linkGroup(realmA.id(), orgA.id(), outMemberGroupId);
+		groupService.addMember(realmA.id(), outMemberGroupId, userOutside);
+
+		mockMvc.perform(patch("/realms/{realm}/scim/v2/Groups/{id}", realmA.name(), outMemberGroupId)
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+								  "Operations": [{ "op": "replace", "path": "displayName", "value": "Renamed Outside" }]
+								}
+								"""))
+				.andExpect(status().isForbidden());
+		assertThat(groupService.getById(realmA.id(), outMemberGroupId).name()).isEqualTo("Cross-Boundary Group");
+
+		// 3. P2-5: Org-scoped group uniqueness conflicts return generic 409 detail without leaking field or value
+		mockMvc.perform(post("/realms/{realm}/scim/v2/Groups", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgBToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+								  "externalId": "secret-orgb-group-ext",
+								  "displayName": "Secret OrgB Board"
+								}
+								"""))
+				.andExpect(status().isCreated());
+
+		MvcResult nameConflict = mockMvc.perform(post("/realms/{realm}/scim/v2/Groups", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+								  "displayName": "Secret OrgB Board"
+								}
+								"""))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.scimType").value("uniqueness"))
+				.andReturn();
+		String detail1 = JSON_MAPPER.readTree(nameConflict.getResponse().getContentAsString()).get("detail").asString();
+
+		MvcResult extConflict = mockMvc.perform(post("/realms/{realm}/scim/v2/Groups", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(orgAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+								  "externalId": "secret-orgb-group-ext",
+								  "displayName": "Other Alpha Group"
+								}
+								"""))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.scimType").value("uniqueness"))
+				.andReturn();
+		String detail2 = JSON_MAPPER.readTree(extConflict.getResponse().getContentAsString()).get("detail").asString();
+
+		assertThat(detail1).isEqualTo(detail2);
+		assertThat(detail1)
+				.doesNotContainIgnoringCase("displayName")
+				.doesNotContainIgnoringCase("externalId")
+				.doesNotContain("Secret OrgB Board")
+				.doesNotContain("secret-orgb-group-ext");
+	}
+
 	private UUID createScimUser(
 			Realm realm,
 			ScimTokenCreated token,

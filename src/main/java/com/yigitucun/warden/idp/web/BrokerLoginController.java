@@ -481,7 +481,7 @@ public class BrokerLoginController {
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
 				realm, user, false, true, request, response);
-		if (result.authentication() == null && !result.isMfaPending()) {
+		if (result.isDenied() || (result.authentication() == null && !result.isMfaPending())) {
 			recordFailure(realm, provider, provider.alias(), "organization_access_denied", request);
 			String deniedTarget = SafeRedirectValidator.resolvePostLoginRedirect(
 					result.targetUrl(),

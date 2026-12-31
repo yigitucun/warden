@@ -150,6 +150,7 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 		}
 
 		// 2. Password reset request: SMTP send runs AFTER commit with 0 active HikariCP connections
+		this.userService.setEmailVerified(this.acme.id(), registered.id(), true);
 		smtpSawActiveTx.set(true);
 		smtpActiveConnections.set(-1);
 		this.passwordRecoveryService.requestPasswordReset(

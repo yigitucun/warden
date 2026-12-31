@@ -5,13 +5,16 @@ import java.util.List;
 import java.util.UUID;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -22,25 +25,34 @@ import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.session.infrastructure.UserSessionQueryRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -51,6 +63,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 	private static final String ADMIN_PASSWORD = "Admin-Correct-Password-123!";
 	private static final String USER_PASSWORD = "correct-horse-battery-staple";
+	private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
 	@Autowired
 	private MockMvc mockMvc;
@@ -72,6 +85,12 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private UserSessionService userSessionService;
+
+	@Autowired
+	private TrustedDeviceService trustedDeviceService;
+
+	@Autowired
+	private UserLifecycleService userLifecycleService;
 
 	@Autowired
 	private UserSessionQueryRepository userSessionQueryRepository;
@@ -115,7 +134,10 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
+		jdbcClient.sql("DELETE FROM user_trusted_devices").update();
 		jdbcClient.sql("DELETE FROM user_sessions").update();
+		jdbcClient.sql("DELETE FROM SPRING_SESSION").update();
+		jdbcClient.sql("DELETE FROM jwk_keys").update();
 		jdbcClient.sql("DELETE FROM audit_logs").update();
 		jdbcClient.sql("DELETE FROM user_roles").update();
 		jdbcClient.sql("DELETE FROM roles").update();
@@ -129,6 +151,7 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 				realmService.delete(realm.id());
 			}
 		}
+		clientService.findAllByRealm(masterRealm.id()).forEach(client -> clientService.delete(masterRealm.id(), client.id()));
 		userService.findAllByRealm(masterRealm.id()).forEach(user -> {
 			credentialService.deleteAllForUser(masterRealm.id(), user.id());
 			userService.delete(masterRealm.id(), user.id());
@@ -294,6 +317,248 @@ class UserSessionIntegrationTest extends AbstractIntegrationTest {
 		int ownRealmTouched = userSessionQueryRepository.touchIfStale(
 				acmeRealm.id(), acmeSession.sessionId(), futureNow, futureNow.minusSeconds(60));
 		assertThat(ownRealmTouched).isEqualTo(1);
+	}
+
+	@Test
+	void deletingUserViaAdminUiAndAdminApiImmediatelyInvalidatesHttpSessionOAuth2TokensAndTrustedDevices() throws Exception {
+		// 1. Delete a master Super Admin via Admin UI -> immediately invalidates their active HTTP session & OAuth2 tokens
+		Role adminRole = roleService.getOrCreate(masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
+		User secondSuperAdmin = userService.create(
+				masterRealm.id(), "super-two", "super-two@master.test", "Super", "Two");
+		credentialService.setPassword(masterRealm.id(), secondSuperAdmin.id(), ADMIN_PASSWORD);
+		roleService.assignRoleToUser(masterRealm.id(), secondSuperAdmin.id(), adminRole.id());
+
+		Realm masterWithTd = realmService.updateMfaSettings(
+				masterRealm.id(), true, true, false, true, 30, masterRealm.mfaPolicy());
+		OAuth2Client masterApp = createClient(masterRealm.id(), "master-del-app");
+		insertOAuth2Authorization("auth-master-del", masterRealm.id(), masterApp.id(), "super-two");
+		issueTrustedDevice(masterWithTd, secondSuperAdmin);
+
+		Cookie superTwoCookie = login("master", "super-two", ADMIN_PASSWORD, "SuperTwoBrowser/1.0");
+		mockMvc.perform(get("/admin/realms/acme").cookie(superTwoCookie))
+				.andExpect(status().isOk());
+
+		Cookie primaryAdminCookie = login("master", "admin", ADMIN_PASSWORD, "PrimaryAdmin/1.0");
+		mockMvc.perform(delete("/admin/realms/master/users/" + secondSuperAdmin.id())
+						.cookie(primaryAdminCookie)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection());
+
+		// Deleted Super Admin's active HTTP session is immediately dropped
+		mockMvc.perform(get("/admin/realms/acme").cookie(superTwoCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(countOAuth2Authorizations(masterRealm.id(), "super-two")).isZero();
+		assertThat(trustedDeviceService.listActiveDevices(masterRealm.id(), secondSuperAdmin.id())).isEmpty();
+		assertThat(userService.findById(masterRealm.id(), secondSuperAdmin.id())).isEmpty();
+
+		// 2. Delete an acme user via Admin REST API -> immediately invalidates active HTTP session, OAuth2 tokens & trusted devices
+		Realm acmeWithTd = realmService.updateMfaSettings(
+				acmeRealm.id(), true, true, false, true, 30, acmeRealm.mfaPolicy());
+		OAuth2Client acmeApp = createClient(acmeRealm.id(), "acme-del-app");
+		insertOAuth2Authorization("auth-acme-del", acmeRealm.id(), acmeApp.id(), "alice");
+		issueTrustedDevice(acmeWithTd, aliceAcme);
+		Cookie aliceCookie = login("acme", "alice", USER_PASSWORD, "AliceBrowser/1.0");
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+				.andExpect(status().isOk());
+
+		String masterApiToken = obtainMasterApiToken();
+		mockMvc.perform(delete("/api/v1/realms/acme/users/" + aliceAcme.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterApiToken))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(countOAuth2Authorizations(acmeRealm.id(), "alice")).isZero();
+		assertThat(trustedDeviceService.listActiveDevices(acmeRealm.id(), aliceAcme.id())).isEmpty();
+		assertThat(userService.findById(acmeRealm.id(), aliceAcme.id())).isEmpty();
+	}
+
+	@Test
+	void failClosedSessionRevocationRejectsSessionWhenTrackingRowMissingOrUserDisabled() throws Exception {
+		// 1. Delete user_sessions row directly while leaving SPRING_SESSION intact -> MUST fail closed
+		Cookie aliceCookie = login("acme", "alice", USER_PASSWORD, "FailClosedBrowser/1.0");
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+				.andExpect(status().isOk());
+
+		jdbcClient.sql("DELETE FROM user_sessions WHERE realm_id = :realmId AND user_id = :userId")
+				.param("realmId", acmeRealm.id())
+				.param("userId", aliceAcme.id())
+				.update();
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+
+		// 2. Disable user directly in DB while leaving both user_sessions and SPRING_SESSION intact -> MUST fail closed
+		Cookie aliceCookie2 = login("acme", "alice", USER_PASSWORD, "FailClosedBrowser/2.0");
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie2))
+				.andExpect(status().isOk());
+
+		jdbcClient.sql("UPDATE users SET enabled = FALSE WHERE realm_id = :realmId AND id = :userId")
+				.param("realmId", acmeRealm.id())
+				.param("userId", aliceAcme.id())
+				.update();
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie2))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+	}
+
+	@Test
+	void adminPasswordResetAndDisableViaUiAndApiRevokeActiveSessionsOAuth2TokensAndTrustedDevices() throws Exception {
+		Realm acmeWithTd = realmService.updateMfaSettings(
+				acmeRealm.id(), true, true, false, true, 30, acmeRealm.mfaPolicy());
+		OAuth2Client acmeApp = createClient(acmeRealm.id(), "acme-pw-app");
+		Cookie adminCookie = login("master", "admin", ADMIN_PASSWORD, "AdminBrowser/1.0");
+		String masterApiToken = obtainMasterApiToken();
+
+		// 1. Admin UI password reset revokes active HTTP session, OAuth2 authorizations, and trusted devices
+		Cookie aliceSession1 = login("acme", "alice", USER_PASSWORD, "AlicePwResetUI/1.0");
+		insertOAuth2Authorization("auth-pw-ui", acmeRealm.id(), acmeApp.id(), "alice");
+		issueTrustedDevice(acmeWithTd, aliceAcme);
+
+		mockMvc.perform(post("/admin/realms/acme/users/" + aliceAcme.id() + "/password")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("password", "AdminResetPass-1!")
+						.param("confirmPassword", "AdminResetPass-1!"))
+				.andExpect(status().is3xxRedirection());
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession1))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(countOAuth2Authorizations(acmeRealm.id(), "alice")).isZero();
+		assertThat(trustedDeviceService.listActiveDevices(acmeRealm.id(), aliceAcme.id())).isEmpty();
+
+		// 2. Admin API password reset revokes active HTTP session, OAuth2 authorizations, and trusted devices
+		Cookie aliceSession2 = login("acme", "alice", "AdminResetPass-1!", "AlicePwResetAPI/1.0");
+		insertOAuth2Authorization("auth-pw-api", acmeRealm.id(), acmeApp.id(), "alice");
+		issueTrustedDevice(acmeWithTd, aliceAcme);
+
+		mockMvc.perform(put("/api/v1/realms/acme/users/" + aliceAcme.id() + "/password")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterApiToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"password\":\"AdminResetPass-2!\"}"))
+				.andExpect(status().isNoContent());
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession2))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(countOAuth2Authorizations(acmeRealm.id(), "alice")).isZero();
+		assertThat(trustedDeviceService.listActiveDevices(acmeRealm.id(), aliceAcme.id())).isEmpty();
+
+		// 3. Admin UI disable revokes trusted devices AND active sessions
+		Cookie aliceSession3 = login("acme", "alice", "AdminResetPass-2!", "AliceDisableUI/1.0");
+		issueTrustedDevice(acmeWithTd, aliceAcme);
+
+		mockMvc.perform(post("/admin/realms/acme/users/" + aliceAcme.id() + "/status")
+						.cookie(adminCookie)
+						.with(csrf())
+						.param("enabled", "false"))
+				.andExpect(status().is3xxRedirection());
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession3))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(trustedDeviceService.listActiveDevices(acmeRealm.id(), aliceAcme.id())).isEmpty();
+
+		// Re-enable and verify Admin API PATCH enabled=false also revokes trusted devices AND active sessions
+		userService.setEnabled(acmeRealm.id(), aliceAcme.id(), true);
+		Cookie aliceSession4 = login("acme", "alice", "AdminResetPass-2!", "AliceDisableAPI/1.0");
+		issueTrustedDevice(acmeWithTd, aliceAcme);
+
+		mockMvc.perform(patch("/api/v1/realms/acme/users/" + aliceAcme.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterApiToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"enabled\":false}"))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(get("/realms/acme/account").cookie(aliceSession4))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(unauthenticated());
+		assertThat(trustedDeviceService.listActiveDevices(acmeRealm.id(), aliceAcme.id())).isEmpty();
+	}
+
+	@Test
+	void adminUserSecurityRevokeSessionEnforcesOwnershipBeforeRevoking() throws Exception {
+		User bobAcme = userService.create(acmeRealm.id(), "bob", "bob@acme.test", "Bob", "Acme");
+		credentialService.setPassword(acmeRealm.id(), bobAcme.id(), USER_PASSWORD);
+
+		Cookie bobCookie = login("acme", "bob", USER_PASSWORD, "BobLaptop/1.0");
+		UUID bobSessionRecordId = userSessionService.findActiveByUser(acmeRealm.id(), bobAcme.id()).getFirst().id();
+		Cookie adminCookie = login("master", "admin", ADMIN_PASSWORD, "AdminBrowser/1.0");
+
+		// Attempt to revoke Bob's session via Alice's user endpoint -> 404 AND Bob's session MUST remain intact!
+		mockMvc.perform(post("/admin/realms/acme/users/" + aliceAcme.id() + "/sessions/" + bobSessionRecordId + "/revoke")
+						.cookie(adminCookie)
+						.with(csrf()))
+				.andExpect(status().isNotFound());
+
+		assertThat(userSessionService.findActiveByUser(acmeRealm.id(), bobAcme.id())).hasSize(1);
+		mockMvc.perform(get("/realms/acme/account").cookie(bobCookie))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void userLifecycleCreateAtomicityRollsBackUserWhenTransactionPostActionFails() {
+		assertThatThrownBy(() -> userLifecycleService.createUserWithOptionalPassword(
+				acmeRealm.id(),
+				"atomic-fail-user",
+				"atomic-fail@acme.test",
+				"Atomic",
+				"Fail",
+				"Strong-Initial-Pass-123!",
+				saved -> {
+					throw new IllegalStateException("Simulated post-create DB/audit failure");
+				}
+		)).isInstanceOf(IllegalStateException.class);
+
+		assertThat(userService.findByUsername(acmeRealm.id(), "atomic-fail-user")).isEmpty();
+	}
+
+	private long countOAuth2Authorizations(UUID realmId, String principalName) {
+		return jdbcClient.sql(
+				"SELECT COUNT(*) FROM oauth2_authorizations WHERE realm_id = :realmId AND principal_name = :principal")
+				.param("realmId", realmId)
+				.param("principal", principalName)
+				.query(Long.class)
+				.single();
+	}
+
+	private void issueTrustedDevice(Realm realm, User user) {
+		MockHttpServletRequest tdReq = new MockHttpServletRequest();
+		tdReq.setRemoteAddr("127.0.0.1");
+		tdReq.addHeader("User-Agent", "Mozilla/5.0 Chrome/130.0");
+		trustedDeviceService.issueTrustedDevice(realm, user, tdReq, new MockHttpServletResponse());
+	}
+
+	private String obtainMasterApiToken() throws Exception {
+		OAuth2ClientWithSecret apiClient = clientService.create(
+				masterRealm.id(),
+				"master-sess-api-" + UUID.randomUUID().toString().substring(0, 6),
+				new OAuth2ClientSettings(
+						"Master Session API",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of(AdminApiScopes.READ, AdminApiScopes.WRITE),
+						false,
+						false,
+						900,
+						3600
+				)
+		);
+		MvcResult tokenRes = mockMvc.perform(post("/realms/master/oauth2/token")
+						.with(httpBasic(apiClient.client().clientId(), apiClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("scope", AdminApiScopes.READ + " " + AdminApiScopes.WRITE))
+				.andExpect(status().isOk())
+				.andReturn();
+		return JSON_MAPPER.readTree(tokenRes.getResponse().getContentAsString()).get("access_token").asString();
 	}
 
 	private Cookie login(String realmName, String username, String password, String userAgent) throws Exception {

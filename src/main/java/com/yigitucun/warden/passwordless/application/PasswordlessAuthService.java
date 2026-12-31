@@ -762,6 +762,9 @@ public class PasswordlessAuthService {
 		if (!user.enabled()) {
 			return false;
 		}
+		if (realm.emailVerificationRequired() && !user.emailVerified()) {
+			return false;
+		}
 		boolean locked = this.attackProtectionPolicyService != null
 				? this.attackProtectionPolicyService.isAccountLocked(realm.id(), user)
 				: (realm.bruteForceEnabled() && user.isLocked(now));

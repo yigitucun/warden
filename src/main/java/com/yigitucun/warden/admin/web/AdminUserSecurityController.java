@@ -21,6 +21,7 @@ import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.userlifecycle.application.UserLifecycleService;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -43,6 +44,7 @@ class AdminUserSecurityController {
 
 	private final CredentialService credentialService;
 	private final UserSessionService userSessionService;
+	private final UserLifecycleService userLifecycleService;
 	private final TotpMfaService totpMfaService;
 	private final TrustedDeviceService trustedDeviceService;
 	private final FederatedIdentityService federatedIdentityService;
@@ -54,6 +56,7 @@ class AdminUserSecurityController {
 	AdminUserSecurityController(
 			CredentialService credentialService,
 			UserSessionService userSessionService,
+			UserLifecycleService userLifecycleService,
 			TotpMfaService totpMfaService,
 			TrustedDeviceService trustedDeviceService,
 			FederatedIdentityService federatedIdentityService,
@@ -64,6 +67,7 @@ class AdminUserSecurityController {
 	) {
 		this.credentialService = credentialService;
 		this.userSessionService = userSessionService;
+		this.userLifecycleService = userLifecycleService;
 		this.totpMfaService = totpMfaService;
 		this.trustedDeviceService = trustedDeviceService;
 		this.federatedIdentityService = federatedIdentityService;
@@ -88,10 +92,7 @@ class AdminUserSecurityController {
 		Realm realm = this.support.getRealmOrNotFound(realmName);
 		User existing = this.support.getUserOrNotFound(realm, userId);
 		try {
-			UserSession revoked = this.userSessionService.revokeSession(realm.id(), sessionId);
-			if (!revoked.userId().equals(existing.id())) {
-				throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Session not found for user: " + sessionId);
-			}
+			UserSession revoked = this.userSessionService.revokeUserSession(realm.id(), existing.id(), sessionId);
 			this.auditLogService.recordForActor(
 					realm.id(),
 					authentication,
@@ -355,12 +356,16 @@ class AdminUserSecurityController {
 		}
 
 		try {
-			// Admin reset allows override when needed for recovery, while CredentialService still archives history.
-			this.credentialService.setPassword(realm.id(), existing.id(), password);
-			this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
-			this.auditLogService.recordForActor(
-					realm.id(), authentication, AuditAction.USER_PASSWORD_RESET, "USER",
-					existing.id().toString(), request, existing.username());
+			// Admin reset allows override when needed for recovery, while CredentialService still archives history
+			// and UserLifecycleService atomically revokes active sessions, OAuth2 tokens, and trusted devices.
+			this.userLifecycleService.resetPasswordByAdmin(
+					realm.id(),
+					existing.id(),
+					password,
+					() -> this.auditLogService.recordForActor(
+							realm.id(), authentication, AuditAction.USER_PASSWORD_RESET, "USER",
+							existing.id().toString(), request, existing.username())
+			);
 			String statusMessage = this.localizer.text("admin.users.status.passwordUpdated");
 			if (AdminUserViewSupport.isHtmxRequest(hxRequest)) {
 				AdminLayoutModel layout = this.support.createLayout(realm, authentication, csrfToken);

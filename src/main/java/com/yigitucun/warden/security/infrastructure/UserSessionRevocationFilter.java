@@ -43,9 +43,10 @@ public class UserSessionRevocationFilter extends OncePerRequestFilter {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 		if (authentication != null
 				&& authentication.isAuthenticated()
-				&& authentication.getPrincipal() instanceof WardenUserDetails) {
+				&& authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
 			HttpSession session = request.getSession(false);
-			if (session != null && this.userSessionService.checkRevokedAndTouch(session.getId())) {
+			if (session != null && this.userSessionService.checkRevokedAndTouch(
+					userDetails.getRealmId(), userDetails.getUserId(), session.getId())) {
 				SecurityContextHolder.clearContext();
 				try {
 					session.invalidate();

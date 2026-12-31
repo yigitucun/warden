@@ -46,6 +46,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.security.infrastructure.MfaEnforcementFilter;
 import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
@@ -199,6 +200,7 @@ public class AuthorizationServerConfiguration {
 			TotpMfaService totpMfaService,
 			EmailMfaService emailMfaService,
 			PasskeyService passkeyService,
+			AdminAccessService adminAccessService,
 			GroupService groupService,
 			OAuth2ClientService clientService,
 			OAuth2ClientCredentialService credentialService,
@@ -453,7 +455,14 @@ public class AuthorizationServerConfiguration {
 		UserSessionRevocationFilter sessionRevocationFilter =
 				new UserSessionRevocationFilter(userSessionService, interactiveOAuth2Endpoints);
 		MfaEnforcementFilter mfaEnforcementFilter =
-				new MfaEnforcementFilter(realmService, totpMfaService, emailMfaService, passkeyService, interactiveOAuth2Endpoints);
+				new MfaEnforcementFilter(
+						realmService,
+						totpMfaService,
+						emailMfaService,
+						passkeyService,
+						adminAccessService,
+						interactiveOAuth2Endpoints
+				);
 		OAuth2AuthorizationErrorRedirector errorRedirector =
 				new OAuth2AuthorizationErrorRedirector(clientService);
 		OidcAuthorizeRequestFilter oidcAuthorizeRequestFilter =
