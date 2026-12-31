@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-31
+
+Schema migration: `V57` (`V57__ha_schema_and_index_hardening.sql`, backward-compatible schema, constraint, and index hardening for existing realms).
+
+### Security
+- **HTTPS & SMTP SSRF Socket Pinning:** Hardened `PinnedAddressSslSocketFactory` and added `PinnedAddressSocketFactory` + `OutboundUrlValidator` to pin resolved public IP addresses at the socket layer across outbound HTTPS and SMTP/STARTTLS connections, preventing DNS rebinding and private-network SSRF bypasses.
+- **Organization-Scoped SCIM Isolation & Unverified Email Guard:** Tightened org-scoped `ScimUserService` and `ScimGroupService` boundaries to prevent cross-organization user/group leakage and preserve multi-org memberships safely, while rejecting SCIM auto-linking/matching against unverified email addresses.
+- **Unified User Lifecycle & Fail-Closed Session Revocation:** Introduced `UserLifecycleService` (`userlifecycle`) to centralize disable, delete, password-reset, and credential-change revocation across sessions, OAuth2 authorizations, trusted devices, and back-channel logout, and hardened `UserSessionRevocationFilter` to fail closed on revoked/missing session state.
+- **Same-Factor MFA Prevention & Passwordless SSO-Only Enforcement:** Prevented reusing the same authentication factor across primary and second-factor steps (e.g., Passkey primary + WebAuthn 2FA, or Email OTP primary + Email OTP MFA) in `PendingMfaAuthentication` / `MfaLoginController`, and enforced organization SSO-only policies on passwordless email OTP and magic-link login flows.
+- **Live Super Admin Verification & Immediate Revocation:** Updated `AdminAccessService` to verify `master` `ADMIN` status live against persisted role/group assignments with cache invalidation and immediate session revocation (`MasterAdminRoleRevokedEvent` / `MasterAdminSessionRevocationListener`) when super-admin privileges are removed.
+- **Delegated Admin Import `realm.enabled` Restriction:** Prevented delegated `REALM_ADMIN` users from toggling `realm.enabled` during realm configuration imports (`RealmStatusChangeForbiddenException`).
+- **SCIM & Auth Rate-Limit / IP-Block Coverage:** Unified endpoint matching in `ProtectedEndpointMatcher` so `RateLimitingFilter` and `IpBlockEnforcementFilter` consistently protect SCIM (`/realms/{realm}/scim/v2/**`), passwordless, passkey, MFA, and authentication endpoints.
+- **Multi-Node PostgreSQL ALTCHA Replay Protection (`V57`):** Migrated ALTCHA challenge replay tracking from node-local memory to PostgreSQL (`altcha_consumed_challenges`) with atomic `INSERT ... ON CONFLICT` verification and retention cleanup.
+
+### Fixed
+- **Schema, Constraint & Index Hardening (`V57`):** Widened `SPRING_SESSION.PRINCIPAL_NAME` to `VARCHAR(255)` for SCIM usernames; enforced a single active JWK signing key per realm (`uq_jwk_keys_realm_single_active`); added `ON DELETE CASCADE` for `jwk_keys` and `oauth2_refresh_token_history` on realm deletion; enforced atomic single-`OPEN` deduplication on `security_alerts` (`uq_security_alerts_open_dedup`) for concurrent brute-force/alert recording; added missing hot-query, functional SCIM (`LOWER(...)`), retention, and child FK indexes; and dropped verified redundant prefix indexes.
+- **Startup & JWK Multi-Node Advisory Locks:** Serialized `BootstrapAdminRunner`, `RealmStartupImportRunner`, and `JwkKeyService` initial key creation/rotation with PostgreSQL transaction advisory locks to eliminate multi-node startup races.
+- **Outbox Lease Fencing & Graceful Shutdown:** Added lease-fenced completion/retry updates in `WebhookDeliveryService` and `BackChannelLogoutService` so stale workers cannot overwrite reclaimed deliveries, hardened `PollingLifecycleWorker` and `PgCacheInvalidationListener` shutdown/reconnect behavior, and expanded `DataRetentionService` cleanup to cover expired `altcha_consumed_challenges` and `email_mfa_challenges`.
+- **N+1 Query Elimination:** Eliminated N+1 query patterns across SCIM group/user projections, organization/role/permission queries, realm export, and Admin REST API controllers via batched query repositories.
+
+### Changed
+- **Non-Transactional DNS, Argon2 & RSA Execution:** Moved blocking DNS/SSRF validation, Argon2id hashing, and RSA/EC/EdDSA key generation strictly outside database transactions across client, IDP, SMTP, organization domain, JWK, and realm import services to prevent HikariCP connection pool starvation.
+- **Docker Secret & `application.yaml` Environment Parity:** Aligned `compose.yaml`, `.env.example`, and `application.yaml` environment variable bindings (verified by `ConfigEnvParityTest`) for consistent secret and HA configuration across container and native deployments.
+
 ## [1.6.0] - 2026-12-31
 
 Schema migrations: `V56` (backward-compatible additions for existing realms).
@@ -213,7 +237,8 @@ Schema migrations: `V35`–`V36`.
 - Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
 - Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.
 
-[Unreleased]: https://github.com/yigitucun/warden/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/yigitucun/warden/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/yigitucun/warden/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/yigitucun/warden/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/yigitucun/warden/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/yigitucun/warden/compare/v1.3.0...v1.4.0
