@@ -90,17 +90,17 @@
         @endif
     `,
     content = @`
-        <main class="wb-auth-page relative min-h-screen bg-background flex flex-col justify-center px-4 py-12"
+        <main class="wb-auth-page relative min-h-screen flex flex-col justify-center px-4 py-12"
               data-page-layout="${pageLayout}"
               data-logo-position="${logoPosition}"
               data-header-align="${headerAlign}"
               data-social-layout="${socialLayout}">
-            <div class="absolute top-4 right-4 z-10">
+            <div class="wb-auth-locale absolute top-4 right-4 z-10">
                 @template.tag.localeSwitcher(localizer = localizer)
             </div>
             <div class="wb-auth-shell w-full ${maxWidthClass} space-y-6">
                 @if(!"none".equals(logoPosition) || hasOrgLogo)
-                    <div class="wb-auth-brand flex items-center gap-2.5 text-foreground">
+                    <div class="wb-auth-brand flex items-center gap-2.5">
                         @if(lightLogo != null && darkLogo != null)
                             <img src="${lightLogo}" alt="${brandDisplayName}" class="wb-auth-logo w-auto max-w-[180px] object-contain dark:hidden">
                             <img src="${darkLogo}" alt="${brandDisplayName}" class="wb-auth-logo hidden w-auto max-w-[180px] object-contain dark:block">
@@ -118,7 +118,7 @@
                 ${content}
 
                 @if(hasFooter)
-                    <footer class="wb-auth-footer space-y-2 text-center text-xs text-muted-foreground">
+                    <footer class="wb-auth-footer space-y-2 text-center text-xs">
                         @if(branding.footerText() != null)
                             <p>${branding.footerText()}</p>
                         @endif
@@ -126,22 +126,22 @@
                             <nav aria-label="${localizer.text("auth.footer.linksLabel")}" class="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
                                 @if(branding.supportUrl() != null)
                                     @if(branding.supportUrl().startsWith("mailto:"))
-                                        <a href="${branding.supportUrl()}" class="hover:text-foreground underline-offset-4 hover:underline">
+                                        <a href="${branding.supportUrl()}" class="underline-offset-4 hover:underline">
                                             ${localizer.localize("auth.footer.support")}
                                         </a>
                                     @else
-                                        <a href="${branding.supportUrl()}" target="_blank" rel="noopener noreferrer" class="hover:text-foreground underline-offset-4 hover:underline">
+                                        <a href="${branding.supportUrl()}" target="_blank" rel="noopener noreferrer" class="underline-offset-4 hover:underline">
                                             ${localizer.localize("auth.footer.support")}
                                         </a>
                                     @endif
                                 @endif
                                 @if(branding.privacyUrl() != null)
-                                    <a href="${branding.privacyUrl()}" target="_blank" rel="noopener noreferrer" class="hover:text-foreground underline-offset-4 hover:underline">
+                                    <a href="${branding.privacyUrl()}" target="_blank" rel="noopener noreferrer" class="underline-offset-4 hover:underline">
                                         ${localizer.localize("auth.footer.privacy")}
                                     </a>
                                 @endif
                                 @if(branding.termsUrl() != null)
-                                    <a href="${branding.termsUrl()}" target="_blank" rel="noopener noreferrer" class="hover:text-foreground underline-offset-4 hover:underline">
+                                    <a href="${branding.termsUrl()}" target="_blank" rel="noopener noreferrer" class="underline-offset-4 hover:underline">
                                         ${localizer.localize("auth.footer.terms")}
                                     </a>
                                 @endif

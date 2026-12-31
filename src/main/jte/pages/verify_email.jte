@@ -36,7 +36,7 @@
                     </button>
                 </form>
 
-                <a href="/realms/${realmName}/login" class="btn w-full" data-variant="ghost" data-size="default">
+                <a href="/realms/${realmName}/login" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                     ${localizer.localize("verifyEmail.action.continueToLogin")}
                 </a>
             @elseif(verified)

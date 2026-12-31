@@ -289,14 +289,14 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 	void adminCanViewSaveValidateAndResetRealmBrandingWithAuditLogsAndNoInlineScripts() throws Exception {
 		Cookie adminSession = loginAsMasterAdmin();
 
-		// GET Admin Branding page
+		// GET Admin Branding page (Redesigned Hub)
 		MvcResult getResult = this.mockMvc.perform(get("/admin/realms/acme/branding").cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Security-Policy", containsString("img-src 'self' data: https:;")))
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
 				.andExpect(content().string(containsString("id=\"realm-branding-form\"")))
-				.andExpect(content().string(containsString("id=\"branding-preview-root\"")))
-				.andExpect(content().string(containsString("src=\"/js/branding-preview.js?v=")))
+				.andExpect(content().string(containsString("href=\"/admin/realms/acme/branding/theme-studio\"")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/login\"")))
 				.andReturn();
 		assertNoInlineScriptsOrStyles(getResult.getResponse().getContentAsString());
 

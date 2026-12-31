@@ -39,8 +39,8 @@ public record BrandingThemeConfig(
 	public static final int MIN_TEXT_SIZE_PCT = 75;
 	public static final int MAX_TEXT_SIZE_PCT = 130;
 	public static final int DEFAULT_BODY_SIZE_PCT = 88;
-	public static final int DEFAULT_BUTTONS_SIZE_PCT = 100;
-	public static final int DEFAULT_INPUT_LABELS_SIZE_PCT = 100;
+	public static final int DEFAULT_BUTTONS_SIZE_PCT = 88;
+	public static final int DEFAULT_INPUT_LABELS_SIZE_PCT = 88;
 	public static final int DEFAULT_LINKS_SIZE_PCT = 88;
 
 	public static final int MIN_BORDER_WEIGHT_PX = 0;

@@ -52,7 +52,7 @@
                     <section>${localizer.localize("resetPassword.error.invalidTokenDescription")}</section>
                 </div>
 
-                <a href="/realms/${realmName}/forgot-password" class="btn w-full" data-variant="outline" data-size="default">
+                <a href="/realms/${realmName}/forgot-password" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                     ${localizer.localize("resetPassword.action.requestNewLink")}
                 </a>
             @else

@@ -104,7 +104,7 @@
                             <form method="post" action="/realms/${realmName}/login/organization/clear" class="inline">
                                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                                 <button type="submit"
-                                        class="font-medium text-muted-foreground hover:text-foreground hover:underline underline-offset-4 bg-transparent border-0 p-0 cursor-pointer">
+                                        class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
                                     ${localizer.localize("login.org.action.personalSignIn")}
                                 </button>
                             </form>
@@ -239,7 +239,7 @@
 
                     @if(passwordlessEmailEnabled || passkeysEnabled || !identityProviders.isEmpty())
                         @if(passwordEnabled)
-                            <div class="wb-auth-separator marker text-xs" data-variant="separator">
+                            <div class="wb-auth-separator wb-auth-divider">
                                 <span>${localizer.brandingText(realmBranding, "login", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                             </div>
                         @endif
@@ -247,7 +247,7 @@
                         <div class="wb-auth-social-methods space-y-2">
                             @if(passwordlessEmailEnabled)
                                 <a href="/realms/${realmName}/login/email"
-                                   class="btn w-full"
+                                   class="btn wb-auth-secondary-btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = "mail", dataIcon = "inline-start")
@@ -266,7 +266,7 @@
                                      class="space-y-2">
                                     <button type="button"
                                             data-passkey-login-btn
-                                            class="btn w-full"
+                                            class="btn wb-auth-secondary-btn w-full"
                                             data-variant="outline"
                                             data-size="default">
                                         @template.tag.icon(name = "keys", dataIcon = "inline-start")
@@ -281,7 +281,7 @@
                                             effectiveRealmBrand, null, effectiveOrgName, provider.displayName());
                                 }
                                 <a href="/realms/${realmName}/broker/${provider.alias()}/login"
-                                   class="btn w-full"
+                                   class="btn wb-auth-secondary-btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
@@ -295,7 +295,7 @@
                 @if(activeOrganization == null && showOrgDiscoveryLink)
                     <div class="border-t pt-4">
                         <a href="/realms/${realmName}/login/organization"
-                           class="btn w-full"
+                           class="btn wb-auth-secondary-btn w-full"
                            data-variant="outline"
                            data-size="default">
                             @template.tag.icon(name = "building-2", dataIcon = "inline-start")

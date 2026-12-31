@@ -56,7 +56,7 @@
                 </div>
 
                 <div>
-                    <a href="/realms/${realmName}/account" class="btn w-full" data-variant="outline" data-size="default">
+                    <a href="/realms/${realmName}/account" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                         ${localizer.localize("device.verification.activated.accountLink")}
                     </a>
                 </div>
@@ -77,7 +77,7 @@
                 </div>
 
                 <div>
-                    <a href="${formAction}" class="btn w-full" data-variant="outline" data-size="default">
+                    <a href="${formAction}" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                         ${localizer.localize("device.verification.denied.retryLink")}
                     </a>
                 </div>
@@ -154,7 +154,7 @@
                         <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                         <input type="hidden" name="user_code" value="${userCode}">
                         <input type="hidden" name="decision" value="deny">
-                        <button type="submit" class="btn w-full" data-variant="outline" data-size="default">
+                        <button type="submit" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                             ${localizer.brandingText(realmBranding, "device-code", "secondaryButtonText", "device.verification.confirm.deny", textVars)}
                         </button>
                     </form>

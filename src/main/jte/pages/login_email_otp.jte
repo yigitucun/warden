@@ -82,7 +82,7 @@
             <form method="post" action="/realms/${realmName}/login/email/resend" class="text-center">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                 <button type="submit"
-                        class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         data-resend-cooldown="${resendCooldownSeconds}"
                         data-resend-label="${localizer.text("passwordless.otp.action.resend")}"
                         data-resend-wait-label="${localizer.text("passwordless.otp.action.resendWait")}"

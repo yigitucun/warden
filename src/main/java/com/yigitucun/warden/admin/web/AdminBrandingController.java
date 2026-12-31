@@ -1,16 +1,29 @@
 package com.yigitucun.warden.admin.web;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
+import com.yigitucun.warden.branding.domain.BrandingFontFamily;
+import com.yigitucun.warden.branding.domain.BrandingJsonCodec;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
+import com.yigitucun.warden.branding.domain.BrandingThemePresets;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -64,6 +77,7 @@ public class AdminBrandingController {
 		model.addAttribute("layout", layout);
 		model.addAttribute("realm", realm);
 		model.addAttribute("branding", branding);
+		model.addAttribute("effectiveTheme", BrandingThemeConfig.resolveEffective(branding));
 		if (!model.containsAttribute("brandingErrorMessage")) {
 			model.addAttribute("brandingErrorMessage", null);
 		}
@@ -73,6 +87,109 @@ public class AdminBrandingController {
 		return "pages/admin/branding/settings";
 	}
 
+	@GetMapping("/theme-studio")
+	public String themeStudio(
+			@PathVariable("realm") String realmName,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			Model model
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		RealmBranding branding = this.realmBrandingService.getOrDefaults(realm.id());
+		BrandingThemeConfig effectiveTheme = BrandingThemeConfig.resolveEffective(branding);
+		populateThemeStudioModel(model, realm, branding, effectiveTheme, authentication, csrfToken, null);
+		return "pages/admin/branding/themeStudio";
+	}
+
+	@PostMapping("/theme-studio")
+	public String saveThemeStudio(
+			@PathVariable("realm") String realmName,
+			@RequestParam(name = "themeConfigJson", required = false) String themeConfigJsonParam,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) throws IOException {
+		Realm realm = getRealmOrNotFound(realmName);
+		RealmBranding existing = this.realmBrandingService.getOrDefaults(realm.id());
+		boolean jsonResponse = wantsJson(request);
+
+		try {
+			String rawJson = resolveThemeConfigPayload(themeConfigJsonParam, request);
+			BrandingThemeConfig validatedTheme = BrandingJsonCodec.parseStrictThemeConfig(rawJson);
+
+			String nextLogoUrl = validatedTheme.widget() != null
+					? validatedTheme.widget().logoUrl()
+					: existing.logoUrl();
+			String nextFaviconUrl = validatedTheme.page() != null
+					? validatedTheme.page().faviconUrl()
+					: existing.faviconUrl();
+
+			RealmBrandingUpdate update = new RealmBrandingUpdate(
+					existing.displayName(),
+					nextLogoUrl,
+					existing.logoDarkUrl(),
+					nextFaviconUrl,
+					existing.primaryColorLight(),
+					existing.primaryColorDark(),
+					existing.pageBgLight(),
+					existing.pageBgDark(),
+					existing.cardBgLight(),
+					existing.cardBgDark(),
+					existing.borderRadius(),
+					existing.supportUrl(),
+					existing.privacyUrl(),
+					existing.termsUrl(),
+					existing.footerText(),
+					validatedTheme,
+					existing.textOverrides()
+			);
+
+			RealmBranding saved = this.realmBrandingService.save(realm.id(), update);
+			BrandingThemeConfig effectiveSaved = BrandingThemeConfig.resolveEffective(saved);
+			String details = "studio=theme, font=" + effectiveSaved.fonts().fontFamily().id()
+					+ ", layout=" + effectiveSaved.page().pageLayout().cssValue();
+			this.auditLogService.recordForActor(
+					realm.id(),
+					authentication,
+					AuditAction.REALM_BRANDING_UPDATED,
+					"REALM_BRANDING",
+					realm.id().toString(),
+					request,
+					details
+			);
+
+			String statusMessage = this.localizer.text("admin.branding.studio.toast.saved");
+			if (jsonResponse) {
+				Map<String, Object> payload = new LinkedHashMap<>();
+				payload.put("status", "saved");
+				payload.put("message", statusMessage);
+				payload.put("themeConfig", effectiveSaved);
+				writeJsonResponse(response, HttpStatus.OK, payload);
+				return null;
+			}
+			redirectAttributes.addFlashAttribute("brandingStatusMessage", statusMessage);
+			return "redirect:/admin/realms/" + realm.name() + "/branding/theme-studio";
+		}
+		catch (IllegalArgumentException ex) {
+			String errorMessage = ex.getMessage() != null && !ex.getMessage().isBlank()
+					? ex.getMessage()
+					: this.localizer.text("admin.branding.error.invalid");
+			if (jsonResponse) {
+				Map<String, Object> payload = new LinkedHashMap<>();
+				payload.put("error", errorMessage);
+				writeJsonResponse(response, HttpStatus.BAD_REQUEST, payload);
+				return null;
+			}
+			response.setStatus(HttpStatus.BAD_REQUEST.value());
+			BrandingThemeConfig effectiveTheme = BrandingThemeConfig.resolveEffective(existing);
+			populateThemeStudioModel(model, realm, existing, effectiveTheme, authentication, csrfToken, errorMessage);
+			return "pages/admin/branding/themeStudio";
+		}
+	}
+
 	@PostMapping
 	public String save(
 			@PathVariable("realm") String realmName,
@@ -80,13 +197,13 @@ public class AdminBrandingController {
 			@RequestParam(name = "logoUrl", defaultValue = "") String logoUrl,
 			@RequestParam(name = "logoDarkUrl", defaultValue = "") String logoDarkUrl,
 			@RequestParam(name = "faviconUrl", defaultValue = "") String faviconUrl,
-			@RequestParam(name = "primaryColorLight", defaultValue = "") String primaryColorLight,
-			@RequestParam(name = "primaryColorDark", defaultValue = "") String primaryColorDark,
-			@RequestParam(name = "pageBgLight", defaultValue = "") String pageBgLight,
-			@RequestParam(name = "pageBgDark", defaultValue = "") String pageBgDark,
-			@RequestParam(name = "cardBgLight", defaultValue = "") String cardBgLight,
-			@RequestParam(name = "cardBgDark", defaultValue = "") String cardBgDark,
-			@RequestParam(name = "borderRadius", defaultValue = "") String borderRadius,
+			@RequestParam(name = "primaryColorLight", required = false) String primaryColorLight,
+			@RequestParam(name = "primaryColorDark", required = false) String primaryColorDark,
+			@RequestParam(name = "pageBgLight", required = false) String pageBgLight,
+			@RequestParam(name = "pageBgDark", required = false) String pageBgDark,
+			@RequestParam(name = "cardBgLight", required = false) String cardBgLight,
+			@RequestParam(name = "cardBgDark", required = false) String cardBgDark,
+			@RequestParam(name = "borderRadius", required = false) String borderRadius,
 			@RequestParam(name = "supportUrl", defaultValue = "") String supportUrl,
 			@RequestParam(name = "privacyUrl", defaultValue = "") String privacyUrl,
 			@RequestParam(name = "termsUrl", defaultValue = "") String termsUrl,
@@ -101,23 +218,24 @@ public class AdminBrandingController {
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
 		RealmBranding existing = this.realmBrandingService.getOrDefaults(realm.id());
+		BrandingThemeConfig syncedTheme = syncHubAssetsIntoThemeConfig(existing.themeConfig(), logoUrl, faviconUrl);
 		RealmBrandingUpdate update = new RealmBrandingUpdate(
 				displayName,
 				logoUrl,
 				logoDarkUrl,
 				faviconUrl,
-				primaryColorLight,
-				primaryColorDark,
-				pageBgLight,
-				pageBgDark,
-				cardBgLight,
-				cardBgDark,
-				borderRadius,
+				primaryColorLight != null ? primaryColorLight : existing.primaryColorLight(),
+				primaryColorDark != null ? primaryColorDark : existing.primaryColorDark(),
+				pageBgLight != null ? pageBgLight : existing.pageBgLight(),
+				pageBgDark != null ? pageBgDark : existing.pageBgDark(),
+				cardBgLight != null ? cardBgLight : existing.cardBgLight(),
+				cardBgDark != null ? cardBgDark : existing.cardBgDark(),
+				borderRadius != null ? borderRadius : existing.borderRadius(),
 				supportUrl,
 				privacyUrl,
 				termsUrl,
 				footerText,
-				existing.themeConfig(),
+				syncedTheme,
 				existing.textOverrides()
 		);
 		try {
@@ -154,18 +272,20 @@ public class AdminBrandingController {
 					emptyToNull(logoUrl),
 					emptyToNull(logoDarkUrl),
 					emptyToNull(faviconUrl),
-					emptyToNull(primaryColorLight),
-					emptyToNull(primaryColorDark),
-					emptyToNull(pageBgLight),
-					emptyToNull(pageBgDark),
-					emptyToNull(cardBgLight),
-					emptyToNull(cardBgDark),
-					emptyToNull(borderRadius),
+					primaryColorLight != null ? emptyToNull(primaryColorLight) : existing.primaryColorLight(),
+					primaryColorDark != null ? emptyToNull(primaryColorDark) : existing.primaryColorDark(),
+					pageBgLight != null ? emptyToNull(pageBgLight) : existing.pageBgLight(),
+					pageBgDark != null ? emptyToNull(pageBgDark) : existing.pageBgDark(),
+					cardBgLight != null ? emptyToNull(cardBgLight) : existing.cardBgLight(),
+					cardBgDark != null ? emptyToNull(cardBgDark) : existing.cardBgDark(),
+					borderRadius != null ? emptyToNull(borderRadius) : existing.borderRadius(),
 					emptyToNull(supportUrl),
 					emptyToNull(privacyUrl),
 					emptyToNull(termsUrl),
 					emptyToNull(footerText),
-					null
+					existing.themeConfig(),
+					existing.textOverrides(),
+					existing.updatedAt()
 			);
 			String errorMessage = ex.getMessage() != null && !ex.getMessage().isBlank()
 					? ex.getMessage()
@@ -174,6 +294,7 @@ public class AdminBrandingController {
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", realm);
 			model.addAttribute("branding", submitted);
+			model.addAttribute("effectiveTheme", BrandingThemeConfig.resolveEffective(existing));
 			model.addAttribute("brandingErrorMessage", errorMessage);
 			model.addAttribute("brandingStatusMessage", null);
 			if (isHtmxRequest(hxRequest)) {
@@ -216,6 +337,108 @@ public class AdminBrandingController {
 		}
 		redirectAttributes.addFlashAttribute("brandingStatusMessage", statusMessage);
 		return "redirect:/admin/realms/" + realm.name() + "/branding";
+	}
+
+	private void populateThemeStudioModel(
+			Model model,
+			Realm realm,
+			RealmBranding branding,
+			BrandingThemeConfig effectiveTheme,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			String studioErrorMessage
+	) {
+		AdminLayoutModel layout = this.layoutSupport.createLayout("branding", realm.name(), authentication, csrfToken);
+		model.addAttribute("layout", layout);
+		model.addAttribute("realm", realm);
+		model.addAttribute("branding", branding);
+		model.addAttribute("effectiveTheme", effectiveTheme);
+		model.addAttribute("initialThemeJson", BrandingJsonCodec.themeConfigToJson(effectiveTheme));
+		model.addAttribute("presetsJson", BrandingJsonCodec.presetsToJson());
+		model.addAttribute("fontsJson", BrandingJsonCodec.fontsToJson());
+		model.addAttribute("presets", BrandingThemePresets.all());
+		model.addAttribute("fonts", BrandingFontFamily.values());
+		model.addAttribute("studioErrorMessage", studioErrorMessage);
+	}
+
+	private static BrandingThemeConfig syncHubAssetsIntoThemeConfig(
+			BrandingThemeConfig existingTheme,
+			String submittedLogoUrl,
+			String submittedFaviconUrl
+	) {
+		if (existingTheme == null || existingTheme.isEmpty()) {
+			return existingTheme;
+		}
+		BrandingThemeConfig.Widget nextWidget = existingTheme.widget();
+		if (nextWidget != null && nextWidget.logoUrl() != null) {
+			nextWidget = new BrandingThemeConfig.Widget(
+					nextWidget.logoPosition(),
+					emptyToNull(submittedLogoUrl),
+					nextWidget.logoHeightPx(),
+					nextWidget.headerTextAlignment(),
+					nextWidget.socialButtonsLayout()
+			);
+		}
+		BrandingThemeConfig.Page nextPage = existingTheme.page();
+		if (nextPage != null && nextPage.faviconUrl() != null) {
+			nextPage = new BrandingThemeConfig.Page(
+					emptyToNull(submittedFaviconUrl),
+					nextPage.pageLayout(),
+					nextPage.backgroundColor(),
+					nextPage.backgroundImageUrl()
+			);
+		}
+		return new BrandingThemeConfig(
+				existingTheme.colors(),
+				existingTheme.fonts(),
+				existingTheme.borders(),
+				nextWidget,
+				nextPage
+		);
+	}
+
+	private static String resolveThemeConfigPayload(String paramValue, HttpServletRequest request) throws IOException {
+		if (paramValue != null && !paramValue.isBlank()) {
+			return paramValue;
+		}
+		String contentType = request.getContentType();
+		if (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith(MediaType.APPLICATION_JSON_VALUE)) {
+			byte[] bytes = readBoundedBody(request.getInputStream(), BrandingJsonCodec.MAX_THEME_JSON_BYTES + 1);
+			if (bytes.length > BrandingJsonCodec.MAX_THEME_JSON_BYTES) {
+				throw new IllegalArgumentException(
+						"Theme configuration exceeds maximum size of " + BrandingJsonCodec.MAX_THEME_JSON_BYTES + " bytes");
+			}
+			return new String(bytes, StandardCharsets.UTF_8);
+		}
+		return paramValue;
+	}
+
+	private static byte[] readBoundedBody(InputStream in, int maxBytes) throws IOException {
+		return in.readNBytes(maxBytes);
+	}
+
+	private static boolean wantsJson(HttpServletRequest request) {
+		String accept = request.getHeader(HttpHeaders.ACCEPT);
+		if (accept != null) {
+			String lower = accept.toLowerCase(Locale.ROOT);
+			if (lower.contains(MediaType.APPLICATION_JSON_VALUE) && !lower.contains(MediaType.TEXT_HTML_VALUE)) {
+				return true;
+			}
+		}
+		String contentType = request.getContentType();
+		return contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith(MediaType.APPLICATION_JSON_VALUE);
+	}
+
+	private static void writeJsonResponse(
+			HttpServletResponse response,
+			HttpStatus status,
+			Map<String, Object> payload
+	) throws IOException {
+		response.setStatus(status.value());
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		response.getWriter().write(BrandingJsonCodec.toJson(payload));
+		response.getWriter().flush();
 	}
 
 	private Realm getRealmOrNotFound(String realmName) {

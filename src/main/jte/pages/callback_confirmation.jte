@@ -67,7 +67,7 @@
                     <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                     <input type="hidden" name="token" value="${pending.token()}">
                     <input type="hidden" name="decision" value="deny">
-                    <button type="submit" class="btn w-full" data-variant="outline" data-size="default">
+                    <button type="submit" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                         ${localizer.localize("callbackConfirm.action.cancel")}
                     </button>
                 </form>

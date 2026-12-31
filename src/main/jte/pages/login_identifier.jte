@@ -142,7 +142,7 @@
                 </form>
 
                 @if(passkeysEnabled)
-                    <div class="wb-auth-separator marker text-xs" data-variant="separator">
+                    <div class="wb-auth-separator wb-auth-divider">
                         <span>${localizer.brandingText(realmBranding, "login", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                     </div>
                     <div class="wb-auth-social-methods space-y-2">
@@ -157,7 +157,7 @@
                              class="space-y-2">
                             <button type="button"
                                     data-passkey-login-btn
-                                    class="btn w-full"
+                                    class="btn wb-auth-secondary-btn w-full"
                                     data-variant="outline"
                                     data-size="default">
                                 @template.tag.icon(name = "keys", dataIcon = "inline-start")
@@ -172,7 +172,7 @@
             @if(showOrgDiscoveryLink)
                 <div class="border-t pt-4">
                     <a href="/realms/${realmName}/login/organization"
-                       class="btn w-full"
+                       class="btn wb-auth-secondary-btn w-full"
                        data-variant="outline"
                        data-size="default">
                         @template.tag.icon(name = "building-2", dataIcon = "inline-start")

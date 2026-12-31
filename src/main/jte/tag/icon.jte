@@ -495,6 +495,39 @@
         <path d="M4 7h16"></path>
         <path d="m16 21 4-4-4-4"></path>
         <path d="M20 17H4"></path>
+    @elseif("chevron-left".equals(name))
+        <path d="m15 18-6-6 6-6"></path>
+    @elseif("type".equals(name))
+        <polyline points="4 7 4 4 20 4 20 7"></polyline>
+        <line x1="9" x2="15" y1="20" y2="20"></line>
+        <line x1="12" x2="12" y1="4" y2="20"></line>
+    @elseif("languages".equals(name))
+        <path d="m5 8 6 6"></path>
+        <path d="m4 14 6-6 2-3"></path>
+        <path d="M2 5h12"></path>
+        <path d="M7 2h1"></path>
+        <path d="m22 22-5-10-5 10"></path>
+        <path d="M14 18h6"></path>
+    @elseif("square".equals(name))
+        <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+    @elseif("layout-template".equals(name))
+        <rect width="18" height="7" x="3" y="3" rx="1"></rect>
+        <rect width="9" height="7" x="3" y="14" rx="1"></rect>
+        <rect width="5" height="7" x="16" y="14" rx="1"></rect>
+    @elseif("image".equals(name))
+        <rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect>
+        <circle cx="9" cy="9" r="2"></circle>
+        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
+    @elseif("fingerprint".equals(name))
+        <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"></path>
+        <path d="M14 13.12c0 2.38 0 6.38-1 8.88"></path>
+        <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"></path>
+        <path d="M2 12a10 10 0 0 1 18-6"></path>
+        <path d="M2 16h.01"></path>
+        <path d="M21.8 16c.2-2 .131-5.354 0-6"></path>
+        <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"></path>
+        <path d="M8.65 22c.21-.66.45-1.32.57-2"></path>
+        <path d="M9 6.8a6 6 0 0 1 9 5.2v2"></path>
     @endif
 </svg>
 @endif

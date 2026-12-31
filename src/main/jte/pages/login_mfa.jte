@@ -193,7 +193,7 @@
                 <form method="post" action="/realms/${realmName}/login/mfa/email/send" class="text-center">
                     <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
                     <button type="submit"
-                            class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             data-resend-cooldown="${resendCooldownSeconds}"
                             data-resend-label="${localizer.text("login.mfa.email.action.resend")}"
                             data-resend-wait-label="${localizer.text("login.mfa.email.action.resendWait")}"
@@ -261,7 +261,7 @@
                                     data-mfa-mode-toggle
                                     data-label-recovery="${localizer.text("login.mfa.action.useRecoveryCode")}"
                                     data-label-otp="${localizer.text("login.mfa.action.useAuthenticatorCode")}"
-                                    class="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer">
+                                    class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
                                 ${localizer.localize("login.mfa.action.useRecoveryCode")}
                             </button>
                         </div>

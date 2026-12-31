@@ -116,7 +116,7 @@ public class BrandingThemeCssRenderer {
 	}
 
 	private static void appendFontFace(StringBuilder css, @Nullable BrandingFontFamily family) {
-		if (family == null || !family.isSelfHosted() || family.latinFontPath() == null) {
+		if (family == null || !family.isSelfHosted() || family == BrandingFontFamily.GEIST || family.latinFontPath() == null) {
 			return;
 		}
 		String weightRange = family.fontWeightRange() != null ? family.fontWeightRange() : "100 900";
@@ -154,10 +154,22 @@ public class BrandingThemeCssRenderer {
 		Colors fallback = BrandingThemePresets.defaultPreset().themeConfig().colors();
 		String primary = safeHex(colors.primaryButton(), fallback.primaryButton());
 		String primaryLabel = safeHex(colors.primaryButtonLabel(), RealmBranding.computePrimaryForeground(primary));
+		String bodyText = safeHex(colors.bodyText(), fallback.bodyText());
+		String widgetBg = safeHex(colors.widgetBackground(), fallback.widgetBackground());
 		String pageBg = safeHex(
 				page.backgroundColor() != null ? page.backgroundColor() : colors.pageBackground(),
 				fallback.pageBackground()
 		);
+
+		boolean pageIsLight = isLightSurface(pageBg);
+		boolean widgetIsLight = isLightSurface(widgetBg);
+		String pageForeground = pageIsLight ? "#09090b" : "#fafafa";
+		String pageMuted = pageIsLight ? "#52525b" : "#a1a1aa";
+		String widgetMuted = contrastRatio(widgetBg, bodyText) >= 4.5
+				? bodyText
+				: (widgetIsLight ? "#52525b" : "#a1a1aa");
+		String widgetBorder = widgetIsLight ? "#e4e4e7" : "#27272a";
+		String divider = widgetIsLight ? "#e4e4e7" : "#27272a";
 
 		appendProp(css, "--wb-primary", primary);
 		appendProp(css, "--wb-primary-label", primaryLabel);
@@ -167,13 +179,30 @@ public class BrandingThemeCssRenderer {
 		appendProp(css, "--wb-hover", safeHex(colors.baseHoverColor(), fallback.baseHoverColor()));
 		appendProp(css, "--wb-link", safeHex(colors.linksColor(), fallback.linksColor()));
 		appendProp(css, "--wb-header-text", safeHex(colors.headerText(), fallback.headerText()));
-		appendProp(css, "--wb-body-text", safeHex(colors.bodyText(), fallback.bodyText()));
-		appendProp(css, "--wb-widget-bg", safeHex(colors.widgetBackground(), fallback.widgetBackground()));
+		appendProp(css, "--wb-body-text", bodyText);
+		appendProp(css, "--wb-widget-bg", widgetBg);
 		appendProp(css, "--wb-input-bg", safeHex(colors.inputBackground(), fallback.inputBackground()));
 		appendProp(css, "--wb-input-border", safeHex(colors.inputBorder(), fallback.inputBorder()));
 		appendProp(css, "--wb-input-text", safeHex(colors.inputText(), fallback.inputText()));
 		appendProp(css, "--wb-readonly-bg", safeHex(colors.readOnlyBackground(), fallback.readOnlyBackground()));
 		appendProp(css, "--wb-page-bg", pageBg);
+		appendProp(css, "--wb-page-foreground", pageForeground);
+		appendProp(css, "--wb-page-muted", pageMuted);
+		appendProp(css, "--wb-widget-muted", widgetMuted);
+		appendProp(css, "--wb-widget-border", widgetBorder);
+		appendProp(css, "--wb-divider", divider);
+	}
+
+	private static boolean isLightSurface(String hex) {
+		return RealmBranding.FOREGROUND_DARK.equals(RealmBranding.computePrimaryForeground(hex));
+	}
+
+	private static double contrastRatio(String hex1, String hex2) {
+		double l1 = RealmBranding.relativeLuminance(hex1);
+		double l2 = RealmBranding.relativeLuminance(hex2);
+		double lighter = Math.max(l1, l2);
+		double darker = Math.min(l1, l2);
+		return (lighter + 0.05) / (darker + 0.05);
 	}
 
 	private static void appendLayoutAndTypographyTokens(
@@ -201,7 +230,7 @@ public class BrandingThemeCssRenderer {
 		appendProp(css, "--wb-title-size", scaledPx(basePx, clamp(fonts.titleSizePct(),
 				BrandingThemeConfig.MIN_TITLE_SIZE_PCT, BrandingThemeConfig.MAX_TITLE_SIZE_PCT,
 				BrandingThemeConfig.DEFAULT_TITLE_SIZE_PCT)));
-		appendProp(css, "--wb-title-weight", Boolean.TRUE.equals(fonts.titleBold()) ? "700" : "500");
+		appendProp(css, "--wb-title-weight", Boolean.TRUE.equals(fonts.titleBold()) ? "600" : "400");
 		appendProp(css, "--wb-subtitle-size", scaledPx(basePx, clamp(fonts.subtitleSizePct(),
 				BrandingThemeConfig.MIN_SUBTITLE_SIZE_PCT, BrandingThemeConfig.MAX_SUBTITLE_SIZE_PCT,
 				BrandingThemeConfig.DEFAULT_SUBTITLE_SIZE_PCT)));

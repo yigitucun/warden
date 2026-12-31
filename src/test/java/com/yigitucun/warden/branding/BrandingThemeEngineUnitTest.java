@@ -259,7 +259,7 @@ class BrandingThemeEngineUnitTest {
 		// SYSTEM font emits zero @font-face rules
 		BrandingThemeConfig systemTheme = new BrandingThemeConfig(
 				BrandingThemePresets.CLEAN_LIGHT.themeConfig().colors(),
-				new Fonts(BrandingFontFamily.SYSTEM, 16, 150, true, 88, false, 88, false, 100, true, 100, false, 88, true, LinkStyle.UNDERLINED),
+				new Fonts(BrandingFontFamily.SYSTEM, 16, 150, true, 88, false, 88, false, 88, true, 88, false, 88, true, LinkStyle.UNDERLINED),
 				new Borders(1, ShapeStyle.PILL, 8, 2, ShapeStyle.SHARP, 4, 16, 1, false),
 				new Widget(LogoPosition.CENTER, null, 56, TextAlignment.CENTER, SocialButtonsLayout.TOP),
 				new Page(null, PageLayout.LEFT, "#f8fafc", "https://cdn.acme.test/hero.webp")
@@ -282,18 +282,23 @@ class BrandingThemeEngineUnitTest {
 				.contains("--wb-input-text: #09090b;")
 				.contains("--wb-readonly-bg: #f4f4f5;")
 				.contains("--wb-page-bg: #f8fafc;")
+				.contains("--wb-page-foreground: #09090b;")
+				.contains("--wb-page-muted: #52525b;")
+				.contains("--wb-widget-muted: #52525b;")
+				.contains("--wb-widget-border: #e4e4e7;")
+				.contains("--wb-divider: #e4e4e7;")
 				.contains("--wb-page-bg-image: url(\"https://cdn.acme.test/hero.webp\");")
 				.contains("--wb-font-family: ui-sans-serif, system-ui")
 				.contains("--wb-font-size-base: 16px;")
 				.contains("--wb-title-size: 24px;")
-				.contains("--wb-title-weight: 700;")
+				.contains("--wb-title-weight: 600;")
 				.contains("--wb-subtitle-size: 14.08px;")
 				.contains("--wb-subtitle-weight: 400;")
 				.contains("--wb-body-size: 14.08px;")
 				.contains("--wb-body-weight: 400;")
-				.contains("--wb-btn-size: 16px;")
+				.contains("--wb-btn-size: 14.08px;")
 				.contains("--wb-btn-weight: 600;")
-				.contains("--wb-label-size: 16px;")
+				.contains("--wb-label-size: 14.08px;")
 				.contains("--wb-label-weight: 500;")
 				.contains("--wb-link-size: 14.08px;")
 				.contains("--wb-link-weight: 600;")
@@ -306,6 +311,20 @@ class BrandingThemeEngineUnitTest {
 				.contains("--wb-widget-border-width: 1px;")
 				.contains("--wb-widget-shadow: none;")
 				.contains("--wb-logo-height: 56px;");
+
+		// GEIST dark preset skips duplicate @font-face and emits light foreground on dark pageBackground
+		String geistCss = this.cssRenderer.render(BrandingThemePresets.WARDEN_DARK.themeConfig());
+		assertThat(geistCss)
+				.doesNotContain("@font-face")
+				.contains("--wb-font-family: \"Geist\"")
+				.contains("--wb-page-bg: #09090b;")
+				.contains("--wb-page-foreground: #fafafa;")
+				.contains("--wb-page-muted: #a1a1aa;")
+				.contains("--wb-widget-border: #27272a;")
+				.contains("--wb-divider: #27272a;")
+				.contains("--wb-btn-size: 14.08px;")
+				.contains("--wb-label-size: 14.08px;")
+				.contains("--wb-title-weight: 600;");
 
 		// LORA font emits ONLY Lora @font-face rules
 		String loraCss = this.cssRenderer.render(BrandingThemePresets.WARM_EDITORIAL.themeConfig());

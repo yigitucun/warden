@@ -803,16 +803,8 @@
         tab-size: 2;
     }
 
-    /* Universal Login Theme Engine (--wb-* CSS custom properties) */
+    /* Universal Login Theme Engine layout rules (--wb-* tokens enforced unlayered below) */
     .wb-auth-page {
-        font-family: var(--wb-font-family, inherit);
-        font-size: var(--wb-font-size-base, 16px);
-        background-color: var(--wb-page-bg, var(--background));
-        background-image: var(--wb-page-bg-image, none);
-        background-size: cover;
-        background-position: center;
-        background-repeat: no-repeat;
-        color: var(--wb-body-text, var(--foreground));
         align-items: center;
     }
 
@@ -833,7 +825,6 @@
     }
 
     .wb-auth-brand {
-        color: var(--wb-header-text, var(--foreground));
         justify-content: center;
     }
 
@@ -858,16 +849,6 @@
         max-height: 120px;
     }
 
-    .wb-auth-card {
-        background-color: var(--wb-widget-bg, var(--card));
-        border-width: var(--wb-widget-border-width, 1px);
-        border-style: solid;
-        border-color: var(--wb-input-border, var(--border));
-        border-radius: var(--wb-widget-radius, var(--radius-lg));
-        box-shadow: var(--wb-widget-shadow, none);
-        color: var(--wb-body-text, var(--foreground));
-    }
-
     .wb-auth-page[data-header-align="left"] .wb-auth-header {
         text-align: left;
     }
@@ -878,92 +859,6 @@
 
     .wb-auth-page[data-header-align="right"] .wb-auth-header {
         text-align: right;
-    }
-
-    .wb-auth-card .wb-auth-title {
-        color: var(--wb-header-text, var(--foreground));
-        font-size: var(--wb-title-size, 1.125rem);
-        font-weight: var(--wb-title-weight, 600);
-        line-height: 1.3;
-    }
-
-    .wb-auth-card .wb-auth-subtitle {
-        color: var(--wb-body-text, var(--muted-foreground));
-        font-size: var(--wb-subtitle-size, 0.875rem);
-        font-weight: var(--wb-subtitle-weight, 400);
-    }
-
-    .wb-auth-card .label {
-        color: var(--wb-header-text, var(--foreground));
-        font-size: var(--wb-label-size, 0.875rem);
-        font-weight: var(--wb-label-weight, 500);
-    }
-
-    .wb-auth-card .input:not([type="checkbox"]):not([type="radio"]),
-    .wb-auth-card .textarea {
-        background-color: var(--wb-input-bg, transparent);
-        border-width: var(--wb-input-border-width, 1px);
-        border-color: var(--wb-input-border, var(--input));
-        border-radius: var(--wb-input-radius, var(--radius-md));
-        color: var(--wb-input-text, var(--foreground));
-        font-size: var(--wb-body-size, 0.875rem);
-        font-weight: var(--wb-body-weight, 400);
-    }
-
-    .wb-auth-card .input[readonly],
-    .wb-auth-card .input:disabled {
-        background-color: var(--wb-readonly-bg, var(--muted));
-    }
-
-    .wb-auth-card .input:focus-visible,
-    .wb-auth-card .textarea:focus-visible,
-    .wb-auth-card .btn:focus-visible,
-    .wb-auth-card a:focus-visible {
-        outline-color: var(--wb-focus, var(--ring));
-        border-color: var(--wb-focus, var(--ring));
-    }
-
-    .wb-auth-card .btn[data-variant="primary"] {
-        background-color: var(--wb-primary, var(--primary));
-        color: var(--wb-primary-label, var(--primary-foreground));
-        border-width: var(--wb-btn-border-width, 1px);
-        border-color: var(--wb-primary, var(--primary));
-        border-radius: var(--wb-btn-radius, var(--radius-md));
-        font-size: var(--wb-btn-size, 0.875rem);
-        font-weight: var(--wb-btn-weight, 600);
-    }
-
-    .wb-auth-card .btn[data-variant="outline"],
-    .wb-auth-card .btn[data-variant="secondary"] {
-        background-color: transparent;
-        color: var(--wb-secondary-label, var(--foreground));
-        border-width: var(--wb-btn-border-width, 1px);
-        border-color: var(--wb-secondary-border, var(--border));
-        border-radius: var(--wb-btn-radius, var(--radius-md));
-        font-size: var(--wb-btn-size, 0.875rem);
-        font-weight: var(--wb-btn-weight, 600);
-    }
-
-    .wb-auth-card .btn[data-variant="outline"]:hover,
-    .wb-auth-card .btn[data-variant="secondary"]:hover {
-        background-color: var(--wb-hover, var(--accent));
-    }
-
-    .wb-auth-card .wb-auth-link,
-    .wb-auth-footer a {
-        color: var(--wb-link, var(--foreground));
-        font-size: var(--wb-link-size, 0.875rem);
-        font-weight: var(--wb-link-weight, 500);
-        text-decoration: var(--wb-link-decoration, none);
-    }
-
-    .wb-auth-card .wb-auth-link:hover,
-    .wb-auth-footer a:hover {
-        text-decoration: underline;
-    }
-
-    .wb-auth-footer {
-        color: var(--wb-body-text, var(--muted-foreground));
     }
 
     .wb-auth-methods {
@@ -995,4 +890,341 @@
     .wb-auth-page[data-social-layout="top"] .wb-auth-primary-method {
         order: 3;
     }
+
+    /* Full-Screen Branding Visual Theme Studio */
+    [data-studio-screen][hidden],
+    [data-studio-inspector-panel][hidden],
+    [data-studio-logo-img][hidden],
+    [data-studio-logo-default][hidden] {
+        display: none !important;
+    }
+
+    .studio-status-dot {
+        display: inline-block;
+        width: 0.4375rem;
+        height: 0.4375rem;
+        border-radius: 9999px;
+        flex-shrink: 0;
+        background-color: var(--warden-chart-success);
+    }
+
+    [data-studio-dirty-indicator][data-dirty="true"] .studio-status-dot {
+        background-color: var(--warden-chart-warn);
+    }
+
+    .studio-nav-tab {
+        @apply flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+    }
+
+    .studio-nav-tab[aria-selected="true"] {
+        @apply bg-accent text-accent-foreground font-medium;
+    }
+
+    .studio-preset-btn {
+        @apply flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-2 text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed;
+    }
+
+    .studio-preset-btn[aria-pressed="true"] {
+        @apply border-primary/50 bg-muted/60 text-foreground;
+    }
+
+    .studio-preset-dots {
+        @apply inline-flex shrink-0 items-center -space-x-1.5;
+    }
+
+    .studio-preset-dot {
+        display: inline-block;
+        width: 0.875rem;
+        height: 0.875rem;
+        border-radius: 9999px;
+        border: 1px solid var(--border);
+        background-color: var(--preset-dot-color, var(--muted));
+    }
+
+    .studio-viewport-frame {
+        @apply flex flex-col overflow-hidden border border-border transition-[width,border-radius] duration-150;
+    }
+
+    .studio-viewport-frame[data-viewport="desktop"] {
+        @apply w-full min-h-full rounded-xl;
+    }
+
+    .studio-viewport-frame[data-viewport="mobile"] {
+        @apply w-[390px] max-w-full min-h-[680px] mx-auto my-auto rounded-2xl;
+    }
+
+    .studio-viewport-frame[data-viewport="mobile"] .wb-auth-page {
+        align-items: center;
+        padding-inline: 1rem;
+    }
+
+    .studio-preview-stage {
+        min-height: 100%;
+    }
+
+    .wb-auth-card .wb-studio-card-footer {
+        border-top: 1px solid var(--wb-divider, var(--wb-widget-border, var(--wb-input-border)));
+        padding-top: 1rem;
+        font-size: var(--wb-body-size, 0.875rem);
+        font-weight: var(--wb-body-weight, 400);
+        color: var(--wb-widget-muted, var(--wb-body-text));
+    }
+
+    .wb-auth-card .wb-studio-heading-copy {
+        color: var(--wb-header-text, var(--foreground));
+    }
+
+    .wb-auth-card .wb-studio-icon-ring {
+        border: 1px solid var(--wb-widget-border, var(--wb-input-border));
+        background-color: var(--wb-readonly-bg, var(--muted));
+        color: var(--wb-header-text, var(--foreground));
+    }
+
+    .wb-auth-card .wb-studio-scope-row {
+        border: 1px solid var(--wb-widget-border, var(--wb-input-border));
+        border-radius: var(--wb-input-radius, var(--radius-md));
+        background-color: var(--wb-readonly-bg, var(--muted));
+    }
+}
+
+/* Universal Login html.dark insulation & unlayered --wb-* token enforcement */
+.wb-auth-page,
+.dark .wb-auth-page {
+    --background: var(--wb-page-bg, #ffffff);
+    --foreground: var(--wb-page-foreground, #09090b);
+    --card: var(--wb-widget-bg, #ffffff);
+    --card-foreground: var(--wb-header-text, #09090b);
+    --popover: var(--wb-widget-bg, #ffffff);
+    --popover-foreground: var(--wb-header-text, #09090b);
+    --primary: var(--wb-primary, #18181b);
+    --primary-foreground: var(--wb-primary-label, #ffffff);
+    --secondary: var(--wb-readonly-bg, #f4f4f5);
+    --secondary-foreground: var(--wb-header-text, #09090b);
+    --muted: var(--wb-readonly-bg, #f4f4f5);
+    --muted-foreground: var(--wb-page-muted, #52525b);
+    --accent: var(--wb-hover, #f4f4f5);
+    --accent-foreground: var(--wb-header-text, #09090b);
+    --border: var(--wb-widget-border, #e4e4e7);
+    --input: var(--wb-input-border, #d4d4d8);
+    --ring: var(--wb-focus, #18181b);
+    font-family: var(--wb-font-family, inherit);
+    font-size: var(--wb-font-size-base, 16px);
+    background-color: var(--wb-page-bg, #ffffff);
+    background-image: var(--wb-page-bg-image, none);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    color: var(--wb-page-foreground, #09090b);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-synthesis-weight: none;
+}
+
+.wb-auth-page .wb-auth-brand,
+.dark .wb-auth-page .wb-auth-brand {
+    color: var(--wb-page-foreground, var(--wb-header-text));
+}
+
+.wb-auth-page .wb-auth-locale .btn,
+.dark .wb-auth-page .wb-auth-locale .btn {
+    color: var(--wb-page-foreground, var(--wb-header-text));
+    background-color: transparent;
+}
+
+.wb-auth-page .wb-auth-locale .btn:hover,
+.dark .wb-auth-page .wb-auth-locale .btn:hover {
+    background-color: color-mix(in srgb, var(--wb-page-foreground, currentColor) 10%, transparent);
+    color: var(--wb-page-foreground, var(--wb-header-text));
+}
+
+.wb-auth-page .wb-auth-footer,
+.dark .wb-auth-page .wb-auth-footer {
+    color: var(--wb-page-muted, var(--wb-body-text));
+}
+
+.wb-auth-page .wb-auth-footer a,
+.dark .wb-auth-page .wb-auth-footer a {
+    color: var(--wb-page-foreground, var(--wb-link));
+    font-size: var(--wb-link-size, 0.875rem);
+    font-weight: var(--wb-link-weight, 400);
+    text-decoration: var(--wb-link-decoration, none);
+}
+
+.wb-auth-page .wb-auth-footer a:hover,
+.dark .wb-auth-page .wb-auth-footer a:hover {
+    text-decoration: underline;
+}
+
+.wb-auth-card,
+.dark .wb-auth-card {
+    --foreground: var(--wb-header-text);
+    --muted-foreground: var(--wb-widget-muted, var(--wb-body-text));
+    --border: var(--wb-widget-border, var(--wb-input-border));
+    background-color: var(--wb-widget-bg);
+    border-style: solid;
+    border-width: var(--wb-widget-border-width, 1px);
+    border-color: var(--wb-widget-border, var(--wb-input-border));
+    border-radius: var(--wb-widget-radius, var(--radius-lg));
+    box-shadow: var(--wb-widget-shadow, none);
+    color: var(--wb-body-text);
+}
+
+.wb-auth-card .wb-auth-title,
+.dark .wb-auth-card .wb-auth-title {
+    color: var(--wb-header-text);
+    font-size: var(--wb-title-size, 1.5rem);
+    font-weight: var(--wb-title-weight, 600);
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+}
+
+.wb-auth-card .wb-auth-subtitle,
+.dark .wb-auth-card .wb-auth-subtitle {
+    color: var(--wb-body-text);
+    font-size: var(--wb-subtitle-size, 0.875rem);
+    font-weight: var(--wb-subtitle-weight, 400);
+}
+
+.wb-auth-card .wb-auth-body,
+.dark .wb-auth-card .wb-auth-body {
+    color: var(--wb-widget-muted, var(--wb-body-text));
+    font-size: var(--wb-body-size, 0.875rem);
+    font-weight: var(--wb-body-weight, 400);
+}
+
+.wb-auth-card .label,
+.dark .wb-auth-card .label {
+    color: var(--wb-header-text);
+    font-size: var(--wb-label-size, 0.875rem);
+    font-weight: var(--wb-label-weight, 500);
+}
+
+.wb-auth-card .input:not([type="checkbox"]):not([type="radio"]),
+.dark .wb-auth-card .input:not([type="checkbox"]):not([type="radio"]),
+.wb-auth-card .textarea,
+.dark .wb-auth-card .textarea {
+    background-color: var(--wb-input-bg);
+    border-style: solid;
+    border-width: var(--wb-input-border-width, 1px);
+    border-color: var(--wb-input-border);
+    border-radius: var(--wb-input-radius, var(--radius-md));
+    color: var(--wb-input-text);
+    font-size: var(--wb-body-size, 0.875rem);
+    font-weight: var(--wb-body-weight, 400);
+}
+
+.wb-auth-card .input:not([type="checkbox"]):not([type="radio"])::placeholder,
+.wb-auth-card .textarea::placeholder {
+    color: var(--wb-widget-muted, var(--wb-body-text));
+    opacity: 0.72;
+}
+
+.wb-auth-card .input[readonly],
+.dark .wb-auth-card .input[readonly],
+.wb-auth-card .input:disabled,
+.dark .wb-auth-card .input:disabled {
+    background-color: var(--wb-readonly-bg);
+    color: var(--wb-widget-muted, var(--wb-input-text));
+}
+
+.wb-auth-card .input:focus-visible,
+.dark .wb-auth-card .input:focus-visible,
+.wb-auth-card .textarea:focus-visible,
+.dark .wb-auth-card .textarea:focus-visible,
+.wb-auth-card .btn:focus-visible,
+.dark .wb-auth-card .btn:focus-visible,
+.wb-auth-card a:focus-visible,
+.dark .wb-auth-card a:focus-visible {
+    outline-color: var(--wb-focus);
+    border-color: var(--wb-focus);
+}
+
+.wb-auth-card .btn[data-variant="primary"],
+.dark .wb-auth-card .btn[data-variant="primary"] {
+    background-color: var(--wb-primary);
+    color: var(--wb-primary-label);
+    border-style: solid;
+    border-width: var(--wb-btn-border-width, 1px);
+    border-color: var(--wb-primary);
+    border-radius: var(--wb-btn-radius, var(--radius-md));
+    font-size: var(--wb-btn-size, 0.875rem);
+    font-weight: var(--wb-btn-weight, 600);
+}
+
+.wb-auth-card .btn[data-variant="primary"]:hover,
+.dark .wb-auth-card .btn[data-variant="primary"]:hover {
+    background-color: color-mix(in srgb, var(--wb-primary) 90%, var(--wb-primary-label));
+}
+
+.wb-auth-card .wb-auth-secondary-btn,
+.dark .wb-auth-card .wb-auth-secondary-btn,
+.wb-auth-card .btn[data-variant="outline"],
+.dark .wb-auth-card .btn[data-variant="outline"],
+.wb-auth-card .btn[data-variant="secondary"],
+.dark .wb-auth-card .btn[data-variant="secondary"] {
+    background-color: transparent;
+    color: var(--wb-secondary-label);
+    border-style: solid;
+    border-width: var(--wb-btn-border-width, 1px);
+    border-color: var(--wb-secondary-border);
+    border-radius: var(--wb-btn-radius, var(--radius-md));
+    font-size: var(--wb-btn-size, 0.875rem);
+    font-weight: var(--wb-btn-weight, 600);
+}
+
+.wb-auth-card .wb-auth-secondary-btn:hover,
+.dark .wb-auth-card .wb-auth-secondary-btn:hover,
+.wb-auth-card .btn[data-variant="outline"]:hover,
+.dark .wb-auth-card .btn[data-variant="outline"]:hover,
+.wb-auth-card .btn[data-variant="secondary"]:hover,
+.dark .wb-auth-card .btn[data-variant="secondary"]:hover {
+    background-color: var(--wb-hover);
+    background-color: color-mix(in srgb, var(--wb-hover) 8%, transparent);
+    border-color: var(--wb-secondary-border);
+    color: var(--wb-secondary-label);
+}
+
+.wb-auth-card .wb-auth-link,
+.dark .wb-auth-card .wb-auth-link {
+    color: var(--wb-link);
+    font-size: var(--wb-link-size, 0.875rem);
+    font-weight: var(--wb-link-weight, 400);
+    text-decoration: var(--wb-link-decoration, none);
+}
+
+.wb-auth-card .wb-auth-link:hover,
+.dark .wb-auth-card .wb-auth-link:hover {
+    text-decoration: underline;
+}
+
+.wb-auth-card .wb-auth-divider,
+.dark .wb-auth-card .wb-auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.75rem;
+    color: var(--wb-widget-muted, var(--wb-body-text));
+}
+
+.wb-auth-card .wb-auth-divider::before,
+.wb-auth-card .wb-auth-divider::after,
+.dark .wb-auth-card .wb-auth-divider::before,
+.dark .wb-auth-card .wb-auth-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background-color: var(--wb-divider, var(--wb-widget-border, var(--wb-input-border)));
+}
+
+.wb-auth-card input[type="checkbox"]:not([role="switch"]),
+.dark .wb-auth-card input[type="checkbox"]:not([role="switch"]) {
+    border-color: var(--wb-input-border);
+    background-color: var(--wb-input-bg);
+}
+
+.wb-auth-card input[type="checkbox"]:not([role="switch"]):checked,
+.dark .wb-auth-card input[type="checkbox"]:not([role="switch"]):checked {
+    border-color: var(--wb-primary);
+    background-color: var(--wb-primary);
+    color: var(--wb-primary-label);
 }

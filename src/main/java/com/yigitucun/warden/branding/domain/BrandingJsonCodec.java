@@ -1,6 +1,10 @@
 package com.yigitucun.warden.branding.domain;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +70,76 @@ public final class BrandingJsonCodec {
 		}
 		catch (JacksonException ex) {
 			return BrandingThemeConfig.empty();
+		}
+	}
+
+	/**
+	 * Strictly parses a user-supplied JSON payload into a {@link BrandingThemeConfig},
+	 * rejecting blank, oversized, malformed, or type-invalid JSON with an
+	 * {@link IllegalArgumentException}.
+	 */
+	public static BrandingThemeConfig parseStrictThemeConfig(@Nullable String rawJson) {
+		if (rawJson == null || rawJson.isBlank()) {
+			throw new IllegalArgumentException("Theme configuration JSON must not be empty");
+		}
+		if (rawJson.getBytes(StandardCharsets.UTF_8).length > MAX_THEME_JSON_BYTES) {
+			throw new IllegalArgumentException(
+					"Theme configuration exceeds maximum size of " + MAX_THEME_JSON_BYTES + " bytes");
+		}
+		String trimmed = rawJson.trim();
+		if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+			throw new IllegalArgumentException("Theme configuration must be a JSON object");
+		}
+		try {
+			BrandingThemeConfig parsed = MAPPER.readValue(trimmed, BrandingThemeConfig.class);
+			if (parsed == null) {
+				throw new IllegalArgumentException("Theme configuration must not be null");
+			}
+			return BrandingThemeConfig.validateAndNormalize(parsed);
+		}
+		catch (JacksonException ex) {
+			throw new IllegalArgumentException("Invalid theme configuration JSON", ex);
+		}
+	}
+
+	public static String presetsToJson() {
+		try {
+			return MAPPER.writeValueAsString(BrandingThemePresets.all());
+		}
+		catch (JacksonException ex) {
+			throw new IllegalStateException("Failed to serialize branding theme presets", ex);
+		}
+	}
+
+	public static String fontsToJson() {
+		List<Map<String, Object>> catalog = new ArrayList<>(BrandingFontFamily.values().length);
+		for (BrandingFontFamily font : BrandingFontFamily.values()) {
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("name", font.name());
+			item.put("id", font.id());
+			item.put("displayName", font.displayName());
+			item.put("category", font.category());
+			item.put("cssFamily", font.cssFamily());
+			item.put("fontWeightRange", font.fontWeightRange());
+			item.put("latinFontPath", font.latinFontPath());
+			item.put("latinExtFontPath", font.latinExtFontPath());
+			item.put("selfHosted", font.isSelfHosted());
+			catalog.add(item);
+		}
+		try {
+			return MAPPER.writeValueAsString(catalog);
+		}
+		catch (JacksonException ex) {
+			throw new IllegalStateException("Failed to serialize branding font catalog", ex);
+		}
+	}
+
+	public static String toJson(Map<String, Object> payload) {
+		try {
+			return MAPPER.writeValueAsString(payload);
+		}
+		catch (JacksonException ex) {
+			throw new IllegalStateException("Failed to serialize branding payload", ex);
 		}
 	}
 

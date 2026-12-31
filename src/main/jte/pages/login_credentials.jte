@@ -91,7 +91,7 @@
                         <input type="hidden" name="rd" value="${forwardAuthRedirect}">
                     @endif
                     <button type="submit"
-                            class="text-xs font-medium text-muted-foreground hover:text-foreground underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                            class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
                         ${localizer.localize("login.hrd.action.change")}
                     </button>
                 </form>
@@ -148,7 +148,7 @@
                                         effectiveRealmBrand, null, effectiveOrgName, provider.displayName());
                             }
                             <a href="/realms/${realmName}/broker/${provider.alias()}/login"
-                               class="btn w-full"
+                               class="btn wb-auth-secondary-btn w-full"
                                data-variant="outline"
                                data-size="default">
                                 @template.tag.icon(name = provider.iconName(), dataIcon = "inline-start")
@@ -159,7 +159,7 @@
                 @endif
 
                 @if(passwordEnabled || passkeysEnabled)
-                    <div class="marker text-xs" data-variant="separator">
+                    <div class="wb-auth-divider">
                         <span>${localizer.brandingText(realmBranding, "login", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                     </div>
                 @endif
@@ -218,7 +218,7 @@
                          class="space-y-2">
                         <button type="button"
                                 data-passkey-login-btn
-                                class="btn w-full"
+                                class="btn wb-auth-secondary-btn w-full"
                                 data-variant="outline"
                                 data-size="default">
                             @template.tag.icon(name = "keys", dataIcon = "inline-start")
@@ -274,14 +274,14 @@
 
                     @if(passwordlessEmailEnabled || passkeysEnabled || !identityProviders.isEmpty())
                         @if(passwordEnabled)
-                            <div class="wb-auth-separator marker text-xs" data-variant="separator">
+                            <div class="wb-auth-separator wb-auth-divider">
                                 <span>${localizer.brandingText(realmBranding, "login", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                             </div>
                         @endif
                         <div class="wb-auth-social-methods space-y-2">
                             @if(passwordlessEmailEnabled)
                                 <a href="/realms/${realmName}/login/email"
-                                   class="btn w-full"
+                                   class="btn wb-auth-secondary-btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = "mail", dataIcon = "inline-start")
@@ -300,7 +300,7 @@
                                      class="space-y-2">
                                     <button type="button"
                                             data-passkey-login-btn
-                                            class="btn w-full"
+                                            class="btn wb-auth-secondary-btn w-full"
                                             data-variant="outline"
                                             data-size="default">
                                         @template.tag.icon(name = "keys", dataIcon = "inline-start")
@@ -315,7 +315,7 @@
                                             effectiveRealmBrand, null, effectiveOrgName, provider.displayName());
                                 }
                                 <a href="/realms/${realmName}/broker/${provider.alias()}/login"
-                                   class="btn w-full"
+                                   class="btn wb-auth-secondary-btn w-full"
                                    data-variant="outline"
                                    data-size="default">
                                     @template.tag.icon(name = provider.iconName(), dataIcon = "inline-start")
@@ -334,7 +334,7 @@
                         <input type="hidden" name="rd" value="${forwardAuthRedirect}">
                     @endif
                     <button type="submit"
-                            class="text-sm font-medium text-muted-foreground hover:text-foreground underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
+                            class="wb-auth-link underline-offset-4 hover:underline bg-transparent border-0 p-0 cursor-pointer">
                         ${localizer.localize("login.hrd.action.useDifferentAccount")}
                     </button>
                 </form>

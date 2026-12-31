@@ -167,7 +167,7 @@
                 </form>
 
                 @if(!identityProviders.isEmpty())
-                    <div class="wb-auth-separator marker text-xs" data-variant="separator">
+                    <div class="wb-auth-separator wb-auth-divider">
                         <span>${localizer.brandingText(realmBranding, "signup", "separatorText", "login.divider.orContinueWith", textVars)}</span>
                     </div>
 
@@ -178,7 +178,7 @@
                                         effectiveRealmBrand, null, null, provider.displayName());
                             }
                             <a href="/realms/${realmName}/broker/${provider.alias()}/login"
-                               class="btn w-full"
+                               class="btn wb-auth-secondary-btn w-full"
                                data-variant="outline"
                                data-size="default">
                                 @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")

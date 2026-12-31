@@ -135,7 +135,7 @@
                 @if(userCode != null && !userCode.isBlank())
                     <input type="hidden" name="user_code" value="${userCode}">
                 @endif
-                <button type="submit" class="btn w-full" data-variant="outline" data-size="default">
+                <button type="submit" class="btn wb-auth-secondary-btn w-full" data-variant="outline" data-size="default">
                     ${localizer.brandingText(realmBranding, "consent", "secondaryButtonText", "consent.action.deny", textVars)}
                 </button>
             </form>
