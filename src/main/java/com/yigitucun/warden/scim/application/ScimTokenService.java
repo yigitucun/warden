@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Manages SCIM 2.0 bearer tokens (creation, listing, revocation, and stateless authentication).
+ * Manages SCIM 2.0 bearer tokens (creation, listing, revocation, permanent deletion, and stateless authentication).
  * Raw bearer tokens are returned once on creation; PostgreSQL stores only their lowercase hex SHA-256 hash.
  */
 @Service
@@ -250,6 +250,66 @@ public class ScimTokenService {
 	@Transactional
 	public boolean revokeToken(UUID realmId, UUID tokenId) {
 		return revokeToken(realmId, tokenId, null);
+	}
+
+	@Transactional
+	public ScimToken deleteToken(UUID realmId, UUID tokenId) {
+		return deleteToken(realmId, tokenId, null, null, null, null);
+	}
+
+	@Transactional
+	public ScimToken deleteToken(UUID realmId, UUID tokenId, @Nullable String actorUsername) {
+		return deleteToken(realmId, tokenId, null, actorUsername, null, null);
+	}
+
+	/**
+	 * Permanently removes a {@code REVOKED} or {@code EXPIRED} SCIM bearer token from {@code scim_tokens}.
+	 * Enforces a two-step safety guard: {@code ACTIVE} tokens are rejected with {@link ScimTokenConflictException}
+	 * and must be revoked before permanent deletion.
+	 */
+	@Transactional
+	public ScimToken deleteToken(
+			UUID realmId,
+			UUID tokenId,
+			@Nullable UUID actorUserId,
+			@Nullable String actorUsername,
+			@Nullable String ipAddress,
+			@Nullable String userAgent
+	) {
+		requireId(realmId, "Realm ID");
+		requireId(tokenId, "Token ID");
+		ScimToken existing = this.tokenRepository.findByRealmIdAndId(realmId, tokenId)
+				.orElseThrow(() -> new ScimTokenNotFoundException("SCIM token not found: " + tokenId));
+		Instant now = now();
+		if (existing.isActive(now)) {
+			throw new ScimTokenConflictException(
+					"Active SCIM token must be revoked before permanent deletion");
+		}
+		boolean deleted = this.tokenRepository.deleteByRealmIdAndId(realmId, tokenId);
+		if (!deleted) {
+			throw new ScimTokenNotFoundException("SCIM token not found: " + tokenId);
+		}
+		if (this.auditLogService != null) {
+			String details = "tokenId=" + existing.id()
+					+ ", name=" + existing.name()
+					+ ", tokenPrefix=" + existing.tokenPrefix()
+					+ (existing.organizationId() != null
+							? ", organizationId=" + existing.organizationId()
+							: ", scope=realm")
+					+ ", status=" + existing.status(now);
+			this.auditLogService.record(
+					realmId,
+					actorUserId,
+					normalizeOptionalText(actorUsername, 128),
+					AuditAction.SCIM_TOKEN_DELETED,
+					"SCIM_TOKEN",
+					existing.id().toString(),
+					normalizeOptionalText(ipAddress, 64),
+					normalizeOptionalText(userAgent, 512),
+					details
+			);
+		}
+		return existing;
 	}
 
 	public static String hashToken(String rawToken) {

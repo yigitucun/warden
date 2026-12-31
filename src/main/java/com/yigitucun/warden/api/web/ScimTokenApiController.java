@@ -21,6 +21,7 @@ import com.yigitucun.warden.scim.application.ScimTokenNotFoundException;
 import com.yigitucun.warden.scim.application.ScimTokenService;
 import com.yigitucun.warden.scim.domain.ScimToken;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
@@ -142,19 +143,34 @@ public class ScimTokenApiController {
 	@DeleteMapping("/{tokenId}")
 	@Transactional
 	@Operation(
-			summary = "Revoke SCIM bearer token",
-			description = "Idempotently revokes a SCIM 2.0 bearer token within the realm. Revoked tokens are rejected immediately on /scim/v2/**."
+			summary = "Revoke or permanently delete SCIM bearer token",
+			description = "Idempotently revokes a SCIM 2.0 bearer token within the realm by default (permanent=false). "
+					+ "When permanent=true, permanently deletes a REVOKED or EXPIRED token record and writes a SCIM_TOKEN_DELETED audit event; "
+					+ "returns 409 Conflict if the token is still ACTIVE."
 	)
 	public ResponseEntity<Void> revoke(
 			@PathVariable("realm") String realmSlug,
 			@PathVariable("tokenId") UUID tokenId,
+			@Parameter(description = "When true, permanently deletes a REVOKED or EXPIRED token instead of revoking it (409 Conflict if ACTIVE).")
+			@RequestParam(name = "permanent", defaultValue = "false") boolean permanent,
 			Authentication authentication,
 			HttpServletRequest request
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
+		String actor = resolveActorName(authentication);
+		if (permanent) {
+			this.scimTokenService.deleteToken(
+					realm.id(),
+					tokenId,
+					null,
+					actor,
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent")
+			);
+			return ResponseEntity.noContent().build();
+		}
 		this.scimTokenService.findById(realm.id(), tokenId)
 				.orElseThrow(() -> new ScimTokenNotFoundException("SCIM token not found: " + tokenId));
-		String actor = resolveActorName(authentication);
 		this.scimTokenService.revokeToken(
 				realm.id(),
 				tokenId,

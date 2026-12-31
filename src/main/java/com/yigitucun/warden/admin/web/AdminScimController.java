@@ -16,7 +16,9 @@ import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.scim.application.ScimTokenConflictException;
 import com.yigitucun.warden.scim.application.ScimTokenCreated;
+import com.yigitucun.warden.scim.application.ScimTokenNotFoundException;
 import com.yigitucun.warden.scim.application.ScimTokenService;
 import com.yigitucun.warden.scim.domain.ScimToken;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -206,6 +208,39 @@ public class AdminScimController {
 		redirectAttributes.addFlashAttribute("scimStatusMessage",
 				this.localizer.text("admin.scim.flash.revoked", existing.name()));
 		return buildRedirectUrl(realm, filterOrganizationIdRaw);
+	}
+
+	@PostMapping("/tokens/{tokenId}/delete")
+	public String deleteToken(
+			@PathVariable("realm") String realmName,
+			@PathVariable("tokenId") UUID tokenId,
+			@RequestParam(name = "filterOrganizationId", defaultValue = "") String filterOrganizationIdRaw,
+			Authentication authentication,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes
+	) {
+		Realm realm = getRealmOrNotFound(realmName);
+		String redirectUrl = buildRedirectUrl(realm, filterOrganizationIdRaw);
+		try {
+			ScimToken deleted = this.scimTokenService.deleteToken(
+					realm.id(),
+					tokenId,
+					resolveActorUserId(authentication),
+					resolveActorUsername(authentication),
+					request.getRemoteAddr(),
+					request.getHeader("User-Agent")
+			);
+			redirectAttributes.addFlashAttribute("scimStatusMessage",
+					this.localizer.text("admin.scim.flash.deleted", deleted.name()));
+		}
+		catch (ScimTokenNotFoundException ex) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "SCIM token not found: " + tokenId, ex);
+		}
+		catch (ScimTokenConflictException ex) {
+			redirectAttributes.addFlashAttribute("scimErrorMessage",
+					this.localizer.text("admin.scim.error.deleteActiveToken"));
+		}
+		return redirectUrl;
 	}
 
 	private @Nullable Instant resolveExpiration(String presetRaw, String customDateRaw, Instant now) {

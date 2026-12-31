@@ -148,6 +148,17 @@ public class ScimTokenRepository {
 				.update() > 0;
 	}
 
+	public boolean deleteByRealmIdAndId(UUID realmId, UUID tokenId) {
+		return this.jdbcClient.sql("""
+				DELETE FROM scim_tokens
+				WHERE realm_id = :realmId
+				  AND id = :id
+				""")
+				.param("realmId", realmId)
+				.param("id", tokenId)
+				.update() > 0;
+	}
+
 	private ScimToken mapRow(ResultSet rs, int rowNum) throws SQLException {
 		Timestamp expiresAt = rs.getTimestamp("expires_at");
 		Timestamp lastUsedAt = rs.getTimestamp("last_used_at");

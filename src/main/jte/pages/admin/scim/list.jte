@@ -265,7 +265,23 @@
                                                         </button>
                                                     </form>
                                                 @else
-                                                    <span class="text-xs text-muted-foreground">—</span>
+                                                    <form method="post" action="${basePath}/tokens/${token.id().toString()}/delete" class="inline-block">
+                                                        <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
+                                                        @if(filterOrganizationId != null)
+                                                            <input type="hidden" name="filterOrganizationId" value="${filterOrgIdStr}">
+                                                        @endif
+                                                        <button type="button"
+                                                                class="btn text-muted-foreground hover:text-destructive"
+                                                                data-variant="ghost"
+                                                                data-size="xs"
+                                                                data-confirm-submit="true"
+                                                                data-confirm-title="${localizer.text("admin.scim.delete.confirmTitle")}"
+                                                                data-confirm-message="${localizer.text("admin.scim.delete.confirmMessage", token.name())}"
+                                                                data-confirm-action="${localizer.text("admin.scim.action.delete")}">
+                                                            @template.tag.icon(name = "trash", className = "size-3 shrink-0", dataIcon = "inline-start")
+                                                            <span>${localizer.localize("admin.scim.action.delete")}</span>
+                                                        </button>
+                                                    </form>
                                                 @endif
                                             </td>
                                         </tr>

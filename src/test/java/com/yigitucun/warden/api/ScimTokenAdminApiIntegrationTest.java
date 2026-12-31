@@ -421,6 +421,147 @@ class ScimTokenAdminApiIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void permanentDeleteEnforcesTwoStepGuardAuditsAndIsolatesCrossRealmTokens() throws Exception {
+		String acmeRwToken = obtainClientCredentialsToken(
+				"acme",
+				this.acmeAdminClient.client().clientId(),
+				this.acmeAdminClient.rawClientSecret(),
+				AdminApiScopes.READ + " " + AdminApiScopes.WRITE
+		);
+		String acmeReadOnlyToken = obtainClientCredentialsToken(
+				"acme",
+				this.acmeAdminClient.client().clientId(),
+				this.acmeAdminClient.rawClientSecret(),
+				AdminApiScopes.READ
+		);
+		String masterRwToken = obtainClientCredentialsToken(
+				"master",
+				this.masterAdminClient.client().clientId(),
+				this.masterAdminClient.rawClientSecret(),
+				AdminApiScopes.READ + " " + AdminApiScopes.WRITE
+		);
+
+		ScimTokenCreated realmToken = this.scimTokenService.createToken(
+				this.acmeRealm.id(), null, "Okta Cleanup Test", null, "test");
+		UUID realmTokenId = realmToken.token().id();
+
+		// 1. Permanent delete of an ACTIVE token is rejected with 409 Conflict ProblemDetail
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + realmTokenId)
+						.param("permanent", "true")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isConflict())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.status").value(409))
+				.andExpect(jsonPath("$.title").value("Conflict"));
+
+		// Token remains persisted and active on SCIM API
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), realmTokenId)).isPresent();
+		this.mockMvc.perform(get("/realms/acme/scim/v2/Users")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + realmToken.rawToken()))
+				.andExpect(status().isOk());
+
+		// 2. Step 1: Revoke (permanent=false default) -> 204
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + realmTokenId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isNoContent());
+
+		// 3. Step 2: Permanent delete of REVOKED token -> 204, row removed, SCIM_TOKEN_DELETED audited
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + realmTokenId)
+						.param("permanent", "true")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isNoContent());
+
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), realmTokenId)).isEmpty();
+		Integer remainingRows = this.jdbcClient.sql("SELECT COUNT(*) FROM scim_tokens WHERE id = :id")
+				.param("id", realmTokenId)
+				.query(Integer.class)
+				.single();
+		assertThat(remainingRows).isZero();
+
+		this.mockMvc.perform(get("/api/v1/realms/acme/scim/tokens/" + realmTokenId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isNotFound());
+
+		Map<String, Object> deletedAudit = this.jdbcClient.sql("""
+				SELECT actor_username, target_type, target_id, details
+				FROM audit_logs
+				WHERE realm_id = :realmId
+				  AND action = :action
+				  AND target_id = :targetId
+				""")
+				.param("realmId", this.acmeRealm.id())
+				.param("action", AuditAction.SCIM_TOKEN_DELETED.name())
+				.param("targetId", realmTokenId.toString())
+				.query()
+				.singleRow();
+		assertThat(deletedAudit.get("actor_username")).isEqualTo("client:acme:acme-api-scim");
+		assertThat(deletedAudit.get("target_type")).isEqualTo("SCIM_TOKEN");
+		assertThat((String) deletedAudit.get("details"))
+				.contains("tokenId=" + realmTokenId)
+				.contains("name=Okta Cleanup Test")
+				.contains("tokenPrefix=" + realmToken.token().tokenPrefix())
+				.contains("scope=realm")
+				.doesNotContain(realmToken.rawToken())
+				.doesNotContain(realmToken.token().tokenHash());
+
+		// 4. EXPIRED (non-revoked) org-scoped token can also be permanently deleted directly
+		ScimTokenCreated expiredOrgToken = this.scimTokenService.createToken(
+				this.acmeRealm.id(),
+				this.acmeOrg.id(),
+				"Expired Entra Org Token",
+				Instant.now().plus(1, ChronoUnit.DAYS),
+				"test"
+		);
+		UUID expiredTokenId = expiredOrgToken.token().id();
+		this.jdbcClient.sql("UPDATE scim_tokens SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = :id")
+				.param("id", expiredTokenId)
+				.update();
+
+		this.mockMvc.perform(get("/api/v1/realms/acme/scim/tokens/" + expiredTokenId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("EXPIRED"));
+
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + expiredTokenId)
+						.param("permanent", "true")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeRwToken))
+				.andExpect(status().isNoContent());
+
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), expiredTokenId)).isEmpty();
+		String expiredAuditDetails = this.jdbcClient.sql("""
+				SELECT details
+				FROM audit_logs
+				WHERE realm_id = :realmId
+				  AND action = :action
+				  AND target_id = :targetId
+				""")
+				.param("realmId", this.acmeRealm.id())
+				.param("action", AuditAction.SCIM_TOKEN_DELETED.name())
+				.param("targetId", expiredTokenId.toString())
+				.query(String.class)
+				.single();
+		assertThat(expiredAuditDetails)
+				.contains("organizationId=" + this.acmeOrg.id())
+				.contains("status=EXPIRED");
+
+		// 5. Cross-realm permanent delete returns 404 and leaves other realm's revoked token intact; read-only gets 403
+		ScimTokenCreated globexToken = this.scimTokenService.createToken(
+				this.globexRealm.id(), null, "Globex Revoked Token", null, "test");
+		this.scimTokenService.revokeToken(this.globexRealm.id(), globexToken.token().id(), "test");
+
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + globexToken.token().id())
+						.param("permanent", "true")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + masterRwToken))
+				.andExpect(status().isNotFound());
+		assertThat(this.scimTokenService.findById(this.globexRealm.id(), globexToken.token().id())).isPresent();
+
+		this.mockMvc.perform(delete("/api/v1/realms/acme/scim/tokens/" + UUID.randomUUID())
+						.param("permanent", "true")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + acmeReadOnlyToken))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
 	@SuppressWarnings("unchecked")
 	void openApiSpecIncludesScimTokenEndpoints() throws Exception {
 		MvcResult apiDocsResult = this.mockMvc.perform(get("/v3/api-docs"))

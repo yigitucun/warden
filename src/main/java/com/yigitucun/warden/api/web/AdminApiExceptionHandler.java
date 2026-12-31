@@ -48,6 +48,7 @@ import com.yigitucun.warden.resourceserver.application.ResourceServerScopeNotFou
 import com.yigitucun.warden.role.application.RoleAlreadyExistsException;
 import com.yigitucun.warden.role.application.RoleNotFoundException;
 import com.yigitucun.warden.role.application.SystemRoleProtectedException;
+import com.yigitucun.warden.scim.application.ScimTokenConflictException;
 import com.yigitucun.warden.scim.application.ScimTokenNotFoundException;
 import com.yigitucun.warden.session.application.UserSessionNotFoundException;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
@@ -226,6 +227,7 @@ public class AdminApiExceptionHandler {
 			AccessRuleConflictException.class,
 			SystemRoleProtectedException.class,
 			DelegatedAdminConflictException.class,
+			ScimTokenConflictException.class,
 			IllegalStateException.class
 	})
 	public ResponseEntity<ProblemDetail> handleConflict(RuntimeException ex, HttpServletRequest request) {

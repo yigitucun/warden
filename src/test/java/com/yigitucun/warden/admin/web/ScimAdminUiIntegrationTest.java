@@ -1,12 +1,16 @@
 package com.yigitucun.warden.admin.web;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
@@ -229,7 +233,8 @@ class ScimAdminUiIntegrationTest extends AbstractIntegrationTest {
 						.flashAttrs(revokePost.getFlashMap()))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Revoked")))
-				.andExpect(content().string(not(containsString("/tokens/" + tokenId + "/revoke"))));
+				.andExpect(content().string(not(containsString("/tokens/" + tokenId + "/revoke"))))
+				.andExpect(content().string(containsString("/tokens/" + tokenId + "/delete")));
 
 		// Revoked token is immediately rejected with 401 on SCIM API
 		this.mockMvc.perform(get("/realms/acme/scim/v2/Users")
@@ -304,6 +309,155 @@ class ScimAdminUiIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void permanentDeleteInAdminUiEnforcesTwoStepGuardAuditsAndIsolatesCrossRealmTokens() throws Exception {
+		Cookie superCookie = login("scim-super-admin");
+
+		ScimTokenCreated activeToken = this.scimTokenService.createToken(
+				this.acmeRealm.id(), null, "Okta Active Guard", null, "test");
+		UUID activeTokenId = activeToken.token().id();
+
+		// Active row shows Revoke button and NOT Delete button
+		MvcResult activePage = this.mockMvc.perform(get("/admin/realms/acme/scim").cookie(superCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("/tokens/" + activeTokenId + "/revoke")))
+				.andExpect(content().string(not(containsString("/tokens/" + activeTokenId + "/delete"))))
+				.andReturn();
+		assertStrictCspMarkup(activePage.getResponse().getContentAsString());
+
+		// Direct POST /delete on an ACTIVE token is rejected with an error flash and token stays active
+		MvcResult activeDeleteAttempt = this.mockMvc.perform(
+						post("/admin/realms/acme/scim/tokens/" + activeTokenId + "/delete")
+								.cookie(superCookie)
+								.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/scim"))
+				.andExpect(flash().attributeExists("scimErrorMessage"))
+				.andExpect(flash().attributeCount(1))
+				.andReturn();
+
+		MvcResult afterRejectedDelete = this.mockMvc.perform(get("/admin/realms/acme/scim")
+						.cookie(superCookie)
+						.flashAttrs(activeDeleteAttempt.getFlashMap()))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString(
+						"Active SCIM tokens must be revoked before they can be permanently deleted.")))
+				.andExpect(content().string(containsString("Okta Active Guard")))
+				.andReturn();
+		assertStrictCspMarkup(afterRejectedDelete.getResponse().getContentAsString());
+
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), activeTokenId)).isPresent();
+		this.mockMvc.perform(get("/realms/acme/scim/v2/Users")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + activeToken.rawToken()))
+				.andExpect(status().isOk());
+
+		// Step 1: Revoke -> Delete button replaces Revoke button
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + activeTokenId + "/revoke")
+						.cookie(superCookie)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection());
+
+		MvcResult revokedPage = this.mockMvc.perform(get("/admin/realms/acme/scim").cookie(superCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Revoked")))
+				.andExpect(content().string(not(containsString("/tokens/" + activeTokenId + "/revoke"))))
+				.andExpect(content().string(containsString("/tokens/" + activeTokenId + "/delete")))
+				.andExpect(content().string(containsString("data-confirm-submit=\"true\"")))
+				.andReturn();
+		assertStrictCspMarkup(revokedPage.getResponse().getContentAsString());
+
+		// Step 2: Permanently delete the REVOKED token -> redirect + success flash, row removed, audit logged
+		MvcResult deletePost = this.mockMvc.perform(
+						post("/admin/realms/acme/scim/tokens/" + activeTokenId + "/delete")
+								.cookie(superCookie)
+								.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/scim"))
+				.andExpect(flash().attributeExists("scimStatusMessage"))
+				.andReturn();
+
+		MvcResult afterDelete = this.mockMvc.perform(get("/admin/realms/acme/scim")
+						.cookie(superCookie)
+						.flashAttrs(deletePost.getFlashMap()))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("permanently deleted")))
+				.andExpect(content().string(not(containsString("/tokens/" + activeTokenId + "/delete"))))
+				.andExpect(content().string(containsString("No SCIM tokens yet")))
+				.andReturn();
+		assertStrictCspMarkup(afterDelete.getResponse().getContentAsString());
+
+		Integer remainingRows = this.jdbcClient.sql("SELECT COUNT(*) FROM scim_tokens WHERE id = :id")
+				.param("id", activeTokenId)
+				.query(Integer.class)
+				.single();
+		assertThat(remainingRows).isZero();
+
+		Map<String, Object> auditRow = this.jdbcClient.sql("""
+				SELECT actor_user_id, actor_username, target_type, target_id, details
+				FROM audit_logs
+				WHERE realm_id = :realmId
+				  AND action = :action
+				  AND target_id = :targetId
+				""")
+				.param("realmId", this.acmeRealm.id())
+				.param("action", AuditAction.SCIM_TOKEN_DELETED.name())
+				.param("targetId", activeTokenId.toString())
+				.query()
+				.singleRow();
+		assertThat(auditRow.get("actor_user_id")).isEqualTo(this.superAdmin.id());
+		assertThat(auditRow.get("actor_username")).isEqualTo("scim-super-admin");
+		assertThat(auditRow.get("target_type")).isEqualTo("SCIM_TOKEN");
+		assertThat((String) auditRow.get("details"))
+				.contains("tokenId=" + activeTokenId)
+				.contains("name=Okta Active Guard")
+				.contains("tokenPrefix=" + activeToken.token().tokenPrefix())
+				.doesNotContain(activeToken.rawToken())
+				.doesNotContain(activeToken.token().tokenHash());
+
+		// Expired org-scoped token also shows Delete button and preserves organization filter on PRG redirect
+		ScimTokenCreated expiredOrgToken = this.scimTokenService.createToken(
+				this.acmeRealm.id(),
+				this.acmeOrg.id(),
+				"Expired Org Sync",
+				Instant.now().plus(1, ChronoUnit.DAYS),
+				"test"
+		);
+		UUID expiredTokenId = expiredOrgToken.token().id();
+		this.jdbcClient.sql("UPDATE scim_tokens SET expires_at = NOW() - INTERVAL '1 hour' WHERE id = :id")
+				.param("id", expiredTokenId)
+				.update();
+
+		MvcResult expiredPage = this.mockMvc.perform(get("/admin/realms/acme/scim")
+						.param("organizationId", this.acmeOrg.id().toString())
+						.cookie(superCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Expired")))
+				.andExpect(content().string(containsString("/tokens/" + expiredTokenId + "/delete")))
+				.andReturn();
+		assertStrictCspMarkup(expiredPage.getResponse().getContentAsString());
+
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + expiredTokenId + "/delete")
+						.cookie(superCookie)
+						.with(csrf())
+						.param("filterOrganizationId", this.acmeOrg.id().toString()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/admin/realms/acme/scim?organizationId=" + this.acmeOrg.id()))
+				.andExpect(flash().attributeExists("scimStatusMessage"));
+
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), expiredTokenId)).isEmpty();
+
+		// Cross-realm delete returns 404 and leaves Globex revoked token untouched
+		ScimTokenCreated globexToken = this.scimTokenService.createToken(
+				this.globexRealm.id(), null, "Globex Revoked", null, "test");
+		this.scimTokenService.revokeToken(this.globexRealm.id(), globexToken.token().id(), "test");
+
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + globexToken.token().id() + "/delete")
+						.cookie(superCookie)
+						.with(csrf()))
+				.andExpect(status().isNotFound());
+		assertThat(this.scimTokenService.findById(this.globexRealm.id(), globexToken.token().id())).isPresent();
+	}
+
+	@Test
 	void enforcesDelegatedAdminPermissionsAndSidebarVisibilityGuard() throws Exception {
 		this.delegatedRealmAdminService.grant(
 				this.acmeRealm.id(), this.delegatedAdminUser.id(),
@@ -330,6 +484,19 @@ class ScimAdminUiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().is3xxRedirection())
 				.andExpect(flash().attributeExists("createdScimToken"));
 
+		// REALM_ADMIN can revoke and permanently delete tokens in their assigned realm
+		UUID delegatedTokenId = this.scimTokenService.listByRealm(this.acmeRealm.id()).getFirst().id();
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + delegatedTokenId + "/revoke")
+						.cookie(realmAdminCookie)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection());
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + delegatedTokenId + "/delete")
+						.cookie(realmAdminCookie)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(flash().attributeExists("scimStatusMessage"));
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), delegatedTokenId)).isEmpty();
+
 		// REALM_ADMIN is denied on unassigned realms and master
 		this.mockMvc.perform(get("/admin/realms/globex/scim").cookie(realmAdminCookie))
 				.andExpect(status().isForbidden());
@@ -337,7 +504,11 @@ class ScimAdminUiIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isForbidden());
 
 		// 2. Delegated REALM_VIEWER (unauthorized for SCIM token management):
-		//    denied on /scim endpoints AND does NOT see SCIM link in sidebar or org detail
+		//    denied on /scim endpoints (including /delete) AND does NOT see SCIM link in sidebar or org detail
+		ScimTokenCreated viewerTarget = this.scimTokenService.createToken(
+				this.acmeRealm.id(), null, "Viewer Protected Token", null, "test");
+		this.scimTokenService.revokeToken(this.acmeRealm.id(), viewerTarget.token().id(), "test");
+
 		Cookie viewerCookie = login("scim-realm-viewer");
 		this.mockMvc.perform(get("/admin/realms/acme/scim").cookie(viewerCookie))
 				.andExpect(status().isForbidden());
@@ -346,6 +517,11 @@ class ScimAdminUiIntegrationTest extends AbstractIntegrationTest {
 						.with(csrf())
 						.param("name", "Viewer Should Fail"))
 				.andExpect(status().isForbidden());
+		this.mockMvc.perform(post("/admin/realms/acme/scim/tokens/" + viewerTarget.token().id() + "/delete")
+						.cookie(viewerCookie)
+						.with(csrf()))
+				.andExpect(status().isForbidden());
+		assertThat(this.scimTokenService.findById(this.acmeRealm.id(), viewerTarget.token().id())).isPresent();
 
 		MvcResult viewerUsersPage = this.mockMvc.perform(get("/admin/realms/acme/users").cookie(viewerCookie))
 				.andExpect(status().isOk())

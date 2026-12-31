@@ -207,4 +207,108 @@ class ScimTokenServiceTest {
 		);
 	}
 
+	@Test
+	void rejectsDeletingActiveTokenWithoutMutatingRepositoryOrAuditing() {
+		UUID tokenId = UUID.randomUUID();
+		UUID actorId = UUID.randomUUID();
+		String hash = ScimTokenService.hashToken("wscim_activeTokenDeleteGuard1234567890");
+		ScimToken activeToken = new ScimToken(
+				tokenId, REALM_A_ID, ORG_ID, "Active Okta", "wscim_activeTo", hash,
+				true, NOW.plusSeconds(3600), null, "admin", NOW.minusSeconds(600), null);
+		when(this.tokenRepository.findByRealmIdAndId(REALM_A_ID, tokenId)).thenReturn(Optional.of(activeToken));
+
+		assertThatThrownBy(() -> this.tokenService.deleteToken(
+				REALM_A_ID, tokenId, actorId, "operator", "10.0.0.1", "TestAgent/1.0"))
+				.isInstanceOf(ScimTokenConflictException.class);
+
+		verify(this.tokenRepository, never()).deleteByRealmIdAndId(any(), any());
+		verify(this.auditLogService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void deletesRevokedTokenAndRecordsDetailedAuditEvent() {
+		UUID tokenId = UUID.randomUUID();
+		UUID actorId = UUID.randomUUID();
+		String hash = ScimTokenService.hashToken("wscim_revokedTokenForDelete1234567890");
+		ScimToken revokedToken = new ScimToken(
+				tokenId, REALM_A_ID, ORG_ID, "Revoked Okta", "wscim_revokedT", hash,
+				false, null, null, "admin", NOW.minusSeconds(600), NOW.minusSeconds(60));
+		when(this.tokenRepository.findByRealmIdAndId(REALM_A_ID, tokenId)).thenReturn(Optional.of(revokedToken));
+		when(this.tokenRepository.deleteByRealmIdAndId(REALM_A_ID, tokenId)).thenReturn(true);
+
+		ScimToken deleted = this.tokenService.deleteToken(
+				REALM_A_ID, tokenId, actorId, "operator", "10.0.0.5", "WardenBrowser/1.0");
+
+		assertThat(deleted).isEqualTo(revokedToken);
+		verify(this.tokenRepository).deleteByRealmIdAndId(REALM_A_ID, tokenId);
+
+		ArgumentCaptor<String> detailsCaptor = ArgumentCaptor.forClass(String.class);
+		verify(this.auditLogService).record(
+				eq(REALM_A_ID),
+				eq(actorId),
+				eq("operator"),
+				eq(AuditAction.SCIM_TOKEN_DELETED),
+				eq("SCIM_TOKEN"),
+				eq(tokenId.toString()),
+				eq("10.0.0.5"),
+				eq("WardenBrowser/1.0"),
+				detailsCaptor.capture()
+		);
+		assertThat(detailsCaptor.getValue())
+				.contains("tokenId=" + tokenId)
+				.contains("name=Revoked Okta")
+				.contains("tokenPrefix=wscim_revokedT")
+				.contains("organizationId=" + ORG_ID)
+				.contains("status=REVOKED")
+				.doesNotContain(hash);
+	}
+
+	@Test
+	void deletesExpiredTokenAndRecordsRealmScopeAuditEvent() {
+		UUID tokenId = UUID.randomUUID();
+		String hash = ScimTokenService.hashToken("wscim_expiredTokenForDelete1234567890");
+		ScimToken expiredToken = new ScimToken(
+				tokenId, REALM_A_ID, null, "Expired Entra", "wscim_expiredT", hash,
+				true, NOW.minusSeconds(1), null, "admin", NOW.minusSeconds(600), null);
+		when(this.tokenRepository.findByRealmIdAndId(REALM_A_ID, tokenId)).thenReturn(Optional.of(expiredToken));
+		when(this.tokenRepository.deleteByRealmIdAndId(REALM_A_ID, tokenId)).thenReturn(true);
+
+		ScimToken deleted = this.tokenService.deleteToken(REALM_A_ID, tokenId, "operator");
+
+		assertThat(deleted).isEqualTo(expiredToken);
+		verify(this.tokenRepository).deleteByRealmIdAndId(REALM_A_ID, tokenId);
+
+		ArgumentCaptor<String> detailsCaptor = ArgumentCaptor.forClass(String.class);
+		verify(this.auditLogService).record(
+				eq(REALM_A_ID),
+				isNull(),
+				eq("operator"),
+				eq(AuditAction.SCIM_TOKEN_DELETED),
+				eq("SCIM_TOKEN"),
+				eq(tokenId.toString()),
+				isNull(),
+				isNull(),
+				detailsCaptor.capture()
+		);
+		assertThat(detailsCaptor.getValue())
+				.contains("tokenId=" + tokenId)
+				.contains("name=Expired Entra")
+				.contains("tokenPrefix=wscim_expiredT")
+				.contains("scope=realm")
+				.contains("status=EXPIRED")
+				.doesNotContain(hash);
+	}
+
+	@Test
+	void throwsNotFoundWhenDeletingUnknownOrCrossRealmToken() {
+		UUID tokenId = UUID.randomUUID();
+		when(this.tokenRepository.findByRealmIdAndId(REALM_B_ID, tokenId)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> this.tokenService.deleteToken(REALM_B_ID, tokenId, "operator"))
+				.isInstanceOf(ScimTokenNotFoundException.class);
+
+		verify(this.tokenRepository, never()).deleteByRealmIdAndId(any(), any());
+		verify(this.auditLogService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+	}
+
 }

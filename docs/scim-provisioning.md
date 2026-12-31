@@ -177,3 +177,12 @@ curl -X DELETE "https://auth.example.com/api/v1/realms/acme/scim/tokens/${TOKEN_
 ```
 
 Returns `204 No Content`. The revoked bearer token is rejected immediately with `401 Unauthorized` on `/realms/{realm}/scim/v2/**`.
+
+### Permanently Delete a Revoked or Expired Token
+
+```bash
+curl -X DELETE "https://auth.example.com/api/v1/realms/acme/scim/tokens/${TOKEN_ID}?permanent=true" \
+  -H "Authorization: Bearer ${ADMIN_ACCESS_TOKEN}"
+```
+
+Returns `204 No Content`, removes the row from `scim_tokens`, and records a `SCIM_TOKEN_DELETED` audit event. As a two-step safety guard, calling `?permanent=true` on a still-`ACTIVE` token returns `409 Conflict` — revoke the token first before permanently deleting it.
