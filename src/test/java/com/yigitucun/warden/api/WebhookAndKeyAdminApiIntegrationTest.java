@@ -447,18 +447,23 @@ class WebhookAndKeyAdminApiIntegrationTest extends AbstractIntegrationTest {
 
 	private void insertDelivery(UUID id, UUID webhookId, UUID realmId, String status) {
 		Instant now = Instant.now();
+		// Schedule next_attempt_at in the future (matching production retry backoff) so the
+		// background WebhookDeliveryWorker cannot race and claim synthetic FAILED rows before
+		// the explicit /retry endpoint test runs.
+		Instant nextAttemptAt = now.plusSeconds(300);
 		this.jdbcClient.sql("""
 				INSERT INTO webhook_deliveries (
 					id, webhook_id, realm_id, event_id, event_type, payload, status, attempt_count, next_attempt_at, created_at
 				)
-				VALUES (:id, :webhookId, :realmId, :eventId, 'LOGIN_SUCCESS', '{}'::jsonb, :status, 1, :ts, :ts)
+				VALUES (:id, :webhookId, :realmId, :eventId, 'LOGIN_SUCCESS', '{}'::jsonb, :status, 1, :nextAttemptAt, :createdAt)
 				""")
 				.param("id", id)
 				.param("webhookId", webhookId)
 				.param("realmId", realmId)
 				.param("eventId", UUID.randomUUID())
 				.param("status", status)
-				.param("ts", Timestamp.from(now))
+				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
+				.param("createdAt", Timestamp.from(now))
 				.update();
 	}
 
