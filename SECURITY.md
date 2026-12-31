@@ -4,9 +4,9 @@
 
 | Version | Supported |
 | ------- | --------- |
+| 1.6.x   | Yes       |
 | 1.5.x   | Yes       |
 | 1.4.x   | Yes       |
-| 1.3.x   | Yes       |
 
 Includes **`1.0.1`** security hardening (see dedicated section below) and **`1.0.0`** security controls for **Cross-Org & Cross-Realm Isolation** (org-scoped custom roles isolated from realm roles, HTTP `422` guard against realm-disabled connections), pure-Java RFC 1035 **DNS TXT Domain Verification & Squatting Protection**, proof-based **Safe Org Invitations** for existing accounts, theme-scoped **Branding** validation, strict **M2M Org Authorization**, and **Native OAuth2 Serialization Integrity** — building on **`0.9.0`** security controls for single-use SHA-256-hashed **User Invitations**, salted constant-time **Email MFA OTPs**, mandatory realm **MFA Policy (`ALWAYS`)** enforcement (blocking `uv=false` passkey bypass with admin self-lockout guard), redacted **Email Delivery** failure logging and unauthenticated plain SMTP hardening, and enabled-only **`.well-known` App Links**, **`0.8.3`** server-side `SecureRandom` 32-char Base62 `client_id` generation (bounded collision retry; explicit ID still accepted via API/import), local inline SVG icons for Bot Detection (zero external CDN assets), and `blockedIps.jte` hidden-input cleanup alongside native `alert-dialog` non-backdrop confirmation hardening, **`0.8.2`** draft `authorization_code` fail-closed handling, server-side `Third-party` consent enforcement, one-time flash secret handling, `ClientApplicationIdsValidator` validation, and **`0.8.1`** multi-provider bot detection (`ALTCHA`, `reCAPTCHA v2`, `hCaptcha` alongside `Cloudflare Turnstile`) and allowlisted email HTTP API transports (`Resend`, `SendGrid`, `Mailgun`).
 
@@ -125,6 +125,12 @@ When submitting a report, please include:
 - **Trusted Devices (`V45`):** 256-bit `SecureRandom` tokens stored strictly as SHA-256 hex digests, delivered via realm-scoped `HttpOnly; SameSite=Lax; Path=/realms/{realm}` cookies (`warden_td_<realm>`), strictly validated per `(realm_id, user_id)`, immediately cleared on mismatch, and automatically revoked on password change, password reset, MFA reset, or revoking all sessions.
 - **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
 - **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.
+
+### `v1.6.0` Security Controls (`V56`)
+
+- **SCIM 2.0 Bearer Tokens & Two-Step Deletion (`V56`):** Generates 256-bit `wscim_` tokens returned once on creation, stored strictly as 64-character lowercase SHA-256 hex digests in `scim_tokens`, and verified in constant time under stateless `ScimSecurityConfiguration` (`/realms/{realm}/scim/v2/**`). Permanent deletion (`?permanent=true` or Admin Console `/delete`) enforces a two-step safety guard rejecting `ACTIVE` tokens (`409 Conflict` / error flash) and records `SCIM_TOKEN_CREATED`, `SCIM_TOKEN_REVOKED`, and `SCIM_TOKEN_DELETED` audit events without leaking raw tokens or hashes.
+- **Zero Cross-Organization Enumeration & Filter Safety:** Organization-scoped SCIM tokens isolate reads and writes to their assigned organization (`404` on out-of-scope IDs, uniform `400 invalidValue` on missing vs out-of-org group members) and preserve multi-org users/groups on unlink. RFC 7644 filter queries are parsed via an allowlisted pure-Java recursive-descent AST with parameterized SQL bindings only, and `REALM_VIEWER` accounts are blocked (`403`) from SCIM token management.
+- **Synchronous Deprovisioning Kill-Switch:** User deactivation (`active: false`) or deletion revokes HTTP sessions, OAuth2 authorizations/refresh tokens, and trusted MFA devices within the same transaction and enqueues OIDC Back-Channel Logout notifications (`ON DELETE SET NULL (user_id)` preserves pending deliveries after hard user deletes). See [docs/scim-provisioning.md](docs/scim-provisioning.md).
 
 ### `v1.5.0` Security Controls (`V53`–`V55`)
 

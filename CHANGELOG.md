@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
 Schema migrations: `V56` (backward-compatible additions for existing realms).
 
 ### Added
@@ -14,7 +16,10 @@ Schema migrations: `V56` (backward-compatible additions for existing realms).
   - **SCIM Discovery, `/Users` & `/Groups` Endpoints:** Implemented RFC 7643/7644 `application/scim+json` Discovery (`/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas`) and full CRUD + `PATCH` lifecycle for `/Users` and `/Groups`, with a pure-Java allowlisted recursive-descent RFC 7644 filter parser (`eq`, `co`, `sw`, `pr`, `and`, `or`, `not`, `emails[...]` / `members[...]` value paths), zero-N+1 batch membership queries, and `excludedAttributes=members|groups` support.
   - **Okta & Microsoft Entra ID `PATCH` Compatibility:** Handled case-insensitive `op` (`Add`/`Replace`/`Remove`), Entra ID string booleans (`"True"`/`"False"`), path-less object and dotted-key patches, `emails[type eq "work"].value`, Okta `members[value eq "..."]` and Entra ID value-array group member removals, and graceful ignoring of unmapped optional attributes.
   - **Immediate Deprovisioning Kill-Switch & Org-Scoped Isolation:** Deactivating (`active: false`) or deleting a user immediately disables/deletes the account, revokes active HTTP sessions and OAuth2 authorizations/refresh tokens, revokes trusted MFA devices, enqueues OIDC Back-Channel Logout deliveries, and emits audit/webhook events. Organization-scoped tokens enforce zero cross-org enumeration and multi-org safe delete semantics (preserving users/groups still active in other organizations).
-  - **Admin Console UI, Admin REST API & Operator Docs:** Added `/api/v1/realms/{realm}/scim/tokens` (`GET`, `GET /{tokenId}`, `POST`, `DELETE /{tokenId}` with OpenAPI docs & `WardenRuntimeHints`), **Directory → SCIM Provisioning** (`/admin/realms/{realm}/scim`) with copyable Base URL, one-time PRG token reveal banner, scope/expiration creation modal, delegated-admin `REALM_VIEWER` guard, Organization detail shortcut with active token count, full EN/TR i18n (`SCIM_TOKEN_CREATED` / `SCIM_TOKEN_REVOKED`), and [SCIM 2.0 Provisioning Guide](docs/scim-provisioning.md).
+  - **Admin Console UI, Admin REST API & Operator Docs:** Added `/api/v1/realms/{realm}/scim/tokens` (`GET`, `GET /{tokenId}`, `POST`, `DELETE /{tokenId}` with idempotent revoke by default and optional `?permanent=true` two-step permanent deletion of `REVOKED`/`EXPIRED` tokens returning `409 Conflict` for `ACTIVE` tokens, plus OpenAPI docs & `WardenRuntimeHints`), **Directory → SCIM Provisioning** (`/admin/realms/{realm}/scim`) with copyable Base URL, one-time PRG token reveal banner, scope/expiration creation modal, two-step **Revoke → Delete** token cleanup (`POST /tokens/{tokenId}/delete`) with Basecoat confirmation dialogs, delegated-admin `REALM_VIEWER` guard, Organization detail shortcut with active token count, full EN/TR i18n (`SCIM_TOKEN_CREATED` / `SCIM_TOKEN_REVOKED` / `SCIM_TOKEN_DELETED`), and [SCIM 2.0 Provisioning Guide](docs/scim-provisioning.md).
+
+### Changed
+- **Docker Compose Optional `.env` Loading:** Configured `compose.yaml` to load `.env` with `required: false` so local `.env` files are picked up automatically without breaking environments that inject variables externally.
 
 ## [1.5.0] - 2026-12-31
 
@@ -208,7 +213,8 @@ Schema migrations: `V35`–`V36`.
 - Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
 - Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.
 
-[Unreleased]: https://github.com/yigitucun/warden/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/yigitucun/warden/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/yigitucun/warden/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/yigitucun/warden/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/yigitucun/warden/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/yigitucun/warden/compare/v1.2.0...v1.3.0

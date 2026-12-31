@@ -73,7 +73,7 @@ docker compose up -d
 
 ## Core Features
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.5.0`).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.6.0`).
 
 - **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, **Device Authorization Flow — RFC 8628 (`V51`)** with public/confidential clients, explicit anti-phishing approval, and multi-node `slow_down` backoff, OIDC Discovery, UserInfo (`GET` + `POST` body token), Revocation, Introspection, **OIDC Back-Channel Logout 1.0 (`V46`)** with opaque `oidc_sid` / `logout+jwt` / `FOR UPDATE SKIP LOCKED` outbox, **`RS256` / `ES256` / `EdDSA` (`Ed25519`)** JWKS signing key rotation, **Refresh Token Reuse Detection** with authorization-family revocation (`V42`), SHA-256 hash-indexed + AES-256-GCM encrypted token storage (`V41`), configurable `sub_format` (`UUID` | `USERNAME`), and branded User Consent UI. Verified locally against the OpenID Foundation Conformance Suite (`release-v5.3.6`: `oidcc-config`, `oidcc-backchannel-rp-initiated-logout`, `oidcc-basic`, and `oidcc-rp-initiated-logout` — not a paid official certification).
 - **Account Linking & Hash-Preserving Bulk Migration (`V50`, `V52`):** Realm-scoped federated **Account Linking** (`MANUAL_ONLY` / `VERIFIED_EMAIL_AUTO`) with self-service link/unlink and last-auth-method anti-lockout protection, plus **JSON/CSV Bulk User Import** (max 1,000 users / 5 MB, `dryRun`, `SKIP`/`FAIL`/`UPSERT`) preserving `Argon2id`, `BCrypt` (`$2a$`/`$2b$`/`$2y$`), and `PBKDF2-SHA256`/`512` hashes with transparent non-transactional lazy upgrade to Warden Argon2id on first sign-in.
