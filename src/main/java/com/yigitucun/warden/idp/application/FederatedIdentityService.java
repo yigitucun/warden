@@ -4,6 +4,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -467,14 +468,15 @@ public class FederatedIdentityService {
 			}
 		}
 
-		Set<String> existingUsernames = new HashSet<>(
-				this.userService.findUsernamesByBaseOrDashPrefix(realmId, base)
-		);
-		if (!existingUsernames.contains(base)) {
-			return base;
-		}
+		List<String> candidates = new ArrayList<>(26);
+		candidates.add(base);
 		for (int suffix = 1; suffix <= 25; suffix++) {
-			String candidate = base + "-" + suffix;
+			candidates.add(base + "-" + suffix);
+		}
+		Set<String> existingUsernames = new HashSet<>(
+				this.userService.findExistingUsernames(realmId, candidates)
+		);
+		for (String candidate : candidates) {
 			if (!existingUsernames.contains(candidate)) {
 				return candidate;
 			}

@@ -4,9 +4,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.user.domain.User;
@@ -178,6 +180,57 @@ public class UserQueryRepository {
 				.list();
 	}
 
+	public Optional<User> recordFailedLogin(
+			UUID realmId,
+			UUID userId,
+			int maxLoginFailures,
+			Instant windowCutoff,
+			Instant lockoutUntil,
+			Instant now
+	) {
+		Timestamp nowTs = Timestamp.from(now);
+		return this.jdbcClient.sql("""
+				UPDATE users
+				SET failed_login_attempts = CASE
+				        WHEN (locked_until IS NOT NULL AND locked_until <= CAST(:now AS timestamptz))
+				          OR (last_failed_login_at IS NOT NULL AND last_failed_login_at < CAST(:windowCutoff AS timestamptz))
+				        THEN 1
+				        ELSE failed_login_attempts + 1
+				    END,
+				    locked_until = CASE
+				        WHEN (
+				            CASE
+				                WHEN (locked_until IS NOT NULL AND locked_until <= CAST(:now AS timestamptz))
+				                  OR (last_failed_login_at IS NOT NULL AND last_failed_login_at < CAST(:windowCutoff AS timestamptz))
+				                THEN 1
+				                ELSE failed_login_attempts + 1
+				            END
+				        ) >= :maxLoginFailures
+				        THEN CAST(:lockoutUntil AS timestamptz)
+				        ELSE CAST(NULL AS timestamptz)
+				    END,
+				    last_failed_login_at = CAST(:now AS timestamptz),
+				    updated_at = CAST(:now AS timestamptz)
+				WHERE realm_id = :realmId
+				  AND id = :userId
+				RETURNING id, realm_id, username, email, first_name, last_name,
+				          enabled, email_verified, email_mfa_enabled, failed_login_attempts, locked_until,
+				          last_failed_login_at,
+				          public_metadata::text AS public_metadata,
+				          private_metadata::text AS private_metadata,
+				          scim_external_id,
+				          created_at, updated_at
+				""")
+				.param("realmId", realmId)
+				.param("userId", userId)
+				.param("maxLoginFailures", maxLoginFailures)
+				.param("windowCutoff", Timestamp.from(windowCutoff))
+				.param("lockoutUntil", Timestamp.from(lockoutUntil))
+				.param("now", nowTs)
+				.query(this::mapRow)
+				.optional();
+	}
+
 	public int resetFailedLoginAttempts(UUID realmId, UUID userId, Instant now) {
 		return this.jdbcClient.sql("""
 				UPDATE users
@@ -195,26 +248,29 @@ public class UserQueryRepository {
 				.update();
 	}
 
-	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {
-		String escaped = escapeLike(baseUsername + "-");
+	public List<String> findExistingUsernames(UUID realmId, Collection<String> candidates) {
+		if (candidates == null || candidates.isEmpty()) {
+			return List.of();
+		}
 		return this.jdbcClient.sql("""
 				SELECT username
 				FROM users
 				WHERE realm_id = :realmId
-				  AND (username = :base OR username LIKE :prefixPattern ESCAPE '\\')
+				  AND username IN (:candidates)
 				""")
 				.param("realmId", realmId)
-				.param("base", baseUsername)
-				.param("prefixPattern", escaped + "%")
+				.param("candidates", candidates)
 				.query(String.class)
 				.list();
 	}
 
-	private static String escapeLike(String value) {
-		return value
-				.replace("\\", "\\\\")
-				.replace("%", "\\%")
-				.replace("_", "\\_");
+	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {
+		List<String> candidates = new ArrayList<>(26);
+		candidates.add(baseUsername);
+		for (int suffix = 1; suffix <= 25; suffix++) {
+			candidates.add(baseUsername + "-" + suffix);
+		}
+		return findExistingUsernames(realmId, candidates);
 	}
 
 	private static String toLikePattern(String searchQuery) {

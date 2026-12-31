@@ -18,6 +18,8 @@ import com.yigitucun.warden.scim.domain.ScimFilter;
 import com.yigitucun.warden.scim.domain.ScimFilterAttribute;
 import com.yigitucun.warden.scim.domain.ScimFilterOperator;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -28,6 +30,11 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class ScimGroupQueryRepository {
+
+	public static final int DEFAULT_MAX_MEMBERS_PER_GROUP = 1_000;
+	public static final int DEFAULT_MAX_TOTAL_MEMBER_ROWS = 10_000;
+
+	private static final Logger log = LoggerFactory.getLogger(ScimGroupQueryRepository.class);
 
 	private final JdbcClient jdbcClient;
 
@@ -74,7 +81,8 @@ public class ScimGroupQueryRepository {
 	}
 
 	/**
-	 * Batch-fetches group members for all {@code groupIds} in a single parameterized query (zero N+1).
+	 * Batch-fetches group members for all {@code groupIds} in a single bounded parameterized query
+	 * (zero N+1, safe per-group and total-row memory bounds).
 	 * When {@code organizationId} is non-null, only members belonging to that organization are exposed.
 	 */
 	public Map<UUID, List<ScimGroupMemberView>> findMembersForGroups(
@@ -82,60 +90,126 @@ public class ScimGroupQueryRepository {
 			@Nullable UUID organizationId,
 			Collection<UUID> groupIds
 	) {
+		return findMembersForGroups(
+				realmId,
+				organizationId,
+				groupIds,
+				DEFAULT_MAX_MEMBERS_PER_GROUP,
+				DEFAULT_MAX_TOTAL_MEMBER_ROWS
+		);
+	}
+
+	public Map<UUID, List<ScimGroupMemberView>> findMembersForGroups(
+			UUID realmId,
+			@Nullable UUID organizationId,
+			Collection<UUID> groupIds,
+			int maxMembersPerGroup,
+			int maxTotalRows
+	) {
 		if (groupIds == null || groupIds.isEmpty()) {
 			return Map.of();
 		}
+		int perGroupCap = Math.max(1, maxMembersPerGroup);
+		int totalCap = Math.max(1, maxTotalRows);
+		UUID[] sortedGroupIds = groupIds.stream()
+				.distinct()
+				.sorted()
+				.toArray(UUID[]::new);
+
 		Map<UUID, List<ScimGroupMemberView>> result = new LinkedHashMap<>();
+		int[] totalRows = { 0 };
+		boolean[] truncated = { false };
+
 		if (organizationId != null) {
 			this.jdbcClient.sql("""
-					SELECT ug.group_id, u.id AS user_id, u.username, u.first_name, u.last_name
-					FROM user_groups ug
-					INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
-					INNER JOIN organization_members om
-					        ON om.realm_id = u.realm_id
-					       AND om.user_id = u.id
-					       AND om.organization_id = :organizationId
-					WHERE ug.realm_id = :realmId
-					  AND ug.group_id IN (:groupIds)
-					ORDER BY ug.group_id ASC, u.username ASC, u.id ASC
+					SELECT g.group_id, m.user_id, m.username, m.first_name, m.last_name
+					FROM UNNEST(:groupIds) AS g(group_id)
+					CROSS JOIN LATERAL (
+					    SELECT u.id AS user_id, u.username, u.first_name, u.last_name
+					    FROM user_groups ug
+					    INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+					    INNER JOIN organization_members om
+					            ON om.realm_id = u.realm_id
+					           AND om.user_id = u.id
+					           AND om.organization_id = :organizationId
+					    WHERE ug.realm_id = :realmId
+					      AND ug.group_id = g.group_id
+					    ORDER BY u.username ASC, u.id ASC
+					    LIMIT :perGroupLimit
+					) m
+					LIMIT :totalLimit
 					""")
 					.param("realmId", realmId)
 					.param("organizationId", organizationId)
-					.param("groupIds", groupIds)
+					.param("groupIds", sortedGroupIds)
+					.param("perGroupLimit", perGroupCap + 1)
+					.param("totalLimit", totalCap + 1)
 					.query(rs -> {
-						UUID groupId = rs.getObject("group_id", UUID.class);
-						ScimGroupMemberView member = new ScimGroupMemberView(
-								rs.getObject("user_id", UUID.class),
-								rs.getString("username"),
-								rs.getString("first_name"),
-								rs.getString("last_name")
-						);
-						result.computeIfAbsent(groupId, ignored -> new ArrayList<>()).add(member);
+						collectBoundedMemberRow(rs, result, perGroupCap, totalCap, totalRows, truncated);
 					});
 		}
 		else {
 			this.jdbcClient.sql("""
-					SELECT ug.group_id, u.id AS user_id, u.username, u.first_name, u.last_name
-					FROM user_groups ug
-					INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
-					WHERE ug.realm_id = :realmId
-					  AND ug.group_id IN (:groupIds)
-					ORDER BY ug.group_id ASC, u.username ASC, u.id ASC
+					SELECT g.group_id, m.user_id, m.username, m.first_name, m.last_name
+					FROM UNNEST(:groupIds) AS g(group_id)
+					CROSS JOIN LATERAL (
+					    SELECT u.id AS user_id, u.username, u.first_name, u.last_name
+					    FROM user_groups ug
+					    INNER JOIN users u ON u.id = ug.user_id AND u.realm_id = ug.realm_id
+					    WHERE ug.realm_id = :realmId
+					      AND ug.group_id = g.group_id
+					    ORDER BY u.username ASC, u.id ASC
+					    LIMIT :perGroupLimit
+					) m
+					LIMIT :totalLimit
 					""")
 					.param("realmId", realmId)
-					.param("groupIds", groupIds)
+					.param("groupIds", sortedGroupIds)
+					.param("perGroupLimit", perGroupCap + 1)
+					.param("totalLimit", totalCap + 1)
 					.query(rs -> {
-						UUID groupId = rs.getObject("group_id", UUID.class);
-						ScimGroupMemberView member = new ScimGroupMemberView(
-								rs.getObject("user_id", UUID.class),
-								rs.getString("username"),
-								rs.getString("first_name"),
-								rs.getString("last_name")
-						);
-						result.computeIfAbsent(groupId, ignored -> new ArrayList<>()).add(member);
+						collectBoundedMemberRow(rs, result, perGroupCap, totalCap, totalRows, truncated);
 					});
 		}
+
+		if (truncated[0]) {
+			log.warn(
+					"SCIM /Groups member batch fetch reached safety bound (realmId={}, groups={}, perGroupCap={}, totalCap={}); "
+							+ "clients listing large groups should pass excludedAttributes=members",
+					realmId,
+					sortedGroupIds.length,
+					perGroupCap,
+					totalCap
+			);
+		}
 		return result;
+	}
+
+	private static void collectBoundedMemberRow(
+			ResultSet rs,
+			Map<UUID, List<ScimGroupMemberView>> result,
+			int perGroupCap,
+			int totalCap,
+			int[] totalRows,
+			boolean[] truncated
+	) throws SQLException {
+		if (totalRows[0] >= totalCap) {
+			truncated[0] = true;
+			return;
+		}
+		UUID groupId = rs.getObject("group_id", UUID.class);
+		List<ScimGroupMemberView> groupMembers = result.computeIfAbsent(groupId, ignored -> new ArrayList<>());
+		if (groupMembers.size() >= perGroupCap) {
+			truncated[0] = true;
+			return;
+		}
+		groupMembers.add(new ScimGroupMemberView(
+				rs.getObject("user_id", UUID.class),
+				rs.getString("username"),
+				rs.getString("first_name"),
+				rs.getString("last_name")
+		));
+		totalRows[0]++;
 	}
 
 	/**

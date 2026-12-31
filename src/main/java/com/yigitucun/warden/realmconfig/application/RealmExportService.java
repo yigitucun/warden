@@ -31,12 +31,9 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.organization.application.OrganizationApplicationsView;
-import com.yigitucun.warden.organization.application.OrganizationGroupView;
-import com.yigitucun.warden.organization.application.OrganizationM2mView;
 import com.yigitucun.warden.organization.application.OrganizationService;
+import com.yigitucun.warden.organization.application.OrganizationService.OrganizationExportSnapshot;
 import com.yigitucun.warden.organization.domain.Organization;
-import com.yigitucun.warden.organization.domain.OrganizationConnection;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.permission.domain.Permission;
@@ -403,7 +400,17 @@ public class RealmExportService {
 			connectionsByClient.computeIfAbsent(conn.registeredClientId(), ignored -> new ArrayList<>()).add(conn);
 		}
 
-		List<RealmConfigDocument.ClientConfig> clients = this.oauth2ClientService.findAllByRealm(realmId).stream()
+		List<OAuth2Client> realmClients = this.oauth2ClientService.findAllByRealm(realmId);
+		Map<UUID, String> clientIdById = new HashMap<>(realmClients.size());
+		Map<UUID, String> m2mClientIdById = new HashMap<>();
+		for (OAuth2Client client : realmClients) {
+			clientIdById.put(client.id(), client.clientId());
+			if (client.supportsClientCredentials()) {
+				m2mClientIdById.put(client.id(), client.clientId());
+			}
+		}
+
+		List<RealmConfigDocument.ClientConfig> clients = realmClients.stream()
 				.sorted(Comparator.comparing(OAuth2Client::clientId))
 				.map(client -> toClientConfig(
 						client,
@@ -442,7 +449,8 @@ public class RealmExportService {
 			}
 		}
 
-		List<RealmConfigDocument.OrganizationConfig> organizations = exportOrganizations(realmId, idpAliasById);
+		List<RealmConfigDocument.OrganizationConfig> organizations =
+				exportOrganizations(realmId, idpAliasById, clientIdById, m2mClientIdById);
 
 		RealmConfigDocument.RealmConfig realmConfig = new RealmConfigDocument.RealmConfig(
 				realm.name(),
@@ -635,33 +643,40 @@ public class RealmExportService {
 		);
 	}
 
-	private List<RealmConfigDocument.OrganizationConfig> exportOrganizations(UUID realmId, Map<UUID, String> idpAliasById) {
+	private List<RealmConfigDocument.OrganizationConfig> exportOrganizations(
+			UUID realmId,
+			Map<UUID, String> idpAliasById,
+			Map<UUID, String> clientIdById,
+			Map<UUID, String> m2mClientIdById
+	) {
 		if (this.organizationService == null) {
 			return List.of();
 		}
-		List<Organization> orgs = this.organizationService.findAllByRealm(realmId);
+		OrganizationExportSnapshot snapshot = this.organizationService.loadExportSnapshot(realmId);
+		List<Organization> orgs = snapshot.organizations();
 		if (orgs.isEmpty()) {
 			return List.of();
 		}
 		return orgs.stream()
 				.sorted(Comparator.comparing(Organization::name))
 				.map(org -> {
-					Map<String, String> metadata = new TreeMap<>(this.organizationService.findMetadataMap(realmId, org.id()));
-					List<RealmConfigDocument.OrganizationRoleConfig> orgRoles = this.organizationService
-							.findRoles(realmId, org.id()).stream()
+					Map<String, String> metadata = new TreeMap<>(
+							snapshot.metadataByOrg().getOrDefault(org.id(), Map.of()));
+					List<RealmConfigDocument.OrganizationRoleConfig> orgRoles = snapshot.rolesByOrg()
+							.getOrDefault(org.id(), List.of()).stream()
 							.sorted(Comparator.comparing(OrganizationRole::name))
 							.map(r -> new RealmConfigDocument.OrganizationRoleConfig(r.name(), r.description()))
 							.toList();
-					List<RealmConfigDocument.OrganizationGroupConfig> orgGroups = this.organizationService
-							.findLinkedGroups(realmId, org.id()).stream()
-							.sorted(Comparator.comparing(gv -> gv.group().name()))
+					List<RealmConfigDocument.OrganizationGroupConfig> orgGroups = snapshot.linkedGroupsByOrg()
+							.getOrDefault(org.id(), List.of()).stream()
+							.sorted(Comparator.comparing(OrganizationService.OrganizationExportGroup::groupName))
 							.map(gv -> new RealmConfigDocument.OrganizationGroupConfig(
-									gv.group().name(),
-									gv.orgRoles().stream().map(OrganizationRole::name).sorted().toList()
+									gv.groupName(),
+									gv.orgRoleNames().stream().sorted().toList()
 							))
 							.toList();
-					List<RealmConfigDocument.OrganizationConnectionConfig> orgConnections = this.organizationService
-							.findConnections(realmId, org.id()).stream()
+					List<RealmConfigDocument.OrganizationConnectionConfig> orgConnections = snapshot.connectionsByOrg()
+							.getOrDefault(org.id(), List.of()).stream()
 							.map(conn -> {
 								String alias = conn.connectionType() == ClientConnectionType.IDP && conn.idpId() != null
 										? idpAliasById.get(conn.idpId())
@@ -679,15 +694,16 @@ public class RealmExportService {
 							.sorted(Comparator.comparing(RealmConfigDocument.OrganizationConnectionConfig::type)
 									.thenComparing(c -> c.alias() == null ? "" : c.alias()))
 							.toList();
-					OrganizationApplicationsView appsView = this.organizationService.getApplicationsView(realmId, org.id());
-					List<String> applications = appsView.assignedApplications().stream()
-							.map(item -> item.client().clientId())
+					List<String> applications = snapshot.applicationClientIdsByOrg()
+							.getOrDefault(org.id(), java.util.Set.of()).stream()
+							.map(clientIdById::get)
+							.filter(java.util.Objects::nonNull)
 							.sorted()
 							.toList();
-					OrganizationM2mView m2mView = this.organizationService.findM2mClientsView(realmId, org.id());
-					List<String> m2mClients = m2mView.clients().stream()
-							.filter(OrganizationM2mView.OrganizationM2mClientItem::explicitGrant)
-							.map(item -> item.client().clientId())
+					List<String> m2mClients = snapshot.m2mClientIdsByOrg()
+							.getOrDefault(org.id(), java.util.Set.of()).stream()
+							.map(m2mClientIdById::get)
+							.filter(java.util.Objects::nonNull)
 							.sorted()
 							.toList();
 					return new RealmConfigDocument.OrganizationConfig(

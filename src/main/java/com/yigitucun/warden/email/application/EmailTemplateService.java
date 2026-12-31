@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -142,6 +143,15 @@ public class EmailTemplateService {
 	@PreDestroy
 	void shutdown() {
 		this.asyncExecutor.shutdown();
+		try {
+			if (!this.asyncExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+				this.asyncExecutor.shutdownNow();
+			}
+		}
+		catch (InterruptedException ex) {
+			this.asyncExecutor.shutdownNow();
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	public List<RealmEmailTemplate> listByRealm(UUID realmId) {

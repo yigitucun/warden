@@ -1197,6 +1197,136 @@ public class OrganizationQueryRepository {
 		return new LinkedHashSet<>(ids);
 	}
 
+	// --- Realm-wide batch export queries (zero N+1) ---
+
+	public Map<UUID, Map<String, String>> findAllMetadataByRealm(UUID realmId) {
+		Map<UUID, Map<String, String>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT organization_id, meta_key, meta_value
+				FROM organization_metadata
+				WHERE realm_id = :realmId
+				ORDER BY organization_id ASC, meta_key ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					UUID orgId = rs.getObject("organization_id", UUID.class);
+					result.computeIfAbsent(orgId, ignored -> new LinkedHashMap<>())
+							.put(rs.getString("meta_key"), rs.getString("meta_value"));
+				});
+		return result;
+	}
+
+	public Map<UUID, List<OrganizationRole>> findAllRolesByRealm(UUID realmId) {
+		Map<UUID, List<OrganizationRole>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT id, realm_id, organization_id, name, description, created_at, updated_at
+				FROM organization_roles
+				WHERE realm_id = :realmId
+				ORDER BY organization_id ASC, name ASC, id ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					OrganizationRole role = mapRoleRow(rs);
+					result.computeIfAbsent(role.organizationId(), ignored -> new ArrayList<>()).add(role);
+				});
+		return result;
+	}
+
+	public Map<UUID, List<OrganizationLinkedGroupNameRow>> findAllLinkedGroupNamesByRealm(UUID realmId) {
+		Map<UUID, List<OrganizationLinkedGroupNameRow>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT og.organization_id, og.group_id, g.name AS group_name
+				FROM organization_groups og
+				INNER JOIN groups g ON g.id = og.group_id AND g.realm_id = og.realm_id
+				WHERE og.realm_id = :realmId
+				ORDER BY og.organization_id ASC, g.name ASC, og.group_id ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					UUID orgId = rs.getObject("organization_id", UUID.class);
+					UUID groupId = rs.getObject("group_id", UUID.class);
+					String groupName = rs.getString("group_name");
+					result.computeIfAbsent(orgId, ignored -> new ArrayList<>())
+							.add(new OrganizationLinkedGroupNameRow(orgId, groupId, groupName));
+				});
+		return result;
+	}
+
+	public Map<OrganizationGroupKey, List<String>> findAllLinkedGroupRoleNamesByRealm(UUID realmId) {
+		Map<OrganizationGroupKey, List<String>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT ogr.organization_id, ogr.group_id, r.name AS role_name
+				FROM organization_group_roles ogr
+				INNER JOIN organization_roles r
+				        ON r.id = ogr.role_id AND r.organization_id = ogr.organization_id AND r.realm_id = ogr.realm_id
+				WHERE ogr.realm_id = :realmId
+				ORDER BY ogr.organization_id ASC, ogr.group_id ASC, r.name ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					OrganizationGroupKey key = new OrganizationGroupKey(
+							rs.getObject("organization_id", UUID.class),
+							rs.getObject("group_id", UUID.class)
+					);
+					result.computeIfAbsent(key, ignored -> new ArrayList<>()).add(rs.getString("role_name"));
+				});
+		return result;
+	}
+
+	public Map<UUID, List<OrganizationConnection>> findAllConnectionsByRealm(UUID realmId) {
+		Map<UUID, List<OrganizationConnection>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT id, realm_id, organization_id, connection_type, idp_id, enabled, created_at, updated_at
+				FROM organization_connections
+				WHERE realm_id = :realmId
+				ORDER BY organization_id ASC, connection_type ASC, id ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					OrganizationConnection conn = mapConnectionRow(rs, 0);
+					result.computeIfAbsent(conn.organizationId(), ignored -> new ArrayList<>()).add(conn);
+				});
+		return result;
+	}
+
+	public Map<UUID, Set<UUID>> findAllLinkedApplicationIdsByRealm(UUID realmId) {
+		Map<UUID, Set<UUID>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT organization_id, registered_client_id
+				FROM organization_applications
+				WHERE realm_id = :realmId
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					UUID orgId = rs.getObject("organization_id", UUID.class);
+					UUID clientId = rs.getObject("registered_client_id", UUID.class);
+					result.computeIfAbsent(orgId, ignored -> new LinkedHashSet<>()).add(clientId);
+				});
+		return result;
+	}
+
+	public Map<UUID, Set<UUID>> findAllGrantedM2mClientIdsByRealm(UUID realmId) {
+		Map<UUID, Set<UUID>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT organization_id, registered_client_id
+				FROM organization_m2m_access
+				WHERE realm_id = :realmId
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					UUID orgId = rs.getObject("organization_id", UUID.class);
+					UUID clientId = rs.getObject("registered_client_id", UUID.class);
+					result.computeIfAbsent(orgId, ignored -> new LinkedHashSet<>()).add(clientId);
+				});
+		return result;
+	}
+
+	public record OrganizationLinkedGroupNameRow(UUID organizationId, UUID groupId, String groupName) {
+	}
+
+	public record OrganizationGroupKey(UUID organizationId, UUID groupId) {
+	}
+
 	// --- Row mappers & helper records ---
 
 	private OrganizationSummary mapSummaryRow(ResultSet rs, int rowNum) throws SQLException {

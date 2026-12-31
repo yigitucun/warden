@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
@@ -17,16 +18,19 @@ import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationDomain;
 import com.yigitucun.warden.organization.domain.OrganizationDomainStatus;
 import com.yigitucun.warden.organization.infrastructure.OrganizationDomainRepository;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-@Transactional(readOnly = true)
 public class OrganizationDomainService implements OrganizationDomainLookup {
 
 	private static final Logger log = LoggerFactory.getLogger(OrganizationDomainService.class);
@@ -39,15 +43,18 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 	private final AuditLogService auditLogService;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public OrganizationDomainService(
 			OrganizationDomainRepository repository,
 			OrganizationLookup organizationLookup,
 			DnsTxtResolver dnsTxtResolver,
-			AuditLogService auditLogService
+			AuditLogService auditLogService,
+			@Nullable PlatformTransactionManager transactionManager
 	) {
-		this(repository, organizationLookup, dnsTxtResolver, auditLogService, new SecureRandom(), Clock.systemUTC());
+		this(repository, organizationLookup, dnsTxtResolver, auditLogService, new SecureRandom(), Clock.systemUTC(), transactionManager);
 	}
 
 	public OrganizationDomainService(
@@ -58,20 +65,36 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(repository, organizationLookup, dnsTxtResolver, auditLogService, secureRandom, clock, null);
+	}
+
+	public OrganizationDomainService(
+			OrganizationDomainRepository repository,
+			OrganizationLookup organizationLookup,
+			DnsTxtResolver dnsTxtResolver,
+			AuditLogService auditLogService,
+			SecureRandom secureRandom,
+			Clock clock,
+			@Nullable PlatformTransactionManager transactionManager
+	) {
 		this.repository = repository;
 		this.organizationLookup = organizationLookup;
 		this.dnsTxtResolver = dnsTxtResolver;
 		this.auditLogService = auditLogService;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
+		this.readTx = createReadTx(transactionManager);
+		this.writeTx = createWriteTx(transactionManager);
 	}
 
+	@Transactional(readOnly = true)
 	public List<OrganizationDomain> findAllByOrganization(UUID realmId, UUID orgId) {
 		requireIds(realmId, orgId);
 		this.organizationLookup.getById(realmId, orgId);
 		return this.repository.findAllByOrganization(realmId, orgId);
 	}
 
+	@Transactional(readOnly = true)
 	public OrganizationDomain getById(UUID realmId, UUID orgId, UUID domainId) {
 		requireIds(realmId, orgId);
 		if (domainId == null) {
@@ -139,7 +162,6 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 		return saved;
 	}
 
-	@Transactional
 	public OrganizationDomain verifyDomain(
 			UUID realmId,
 			UUID orgId,
@@ -152,7 +174,6 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 		return verifyDomain(realmId, orgId, domainId, actorUserId, actorUsername, ipAddress, userAgent, true);
 	}
 
-	@Transactional
 	public OrganizationDomain verifyDomain(
 			UUID realmId,
 			UUID orgId,
@@ -167,15 +188,24 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 		if (domainId == null) {
 			throw new IllegalArgumentException("Domain ID must not be null");
 		}
-		Organization org = this.organizationLookup.getById(realmId, orgId);
-		OrganizationDomain existing = this.repository.findById(realmId, orgId, domainId)
-				.orElseThrow(() -> new OrganizationDomainNotFoundException("Organization domain not found: " + domainId));
 
-		Instant now = now();
+		record VerificationTarget(Organization org, OrganizationDomain domain) {
+		}
+		VerificationTarget target = executeRead(() -> {
+			Organization org = this.organizationLookup.getById(realmId, orgId);
+			OrganizationDomain existing = this.repository.findById(realmId, orgId, domainId)
+					.orElseThrow(() -> new OrganizationDomainNotFoundException("Organization domain not found: " + domainId));
+			return new VerificationTarget(org, existing);
+		});
+
+		Organization org = target.org();
+		OrganizationDomain loaded = target.domain();
+
+		// Perform blocking DNS TXT lookup strictly outside any DB transaction.
 		boolean matched = false;
 		try {
-			List<String> txtRecords = this.dnsTxtResolver.resolveTxtRecords(existing.txtRecordName());
-			byte[] expectedBytes = existing.txtRecordValue().getBytes(StandardCharsets.UTF_8);
+			List<String> txtRecords = this.dnsTxtResolver.resolveTxtRecords(loaded.txtRecordName());
+			byte[] expectedBytes = loaded.txtRecordValue().getBytes(StandardCharsets.UTF_8);
 			if (txtRecords != null) {
 				for (String record : txtRecords) {
 					if (record != null) {
@@ -190,81 +220,87 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 		}
 		catch (RuntimeException ex) {
 			// Do not crash or leak resolver internals; mark verification attempt as FAILED.
-			log.debug("DNS TXT verification failed for org={} domain={}", org.publicId(), existing.domain());
+			log.debug("DNS TXT verification failed for org={} domain={}", org.publicId(), loaded.domain());
 			matched = false;
 		}
 
-		if (!matched) {
-			this.repository.updateVerificationResult(
-					realmId,
-					orgId,
-					domainId,
-					OrganizationDomainStatus.FAILED,
-					false,
-					now,
-					null,
-					now
-			);
+		final boolean verified = matched;
+		return executeWrite(() -> {
+			OrganizationDomain existing = this.repository.findById(realmId, orgId, domainId)
+					.orElseThrow(() -> new OrganizationDomainNotFoundException("Organization domain not found: " + domainId));
+			Instant now = now();
+			if (!verified) {
+				this.repository.updateVerificationResult(
+						realmId,
+						orgId,
+						domainId,
+						OrganizationDomainStatus.FAILED,
+						false,
+						now,
+						null,
+						now
+				);
+				return new OrganizationDomain(
+						existing.id(),
+						existing.realmId(),
+						existing.organizationId(),
+						existing.domain(),
+						existing.verificationToken(),
+						OrganizationDomainStatus.FAILED,
+						false,
+						now,
+						null,
+						existing.createdAt(),
+						now
+				);
+			}
+
+			Instant effectiveVerifiedAt = existing.verifiedAt() != null ? existing.verifiedAt() : now;
+			try {
+				this.repository.updateVerificationResult(
+						realmId,
+						orgId,
+						domainId,
+						OrganizationDomainStatus.VERIFIED,
+						existing.discoveryEnabled(),
+						now,
+						effectiveVerifiedAt,
+						now
+				);
+			}
+			catch (DataIntegrityViolationException ex) {
+				throw new OrganizationDomainConflictException(
+						"Domain is already verified by another organization in this realm", ex);
+			}
+
+			if (recordAudit) {
+				this.auditLogService.record(
+						realmId,
+						actorUserId,
+						trimToNull(actorUsername),
+						AuditAction.ORGANIZATION_DOMAIN_VERIFIED,
+						TARGET_TYPE,
+						existing.id().toString(),
+						ipAddress,
+						userAgent,
+						"org=" + org.publicId() + " domain=" + existing.domain()
+				);
+			}
+
 			return new OrganizationDomain(
 					existing.id(),
 					existing.realmId(),
 					existing.organizationId(),
 					existing.domain(),
 					existing.verificationToken(),
-					OrganizationDomainStatus.FAILED,
-					false,
-					now,
-					null,
-					existing.createdAt(),
-					now
-			);
-		}
-
-		Instant effectiveVerifiedAt = existing.verifiedAt() != null ? existing.verifiedAt() : now;
-		try {
-			this.repository.updateVerificationResult(
-					realmId,
-					orgId,
-					domainId,
 					OrganizationDomainStatus.VERIFIED,
 					existing.discoveryEnabled(),
 					now,
 					effectiveVerifiedAt,
+					existing.createdAt(),
 					now
 			);
-		}
-		catch (DataIntegrityViolationException ex) {
-			throw new OrganizationDomainConflictException(
-					"Domain is already verified by another organization in this realm", ex);
-		}
-
-		if (recordAudit) {
-			this.auditLogService.record(
-					realmId,
-					actorUserId,
-					trimToNull(actorUsername),
-					AuditAction.ORGANIZATION_DOMAIN_VERIFIED,
-					TARGET_TYPE,
-					existing.id().toString(),
-					ipAddress,
-					userAgent,
-					"org=" + org.publicId() + " domain=" + existing.domain()
-			);
-		}
-
-		return new OrganizationDomain(
-				existing.id(),
-				existing.realmId(),
-				existing.organizationId(),
-				existing.domain(),
-				existing.verificationToken(),
-				OrganizationDomainStatus.VERIFIED,
-				existing.discoveryEnabled(),
-				now,
-				effectiveVerifiedAt,
-				existing.createdAt(),
-				now
-		);
+		});
 	}
 
 	@Transactional
@@ -387,12 +423,37 @@ public class OrganizationDomainService implements OrganizationDomainLookup {
 	}
 
 	@Override
+	@Transactional(readOnly = true)
 	public Optional<Organization> discoverByEmail(UUID realmId, String email) {
 		if (realmId == null || email == null || email.isBlank()) {
 			return Optional.empty();
 		}
 		return OrganizationDomainValidator.extractDomainFromEmail(email)
 				.flatMap(domain -> this.repository.findVerifiedDiscoveryOrganization(realmId, domain));
+	}
+
+	private <T> T executeRead(Supplier<T> action) {
+		return this.readTx.execute(status -> action.get());
+	}
+
+	private <T> T executeWrite(Supplier<T> action) {
+		return this.writeTx.execute(status -> action.get());
+	}
+
+	private static TransactionOperations createReadTx(@Nullable PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		TransactionTemplate template = new TransactionTemplate(transactionManager);
+		template.setReadOnly(true);
+		return template;
+	}
+
+	private static TransactionOperations createWriteTx(@Nullable PlatformTransactionManager transactionManager) {
+		if (transactionManager == null) {
+			return TransactionOperations.withoutTransaction();
+		}
+		return new TransactionTemplate(transactionManager);
 	}
 
 	private String generateVerificationToken() {

@@ -276,6 +276,69 @@ public class OrganizationService implements OrganizationLookup {
 		return this.organizationRepository.findAllByRealmIdOrderByDisplayNameAscNameAsc(realmId);
 	}
 
+	public OrganizationExportSnapshot loadExportSnapshot(UUID realmId) {
+		requireId(realmId, "Realm ID");
+		List<Organization> organizations = this.organizationRepository
+				.findAllByRealmIdOrderByDisplayNameAscNameAsc(realmId);
+		if (organizations.isEmpty()) {
+			return OrganizationExportSnapshot.empty();
+		}
+		Map<UUID, Map<String, String>> metadataByOrg = this.queryRepository.findAllMetadataByRealm(realmId);
+		Map<UUID, List<OrganizationRole>> rolesByOrg = this.queryRepository.findAllRolesByRealm(realmId);
+		Map<UUID, List<OrganizationQueryRepository.OrganizationLinkedGroupNameRow>> linkedGroupsByOrg =
+				this.queryRepository.findAllLinkedGroupNamesByRealm(realmId);
+		Map<OrganizationQueryRepository.OrganizationGroupKey, List<String>> roleNamesByOrgGroup =
+				this.queryRepository.findAllLinkedGroupRoleNamesByRealm(realmId);
+		Map<UUID, List<OrganizationExportGroup>> exportGroupsByOrg = new LinkedHashMap<>();
+		for (Map.Entry<UUID, List<OrganizationQueryRepository.OrganizationLinkedGroupNameRow>> entry
+				: linkedGroupsByOrg.entrySet()) {
+			List<OrganizationExportGroup> groups = new ArrayList<>(entry.getValue().size());
+			for (OrganizationQueryRepository.OrganizationLinkedGroupNameRow row : entry.getValue()) {
+				List<String> roleNames = roleNamesByOrgGroup.getOrDefault(
+						new OrganizationQueryRepository.OrganizationGroupKey(row.organizationId(), row.groupId()),
+						List.of()
+				);
+				groups.add(new OrganizationExportGroup(row.groupName(), roleNames));
+			}
+			exportGroupsByOrg.put(entry.getKey(), List.copyOf(groups));
+		}
+		Map<UUID, List<OrganizationConnection>> connectionsByOrg =
+				this.queryRepository.findAllConnectionsByRealm(realmId);
+		Map<UUID, Set<UUID>> applicationIdsByOrg =
+				this.queryRepository.findAllLinkedApplicationIdsByRealm(realmId);
+		Map<UUID, Set<UUID>> m2mClientIdsByOrg =
+				this.queryRepository.findAllGrantedM2mClientIdsByRealm(realmId);
+		return new OrganizationExportSnapshot(
+				organizations,
+				metadataByOrg,
+				rolesByOrg,
+				exportGroupsByOrg,
+				connectionsByOrg,
+				applicationIdsByOrg,
+				m2mClientIdsByOrg
+		);
+	}
+
+	public record OrganizationExportGroup(String groupName, List<String> orgRoleNames) {
+	}
+
+	public record OrganizationExportSnapshot(
+			List<Organization> organizations,
+			Map<UUID, Map<String, String>> metadataByOrg,
+			Map<UUID, List<OrganizationRole>> rolesByOrg,
+			Map<UUID, List<OrganizationExportGroup>> linkedGroupsByOrg,
+			Map<UUID, List<OrganizationConnection>> connectionsByOrg,
+			Map<UUID, Set<UUID>> applicationClientIdsByOrg,
+			Map<UUID, Set<UUID>> m2mClientIdsByOrg
+	) {
+
+		static OrganizationExportSnapshot empty() {
+			return new OrganizationExportSnapshot(
+					List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+		}
+
+	}
+
 	public long countByRealm(UUID realmId) {
 		requireId(realmId, "Realm ID");
 		return this.organizationRepository.countByRealmId(realmId);

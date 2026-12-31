@@ -61,9 +61,12 @@ import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.resourceserver.domain.ResourceServerScope;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class RealmImportService {
@@ -88,6 +91,8 @@ public class RealmImportService {
 	private final PermissionService permissionService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
+	private final TransactionOperations readTx;
+	private final TransactionOperations writeTx;
 
 	@Autowired
 	public RealmImportService(
@@ -104,7 +109,8 @@ public class RealmImportService {
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			OrganizationService organizationService,
 			PermissionService permissionService,
-			RealmConfigCodec codec
+			RealmConfigCodec codec,
+			@Nullable PlatformTransactionManager transactionManager
 	) {
 		this(
 				realmService,
@@ -121,7 +127,8 @@ public class RealmImportService {
 				organizationService,
 				permissionService,
 				codec,
-				System::getenv
+				System::getenv,
+				transactionManager
 		);
 	}
 
@@ -242,6 +249,44 @@ public class RealmImportService {
 			RealmConfigCodec codec,
 			Function<String, String> envResolver
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				organizationService,
+				permissionService,
+				codec,
+				envResolver,
+				null
+		);
+	}
+
+	public RealmImportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			PermissionService permissionService,
+			RealmConfigCodec codec,
+			Function<String, String> envResolver,
+			@Nullable PlatformTransactionManager transactionManager
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -257,15 +302,23 @@ public class RealmImportService {
 		this.permissionService = permissionService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
+		if (transactionManager != null) {
+			TransactionTemplate readTemplate = new TransactionTemplate(transactionManager);
+			readTemplate.setReadOnly(true);
+			this.readTx = readTemplate;
+			this.writeTx = new TransactionTemplate(transactionManager);
+		}
+		else {
+			this.readTx = TransactionOperations.withoutTransaction();
+			this.writeTx = TransactionOperations.withoutTransaction();
+		}
 	}
 
-	@Transactional
 	public RealmImportSummary importConfig(byte[] payload, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(payload, format);
 		return importDocument(document, strategy, null, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importConfigForRealm(
 			String expectedRealmSlug,
 			byte[] payload,
@@ -275,7 +328,6 @@ public class RealmImportService {
 		return importConfigForRealm(expectedRealmSlug, payload, format, strategy, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importConfigForRealm(
 			String expectedRealmSlug,
 			byte[] payload,
@@ -294,13 +346,11 @@ public class RealmImportService {
 		return importDocument(document, strategy, null, allowRealmStatusChange);
 	}
 
-	@Transactional
 	public RealmImportSummary importConfig(String content, RealmExportFormat format, RealmImportStrategy strategy) {
 		RealmConfigDocument document = this.codec.parse(content, format);
 		return importDocument(document, strategy, null, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importConfig(
 			String content,
 			RealmExportFormat format,
@@ -311,12 +361,10 @@ public class RealmImportService {
 		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importStartupConfig(byte[] payload, RealmExportFormat format, RealmImportStrategy strategy) {
 		return importStartupConfig(payload, format, strategy, this.envResolver);
 	}
 
-	@Transactional
 	public RealmImportSummary importStartupConfig(
 			byte[] payload,
 			RealmExportFormat format,
@@ -327,12 +375,10 @@ public class RealmImportService {
 		return importDocument(document, strategy, customEnvResolver != null ? customEnvResolver : this.envResolver, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importDocument(RealmConfigDocument document, RealmImportStrategy strategy) {
 		return importDocument(document, strategy, null, true);
 	}
 
-	@Transactional
 	public RealmImportSummary importDocument(
 			RealmConfigDocument document,
 			RealmImportStrategy strategy,
@@ -353,6 +399,145 @@ public class RealmImportService {
 		RealmConfigDocument.RealmConfig cfg = document.realm();
 		String slug = cfg.slug().trim();
 
+		// 1. Short read-only probe to fail fast on CREATE_ONLY and avoid unnecessary DNS/Argon2 work on SKIP_EXISTING.
+		record ExistingImportState(
+				boolean realmExists,
+				boolean smtpExists,
+				boolean botDetectionExists,
+				Set<String> clientIds,
+				Set<String> idpAliases
+		) {
+		}
+		ExistingImportState existingState = this.readTx.execute(status -> {
+			Optional<Realm> existingRealmOpt = this.realmService.findByName(slug);
+			if (existingRealmOpt.isEmpty()) {
+				return new ExistingImportState(false, false, false, Set.of(), Set.of());
+			}
+			if (effectiveStrategy == RealmImportStrategy.CREATE_ONLY) {
+				throw new RealmAlreadyExistsException(slug);
+			}
+			if (effectiveStrategy != RealmImportStrategy.SKIP_EXISTING) {
+				return new ExistingImportState(true, false, false, Set.of(), Set.of());
+			}
+			UUID existingRealmId = existingRealmOpt.get().id();
+			boolean smtpExists = cfg.smtp() != null && this.realmSmtpService.findByRealmId(existingRealmId).isPresent();
+			boolean botExists = cfg.botDetection() != null
+					&& this.attackProtectionSettingsService != null
+					&& this.attackProtectionSettingsService.getOrDefaults(existingRealmId).updatedAt() != null;
+			Set<String> existingClients = new HashSet<>();
+			if (!cfg.clients().isEmpty()) {
+				for (OAuth2Client c : this.oauth2ClientService.findAllByRealm(existingRealmId)) {
+					existingClients.add(c.clientId());
+				}
+			}
+			Set<String> existingIdps = new HashSet<>();
+			if (!cfg.identityProviders().isEmpty()) {
+				for (IdentityProvider idp : this.identityProviderService.findAllByRealm(existingRealmId)) {
+					existingIdps.add(idp.alias().toLowerCase(Locale.ROOT));
+				}
+			}
+			return new ExistingImportState(true, smtpExists, botExists, existingClients, existingIdps);
+		});
+
+		// 2. Strictly outside any DB transaction: resolve secrets, validate outbound URLs/DNS, and hash client secrets.
+		String preparedBotSecret = null;
+		if (cfg.botDetection() != null
+				&& this.attackProtectionSettingsService != null
+				&& !(existingState.botDetectionExists() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING)) {
+			preparedBotSecret = resolveSecret(cfg.botDetection().secretKey(), activeEnvResolver);
+		}
+
+		RealmSmtpService.PreparedProviderSettings preparedSmtp = null;
+		if (cfg.smtp() != null
+				&& !(existingState.smtpExists() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING)) {
+			String resolvedPassword = resolveSecret(cfg.smtp().password(), activeEnvResolver);
+			String resolvedApiKey = resolveSecret(cfg.smtp().apiKey(), activeEnvResolver);
+			EmailProviderType providerType = EmailProviderType.parse(cfg.smtp().providerType());
+			preparedSmtp = this.realmSmtpService.prepareProviderSettings(
+					cfg.smtp().enabled(),
+					providerType,
+					cfg.smtp().providerRegion(),
+					cfg.smtp().providerDomain(),
+					resolvedApiKey,
+					false,
+					cfg.smtp().host(),
+					cfg.smtp().port(),
+					cfg.smtp().username(),
+					resolvedPassword,
+					false,
+					cfg.smtp().fromAddress(),
+					cfg.smtp().fromName(),
+					cfg.smtp().starttlsEnabled(),
+					cfg.smtp().sslEnabled()
+			);
+		}
+
+		Map<String, OAuth2ClientService.PreparedClientInput> preparedClients = new LinkedHashMap<>();
+		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
+			String clientId = clientCfg.clientId().trim();
+			if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING && existingState.clientIds().contains(clientId)) {
+				continue;
+			}
+			String resolvedSecret = resolveSecret(clientCfg.clientSecret(), activeEnvResolver);
+			OAuth2ClientSettings settings = toClientSettings(clientCfg);
+			preparedClients.put(clientId, this.oauth2ClientService.prepareClientInput(settings, resolvedSecret));
+		}
+
+		Map<String, IdentityProviderService.PreparedIdentityProviderInput> preparedIdps = new LinkedHashMap<>();
+		for (RealmConfigDocument.IdentityProviderConfig idpCfg : cfg.identityProviders()) {
+			IdentityProviderPreset preset = IdentityProviderPreset.parse(idpCfg.preset());
+			String alias = (idpCfg.alias() == null || idpCfg.alias().isBlank())
+					? preset.key()
+					: idpCfg.alias().trim().toLowerCase(Locale.ROOT);
+			if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING && existingState.idpAliases().contains(alias)) {
+				continue;
+			}
+			String resolvedSecret = resolveSecret(idpCfg.clientSecret(), activeEnvResolver);
+			preparedIdps.put(alias, this.identityProviderService.prepareInput(
+					preset,
+					alias,
+					idpCfg.displayName(),
+					idpCfg.clientId(),
+					resolvedSecret,
+					idpCfg.issuerUri(),
+					idpCfg.authorizationUri(),
+					idpCfg.tokenUri(),
+					idpCfg.userInfoUri(),
+					idpCfg.jwkSetUri(),
+					idpCfg.scopes(),
+					idpCfg.userIdAttribute(),
+					idpCfg.emailAttribute(),
+					idpCfg.nameAttribute()
+			));
+		}
+
+		// 3. Single short atomic write transaction using pre-validated and pre-hashed inputs.
+		final String finalBotSecret = preparedBotSecret;
+		final RealmSmtpService.PreparedProviderSettings finalPreparedSmtp = preparedSmtp;
+		return this.writeTx.execute(status -> executeImportWrite(
+				cfg,
+				slug,
+				effectiveStrategy,
+				activeEnvResolver,
+				allowRealmStatusChange,
+				finalBotSecret,
+				finalPreparedSmtp,
+				preparedClients,
+				preparedIdps
+		));
+	}
+
+	private RealmImportSummary executeImportWrite(
+			RealmConfigDocument.RealmConfig cfg,
+			String slug,
+			RealmImportStrategy effectiveStrategy,
+			Function<String, String> activeEnvResolver,
+			boolean allowRealmStatusChange,
+			@Nullable String preparedBotSecret,
+			RealmSmtpService.@Nullable PreparedProviderSettings preparedSmtp,
+			Map<String, OAuth2ClientService.PreparedClientInput> preparedClients,
+			Map<String, IdentityProviderService.PreparedIdentityProviderInput> preparedIdps
+	) {
 		int created = 0;
 		int updated = 0;
 		int skipped = 0;
@@ -429,7 +614,9 @@ public class RealmImportService {
 			}
 			else {
 				RealmConfigDocument.BotDetectionConfig botCfg = cfg.botDetection();
-				String resolvedBotSecret = resolveSecret(botCfg.secretKey(), activeEnvResolver);
+				String resolvedBotSecret = preparedBotSecret != null
+						? preparedBotSecret
+						: resolveSecret(botCfg.secretKey(), activeEnvResolver);
 				BotDetectionProvider provider = BotDetectionProvider.parse(botCfg.provider());
 				int difficulty = botCfg.altchaDifficulty() != null
 						? botCfg.altchaDifficulty()
@@ -468,27 +655,32 @@ public class RealmImportService {
 				skipped++;
 			}
 			else {
-				String resolvedPassword = resolveSecret(cfg.smtp().password(), activeEnvResolver);
-				String resolvedApiKey = resolveSecret(cfg.smtp().apiKey(), activeEnvResolver);
-				EmailProviderType providerType = EmailProviderType.parse(cfg.smtp().providerType());
-				this.realmSmtpService.saveProviderSettings(
-						realmId,
-						cfg.smtp().enabled(),
-						providerType,
-						cfg.smtp().providerRegion(),
-						cfg.smtp().providerDomain(),
-						resolvedApiKey,
-						false,
-						cfg.smtp().host(),
-						cfg.smtp().port(),
-						cfg.smtp().username(),
-						resolvedPassword,
-						false,
-						cfg.smtp().fromAddress(),
-						cfg.smtp().fromName(),
-						cfg.smtp().starttlsEnabled(),
-						cfg.smtp().sslEnabled()
-				);
+				if (preparedSmtp != null) {
+					this.realmSmtpService.savePreparedProviderSettings(realmId, preparedSmtp);
+				}
+				else {
+					String resolvedPassword = resolveSecret(cfg.smtp().password(), activeEnvResolver);
+					String resolvedApiKey = resolveSecret(cfg.smtp().apiKey(), activeEnvResolver);
+					EmailProviderType providerType = EmailProviderType.parse(cfg.smtp().providerType());
+					this.realmSmtpService.saveProviderSettings(
+							realmId,
+							cfg.smtp().enabled(),
+							providerType,
+							cfg.smtp().providerRegion(),
+							cfg.smtp().providerDomain(),
+							resolvedApiKey,
+							false,
+							cfg.smtp().host(),
+							cfg.smtp().port(),
+							cfg.smtp().username(),
+							resolvedPassword,
+							false,
+							cfg.smtp().fromAddress(),
+							cfg.smtp().fromName(),
+							cfg.smtp().starttlsEnabled(),
+							cfg.smtp().sslEnabled()
+					);
+				}
 				if (smtpExists) {
 					updated++;
 				}
@@ -627,47 +819,21 @@ public class RealmImportService {
 		List<PendingClientConnections> pendingClientConnections = new ArrayList<>();
 		for (RealmConfigDocument.ClientConfig clientCfg : cfg.clients()) {
 			String clientId = clientCfg.clientId().trim();
-			String resolvedSecret = resolveSecret(clientCfg.clientSecret(), activeEnvResolver);
-			OAuth2ClientSettings settings = new OAuth2ClientSettings(
-					clientCfg.clientName(),
-					clientCfg.authenticationMethods(),
-					clientCfg.grantTypes(),
-					clientCfg.redirectUris(),
-					clientCfg.postLogoutRedirectUris(),
-					clientCfg.scopes(),
-					clientCfg.requirePkce(),
-					clientCfg.requireConsent(),
-					clientCfg.includeGroupsClaim(),
-					clientCfg.accessTokenTtlSeconds(),
-					clientCfg.refreshTokenTtlSeconds(),
-					OAuth2ApplicationType.parse(clientCfg.applicationType()),
-					clientCfg.firstParty() == null || clientCfg.firstParty(),
-					clientCfg.description(),
-					clientCfg.allowedWebOrigins(),
-					clientCfg.applicationLoginUri(),
-					clientCfg.nonVerifiableCallbackOverride(),
-					clientCfg.jwkSetUrl(),
-					clientCfg.tokenEndpointAuthSigningAlg(),
-					clientCfg.x509CertificateSubjectDn(),
-					clientCfg.iosTeamId(),
-					clientCfg.iosBundleId(),
-					clientCfg.androidPackageName(),
-					ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints()),
-					ClientLoginExperience.parse(clientCfg.loginExperience()),
-					Boolean.TRUE.equals(clientCfg.allowAnyOrgM2m()),
-					Boolean.TRUE.equals(clientCfg.showOrgPrompt()),
-					clientCfg.backchannelLogoutUri(),
-					Boolean.TRUE.equals(clientCfg.backchannelLogoutSessionRequired()),
-					toClaimTemplateRules(clientCfg.claimTemplates())
-			);
 			Optional<OAuth2Client> existingClient = this.oauth2ClientService.findByClientId(realmId, clientId);
+			if (existingClient.isPresent() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+				continue;
+			}
+			OAuth2ClientService.PreparedClientInput prepared = preparedClients.get(clientId);
+			if (prepared == null) {
+				String resolvedSecret = resolveSecret(clientCfg.clientSecret(), activeEnvResolver);
+				prepared = this.oauth2ClientService.prepareClientInput(toClientSettings(clientCfg), resolvedSecret);
+			}
 			if (existingClient.isEmpty()) {
+				boolean enabled = !Boolean.FALSE.equals(clientCfg.enabled());
 				OAuth2Client createdClient = this.oauth2ClientService
-						.createWithSecret(realmId, clientId, settings, resolvedSecret)
+						.createPrepared(realmId, clientId, prepared, enabled, null)
 						.client();
-				if (Boolean.FALSE.equals(clientCfg.enabled())) {
-					this.oauth2ClientService.setEnabled(realmId, createdClient.id(), false);
-				}
 				applyClientApiAccess(realmId, createdClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
 				if (clientCfg.connections() != null) {
 					pendingClientConnections.add(
@@ -675,15 +841,9 @@ public class RealmImportService {
 				}
 				created++;
 			}
-			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
-				skipped++;
-			}
 			else {
-				OAuth2Client updatedClient = this.oauth2ClientService.update(
-						realmId, existingClient.get().id(), settings, resolvedSecret);
-				if (clientCfg.enabled() != null) {
-					this.oauth2ClientService.setEnabled(realmId, updatedClient.id(), clientCfg.enabled());
-				}
+				OAuth2Client updatedClient = this.oauth2ClientService.updatePrepared(
+						realmId, existingClient.get().id(), prepared, clientCfg.enabled(), null);
 				applyClientApiAccess(realmId, updatedClient.id(), clientCfg.apiAccess(), resourceServersByIdentifier);
 				if (clientCfg.connections() != null) {
 					pendingClientConnections.add(
@@ -698,17 +858,18 @@ public class RealmImportService {
 			String alias = (idpCfg.alias() == null || idpCfg.alias().isBlank())
 					? preset.key()
 					: idpCfg.alias().trim().toLowerCase(Locale.ROOT);
-			String resolvedSecret = resolveSecret(idpCfg.clientSecret(), activeEnvResolver);
-			boolean enabled = idpCfg.enabled() == null || idpCfg.enabled();
-
 			Optional<IdentityProvider> existingIdp = this.identityProviderService.findByAlias(realmId, alias);
-			if (existingIdp.isEmpty()) {
-				this.identityProviderService.create(
-						realmId,
+			if (existingIdp.isPresent() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+				continue;
+			}
+			IdentityProviderService.PreparedIdentityProviderInput prepared = preparedIdps.get(alias);
+			if (prepared == null) {
+				String resolvedSecret = resolveSecret(idpCfg.clientSecret(), activeEnvResolver);
+				prepared = this.identityProviderService.prepareInput(
 						preset,
 						alias,
 						idpCfg.displayName(),
-						enabled,
 						idpCfg.clientId(),
 						resolvedSecret,
 						idpCfg.issuerUri(),
@@ -719,35 +880,23 @@ public class RealmImportService {
 						idpCfg.scopes(),
 						idpCfg.userIdAttribute(),
 						idpCfg.emailAttribute(),
-						idpCfg.nameAttribute(),
-						idpCfg.autoCreateUsers()
+						idpCfg.nameAttribute()
 				);
+			}
+			boolean enabled = idpCfg.enabled() == null || idpCfg.enabled();
+			if (existingIdp.isEmpty()) {
+				this.identityProviderService.createPrepared(realmId, prepared, enabled, idpCfg.autoCreateUsers());
 				created++;
 			}
-			else if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
-				skipped++;
-			}
 			else {
-				IdentityProvider updatedIdp = this.identityProviderService.update(
+				this.identityProviderService.updatePrepared(
 						realmId,
 						existingIdp.get().id(),
-						idpCfg.displayName(),
-						idpCfg.clientId(),
-						resolvedSecret,
-						idpCfg.issuerUri(),
-						idpCfg.authorizationUri(),
-						idpCfg.tokenUri(),
-						idpCfg.userInfoUri(),
-						idpCfg.jwkSetUri(),
-						idpCfg.scopes(),
-						idpCfg.userIdAttribute(),
-						idpCfg.emailAttribute(),
-						idpCfg.nameAttribute(),
-						idpCfg.autoCreateUsers()
+						prepared,
+						idpCfg.autoCreateUsers(),
+						idpCfg.enabled(),
+						null
 				);
-				if (idpCfg.enabled() != null) {
-					this.identityProviderService.setEnabled(realmId, updatedIdp.id(), idpCfg.enabled());
-				}
 				updated++;
 			}
 		}
@@ -774,6 +923,41 @@ public class RealmImportService {
 		}
 
 		return new RealmImportSummary(realmId, realm.name(), effectiveStrategy, created, updated, skipped);
+	}
+
+	private static OAuth2ClientSettings toClientSettings(RealmConfigDocument.ClientConfig clientCfg) {
+		return new OAuth2ClientSettings(
+				clientCfg.clientName(),
+				clientCfg.authenticationMethods(),
+				clientCfg.grantTypes(),
+				clientCfg.redirectUris(),
+				clientCfg.postLogoutRedirectUris(),
+				clientCfg.scopes(),
+				clientCfg.requirePkce(),
+				clientCfg.requireConsent(),
+				clientCfg.includeGroupsClaim(),
+				clientCfg.accessTokenTtlSeconds(),
+				clientCfg.refreshTokenTtlSeconds(),
+				OAuth2ApplicationType.parse(clientCfg.applicationType()),
+				clientCfg.firstParty() == null || clientCfg.firstParty(),
+				clientCfg.description(),
+				clientCfg.allowedWebOrigins(),
+				clientCfg.applicationLoginUri(),
+				clientCfg.nonVerifiableCallbackOverride(),
+				clientCfg.jwkSetUrl(),
+				clientCfg.tokenEndpointAuthSigningAlg(),
+				clientCfg.x509CertificateSubjectDn(),
+				clientCfg.iosTeamId(),
+				clientCfg.iosBundleId(),
+				clientCfg.androidPackageName(),
+				ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(clientCfg.androidSha256Fingerprints()),
+				ClientLoginExperience.parse(clientCfg.loginExperience()),
+				Boolean.TRUE.equals(clientCfg.allowAnyOrgM2m()),
+				Boolean.TRUE.equals(clientCfg.showOrgPrompt()),
+				clientCfg.backchannelLogoutUri(),
+				Boolean.TRUE.equals(clientCfg.backchannelLogoutSessionRequired()),
+				toClaimTemplateRules(clientCfg.claimTemplates())
+		);
 	}
 
 	private static List<ClaimTemplateRule> toClaimTemplateRules(List<RealmConfigDocument.ClaimTemplateConfig> configs) {

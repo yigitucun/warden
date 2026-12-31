@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.yigitucun.warden.jwk.application.EncryptionContext;
@@ -18,6 +19,7 @@ import com.yigitucun.warden.webhook.domain.WebhookDelivery;
 import com.yigitucun.warden.webhook.domain.WebhookEventCatalog;
 import com.yigitucun.warden.webhook.infrastructure.RealmWebhookRepository;
 import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -143,6 +145,17 @@ public class WebhookService {
 	}
 
 	public WebhookWithSecret create(UUID realmId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {
+		return create(realmId, name, targetUrl, enabled, eventTypes, null);
+	}
+
+	public WebhookWithSecret create(
+			UUID realmId,
+			String name,
+			String targetUrl,
+			boolean enabled,
+			List<String> eventTypes,
+			@Nullable Consumer<RealmWebhook> postWriteAction
+	) {
 		requireRealmId(realmId);
 		String validatedName = validateName(name);
 		// Run blocking DNS resolution and SSRF validation before starting a DB transaction.
@@ -170,12 +183,27 @@ public class WebhookService {
 					timestamp
 			);
 			this.webhookRepository.insert(webhook);
+			if (postWriteAction != null) {
+				postWriteAction.accept(webhook);
+			}
 			evictEnabledWebhooks(realmId);
 			return new WebhookWithSecret(webhook, rawSecret);
 		});
 	}
 
 	public RealmWebhook update(UUID realmId, UUID webhookId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {
+		return update(realmId, webhookId, name, targetUrl, enabled, eventTypes, null);
+	}
+
+	public RealmWebhook update(
+			UUID realmId,
+			UUID webhookId,
+			String name,
+			String targetUrl,
+			boolean enabled,
+			List<String> eventTypes,
+			@Nullable Consumer<RealmWebhook> postWriteAction
+	) {
 		requireRealmId(realmId);
 		// Short read-only check so missing/cross-realm IDs fail fast before DNS resolution.
 		executeRead(() -> this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
@@ -204,6 +232,9 @@ public class WebhookService {
 			int rows = this.webhookRepository.update(updated);
 			if (rows == 0) {
 				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+			}
+			if (postWriteAction != null) {
+				postWriteAction.accept(updated);
 			}
 			evictEnabledWebhooks(realmId);
 			return updated;

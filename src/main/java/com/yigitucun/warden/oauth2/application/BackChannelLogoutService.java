@@ -531,9 +531,10 @@ public class BackChannelLogoutService {
 					? preloadedRealm
 					: this.realmService.findById(delivery.realmId()).orElse(null);
 			if (realm == null || !realm.enabled()) {
-				markTerminalFailure(delivery, attemptNumber, delivery.logoutTokenJti(), null,
-						"Realm is disabled or no longer exists");
-				outcome = OUTCOME_DEAD;
+				if (markTerminalFailure(delivery, attemptNumber, delivery.logoutTokenJti(), null,
+						"Realm is disabled or no longer exists")) {
+					outcome = OUTCOME_DEAD;
+				}
 				return;
 			}
 
@@ -561,23 +562,29 @@ public class BackChannelLogoutService {
 			switch (result.outcome()) {
 				case DELIVERED -> {
 					int statusCode = result.httpStatus() != null ? result.httpStatus() : 200;
-					this.transactionTemplate.executeWithoutResult(status ->
+					Boolean transitioned = this.transactionTemplate.execute(status ->
 							this.deliveryRepository.markDelivered(
 									delivery.realmId(), delivery.id(), attemptNumber, signedToken.jti(), statusCode, attemptTime));
-					recordAuditQuietly(
-							delivery.realmId(),
-							delivery.userId(),
-							AuditAction.BACKCHANNEL_LOGOUT_DELIVERED,
-							delivery.registeredClientId().toString(),
-							"clientId=" + delivery.clientId() + ", httpStatus=" + statusCode
-									+ ", attempts=" + attemptNumber + ", jti=" + signedToken.jti()
-					);
-					outcome = OUTCOME_SUCCEEDED;
+					if (Boolean.TRUE.equals(transitioned)) {
+						recordAuditQuietly(
+								delivery.realmId(),
+								delivery.userId(),
+								AuditAction.BACKCHANNEL_LOGOUT_DELIVERED,
+								delivery.registeredClientId().toString(),
+								"clientId=" + delivery.clientId() + ", httpStatus=" + statusCode
+										+ ", attempts=" + attemptNumber + ", jti=" + signedToken.jti()
+						);
+						outcome = OUTCOME_SUCCEEDED;
+					}
+					else {
+						logLostLease(delivery, attemptNumber, BackChannelLogoutDeliveryStatus.DELIVERED.name());
+					}
 				}
 				case PERMANENT_FAILURE -> {
-					markTerminalFailure(
-							delivery, attemptNumber, signedToken.jti(), result.httpStatus(), result.errorMessage());
-					outcome = OUTCOME_DEAD;
+					if (markTerminalFailure(
+							delivery, attemptNumber, signedToken.jti(), result.httpStatus(), result.errorMessage())) {
+						outcome = OUTCOME_DEAD;
+					}
 				}
 				case RETRYABLE_FAILURE -> outcome = handleRetryableFailure(
 						delivery, attemptNumber, signedToken.jti(), attemptTime,
@@ -591,7 +598,7 @@ public class BackChannelLogoutService {
 		}
 	}
 
-	private String handleRetryableFailure(
+	private @Nullable String handleRetryableFailure(
 			BackChannelLogoutDelivery delivery,
 			int attemptNumber,
 			String jti,
@@ -600,13 +607,18 @@ public class BackChannelLogoutService {
 			@Nullable String errorMessage
 	) {
 		if (attemptNumber >= delivery.maxAttempts()) {
-			markTerminalFailure(delivery, attemptNumber, jti, httpStatus, errorMessage);
-			return OUTCOME_DEAD;
+			return markTerminalFailure(delivery, attemptNumber, jti, httpStatus, errorMessage)
+					? OUTCOME_DEAD
+					: null;
 		}
 		Instant nextAttemptAt = attemptTime.plus(computeBackoff(attemptNumber));
-		this.transactionTemplate.executeWithoutResult(status ->
+		Boolean transitioned = this.transactionTemplate.execute(status ->
 				this.deliveryRepository.markRetryScheduled(
 						delivery.realmId(), delivery.id(), attemptNumber, jti, nextAttemptAt, httpStatus, errorMessage));
+		if (!Boolean.TRUE.equals(transitioned)) {
+			logLostLease(delivery, attemptNumber, BackChannelLogoutDeliveryStatus.PENDING.name());
+			return null;
+		}
 		return OUTCOME_RETRY;
 	}
 
@@ -622,16 +634,20 @@ public class BackChannelLogoutService {
 		}
 	}
 
-	private void markTerminalFailure(
+	private boolean markTerminalFailure(
 			BackChannelLogoutDelivery delivery,
 			int attemptNumber,
 			String jti,
 			@Nullable Integer httpStatus,
 			@Nullable String errorMessage
 	) {
-		this.transactionTemplate.executeWithoutResult(status ->
+		Boolean transitioned = this.transactionTemplate.execute(status ->
 				this.deliveryRepository.markFailed(
 						delivery.realmId(), delivery.id(), attemptNumber, jti, httpStatus, errorMessage));
+		if (!Boolean.TRUE.equals(transitioned)) {
+			logLostLease(delivery, attemptNumber, BackChannelLogoutDeliveryStatus.FAILED.name());
+			return false;
+		}
 		recordAuditQuietly(
 				delivery.realmId(),
 				delivery.userId(),
@@ -641,6 +657,17 @@ public class BackChannelLogoutService {
 						+ (httpStatus != null ? ", httpStatus=" + httpStatus : "")
 						+ ", attempts=" + attemptNumber
 						+ ", jti=" + jti
+		);
+		return true;
+	}
+
+	private static void logLostLease(BackChannelLogoutDelivery delivery, int attemptNumber, String targetStatus) {
+		log.warn(
+				"Lost outbox lease for back-channel logout delivery {} in realm {} (attempt={}, targetStatus={}); ignoring stale outcome",
+				delivery.id(),
+				delivery.realmId(),
+				attemptNumber,
+				targetStatus
 		);
 	}
 

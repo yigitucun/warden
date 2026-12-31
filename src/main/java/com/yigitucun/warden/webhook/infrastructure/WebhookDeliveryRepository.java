@@ -123,7 +123,8 @@ public class WebhookDeliveryRepository {
 				    FOR UPDATE SKIP LOCKED
 				)
 				UPDATE webhook_deliveries d
-				SET next_attempt_at = :leaseUntil,
+				SET status = 'PENDING',
+				    next_attempt_at = :leaseUntil,
 				    attempt_count = d.attempt_count + 1
 				FROM due
 				WHERE d.id = due.id
@@ -140,52 +141,56 @@ public class WebhookDeliveryRepository {
 				.list();
 	}
 
-	public void markSucceeded(UUID realmId, UUID id, int attemptCount, int httpStatus, Instant deliveredAt) {
-		this.jdbcClient.sql("""
+	public boolean markSucceeded(UUID realmId, UUID id, int expectedAttemptCount, int httpStatus, Instant deliveredAt) {
+		int updated = this.jdbcClient.sql("""
 				UPDATE webhook_deliveries
 				SET status = 'SUCCEEDED',
-				    attempt_count = :attemptCount,
 				    last_http_status = :httpStatus,
 				    last_error = NULL,
 				    delivered_at = :deliveredAt
 				WHERE realm_id = :realmId
 				  AND id = :id
+				  AND status = 'PENDING'
+				  AND attempt_count = :expectedAttemptCount
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
-				.param("attemptCount", attemptCount)
+				.param("expectedAttemptCount", expectedAttemptCount)
 				.param("httpStatus", httpStatus)
 				.param("deliveredAt", Timestamp.from(deliveredAt))
 				.update();
+		return updated > 0;
 	}
 
-	public void markFailedOrDead(
+	public boolean markFailedOrDead(
 			UUID realmId,
 			UUID id,
 			WebhookDeliveryStatus status,
-			int attemptCount,
+			int expectedAttemptCount,
 			Instant nextAttemptAt,
 			Integer httpStatus,
 			String lastError
 	) {
-		this.jdbcClient.sql("""
+		int updated = this.jdbcClient.sql("""
 				UPDATE webhook_deliveries
 				SET status = :status,
-				    attempt_count = :attemptCount,
 				    next_attempt_at = :nextAttemptAt,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
 				WHERE realm_id = :realmId
 				  AND id = :id
+				  AND status = 'PENDING'
+				  AND attempt_count = :expectedAttemptCount
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
 				.param("status", status.name())
-				.param("attemptCount", attemptCount)
+				.param("expectedAttemptCount", expectedAttemptCount)
 				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
 				.param("httpStatus", httpStatus)
 				.param("lastError", lastError)
 				.update();
+		return updated > 0;
 	}
 
 	public int requeueForRetry(UUID realmId, UUID id, Instant nextAttemptAt) {

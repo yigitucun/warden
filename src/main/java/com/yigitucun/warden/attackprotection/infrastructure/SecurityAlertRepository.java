@@ -78,6 +78,53 @@ public class SecurityAlertRepository {
 				.update();
 	}
 
+	public void upsertOpenAlert(SecurityAlert alert) {
+		UUID id = alert.id() != null ? alert.id() : UUID.randomUUID();
+		this.jdbcClient.sql("""
+				INSERT INTO security_alerts (
+				    id, realm_id, alert_type, severity, status, title, summary,
+				    subject_username, source_ip, client_key, metadata_json,
+				    occurrence_count, first_seen_at, last_seen_at,
+				    acknowledged_by, acknowledged_at, resolved_by, resolved_at
+				)
+				VALUES (
+				    :id, :realmId, :alertType, :severity, 'OPEN', :title, :summary,
+				    :subjectUsername, :sourceIp, :clientKey, :metadataJson,
+				    :occurrenceCount, :firstSeenAt, :lastSeenAt,
+				    NULL, NULL, NULL, NULL
+				)
+				ON CONFLICT (
+				    realm_id,
+				    alert_type,
+				    (COALESCE(source_ip, '')),
+				    (COALESCE(subject_username, ''))
+				)
+				WHERE status = 'OPEN'
+				DO UPDATE SET
+				    occurrence_count = security_alerts.occurrence_count + 1,
+				    last_seen_at = EXCLUDED.last_seen_at,
+				    severity = EXCLUDED.severity,
+				    title = COALESCE(EXCLUDED.title, security_alerts.title),
+				    summary = COALESCE(EXCLUDED.summary, security_alerts.summary),
+				    client_key = COALESCE(EXCLUDED.client_key, security_alerts.client_key),
+				    metadata_json = COALESCE(EXCLUDED.metadata_json, security_alerts.metadata_json)
+				""")
+				.param("id", id)
+				.param("realmId", alert.realmId())
+				.param("alertType", alert.alertType())
+				.param("severity", alert.severity().name())
+				.param("title", alert.title())
+				.param("summary", alert.summary())
+				.param("subjectUsername", alert.subjectUsername())
+				.param("sourceIp", alert.sourceIp())
+				.param("clientKey", alert.clientKey())
+				.param("metadataJson", alert.metadataJson())
+				.param("occurrenceCount", Math.max(1L, alert.occurrenceCount()))
+				.param("firstSeenAt", Timestamp.from(alert.firstSeenAt()))
+				.param("lastSeenAt", Timestamp.from(alert.lastSeenAt()))
+				.update();
+	}
+
 	public SecurityAlert insert(SecurityAlert alert) {
 		UUID id = alert.id() != null ? alert.id() : UUID.randomUUID();
 		this.jdbcClient.sql("""

@@ -118,7 +118,6 @@ public class UserApiController {
 	}
 
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	public ResponseEntity<UserResponse> create(
 			@PathVariable("realm") String realmSlug,
 			@RequestBody CreateUserRequest body,
@@ -129,59 +128,58 @@ public class UserApiController {
 			throw new IllegalArgumentException("Request body must not be null");
 		}
 		Realm realm = this.realmService.getByName(realmSlug);
-		boolean passwordProvided = body.password() != null && !body.password().isEmpty();
-		if (passwordProvided) {
-			this.credentialService.validatePassword(realm.id(), body.password());
-		}
+		String publicJson = body.publicMetadata() != null
+				? UserMetadataValidator.validateAndNormalizeMap(body.publicMetadata(), "publicMetadata")
+				: null;
+		String privateJson = body.privateMetadata() != null
+				? UserMetadataValidator.validateAndNormalizeMap(body.privateMetadata(), "privateMetadata")
+				: null;
 
-		User created = this.userService.create(
+		User[] finalUserHolder = new User[1];
+		User initialCreated = this.userLifecycleService.createUserWithOptionalPassword(
 				realm.id(),
 				body.username(),
 				body.email(),
 				body.firstName(),
-				body.lastName()
+				body.lastName(),
+				body.password(),
+				saved -> {
+					User current = saved;
+					if (Boolean.FALSE.equals(body.enabled())) {
+						current = this.userService.setEnabled(realm.id(), current.id(), false);
+					}
+					if (Boolean.TRUE.equals(body.emailVerified())) {
+						current = this.userService.setEmailVerified(realm.id(), current.id(), true);
+					}
+					if (publicJson != null || privateJson != null) {
+						UserMetadataUpdateResult metaResult =
+								this.userService.updateMetadata(realm.id(), current.id(), publicJson, privateJson);
+						current = metaResult.user();
+						if (metaResult.hasChanges()) {
+							this.auditHelper.record(
+									realm.id(),
+									authentication,
+									AuditAction.USER_METADATA_UPDATED,
+									"USER",
+									current.id().toString(),
+									request,
+									metaResult.auditDetails()
+							);
+						}
+					}
+					this.auditHelper.record(
+							realm.id(),
+							authentication,
+							AuditAction.USER_CREATED,
+							"USER",
+							current.id().toString(),
+							request,
+							current.username()
+					);
+					finalUserHolder[0] = current;
+				}
 		);
-		if (passwordProvided) {
-			this.credentialService.setPassword(realm.id(), created.id(), body.password());
-		}
-		if (Boolean.FALSE.equals(body.enabled())) {
-			created = this.userService.setEnabled(realm.id(), created.id(), false);
-		}
-		if (Boolean.TRUE.equals(body.emailVerified())) {
-			created = this.userService.setEmailVerified(realm.id(), created.id(), true);
-		}
-		if (body.publicMetadata() != null || body.privateMetadata() != null) {
-			String publicJson = body.publicMetadata() != null
-					? UserMetadataValidator.validateAndNormalizeMap(body.publicMetadata(), "publicMetadata")
-					: null;
-			String privateJson = body.privateMetadata() != null
-					? UserMetadataValidator.validateAndNormalizeMap(body.privateMetadata(), "privateMetadata")
-					: null;
-			UserMetadataUpdateResult metaResult =
-					this.userService.updateMetadata(realm.id(), created.id(), publicJson, privateJson);
-			created = metaResult.user();
-			if (metaResult.hasChanges()) {
-				this.auditHelper.record(
-						realm.id(),
-						authentication,
-						AuditAction.USER_METADATA_UPDATED,
-						"USER",
-						created.id().toString(),
-						request,
-						metaResult.auditDetails()
-				);
-			}
-		}
-
-		this.auditHelper.record(
-				realm.id(),
-				authentication,
-				AuditAction.USER_CREATED,
-				"USER",
-				created.id().toString(),
-				request,
-				created.username()
-		);
+		User created = finalUserHolder[0] != null ? finalUserHolder[0] : initialCreated;
 		URI location = URI.create("/api/v1/realms/" + realm.name() + "/users/" + created.id());
 		return ResponseEntity.created(location).body(toUserResponse(realm, created));
 	}

@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.yigitucun.warden.cache.application.CacheInvalidationService;
@@ -239,6 +241,56 @@ public class OAuth2ClientService {
 		this.writeTx = createWriteTx(transactionManager);
 	}
 
+	public static final class PreparedClientInput {
+
+		private final ValidatedSettings validated;
+		private final @Nullable String explicitRawSecret;
+		private final @Nullable String explicitSecretHash;
+
+		PreparedClientInput(
+				ValidatedSettings validated,
+				@Nullable String explicitRawSecret,
+				@Nullable String explicitSecretHash
+		) {
+			this.validated = validated;
+			this.explicitRawSecret = explicitRawSecret;
+			this.explicitSecretHash = explicitSecretHash;
+		}
+
+		ValidatedSettings validated() {
+			return this.validated;
+		}
+
+		@Nullable String explicitRawSecret() {
+			return this.explicitRawSecret;
+		}
+
+		@Nullable String explicitSecretHash() {
+			return this.explicitSecretHash;
+		}
+
+	}
+
+	/**
+	 * Validates client settings (including outbound DNS resolution for {@code jwkSetUrl} and
+	 * {@code backchannelLogoutUri}) and hashes any caller-supplied {@code rawClientSecret} via
+	 * Argon2id strictly outside a database transaction.
+	 */
+	public PreparedClientInput prepareClientInput(OAuth2ClientSettings settings, @Nullable String rawClientSecret) {
+		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
+				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
+
+		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
+		if (!validated.usesClientSecret() && hasExplicitSecret) {
+			throw new IllegalArgumentException(
+					validated.isPublic()
+							? "Public clients must not specify a client secret"
+							: "Clients without client_secret authentication must not specify a client secret");
+		}
+		String explicitSecretHash = hasExplicitSecret ? passwordEncoder.encode(rawClientSecret) : null;
+		return new PreparedClientInput(validated, hasExplicitSecret ? rawClientSecret : null, explicitSecretHash);
+	}
+
 	public OAuth2ClientWithSecret create(UUID realmId, String clientId, OAuth2ClientSettings settings) {
 		return createWithSecret(realmId, clientId, settings, null);
 	}
@@ -249,14 +301,31 @@ public class OAuth2ClientService {
 			OAuth2ClientSettings settings,
 			String rawClientSecret
 	) {
-		requireRealmId(realmId);
-		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
-				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
+		return createWithSecret(realmId, clientId, settings, rawClientSecret, true, null);
+	}
 
-		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
-		if (!validated.usesClientSecret() && hasExplicitSecret) {
-			throw new IllegalArgumentException("Clients without client_secret authentication must not specify a client secret");
-		}
+	public OAuth2ClientWithSecret createWithSecret(
+			UUID realmId,
+			String clientId,
+			OAuth2ClientSettings settings,
+			@Nullable String rawClientSecret,
+			boolean enabled,
+			@Nullable Consumer<OAuth2Client> postWriteAction
+	) {
+		requireRealmId(realmId);
+		PreparedClientInput prepared = prepareClientInput(settings, rawClientSecret);
+		return createPrepared(realmId, clientId, prepared, enabled, postWriteAction);
+	}
+
+	public OAuth2ClientWithSecret createPrepared(
+			UUID realmId,
+			@Nullable String clientId,
+			PreparedClientInput prepared,
+			boolean enabled,
+			@Nullable Consumer<OAuth2Client> postWriteAction
+	) {
+		requireRealmId(realmId);
+		ValidatedSettings validated = prepared.validated();
 
 		String rawSecret;
 		String secretHash;
@@ -264,9 +333,9 @@ public class OAuth2ClientService {
 			rawSecret = null;
 			secretHash = null;
 		}
-		else if (hasExplicitSecret) {
-			rawSecret = rawClientSecret;
-			secretHash = passwordEncoder.encode(rawSecret);
+		else if (prepared.explicitSecretHash() != null) {
+			rawSecret = prepared.explicitRawSecret();
+			secretHash = prepared.explicitSecretHash();
 		}
 		else {
 			rawSecret = generateClientSecret();
@@ -279,7 +348,7 @@ public class OAuth2ClientService {
 			if (clientIdExists(realmId, normalizedClientId)) {
 				throw new OAuth2ClientAlreadyExistsException("OAuth2 client already exists with clientId: " + normalizedClientId);
 			}
-			return saveCreatedClient(realmId, normalizedClientId, validated, rawSecret, secretHash, timestamp);
+			return saveCreatedClient(realmId, normalizedClientId, validated, rawSecret, secretHash, enabled, timestamp, postWriteAction);
 		}
 
 		for (int attempt = 0; attempt < MAX_CLIENT_ID_GENERATION_ATTEMPTS; attempt++) {
@@ -288,7 +357,7 @@ public class OAuth2ClientService {
 				continue;
 			}
 			try {
-				return saveCreatedClient(realmId, candidate, validated, rawSecret, secretHash, timestamp);
+				return saveCreatedClient(realmId, candidate, validated, rawSecret, secretHash, enabled, timestamp, postWriteAction);
 			}
 			catch (OAuth2ClientAlreadyExistsException ignored) {
 				// Retry on concurrent collision for auto-generated client ID
@@ -310,11 +379,13 @@ public class OAuth2ClientService {
 			ValidatedSettings validated,
 			String rawSecret,
 			String secretHash,
-			Instant timestamp
+			boolean enabled,
+			Instant timestamp,
+			@Nullable Consumer<OAuth2Client> postWriteAction
 	) {
 		return executeWrite(() -> {
 			try {
-				OAuth2Client saved = clientRepository.save(OAuth2Client.create(
+				OAuth2Client toSave = OAuth2Client.create(
 						realmId,
 						clientId,
 						secretHash,
@@ -348,7 +419,11 @@ public class OAuth2ClientService {
 						validated.backchannelLogoutUri(),
 						validated.backchannelLogoutSessionRequired(),
 						timestamp
-				));
+				);
+				if (!enabled) {
+					toSave = toSave.withEnabled(false, timestamp);
+				}
+				OAuth2Client saved = clientRepository.save(toSave);
 				if (this.clientQueryRepository != null && !validated.claimTemplates().isEmpty()) {
 					this.clientQueryRepository.updateClaimTemplates(
 							realmId, saved.id(), validated.claimTemplatesJson(), timestamp);
@@ -366,6 +441,9 @@ public class OAuth2ClientService {
 							"system"
 					));
 				}
+				if (postWriteAction != null) {
+					postWriteAction.accept(saved);
+				}
 				this.clientCache.evict(saved);
 				return new OAuth2ClientWithSecret(saved, rawSecret);
 			}
@@ -381,16 +459,35 @@ public class OAuth2ClientService {
 	}
 
 	public OAuth2Client update(UUID realmId, UUID id, OAuth2ClientSettings settings, String rawClientSecret) {
+		return update(realmId, id, settings, rawClientSecret, null, null);
+	}
+
+	public OAuth2Client update(
+			UUID realmId,
+			UUID id,
+			OAuth2ClientSettings settings,
+			@Nullable String rawClientSecret,
+			@Nullable Boolean enabledOverride,
+			@Nullable BiConsumer<OAuth2Client, OAuth2Client> postWriteAction
+	) {
 		requireRealmId(realmId);
 		requireId(id);
-		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
-				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
+		PreparedClientInput prepared = prepareClientInput(settings, rawClientSecret);
+		return updatePrepared(realmId, id, prepared, enabledOverride, postWriteAction);
+	}
 
-		boolean hasExplicitSecret = rawClientSecret != null && !rawClientSecret.isBlank();
-		if (!validated.usesClientSecret() && hasExplicitSecret) {
-			throw new IllegalArgumentException("Public clients must not specify a client secret");
-		}
-		String explicitSecretHash = hasExplicitSecret ? passwordEncoder.encode(rawClientSecret) : null;
+	public OAuth2Client updatePrepared(
+			UUID realmId,
+			UUID id,
+			PreparedClientInput prepared,
+			@Nullable Boolean enabledOverride,
+			@Nullable BiConsumer<OAuth2Client, OAuth2Client> postWriteAction
+	) {
+		requireRealmId(realmId);
+		requireId(id);
+		ValidatedSettings validated = prepared.validated();
+		String explicitSecretHash = prepared.explicitSecretHash();
+		String rawClientSecret = prepared.explicitRawSecret();
 
 		return executeWrite(() -> {
 			OAuth2Client existing = getById(realmId, id);
@@ -410,7 +507,11 @@ public class OAuth2ClientService {
 						"Cannot switch a public client to confidential authentication without a client secret");
 			}
 
-			OAuth2Client updated = clientRepository.save(applyValidatedSettings(existing, secretHash, validated, timestamp));
+			OAuth2Client toSave = applyValidatedSettings(existing, secretHash, validated, timestamp);
+			if (enabledOverride != null && enabledOverride != toSave.enabled()) {
+				toSave = toSave.withEnabled(enabledOverride, timestamp);
+			}
+			OAuth2Client updated = clientRepository.save(toSave);
 			if (this.clientQueryRepository != null
 					&& !existing.claimTemplatesJson().equals(validated.claimTemplatesJson())) {
 				this.clientQueryRepository.updateClaimTemplates(
@@ -433,6 +534,9 @@ public class OAuth2ClientService {
 			else if (validated.isPublic() && this.credentialRepository != null) {
 				revokeActiveSecretsInternal(realmId, updated.id(), timestamp);
 			}
+			if (postWriteAction != null) {
+				postWriteAction.accept(existing, updated);
+			}
 			this.clientCache.evict(updated);
 			return updated;
 		});
@@ -449,43 +553,50 @@ public class OAuth2ClientService {
 	) {
 		requireRealmId(realmId);
 		requireId(id);
+
+		// Short read + TX-free URL/DNS validation before opening the DB write transaction.
+		OAuth2Client snapshot = getById(realmId, id);
+		boolean switchingToPublic = authenticationMethods != null && authenticationMethods.contains(AUTH_METHOD_NONE);
+		OAuth2ClientSettings settings = new OAuth2ClientSettings(
+				snapshot.clientName(),
+				authenticationMethods,
+				snapshot.grantTypes(),
+				snapshot.redirectUris(),
+				snapshot.postLogoutRedirectUris(),
+				snapshot.scopes(),
+				switchingToPublic || snapshot.requirePkce(),
+				snapshot.requireConsent(),
+				snapshot.includeGroupsClaim(),
+				snapshot.accessTokenTtlSeconds(),
+				snapshot.refreshTokenTtlSeconds(),
+				snapshot.applicationType(),
+				snapshot.firstParty(),
+				snapshot.description(),
+				snapshot.allowedWebOrigins(),
+				snapshot.applicationLoginUri(),
+				snapshot.nonVerifiableCallbackOverride(),
+				jwkSetUrl,
+				tokenEndpointAuthSigningAlg,
+				x509CertificateSubjectDn,
+				snapshot.iosTeamId(),
+				snapshot.iosBundleId(),
+				snapshot.androidPackageName(),
+				snapshot.androidSha256Fingerprints(),
+				snapshot.loginExperience(),
+				snapshot.allowAnyOrgM2m(),
+				snapshot.showOrgPrompt(),
+				snapshot.backchannelLogoutUri(),
+				snapshot.backchannelLogoutSessionRequired(),
+				snapshot.claimTemplates()
+		);
+		ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
+				settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
+
 		return executeWrite(() -> {
 			OAuth2Client existing = getById(realmId, id);
-			boolean switchingToPublic = authenticationMethods != null && authenticationMethods.contains(AUTH_METHOD_NONE);
-			OAuth2ClientSettings settings = new OAuth2ClientSettings(
-					existing.clientName(),
-					authenticationMethods,
-					existing.grantTypes(),
-					existing.redirectUris(),
-					existing.postLogoutRedirectUris(),
-					existing.scopes(),
-					switchingToPublic || existing.requirePkce(),
-					existing.requireConsent(),
-					existing.includeGroupsClaim(),
-					existing.accessTokenTtlSeconds(),
-					existing.refreshTokenTtlSeconds(),
-					existing.applicationType(),
-					existing.firstParty(),
-					existing.description(),
-					existing.allowedWebOrigins(),
-					existing.applicationLoginUri(),
-					existing.nonVerifiableCallbackOverride(),
-					jwkSetUrl,
-					tokenEndpointAuthSigningAlg,
-					x509CertificateSubjectDn,
-					existing.iosTeamId(),
-					existing.iosBundleId(),
-					existing.androidPackageName(),
-					existing.androidSha256Fingerprints(),
-					existing.loginExperience(),
-					existing.allowAnyOrgM2m(),
-					existing.showOrgPrompt(),
-					existing.backchannelLogoutUri(),
-					existing.backchannelLogoutSessionRequired(),
-					existing.claimTemplates()
-			);
-			ValidatedSettings validated = OAuth2ClientSettingsValidator.validate(
-					settings, this.jwkSetUrlValidator, this.backChannelLogoutUriValidator);
+			if (validated.isPublic() && existing.supportsClientCredentials()) {
+				throw new IllegalArgumentException("Public clients cannot use client_credentials grant type");
+			}
 			Instant timestamp = now();
 			String generatedRawSecret = null;
 			String secretHash = existing.clientSecretHash();
@@ -507,7 +618,39 @@ public class OAuth2ClientService {
 				}
 			}
 
-			OAuth2Client updated = clientRepository.save(applyValidatedSettings(existing, secretHash, validated, timestamp));
+			OAuth2Client updated = clientRepository.save(existing.withSettings(
+					existing.clientName(),
+					secretHash,
+					validated.authenticationMethods(),
+					existing.grantTypes(),
+					existing.redirectUris(),
+					existing.postLogoutRedirectUris(),
+					existing.scopes(),
+					switchingToPublic || existing.requirePkce(),
+					existing.requireConsent(),
+					existing.includeGroupsClaim(),
+					existing.accessTokenTtlSeconds(),
+					existing.refreshTokenTtlSeconds(),
+					existing.applicationType(),
+					existing.firstParty(),
+					existing.description(),
+					existing.allowedWebOrigins(),
+					existing.applicationLoginUri(),
+					existing.nonVerifiableCallbackOverride(),
+					validated.jwkSetUrl(),
+					validated.tokenEndpointAuthSigningAlg(),
+					validated.x509CertificateSubjectDn(),
+					existing.iosTeamId(),
+					existing.iosBundleId(),
+					existing.androidPackageName(),
+					existing.androidSha256Fingerprints(),
+					existing.loginExperience(),
+					existing.allowAnyOrgM2m(),
+					existing.showOrgPrompt(),
+					existing.backchannelLogoutUri(),
+					existing.backchannelLogoutSessionRequired(),
+					timestamp
+			));
 			this.clientCache.evict(updated);
 			return new OAuth2ClientWithSecret(updated, generatedRawSecret);
 		});
@@ -610,15 +753,28 @@ public class OAuth2ClientService {
 	}
 
 	public OAuth2Client setEnabled(UUID realmId, UUID id, boolean enabled) {
+		return setEnabled(realmId, id, enabled, null);
+	}
+
+	public OAuth2Client setEnabled(
+			UUID realmId,
+			UUID id,
+			boolean enabled,
+			@Nullable BiConsumer<OAuth2Client, OAuth2Client> postWriteAction
+	) {
 		requireRealmId(realmId);
 		requireId(id);
 		return executeWrite(() -> {
 			OAuth2Client existing = getById(realmId, id);
-			if (existing.enabled() == enabled) {
-				return existing;
+			OAuth2Client updated = existing.enabled() == enabled
+					? existing
+					: clientRepository.save(existing.withEnabled(enabled, now()));
+			if (postWriteAction != null) {
+				postWriteAction.accept(existing, updated);
 			}
-			OAuth2Client updated = clientRepository.save(existing.withEnabled(enabled, now()));
-			this.clientCache.evict(updated);
+			if (updated != existing) {
+				this.clientCache.evict(updated);
+			}
 			return updated;
 		});
 	}

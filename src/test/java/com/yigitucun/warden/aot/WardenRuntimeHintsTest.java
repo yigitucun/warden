@@ -27,6 +27,7 @@ class WardenRuntimeHintsTest {
 			"com.github.benmanes.caffeine.cache.SSMS",
 			"com.github.benmanes.caffeine.cache.SSMSA",
 			"com.github.benmanes.caffeine.cache.SSMSW",
+			"com.github.benmanes.caffeine.cache.SSSMSW",
 			"com.github.benmanes.caffeine.cache.PSMS",
 			"com.github.benmanes.caffeine.cache.PSAMS",
 			"com.github.benmanes.caffeine.cache.PSWMS"
@@ -68,6 +69,11 @@ class WardenRuntimeHintsTest {
 				.maximumSize(16)
 				.expireAfterWrite(Duration.ofMinutes(1))
 				.build();
+		Cache<Object, Object> expireAfterWriteStatsCache = Caffeine.newBuilder()
+				.maximumSize(16)
+				.expireAfterWrite(Duration.ofMinutes(1))
+				.recordStats()
+				.build();
 		Cache<Object, Object> boundedCache = Caffeine.newBuilder()
 				.maximumSize(16)
 				.build();
@@ -77,6 +83,9 @@ class WardenRuntimeHintsTest {
 				.accepts(hints);
 		assertThat(RuntimeHintsPredicates.reflection()
 				.onType(TypeReference.of(expireAfterWriteCache.asMap().getClass().getName())))
+				.accepts(hints);
+		assertThat(RuntimeHintsPredicates.reflection()
+				.onType(TypeReference.of(expireAfterWriteStatsCache.asMap().getClass().getName())))
 				.accepts(hints);
 		assertThat(RuntimeHintsPredicates.reflection()
 				.onType(TypeReference.of(boundedCache.asMap().getClass().getName())))

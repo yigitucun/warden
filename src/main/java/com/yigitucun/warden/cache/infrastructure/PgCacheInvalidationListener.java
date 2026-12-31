@@ -304,6 +304,7 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 	private void listenLoop() {
 		long backoffMs = this.initialBackoffMs;
 		boolean hasConnectedBefore = false;
+		boolean hadConnectFailure = false;
 
 		while (this.running.get()) {
 			Connection connection = null;
@@ -317,12 +318,17 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 					try (Statement statement = connection.createStatement()) {
 						statement.execute("LISTEN " + CacheInvalidationService.CHANNEL_NAME);
 					}
-					if (hasConnectedBefore) {
-						this.reconnectCount.incrementAndGet();
-						if (this.reconnectCounter != null) {
-							this.reconnectCounter.increment();
+					if (hasConnectedBefore || hadConnectFailure) {
+						if (hasConnectedBefore) {
+							this.reconnectCount.incrementAndGet();
+							if (this.reconnectCounter != null) {
+								this.reconnectCounter.increment();
+							}
+							log.info("Reconnected PostgreSQL cache invalidation listener; invalidating local caches");
 						}
-						log.info("Reconnected PostgreSQL cache invalidation listener; invalidating local caches");
+						else {
+							log.info("Connected PostgreSQL cache invalidation listener after initial connection failure; invalidating local caches");
+						}
 						this.cacheInvalidationService.invalidateAllLocal();
 					}
 					else {
@@ -330,6 +336,7 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 								CacheInvalidationService.CHANNEL_NAME);
 					}
 					hasConnectedBefore = true;
+					hadConnectFailure = false;
 					backoffMs = this.initialBackoffMs;
 					this.connected.set(true);
 					this.lastConnectedAt.set(Instant.now());
@@ -371,6 +378,7 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 				if (!this.running.get()) {
 					break;
 				}
+				hadConnectFailure = true;
 				log.warn("PostgreSQL cache invalidation listener error ({}); retrying in {} ms",
 						ex.getMessage(), backoffMs);
 				sleepBackoff(backoffMs);
@@ -381,6 +389,7 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 				if (!this.running.get()) {
 					break;
 				}
+				hadConnectFailure = true;
 				log.warn("Unexpected error in PostgreSQL cache invalidation listener ({}); retrying in {} ms",
 						ex.getMessage(), backoffMs);
 				sleepBackoff(backoffMs);

@@ -18,7 +18,7 @@ import org.springframework.context.SmartLifecycle;
  */
 public abstract class PollingLifecycleWorker implements SmartLifecycle {
 
-	private static final Duration DEFAULT_STOP_JOIN_TIMEOUT = Duration.ofSeconds(5);
+	private static final Duration DEFAULT_STOP_JOIN_TIMEOUT = Duration.ofSeconds(25);
 
 	private final Logger log = LoggerFactory.getLogger(getClass());
 	private final String threadName;

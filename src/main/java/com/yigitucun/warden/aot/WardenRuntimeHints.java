@@ -304,6 +304,7 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				"com.github.benmanes.caffeine.cache.SSMS",
 				"com.github.benmanes.caffeine.cache.SSMSA",
 				"com.github.benmanes.caffeine.cache.SSMSW",
+				"com.github.benmanes.caffeine.cache.SSSMSW",
 				"com.github.benmanes.caffeine.cache.PSMS",
 				"com.github.benmanes.caffeine.cache.PSAMS",
 				"com.github.benmanes.caffeine.cache.PSWMS",

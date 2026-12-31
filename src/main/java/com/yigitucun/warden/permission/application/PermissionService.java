@@ -184,6 +184,14 @@ public class PermissionService {
 		return this.permissionQueryRepository.countRolesByRealmAndPermission(realmId, permissionId);
 	}
 
+	public Map<UUID, Long> countRolesWithPermissions(UUID realmId, Collection<UUID> permissionIds) {
+		requireRealmId(realmId);
+		if (permissionIds == null || permissionIds.isEmpty()) {
+			return Map.of();
+		}
+		return this.permissionQueryRepository.countRolesByRealmAndPermissions(realmId, permissionIds);
+	}
+
 	@Transactional
 	public boolean assignPermissionToRole(UUID realmId, UUID roleId, UUID permissionId) {
 		requireRealmId(realmId);

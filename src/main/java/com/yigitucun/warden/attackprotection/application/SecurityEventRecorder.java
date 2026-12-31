@@ -4,7 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.domain.SecurityAlert;
@@ -88,24 +87,11 @@ public class SecurityEventRecorder {
 		}
 		try {
 			Instant now = Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
-			Instant windowStart = now.minus(ALERT_DEDUPLICATION_WINDOW);
 			String safeAlertType = truncate(alertType.trim(), MAX_ALERT_TYPE_LENGTH);
 			String safeTitle = truncate(title != null && !title.isBlank() ? title.trim() : safeAlertType, MAX_TITLE_LENGTH);
 			String safeUsername = trimAndTruncate(subjectUsername, MAX_USERNAME_LENGTH);
 			String safeIp = trimAndTruncate(sourceIp, MAX_IP_LENGTH);
 			String safeClientKey = trimAndTruncate(clientKey, MAX_CLIENT_KEY_LENGTH);
-
-			Optional<UUID> existing = this.alertRepository.findOpenForDeduplication(
-					realmId,
-					safeAlertType,
-					safeIp,
-					safeUsername,
-					windowStart
-			);
-			if (existing.isPresent()) {
-				this.alertRepository.bumpOccurrence(realmId, existing.get(), now, safeTitle, summary, metadataJson);
-				return;
-			}
 
 			SecurityAlert alert = new SecurityAlert(
 					null,
@@ -127,7 +113,7 @@ public class SecurityEventRecorder {
 					null,
 					null
 			);
-			this.alertRepository.insert(alert);
+			this.alertRepository.upsertOpenAlert(alert);
 		}
 		catch (RuntimeException ex) {
 			log.warn("Failed to record security alert {} for realm {}: {}",

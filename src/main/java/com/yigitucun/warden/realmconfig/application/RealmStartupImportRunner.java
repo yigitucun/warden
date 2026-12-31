@@ -2,10 +2,16 @@ package com.yigitucun.warden.realmconfig.application;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
+import javax.sql.DataSource;
+
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,16 +22,20 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.stereotype.Component;
 
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
 public class RealmStartupImportRunner implements ApplicationRunner {
 
+	public static final long ADVISORY_LOCK_KEY = 0x57415244454E494DL; // "WARDENIM"
+
 	private static final Logger log = LoggerFactory.getLogger(RealmStartupImportRunner.class);
 
 	private final RealmImportService realmImportService;
 	private final ResourceLoader resourceLoader;
+	private final @Nullable DataSource dataSource;
 	private final String locations;
 	private final String mode;
 	private final Function<String, String> envResolver;
@@ -34,10 +44,11 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 	public RealmStartupImportRunner(
 			RealmImportService realmImportService,
 			ResourceLoader resourceLoader,
+			@Nullable DataSource dataSource,
 			@Value("${warden.import.locations:}") String locations,
 			@Value("${warden.import.mode:skip-existing}") String mode
 	) {
-		this(realmImportService, resourceLoader, locations, mode, System::getenv);
+		this(realmImportService, resourceLoader, dataSource, locations, mode, System::getenv);
 	}
 
 	RealmStartupImportRunner(
@@ -47,8 +58,20 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 			String mode,
 			Function<String, String> envResolver
 	) {
+		this(realmImportService, resourceLoader, null, locations, mode, envResolver);
+	}
+
+	RealmStartupImportRunner(
+			RealmImportService realmImportService,
+			ResourceLoader resourceLoader,
+			@Nullable DataSource dataSource,
+			String locations,
+			String mode,
+			Function<String, String> envResolver
+	) {
 		this.realmImportService = realmImportService;
 		this.resourceLoader = resourceLoader;
+		this.dataSource = dataSource;
 		this.locations = locations;
 		this.mode = mode;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
@@ -72,8 +95,26 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 			throw new RealmConfigException("Startup declarative import supports only 'skip-existing' or 'upsert' mode");
 		}
 
-		for (String location : paths) {
-			importLocation(location, strategy);
+		if (this.dataSource == null) {
+			for (String location : paths) {
+				importLocation(location, strategy);
+			}
+			return;
+		}
+
+		try (Connection lockConnection = this.dataSource.getConnection()) {
+			acquireAdvisoryLock(lockConnection);
+			try {
+				for (String location : paths) {
+					importLocation(location, strategy);
+				}
+			}
+			finally {
+				releaseAdvisoryLock(lockConnection);
+			}
+		}
+		catch (SQLException ex) {
+			throw new DataAccessResourceFailureException("Failed to coordinate startup import advisory lock", ex);
 		}
 	}
 
@@ -113,6 +154,29 @@ public class RealmStartupImportRunner implements ApplicationRunner {
 		}
 		catch (IOException ex) {
 			throw new RealmConfigException("Failed to read startup realm import file: " + location, ex);
+		}
+	}
+
+	private static void acquireAdvisoryLock(Connection connection) throws SQLException {
+		try (PreparedStatement stmt = connection.prepareStatement("SELECT pg_advisory_lock(?)")) {
+			stmt.setLong(1, ADVISORY_LOCK_KEY);
+			stmt.execute();
+			if (!connection.getAutoCommit()) {
+				connection.commit();
+			}
+		}
+	}
+
+	private static void releaseAdvisoryLock(Connection connection) {
+		try (PreparedStatement stmt = connection.prepareStatement("SELECT pg_advisory_unlock(?)")) {
+			stmt.setLong(1, ADVISORY_LOCK_KEY);
+			stmt.execute();
+			if (!connection.getAutoCommit()) {
+				connection.commit();
+			}
+		}
+		catch (SQLException ex) {
+			log.warn("Failed to release startup import advisory lock: {}", ex.getMessage());
 		}
 	}
 

@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -179,6 +180,27 @@ public class PermissionQueryRepository {
 				.param("permissionId", permissionId)
 				.query(Long.class)
 				.single();
+	}
+
+	public Map<UUID, Long> countRolesByRealmAndPermissions(UUID realmId, Collection<UUID> permissionIds) {
+		if (permissionIds == null || permissionIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<UUID, Long> counts = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT rp.permission_id, COUNT(*) AS role_count
+				FROM role_permissions rp
+				INNER JOIN roles r ON r.id = rp.role_id AND r.realm_id = rp.realm_id
+				WHERE rp.realm_id = :realmId
+				  AND rp.permission_id IN (:permissionIds)
+				GROUP BY rp.permission_id
+				""")
+				.param("realmId", realmId)
+				.param("permissionIds", permissionIds)
+				.query(rs -> {
+					counts.put(rs.getObject("permission_id", UUID.class), rs.getLong("role_count"));
+				});
+		return counts;
 	}
 
 	public boolean assignToRole(UUID realmId, UUID roleId, UUID permissionId, Instant createdAt) {

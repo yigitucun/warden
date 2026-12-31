@@ -86,7 +86,6 @@ public class ClientApiController {
 	}
 
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	public ResponseEntity<ClientCreatedResponse> create(
 			@PathVariable("realm") String realmSlug,
 			@RequestBody CreateClientRequest body,
@@ -142,21 +141,24 @@ public class ClientApiController {
 		);
 
 		boolean callerProvidedSecret = body.clientSecret() != null && !body.clientSecret().isBlank();
+		boolean enabled = body.enabled() == null || body.enabled();
 		OAuth2ClientWithSecret created = this.clientService.createWithSecret(
-				realm.id(), body.clientId(), settings, body.clientSecret());
-		OAuth2Client client = created.client();
-		if (body.enabled() != null && !body.enabled()) {
-			client = this.clientService.setEnabled(realm.id(), client.id(), false);
-		}
-		this.auditHelper.record(
 				realm.id(),
-				authentication,
-				AuditAction.CLIENT_CREATED,
-				"CLIENT",
-				client.id().toString(),
-				request,
-				client.clientId()
+				body.clientId(),
+				settings,
+				body.clientSecret(),
+				enabled,
+				saved -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.CLIENT_CREATED,
+						"CLIENT",
+						saved.id().toString(),
+						request,
+						saved.clientId()
+				)
 		);
+		OAuth2Client client = created.client();
 		String returnedSecret = callerProvidedSecret ? null : created.rawClientSecret();
 		URI location = URI.create(
 				"/api/v1/realms/" + realm.name() + "/clients/" + UriUtils.encodePathSegment(client.clientId(), UTF_8));
@@ -174,7 +176,6 @@ public class ClientApiController {
 	}
 
 	@PatchMapping(path = "/{clientId}", consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	public ClientResponse patch(
 			@PathVariable("realm") String realmSlug,
 			@PathVariable("clientId") String clientId,
@@ -220,7 +221,7 @@ public class ClientApiController {
 				|| body.backchannelLogoutSessionRequired() != null
 				|| body.claimTemplates() != null;
 
-		OAuth2Client updated = existing;
+		OAuth2Client updated;
 		if (settingsModified) {
 			String patchedFingerprints = body.androidSha256Fingerprints() != null
 					? ClientApplicationIdsValidator.normalizeAndroidSha256Fingerprints(body.androidSha256Fingerprints())
@@ -279,25 +280,69 @@ public class ClientApiController {
 							? toClaimTemplateRules(body.claimTemplates())
 							: existing.claimTemplates()
 			);
-			updated = this.clientService.update(realm.id(), existing.id(), merged, body.clientSecret());
-		}
-
-		boolean statusToggled = false;
-		if (body.enabled() != null && body.enabled() != updated.enabled()) {
-			updated = this.clientService.setEnabled(realm.id(), updated.id(), body.enabled());
-			statusToggled = true;
-			this.auditHelper.record(
+			updated = this.clientService.update(
 					realm.id(),
-					authentication,
-					updated.enabled() ? AuditAction.CLIENT_ENABLED : AuditAction.CLIENT_DISABLED,
-					"CLIENT",
-					updated.id().toString(),
-					request,
-					updated.clientId()
+					existing.id(),
+					merged,
+					body.clientSecret(),
+					body.enabled(),
+					(before, after) -> {
+						if (body.enabled() != null && before.enabled() != after.enabled()) {
+							this.auditHelper.record(
+									realm.id(),
+									authentication,
+									after.enabled() ? AuditAction.CLIENT_ENABLED : AuditAction.CLIENT_DISABLED,
+									"CLIENT",
+									after.id().toString(),
+									request,
+									after.clientId()
+							);
+						}
+						this.auditHelper.record(
+								realm.id(),
+								authentication,
+								AuditAction.CLIENT_UPDATED,
+								"CLIENT",
+								after.id().toString(),
+								request,
+								after.clientId()
+						);
+					}
 			);
 		}
-
-		if (settingsModified || !statusToggled) {
+		else if (body.enabled() != null) {
+			updated = this.clientService.setEnabled(
+					realm.id(),
+					existing.id(),
+					body.enabled(),
+					(before, after) -> {
+						if (before.enabled() != after.enabled()) {
+							this.auditHelper.record(
+									realm.id(),
+									authentication,
+									after.enabled() ? AuditAction.CLIENT_ENABLED : AuditAction.CLIENT_DISABLED,
+									"CLIENT",
+									after.id().toString(),
+									request,
+									after.clientId()
+							);
+						}
+						else {
+							this.auditHelper.record(
+									realm.id(),
+									authentication,
+									AuditAction.CLIENT_UPDATED,
+									"CLIENT",
+									after.id().toString(),
+									request,
+									after.clientId()
+							);
+						}
+					}
+			);
+		}
+		else {
+			updated = existing;
 			this.auditHelper.record(
 					realm.id(),
 					authentication,

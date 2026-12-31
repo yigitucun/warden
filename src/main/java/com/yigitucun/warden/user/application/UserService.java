@@ -332,8 +332,15 @@ public class UserService {
 		if (lockoutDurationSeconds < 1) {
 			throw new IllegalArgumentException("Lockout duration must be positive");
 		}
-		User existing = getById(realmId, userId);
 		Instant now = now();
+		if (this.userQueryRepository != null) {
+			Instant windowCutoff = now.minusSeconds(failureWindowSeconds);
+			Instant lockoutUntil = now.plusSeconds(lockoutDurationSeconds);
+			return this.userQueryRepository.recordFailedLogin(
+							realmId, userId, maxLoginFailures, windowCutoff, lockoutUntil, now)
+					.orElseThrow(() -> new UserNotFoundException("User not found: " + userId));
+		}
+		User existing = getById(realmId, userId);
 		boolean lockoutExpired = existing.lockedUntil() != null && !existing.lockedUntil().isAfter(now);
 		boolean windowExpired = existing.lastFailedLoginAt() != null
 				&& existing.lastFailedLoginAt().plusSeconds(failureWindowSeconds).isBefore(now);
@@ -452,6 +459,22 @@ public class UserService {
 	) {
 		requireRealmId(realmId);
 		return this.userQueryRepository.findByRealmIdAndUsernamesOrEmails(realmId, usernames, emails);
+	}
+
+	public List<String> findExistingUsernames(UUID realmId, Collection<String> candidates) {
+		requireRealmId(realmId);
+		if (candidates == null || candidates.isEmpty()) {
+			return List.of();
+		}
+		if (this.userQueryRepository != null) {
+			return this.userQueryRepository.findExistingUsernames(realmId, candidates);
+		}
+		return candidates.stream()
+				.filter(candidate -> candidate != null && !candidate.isBlank())
+				.map(String::trim)
+				.distinct()
+				.filter(candidate -> this.userRepository.existsByRealmIdAndUsername(realmId, candidate))
+				.toList();
 	}
 
 	public List<String> findUsernamesByBaseOrDashPrefix(UUID realmId, String baseUsername) {

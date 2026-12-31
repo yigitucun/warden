@@ -160,10 +160,17 @@ public class RoleApiController {
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
 		Role role = resolveRole(realm, roleRef);
-		return this.permissionService.findPermissionsByRole(realm.id(), role.id()).stream()
+		List<Permission> permissions = this.permissionService.findPermissionsByRole(realm.id(), role.id());
+		if (permissions.isEmpty()) {
+			return List.of();
+		}
+		List<UUID> permissionIds = permissions.stream().map(Permission::id).toList();
+		Map<UUID, Long> roleCountsByPermissionId =
+				this.permissionService.countRolesWithPermissions(realm.id(), permissionIds);
+		return permissions.stream()
 				.map(permission -> PermissionResponse.from(
 						permission,
-						this.permissionService.countRolesWithPermission(realm.id(), permission.id())
+						roleCountsByPermissionId.getOrDefault(permission.id(), 0L)
 				))
 				.toList();
 	}

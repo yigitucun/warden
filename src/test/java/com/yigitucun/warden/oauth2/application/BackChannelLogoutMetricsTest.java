@@ -73,6 +73,10 @@ class BackChannelLogoutMetricsTest {
 		BackChannelLogoutDelivery retried = newDelivery(realm.id(), 1, 3);
 		BackChannelLogoutDelivery permanentDead = newDelivery(realm.id(), 1, 3);
 
+		when(repository.markDelivered(any(), any(), anyInt(), any(), anyInt(), any())).thenReturn(true);
+		when(repository.markRetryScheduled(any(), any(), anyInt(), any(), any(), any(), any())).thenReturn(true);
+		when(repository.markFailed(any(), any(), anyInt(), any(), any(), any())).thenReturn(true);
+
 		// 1. Succeeded
 		when(repository.claimDueDeliveries(any(), any(), anyInt())).thenReturn(List.of(delivered));
 		when(httpClient.send(any(), any())).thenReturn(DeliveryHttpResult.delivered(200));
@@ -131,6 +135,68 @@ class BackChannelLogoutMetricsTest {
 		service.refreshBacklogMetrics();
 		assertThat(dueCountGauge.value()).isZero();
 		assertThat(oldestAgeGauge.value()).isZero();
+	}
+
+	@Test
+	void lostLeaseSkipsAuditAndOutcomeMetricsWhenFencedUpdateReturnsFalse() {
+		BackChannelLogoutDeliveryRepository repository = mock(BackChannelLogoutDeliveryRepository.class);
+		BackChannelLogoutTokenService tokenService = mock(BackChannelLogoutTokenService.class);
+		BackChannelLogoutHttpClient httpClient = mock(BackChannelLogoutHttpClient.class);
+		RealmService realmService = mock(RealmService.class);
+		AuditLogService auditLogService = mock(AuditLogService.class);
+
+		BackChannelLogoutProperties properties = new BackChannelLogoutProperties();
+		properties.setMaxAttempts(3);
+		properties.setBatchSize(10);
+
+		Realm realm = Realm.create("acme", "Acme", FIXED_NOW);
+		when(realmService.findById(realm.id())).thenReturn(Optional.of(realm));
+		when(tokenService.createLogoutToken(any(), any(), any(), any(), any()))
+				.thenReturn(new BackChannelLogoutTokenService.SignedLogoutToken("jwt-token", "jti-1"));
+
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		BackChannelLogoutService service = new BackChannelLogoutService(
+				repository,
+				tokenService,
+				httpClient,
+				properties,
+				realmService,
+				auditLogService,
+				new WardenPublicUrl("https://auth.example.com"),
+				noOpTransactionManager(),
+				Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+				registry
+		);
+
+		when(repository.markDelivered(any(), any(), anyInt(), any(), anyInt(), any())).thenReturn(false);
+		when(repository.markRetryScheduled(any(), any(), anyInt(), any(), any(), any(), any())).thenReturn(false);
+		when(repository.markFailed(any(), any(), anyInt(), any(), any(), any())).thenReturn(false);
+
+		when(repository.claimDueDeliveries(any(), any(), anyInt())).thenReturn(List.of(newDelivery(realm.id(), 1, 3)));
+		when(httpClient.send(any(), any())).thenReturn(DeliveryHttpResult.delivered(200));
+		service.processDueBatch();
+
+		when(repository.claimDueDeliveries(any(), any(), anyInt())).thenReturn(List.of(newDelivery(realm.id(), 1, 3)));
+		when(httpClient.send(any(), any())).thenReturn(DeliveryHttpResult.retryableFailure(503, "Unavailable"));
+		service.processDueBatch();
+
+		when(repository.claimDueDeliveries(any(), any(), anyInt())).thenReturn(List.of(newDelivery(realm.id(), 1, 3)));
+		when(httpClient.send(any(), any())).thenReturn(DeliveryHttpResult.permanentFailure(400, "Bad Request"));
+		service.processDueBatch();
+
+		verify(auditLogService, never()).record(any(), any(), any(), any(), any(), any(), any(), any(), any());
+		assertThat(registry.get(BackChannelLogoutService.METRIC_DELIVERY_DURATION)
+				.tag("queue", BackChannelLogoutService.QUEUE_TAG_VALUE)
+				.tag("outcome", BackChannelLogoutService.OUTCOME_SUCCEEDED)
+				.timer().count()).isZero();
+		assertThat(registry.get(BackChannelLogoutService.METRIC_DELIVERY_DURATION)
+				.tag("queue", BackChannelLogoutService.QUEUE_TAG_VALUE)
+				.tag("outcome", BackChannelLogoutService.OUTCOME_RETRY)
+				.timer().count()).isZero();
+		assertThat(registry.get(BackChannelLogoutService.METRIC_DELIVERY_DURATION)
+				.tag("queue", BackChannelLogoutService.QUEUE_TAG_VALUE)
+				.tag("outcome", BackChannelLogoutService.OUTCOME_DEAD)
+				.timer().count()).isZero();
 	}
 
 	private static BackChannelLogoutDelivery newDelivery(UUID realmId, int attemptCount, int maxAttempts) {

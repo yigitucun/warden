@@ -67,7 +67,6 @@ public class KeyApiController {
 	}
 
 	@PostMapping("/rotate")
-	@Transactional
 	@Operation(summary = "Rotate signing key", description = "Deactivates the current active signing key (keeping its public JWK verifiable) and generates a new active signing key using the requested algorithm (RS256, ES256, or EdDSA; defaults to RS256).")
 	public ResponseEntity<KeyResponse> rotate(
 			@PathVariable("realm") String realmSlug,
@@ -77,15 +76,18 @@ public class KeyApiController {
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
 		String algorithm = JwkKey.normalizeAlgorithm(requestBody != null ? requestBody.algorithm() : null);
-		JwkKey rotated = this.jwkKeyService.rotateKey(realm.id(), algorithm);
-		this.auditHelper.record(
+		JwkKey rotated = this.jwkKeyService.rotateKey(
 				realm.id(),
-				authentication,
-				AuditAction.JWK_ROTATED,
-				"JWK",
-				rotated.kid(),
-				request,
-				rotated.algorithm()
+				algorithm,
+				saved -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.JWK_ROTATED,
+						"JWK",
+						saved.kid(),
+						request,
+						saved.algorithm()
+				)
 		);
 		URI location = URI.create("/api/v1/realms/" + realm.name() + "/keys/" + rotated.id());
 		return ResponseEntity.created(location).body(KeyResponse.from(rotated));

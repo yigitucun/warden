@@ -426,7 +426,7 @@ public class WebhookDeliveryService {
 			int attemptNumber = Math.max(1, delivery.attemptCount());
 
 			if (webhookOpt.isEmpty() || (!webhookOpt.get().enabled() && !WebhookEventCatalog.PING_EVENT_TYPE.equals(delivery.eventType()))) {
-				this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+				Boolean transitioned = this.transactionTemplate.execute(status -> this.deliveryRepository.markFailedOrDead(
 						delivery.realmId(),
 						delivery.id(),
 						WebhookDeliveryStatus.DEAD,
@@ -435,7 +435,12 @@ public class WebhookDeliveryService {
 						null,
 						"Webhook is disabled or no longer exists"
 				));
-				outcome = OUTCOME_DEAD;
+				if (Boolean.TRUE.equals(transitioned)) {
+					outcome = OUTCOME_DEAD;
+				}
+				else {
+					logLostLease(delivery, attemptNumber, WebhookDeliveryStatus.DEAD.name());
+				}
 				return;
 			}
 
@@ -465,14 +470,19 @@ public class WebhookDeliveryService {
 			);
 
 			if (result.succeeded()) {
-				this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markSucceeded(
+				Boolean transitioned = this.transactionTemplate.execute(status -> this.deliveryRepository.markSucceeded(
 						delivery.realmId(),
 						delivery.id(),
 						attemptNumber,
 						result.httpStatus(),
 						attemptTime
 				));
-				outcome = OUTCOME_SUCCEEDED;
+				if (Boolean.TRUE.equals(transitioned)) {
+					outcome = OUTCOME_SUCCEEDED;
+				}
+				else {
+					logLostLease(delivery, attemptNumber, WebhookDeliveryStatus.SUCCEEDED.name());
+				}
 			}
 			else {
 				outcome = recordFailure(delivery, attemptNumber, attemptTime, result.httpStatus(), result.errorMessage());
@@ -485,7 +495,7 @@ public class WebhookDeliveryService {
 		}
 	}
 
-	private String recordFailure(
+	private @Nullable String recordFailure(
 			WebhookDelivery delivery,
 			int attemptNumber,
 			Instant attemptTime,
@@ -494,7 +504,7 @@ public class WebhookDeliveryService {
 	) {
 		int maxAttempts = this.properties.getMaxAttempts();
 		if (attemptNumber >= maxAttempts) {
-			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+			Boolean transitioned = this.transactionTemplate.execute(status -> this.deliveryRepository.markFailedOrDead(
 					delivery.realmId(),
 					delivery.id(),
 					WebhookDeliveryStatus.DEAD,
@@ -503,12 +513,16 @@ public class WebhookDeliveryService {
 					httpStatus,
 					errorMessage
 			));
+			if (!Boolean.TRUE.equals(transitioned)) {
+				logLostLease(delivery, attemptNumber, WebhookDeliveryStatus.DEAD.name());
+				return null;
+			}
 			return OUTCOME_DEAD;
 		}
 		else {
 			Duration delay = computeBackoff(attemptNumber);
 			Instant nextAttemptAt = attemptTime.plus(delay);
-			this.transactionTemplate.executeWithoutResult(status -> this.deliveryRepository.markFailedOrDead(
+			Boolean transitioned = this.transactionTemplate.execute(status -> this.deliveryRepository.markFailedOrDead(
 					delivery.realmId(),
 					delivery.id(),
 					WebhookDeliveryStatus.FAILED,
@@ -517,8 +531,22 @@ public class WebhookDeliveryService {
 					httpStatus,
 					errorMessage
 			));
+			if (!Boolean.TRUE.equals(transitioned)) {
+				logLostLease(delivery, attemptNumber, WebhookDeliveryStatus.FAILED.name());
+				return null;
+			}
 			return OUTCOME_RETRY;
 		}
+	}
+
+	private static void logLostLease(WebhookDelivery delivery, int attemptNumber, String targetStatus) {
+		log.warn(
+				"Lost outbox lease for webhook delivery {} in realm {} (attempt={}, targetStatus={}); ignoring stale outcome",
+				delivery.id(),
+				delivery.realmId(),
+				attemptNumber,
+				targetStatus
+		);
 	}
 
 	private void recordDeliveryDuration(String outcome, long durationNanos) {

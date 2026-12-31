@@ -13,6 +13,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -24,7 +25,9 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
+import com.yigitucun.warden.attackprotection.infrastructure.AltchaReplayRepository;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
@@ -36,7 +39,8 @@ import tools.jackson.databind.node.ObjectNode;
  * SHA-256 HMAC challenge protocol.
  *
  * <p>Uses a domain-separated HMAC-SHA-256 key derived from {@link KeyEncryptionService}
- * and a bounded single-node Caffeine replay cache to prevent challenge reuse.
+ * and PostgreSQL-backed {@link AltchaReplayRepository} ({@code altcha_consumed_challenges})
+ * for multi-node and restart-safe replay protection.
  */
 @Service
 public class AltchaService implements BotDetectionProviderVerifier {
@@ -50,28 +54,50 @@ public class AltchaService implements BotDetectionProviderVerifier {
 	private static final HexFormat HEX = HexFormat.of();
 
 	private final List<byte[]> verificationHmacKeys;
+	private final @Nullable AltchaReplayRepository replayRepository;
 	private final Clock clock;
 	private final SecureRandom secureRandom;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
-	private final Cache<String, Boolean> replayCache = Caffeine.newBuilder()
-			.maximumSize(REPLAY_CACHE_MAX_SIZE)
-			.expireAfterWrite(REPLAY_CACHE_TTL)
-			.build();
+	// In-memory fallback used ONLY by pure unit tests constructed without a database repository.
+	private final @Nullable Cache<String, Boolean> localUnitTestReplayCache;
 
 	@Autowired
-	public AltchaService(KeyEncryptionService keyEncryptionService) {
-		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), Clock.systemUTC(), new SecureRandom());
+	public AltchaService(KeyEncryptionService keyEncryptionService, AltchaReplayRepository replayRepository) {
+		this(
+				keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE),
+				Objects.requireNonNull(replayRepository, "replayRepository must not be null"),
+				Clock.systemUTC(),
+				new SecureRandom()
+		);
+	}
+
+	AltchaService(
+			KeyEncryptionService keyEncryptionService,
+			@Nullable AltchaReplayRepository replayRepository,
+			Clock clock,
+			SecureRandom secureRandom
+	) {
+		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), replayRepository, clock, secureRandom);
 	}
 
 	AltchaService(KeyEncryptionService keyEncryptionService, Clock clock, SecureRandom secureRandom) {
-		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), clock, secureRandom);
+		this(keyEncryptionService.deriveVerificationSubkeys(SUBKEY_PURPOSE), null, clock, secureRandom);
 	}
 
 	AltchaService(byte[] hmacKey, Clock clock, SecureRandom secureRandom) {
-		this(hmacKey != null ? List.of(hmacKey) : List.of(), clock, secureRandom);
+		this(hmacKey != null ? List.of(hmacKey) : List.of(), null, clock, secureRandom);
 	}
 
 	AltchaService(List<byte[]> verificationHmacKeys, Clock clock, SecureRandom secureRandom) {
+		this(verificationHmacKeys, null, clock, secureRandom);
+	}
+
+	AltchaService(
+			List<byte[]> verificationHmacKeys,
+			@Nullable AltchaReplayRepository replayRepository,
+			Clock clock,
+			SecureRandom secureRandom
+	) {
 		if (verificationHmacKeys == null || verificationHmacKeys.isEmpty()) {
 			throw new IllegalArgumentException("At least one ALTCHA HMAC key is required");
 		}
@@ -83,8 +109,15 @@ public class AltchaService implements BotDetectionProviderVerifier {
 			cloned.add(key.clone());
 		}
 		this.verificationHmacKeys = List.copyOf(cloned);
+		this.replayRepository = replayRepository;
 		this.clock = clock != null ? clock : Clock.systemUTC();
 		this.secureRandom = secureRandom != null ? secureRandom : new SecureRandom();
+		this.localUnitTestReplayCache = replayRepository == null
+				? Caffeine.newBuilder()
+						.maximumSize(REPLAY_CACHE_MAX_SIZE)
+						.expireAfterWrite(REPLAY_CACHE_TTL)
+						.build()
+				: null;
 	}
 
 	@Override
@@ -192,7 +225,8 @@ public class AltchaService implements BotDetectionProviderVerifier {
 			return TurnstileService.TurnstileVerificationResult.rejected("invalid_payload");
 		}
 
-		if (Instant.now(this.clock).getEpochSecond() > expiresEpoch) {
+		Instant now = Instant.now(this.clock);
+		if (now.getEpochSecond() > expiresEpoch) {
 			return TurnstileService.TurnstileVerificationResult.rejected("challenge_expired");
 		}
 		if (!settings.realmId().toString().equals(saltRealm)) {
@@ -218,13 +252,26 @@ public class AltchaService implements BotDetectionProviderVerifier {
 			return TurnstileService.TurnstileVerificationResult.rejected("invalid_solution");
 		}
 
-		AtomicBoolean fresh = new AtomicBoolean(false);
-		this.replayCache.get(matchedSignature, ignored -> {
-			fresh.set(true);
-			return Boolean.TRUE;
-		});
-		if (!fresh.get()) {
-			return TurnstileService.TurnstileVerificationResult.rejected("replay_detected");
+		if (this.replayRepository != null) {
+			boolean fresh = this.replayRepository.markConsumedIfUnused(
+					settings.realmId(),
+					computedChallenge,
+					Instant.ofEpochSecond(expiresEpoch),
+					now
+			);
+			if (!fresh) {
+				return TurnstileService.TurnstileVerificationResult.rejected("replay_detected");
+			}
+		}
+		else {
+			AtomicBoolean fresh = new AtomicBoolean(false);
+			this.localUnitTestReplayCache.get(settings.realmId() + ":" + computedChallenge, ignored -> {
+				fresh.set(true);
+				return Boolean.TRUE;
+			});
+			if (!fresh.get()) {
+				return TurnstileService.TurnstileVerificationResult.rejected("replay_detected");
+			}
 		}
 
 		return TurnstileService.TurnstileVerificationResult.ALLOWED;

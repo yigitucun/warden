@@ -233,6 +233,8 @@ class WebhookDeliveryServiceTest {
 		);
 
 		// 1. Succeeded
+		when(deliveryRepository.markSucceeded(any(), any(), anyInt(), anyInt(), any())).thenReturn(true);
+		when(deliveryRepository.markFailedOrDead(any(), any(), any(), anyInt(), any(), any(), any())).thenReturn(true);
 		when(deliveryRepository.claimDueDeliveries(any(), any(), eq(3), eq(10))).thenReturn(List.of(succeededDelivery));
 		when(httpClient.send(any(), any(), any(), any(), any()))
 				.thenReturn(new WebhookHttpClient.DeliveryHttpResult(true, 200, null));
@@ -296,6 +298,79 @@ class WebhookDeliveryServiceTest {
 		service.refreshBacklogMetrics();
 		assertThat(dueCountGauge.value()).isZero();
 		assertThat(oldestAgeGauge.value()).isZero();
+	}
+
+	@Test
+	void lostLeaseSkipsOutcomeMetricsWhenFencedUpdateReturnsFalse() {
+		RealmWebhookRepository webhookRepository = mock(RealmWebhookRepository.class);
+		WebhookDeliveryRepository deliveryRepository = mock(WebhookDeliveryRepository.class);
+		KeyEncryptionService keyEncryptionService = mock(KeyEncryptionService.class);
+		RealmService realmService = mock(RealmService.class);
+		WebhookHttpClient httpClient = mock(WebhookHttpClient.class);
+
+		WebhookProperties properties = new WebhookProperties();
+		properties.setMaxAttempts(3);
+		properties.setBatchSize(10);
+
+		UUID realmId = UUID.randomUUID();
+		UUID webhookId = UUID.randomUUID();
+		RealmWebhook webhook = new RealmWebhook(
+				webhookId, realmId, "Fenced Hook", "https://hooks.example.com/events",
+				"v1:encrypted", true, List.of("USER_CREATED"), FIXED_NOW, FIXED_NOW
+		);
+		when(webhookRepository.findByIds(any())).thenReturn(List.of(webhook));
+		when(keyEncryptionService.decrypt("v1:encrypted", EncryptionContext.webhookSecret(realmId, webhookId)))
+				.thenReturn("whsec_fenced");
+
+		WebhookDelivery deliveryA = new WebhookDelivery(
+				UUID.randomUUID(), webhookId, realmId, UUID.randomUUID(), "USER_CREATED", "{}",
+				WebhookDeliveryStatus.PENDING, 1, FIXED_NOW.plusSeconds(120), null, null, null, FIXED_NOW
+		);
+		WebhookDelivery deliveryB = new WebhookDelivery(
+				UUID.randomUUID(), webhookId, realmId, UUID.randomUUID(), "USER_CREATED", "{}",
+				WebhookDeliveryStatus.PENDING, 1, FIXED_NOW.plusSeconds(120), null, null, null, FIXED_NOW
+		);
+
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		WebhookDeliveryService service = new WebhookDeliveryService(
+				webhookRepository,
+				null,
+				deliveryRepository,
+				keyEncryptionService,
+				realmService,
+				httpClient,
+				properties,
+				noOpTransactionManager(),
+				JsonMapper.builder().build(),
+				Clock.fixed(FIXED_NOW, ZoneOffset.UTC),
+				registry
+		);
+
+		when(deliveryRepository.markSucceeded(any(), any(), anyInt(), anyInt(), any())).thenReturn(false);
+		when(deliveryRepository.markFailedOrDead(any(), any(), any(), anyInt(), any(), any(), any())).thenReturn(false);
+
+		when(deliveryRepository.claimDueDeliveries(any(), any(), eq(3), eq(10))).thenReturn(List.of(deliveryA));
+		when(httpClient.send(any(), any(), any(), any(), any()))
+				.thenReturn(new WebhookHttpClient.DeliveryHttpResult(true, 200, null));
+		service.processDueBatch();
+
+		when(deliveryRepository.claimDueDeliveries(any(), any(), eq(3), eq(10))).thenReturn(List.of(deliveryB));
+		when(httpClient.send(any(), any(), any(), any(), any()))
+				.thenReturn(new WebhookHttpClient.DeliveryHttpResult(false, 503, "Unavailable"));
+		service.processDueBatch();
+
+		assertThat(registry.get(WebhookDeliveryService.METRIC_DELIVERY_DURATION)
+				.tag("queue", WebhookDeliveryService.QUEUE_TAG_VALUE)
+				.tag("outcome", WebhookDeliveryService.OUTCOME_SUCCEEDED)
+				.timer().count()).isZero();
+		assertThat(registry.get(WebhookDeliveryService.METRIC_DELIVERY_DURATION)
+				.tag("queue", WebhookDeliveryService.QUEUE_TAG_VALUE)
+				.tag("outcome", WebhookDeliveryService.OUTCOME_RETRY)
+				.timer().count()).isZero();
+		assertThat(registry.get(WebhookDeliveryService.METRIC_DELIVERY_DURATION)
+				.tag("queue", WebhookDeliveryService.QUEUE_TAG_VALUE)
+				.tag("outcome", WebhookDeliveryService.OUTCOME_DEAD)
+				.timer().count()).isZero();
 	}
 
 	private static PlatformTransactionManager noOpTransactionManager() {

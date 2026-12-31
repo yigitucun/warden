@@ -203,89 +203,95 @@ public class BackChannelLogoutDeliveryRepository {
 				.list();
 	}
 
-	public void markDelivered(
+	public boolean markDelivered(
 			UUID realmId,
 			UUID id,
-			int attemptCount,
+			int expectedAttemptCount,
 			String logoutTokenJti,
 			int httpStatus,
 			Instant deliveredAt
 	) {
-		this.jdbcClient.sql("""
+		int updated = this.jdbcClient.sql("""
 				UPDATE oidc_backchannel_logout_deliveries
 				SET status = 'DELIVERED',
-				    attempt_count = :attemptCount,
 				    logout_token_jti = :logoutTokenJti,
 				    last_http_status = :httpStatus,
 				    last_error = NULL,
 				    delivered_at = :deliveredAt
 				WHERE realm_id = :realmId
 				  AND id = :id
+				  AND status = 'PENDING'
+				  AND attempt_count = :expectedAttemptCount
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
-				.param("attemptCount", attemptCount)
+				.param("expectedAttemptCount", expectedAttemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
 				.param("httpStatus", httpStatus)
 				.param("deliveredAt", Timestamp.from(deliveredAt))
 				.update();
+		return updated > 0;
 	}
 
-	public void markRetryScheduled(
+	public boolean markRetryScheduled(
 			UUID realmId,
 			UUID id,
-			int attemptCount,
+			int expectedAttemptCount,
 			String logoutTokenJti,
 			Instant nextAttemptAt,
 			@Nullable Integer httpStatus,
 			@Nullable String lastError
 	) {
-		this.jdbcClient.sql("""
+		int updated = this.jdbcClient.sql("""
 				UPDATE oidc_backchannel_logout_deliveries
 				SET status = 'PENDING',
-				    attempt_count = :attemptCount,
 				    logout_token_jti = :logoutTokenJti,
 				    next_attempt_at = :nextAttemptAt,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
 				WHERE realm_id = :realmId
 				  AND id = :id
+				  AND status = 'PENDING'
+				  AND attempt_count = :expectedAttemptCount
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
-				.param("attemptCount", attemptCount)
+				.param("expectedAttemptCount", expectedAttemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
 				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
 				.param("httpStatus", httpStatus)
 				.param("lastError", lastError)
 				.update();
+		return updated > 0;
 	}
 
-	public void markFailed(
+	public boolean markFailed(
 			UUID realmId,
 			UUID id,
-			int attemptCount,
+			int expectedAttemptCount,
 			String logoutTokenJti,
 			@Nullable Integer httpStatus,
 			@Nullable String lastError
 	) {
-		this.jdbcClient.sql("""
+		int updated = this.jdbcClient.sql("""
 				UPDATE oidc_backchannel_logout_deliveries
 				SET status = 'FAILED',
-				    attempt_count = :attemptCount,
 				    logout_token_jti = :logoutTokenJti,
 				    last_http_status = :httpStatus,
 				    last_error = :lastError
 				WHERE realm_id = :realmId
 				  AND id = :id
+				  AND status = 'PENDING'
+				  AND attempt_count = :expectedAttemptCount
 				""")
 				.param("realmId", realmId)
 				.param("id", id)
-				.param("attemptCount", attemptCount)
+				.param("expectedAttemptCount", expectedAttemptCount)
 				.param("logoutTokenJti", logoutTokenJti)
 				.param("httpStatus", httpStatus)
 				.param("lastError", lastError)
 				.update();
+		return updated > 0;
 	}
 
 	public List<BackChannelLogoutDelivery> findRecentByRealmId(UUID realmId, int limit) {

@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -26,6 +27,7 @@ import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.realm.application.RealmService;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -299,6 +301,114 @@ public class IdentityProviderService {
 		);
 	}
 
+	public static final class PreparedIdentityProviderInput {
+
+		private final IdentityProviderPreset preset;
+		private final String alias;
+		private final String displayName;
+		private final String clientId;
+		private final @Nullable String rawClientSecret;
+		private final @Nullable String issuerUri;
+		private final String authorizationUri;
+		private final String tokenUri;
+		private final String userInfoUri;
+		private final @Nullable String jwkSetUri;
+		private final String scopes;
+		private final String userIdAttribute;
+		private final String emailAttribute;
+		private final String nameAttribute;
+
+		PreparedIdentityProviderInput(
+				IdentityProviderPreset preset,
+				String alias,
+				String displayName,
+				String clientId,
+				@Nullable String rawClientSecret,
+				@Nullable String issuerUri,
+				String authorizationUri,
+				String tokenUri,
+				String userInfoUri,
+				@Nullable String jwkSetUri,
+				String scopes,
+				String userIdAttribute,
+				String emailAttribute,
+				String nameAttribute
+		) {
+			this.preset = preset;
+			this.alias = alias;
+			this.displayName = displayName;
+			this.clientId = clientId;
+			this.rawClientSecret = rawClientSecret;
+			this.issuerUri = issuerUri;
+			this.authorizationUri = authorizationUri;
+			this.tokenUri = tokenUri;
+			this.userInfoUri = userInfoUri;
+			this.jwkSetUri = jwkSetUri;
+			this.scopes = scopes;
+			this.userIdAttribute = userIdAttribute;
+			this.emailAttribute = emailAttribute;
+			this.nameAttribute = nameAttribute;
+		}
+
+		public String alias() {
+			return this.alias;
+		}
+
+	}
+
+	/**
+	 * Normalizes and validates identity provider attributes and runs all outbound URL/DNS SSRF checks
+	 * strictly outside any database transaction.
+	 */
+	public PreparedIdentityProviderInput prepareInput(
+			IdentityProviderPreset preset,
+			@Nullable String alias,
+			@Nullable String displayName,
+			String clientId,
+			@Nullable String rawClientSecret,
+			@Nullable String issuerUri,
+			@Nullable String authorizationUri,
+			@Nullable String tokenUri,
+			@Nullable String userInfoUri,
+			@Nullable String jwkSetUri,
+			@Nullable String scopes,
+			@Nullable String userIdAttribute,
+			@Nullable String emailAttribute,
+			@Nullable String nameAttribute
+	) {
+		if (preset == null) {
+			throw new IllegalArgumentException("Identity provider preset is required");
+		}
+		String normalizedAlias = normalizeAlias(alias, preset);
+		String normalizedDisplayName = normalizeDisplayName(displayName, preset);
+		String normalizedClientId = normalizeClientId(clientId);
+		String normalizedIssuer = normalizeOptionalUri(issuerUri, preset.issuerUri(), "Issuer URI");
+		String normalizedAuthUri = normalizeRequiredUri(authorizationUri, preset.authorizationUri(), "Authorization URI");
+		String normalizedTokenUri = normalizeRequiredUri(tokenUri, preset.tokenUri(), "Token URI");
+		String normalizedUserInfoUri = normalizeRequiredUri(userInfoUri, preset.userInfoUri(), "UserInfo URI");
+		String normalizedJwkSetUri = normalizeOptionalUri(jwkSetUri, preset.jwkSetUri(), "JWKS URI");
+		String normalizedScopes = normalizeScopes(scopes, preset);
+		String normalizedUserIdAttr = normalizeAttribute(userIdAttribute, preset.userIdAttribute(), "User ID attribute");
+		String normalizedEmailAttr = normalizeAttribute(emailAttribute, preset.emailAttribute(), "Email attribute");
+		String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
+		return new PreparedIdentityProviderInput(
+				preset,
+				normalizedAlias,
+				normalizedDisplayName,
+				normalizedClientId,
+				rawClientSecret,
+				normalizedIssuer,
+				normalizedAuthUri,
+				normalizedTokenUri,
+				normalizedUserInfoUri,
+				normalizedJwkSetUri,
+				normalizedScopes,
+				normalizedUserIdAttr,
+				normalizedEmailAttr,
+				normalizedNameAttr
+		);
+	}
+
 	public IdentityProvider create(
 			UUID realmId,
 			IdentityProviderPreset preset,
@@ -322,68 +432,87 @@ public class IdentityProviderService {
 		if (preset == null) {
 			throw new IllegalArgumentException("Identity provider preset is required");
 		}
-
-		String normalizedAlias = normalizeAlias(alias, preset);
-		String normalizedDisplayName = normalizeDisplayName(displayName, preset);
-		String normalizedClientId = normalizeClientId(clientId);
 		if (rawClientSecret == null || rawClientSecret.isBlank()) {
 			throw new IllegalArgumentException("Client secret is required");
 		}
+		PreparedIdentityProviderInput prepared = prepareInput(
+				preset,
+				alias,
+				displayName,
+				clientId,
+				rawClientSecret,
+				issuerUri,
+				authorizationUri,
+				tokenUri,
+				userInfoUri,
+				jwkSetUri,
+				scopes,
+				userIdAttribute,
+				emailAttribute,
+				nameAttribute
+		);
+		return createPrepared(realmId, prepared, enabled, autoCreateUsers);
+	}
 
-		String normalizedIssuer = normalizeOptionalUri(issuerUri, preset.issuerUri(), "Issuer URI");
-		String normalizedAuthUri = normalizeRequiredUri(authorizationUri, preset.authorizationUri(), "Authorization URI");
-		String normalizedTokenUri = normalizeRequiredUri(tokenUri, preset.tokenUri(), "Token URI");
-		String normalizedUserInfoUri = normalizeRequiredUri(userInfoUri, preset.userInfoUri(), "UserInfo URI");
-		String normalizedJwkSetUri = normalizeOptionalUri(jwkSetUri, preset.jwkSetUri(), "JWKS URI");
-		String normalizedScopes = normalizeScopes(scopes, preset);
-		String normalizedUserIdAttr = normalizeAttribute(userIdAttribute, preset.userIdAttribute(), "User ID attribute");
-		String normalizedEmailAttr = normalizeAttribute(emailAttribute, preset.emailAttribute(), "Email attribute");
-		String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
+	public IdentityProvider createPrepared(
+			UUID realmId,
+			PreparedIdentityProviderInput prepared,
+			boolean enabled,
+			boolean autoCreateUsers
+	) {
+		requireRealmId(realmId);
+		if (prepared == null) {
+			throw new IllegalArgumentException("Prepared identity provider input is required");
+		}
+		if (prepared.rawClientSecret == null || prepared.rawClientSecret.isBlank()) {
+			throw new IllegalArgumentException("Client secret is required");
+		}
+
+		UUID providerId = UUID.randomUUID();
+		String encryptedSecret = this.keyEncryptionService.encrypt(
+				prepared.rawClientSecret,
+				EncryptionContext.idpClientSecret(realmId, providerId)
+		);
 
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
 
-			if (!preset.isGeneric()) {
+			if (!prepared.preset.isGeneric()) {
 				boolean presetAlreadyConfigured = this.repository.findAllByRealmId(realmId).stream()
-						.anyMatch(existing -> existing.providerType() == preset.providerType());
+						.anyMatch(existing -> existing.providerType() == prepared.preset.providerType());
 				if (presetAlreadyConfigured) {
 					throw new IdentityProviderAlreadyExistsException(
-							"Identity provider preset already configured for realm: " + preset.key());
+							"Identity provider preset already configured for realm: " + prepared.preset.key());
 				}
 			}
 
-			if (this.repository.findByRealmIdAndAlias(realmId, normalizedAlias).isPresent()) {
+			if (this.repository.findByRealmIdAndAlias(realmId, prepared.alias).isPresent()) {
 				throw new IdentityProviderAlreadyExistsException(
-						"Identity provider already configured for realm: " + normalizedAlias);
+						"Identity provider already configured for realm: " + prepared.alias);
 			}
 
-			UUID providerId = UUID.randomUUID();
-			String encryptedSecret = this.keyEncryptionService.encrypt(
-					rawClientSecret,
-					EncryptionContext.idpClientSecret(realmId, providerId)
-			);
 			Instant now = now();
-			IdentityProviderProtocol protocol = preset.protocol();
+			IdentityProviderProtocol protocol = prepared.preset.protocol();
 			IdentityProvider toInsert = new IdentityProvider(
 					providerId,
 					realmId,
-					preset.providerType(),
-					preset.key(),
+					prepared.preset.providerType(),
+					prepared.preset.key(),
 					protocol,
-					normalizedAlias,
-					normalizedDisplayName,
+					prepared.alias,
+					prepared.displayName,
 					enabled,
-					normalizedClientId,
+					prepared.clientId,
 					encryptedSecret,
-					normalizedIssuer,
-					normalizedAuthUri,
-					normalizedTokenUri,
-					normalizedUserInfoUri,
-					normalizedJwkSetUri,
-					normalizedScopes,
-					normalizedUserIdAttr,
-					normalizedEmailAttr,
-					normalizedNameAttr,
+					prepared.issuerUri,
+					prepared.authorizationUri,
+					prepared.tokenUri,
+					prepared.userInfoUri,
+					prepared.jwkSetUri,
+					prepared.scopes,
+					prepared.userIdAttribute,
+					prepared.emailAttribute,
+					prepared.nameAttribute,
 					autoCreateUsers,
 					now,
 					now
@@ -395,7 +524,7 @@ public class IdentityProviderService {
 			}
 			catch (DuplicateKeyException ex) {
 				throw new IdentityProviderAlreadyExistsException(
-						"Identity provider already configured for realm: " + normalizedAlias, ex);
+						"Identity provider already configured for realm: " + prepared.alias, ex);
 			}
 		});
 	}
@@ -411,26 +540,24 @@ public class IdentityProviderService {
 	) {
 		requireRealmId(realmId);
 		requireProviderId(id);
-		return executeWrite(() -> {
-			IdentityProvider existing = getById(realmId, id);
-			return update(
-					realmId,
-					id,
-					displayName,
-					clientId,
-					rawClientSecret,
-					existing.issuerUri(),
-					existing.authorizationUri(),
-					existing.tokenUri(),
-					existing.userInfoUri(),
-					existing.jwkSetUri(),
-					scopes,
-					existing.userIdAttribute(),
-					existing.emailAttribute(),
-					existing.nameAttribute(),
-					autoCreateUsers
-			);
-		});
+		IdentityProvider existing = getById(realmId, id);
+		return update(
+				realmId,
+				id,
+				displayName,
+				clientId,
+				rawClientSecret,
+				existing.issuerUri(),
+				existing.authorizationUri(),
+				existing.tokenUri(),
+				existing.userInfoUri(),
+				existing.jwkSetUri(),
+				scopes,
+				existing.userIdAttribute(),
+				existing.emailAttribute(),
+				existing.nameAttribute(),
+				autoCreateUsers
+		);
 	}
 
 	public IdentityProvider update(
@@ -450,30 +577,95 @@ public class IdentityProviderService {
 			String nameAttribute,
 			boolean autoCreateUsers
 	) {
+		return update(
+				realmId,
+				id,
+				displayName,
+				clientId,
+				rawClientSecret,
+				issuerUri,
+				authorizationUri,
+				tokenUri,
+				userInfoUri,
+				jwkSetUri,
+				scopes,
+				userIdAttribute,
+				emailAttribute,
+				nameAttribute,
+				autoCreateUsers,
+				null,
+				null
+		);
+	}
+
+	public IdentityProvider update(
+			UUID realmId,
+			UUID id,
+			String displayName,
+			String clientId,
+			@Nullable String rawClientSecret,
+			@Nullable String issuerUri,
+			@Nullable String authorizationUri,
+			@Nullable String tokenUri,
+			@Nullable String userInfoUri,
+			@Nullable String jwkSetUri,
+			@Nullable String scopes,
+			@Nullable String userIdAttribute,
+			@Nullable String emailAttribute,
+			@Nullable String nameAttribute,
+			boolean autoCreateUsers,
+			@Nullable Boolean enabledOverride,
+			@Nullable Consumer<IdentityProvider> postWriteAction
+	) {
 		requireRealmId(realmId);
 		requireProviderId(id);
+		// Short read outside write tx, then run all outbound URL/DNS SSRF checks before opening write tx.
+		IdentityProvider snapshot = getById(realmId, id);
+		PreparedIdentityProviderInput prepared = prepareInput(
+				snapshot.preset(),
+				snapshot.alias(),
+				displayName,
+				clientId,
+				rawClientSecret,
+				issuerUri,
+				authorizationUri,
+				tokenUri,
+				userInfoUri,
+				jwkSetUri,
+				scopes,
+				userIdAttribute,
+				emailAttribute,
+				nameAttribute
+		);
+		return updatePrepared(realmId, id, prepared, autoCreateUsers, enabledOverride, postWriteAction);
+	}
+
+	public IdentityProvider updatePrepared(
+			UUID realmId,
+			UUID id,
+			PreparedIdentityProviderInput prepared,
+			boolean autoCreateUsers,
+			@Nullable Boolean enabledOverride,
+			@Nullable Consumer<IdentityProvider> postWriteAction
+	) {
+		requireRealmId(realmId);
+		requireProviderId(id);
+		if (prepared == null) {
+			throw new IllegalArgumentException("Prepared identity provider input is required");
+		}
+		String newlyEncryptedSecret = (prepared.rawClientSecret != null && !prepared.rawClientSecret.isEmpty())
+				? this.keyEncryptionService.encrypt(
+						prepared.rawClientSecret,
+						EncryptionContext.idpClientSecret(realmId, id)
+				)
+				: null;
+
 		return executeWrite(() -> {
 			IdentityProvider existing = getById(realmId, id);
-			IdentityProviderPreset preset = existing.preset();
-
-			String normalizedDisplayName = normalizeDisplayName(displayName, preset);
-			String normalizedClientId = normalizeClientId(clientId);
-			String normalizedIssuer = normalizeOptionalUri(issuerUri, preset.issuerUri(), "Issuer URI");
-			String normalizedAuthUri = normalizeRequiredUri(authorizationUri, preset.authorizationUri(), "Authorization URI");
-			String normalizedTokenUri = normalizeRequiredUri(tokenUri, preset.tokenUri(), "Token URI");
-			String normalizedUserInfoUri = normalizeRequiredUri(userInfoUri, preset.userInfoUri(), "UserInfo URI");
-			String normalizedJwkSetUri = normalizeOptionalUri(jwkSetUri, preset.jwkSetUri(), "JWKS URI");
-			String normalizedScopes = normalizeScopes(scopes, preset);
-			String normalizedUserIdAttr = normalizeAttribute(userIdAttribute, preset.userIdAttribute(), "User ID attribute");
-			String normalizedEmailAttr = normalizeAttribute(emailAttribute, preset.emailAttribute(), "Email attribute");
-			String normalizedNameAttr = normalizeAttribute(nameAttribute, preset.nameAttribute(), "Name attribute");
-
-			String encryptedSecret = (rawClientSecret != null && !rawClientSecret.isEmpty())
-					? this.keyEncryptionService.encrypt(
-							rawClientSecret,
-							EncryptionContext.idpClientSecret(existing.realmId(), existing.id())
-					)
+			String encryptedSecret = newlyEncryptedSecret != null
+					? newlyEncryptedSecret
 					: existing.encryptedClientSecret();
+			boolean nextEnabled = enabledOverride != null ? enabledOverride : existing.enabled();
 
 			IdentityProvider updated = new IdentityProvider(
 					existing.id(),
@@ -482,24 +674,27 @@ public class IdentityProviderService {
 					existing.presetKey(),
 					existing.protocol(),
 					existing.alias(),
-					normalizedDisplayName,
-					existing.enabled(),
-					normalizedClientId,
+					prepared.displayName,
+					nextEnabled,
+					prepared.clientId,
 					encryptedSecret,
-					normalizedIssuer,
-					normalizedAuthUri,
-					normalizedTokenUri,
-					normalizedUserInfoUri,
-					normalizedJwkSetUri,
-					normalizedScopes,
-					normalizedUserIdAttr,
-					normalizedEmailAttr,
-					normalizedNameAttr,
+					prepared.issuerUri,
+					prepared.authorizationUri,
+					prepared.tokenUri,
+					prepared.userInfoUri,
+					prepared.jwkSetUri,
+					prepared.scopes,
+					prepared.userIdAttribute,
+					prepared.emailAttribute,
+					prepared.nameAttribute,
 					autoCreateUsers,
 					existing.createdAt(),
 					now()
 			);
 			IdentityProvider saved = this.repository.update(updated);
+			if (postWriteAction != null) {
+				postWriteAction.accept(saved);
+			}
 			evict(saved);
 			return saved;
 		});

@@ -255,8 +255,65 @@ public class RealmSmtpService {
 		);
 	}
 
-	public RealmSmtpSettings saveProviderSettings(
-			UUID realmId,
+	public static final class PreparedProviderSettings {
+
+		private final boolean enabled;
+		private final EmailProviderType providerType;
+		private final String region;
+		private final String domain;
+		private final String rawApiKey;
+		private final boolean clearApiKey;
+		private final String host;
+		private final int port;
+		private final String username;
+		private final String rawPassword;
+		private final boolean clearPassword;
+		private final String fromAddress;
+		private final String fromName;
+		private final boolean starttlsEnabled;
+		private final boolean sslEnabled;
+
+		PreparedProviderSettings(
+				boolean enabled,
+				EmailProviderType providerType,
+				String region,
+				String domain,
+				String rawApiKey,
+				boolean clearApiKey,
+				String host,
+				int port,
+				String username,
+				String rawPassword,
+				boolean clearPassword,
+				String fromAddress,
+				String fromName,
+				boolean starttlsEnabled,
+				boolean sslEnabled
+		) {
+			this.enabled = enabled;
+			this.providerType = providerType;
+			this.region = region;
+			this.domain = domain;
+			this.rawApiKey = rawApiKey;
+			this.clearApiKey = clearApiKey;
+			this.host = host;
+			this.port = port;
+			this.username = username;
+			this.rawPassword = rawPassword;
+			this.clearPassword = clearPassword;
+			this.fromAddress = fromAddress;
+			this.fromName = fromName;
+			this.starttlsEnabled = starttlsEnabled;
+			this.sslEnabled = sslEnabled;
+		}
+
+	}
+
+	/**
+	 * Validates email provider fields and runs SMTP host DNS/SSRF validation strictly outside
+	 * any database transaction.
+	 */
+	public PreparedProviderSettings prepareProviderSettings(
 			boolean enabled,
 			EmailProviderType providerType,
 			String providerRegion,
@@ -273,7 +330,6 @@ public class RealmSmtpService {
 			boolean starttlsEnabled,
 			boolean sslEnabled
 	) {
-		requireRealmId(realmId);
 		EmailProviderType effectiveProvider = providerType != null ? providerType : EmailProviderType.SMTP;
 
 		rejectControlChars(host, "Host");
@@ -364,23 +420,84 @@ public class RealmSmtpService {
 			}
 		}
 
-		// Encrypt secrets outside the DB write transaction so crypto never holds a HikariCP connection.
-		String trimmedApiKey = rawApiKey != null ? rawApiKey.trim() : null;
+		return new PreparedProviderSettings(
+				enabled,
+				effectiveProvider,
+				normalizedRegion,
+				normalizedDomain,
+				rawApiKey,
+				clearApiKey,
+				normalizedHost,
+				effectivePort,
+				normalizedUsername,
+				rawPassword,
+				clearPassword,
+				normalizedFromAddress,
+				normalizedFromName,
+				effectiveStartTls,
+				effectiveSsl
+		);
+	}
+
+	public RealmSmtpSettings saveProviderSettings(
+			UUID realmId,
+			boolean enabled,
+			EmailProviderType providerType,
+			String providerRegion,
+			String providerDomain,
+			String rawApiKey,
+			boolean clearApiKey,
+			String host,
+			int port,
+			String username,
+			String rawPassword,
+			boolean clearPassword,
+			String fromAddress,
+			String fromName,
+			boolean starttlsEnabled,
+			boolean sslEnabled
+	) {
+		requireRealmId(realmId);
+		PreparedProviderSettings prepared = prepareProviderSettings(
+				enabled,
+				providerType,
+				providerRegion,
+				providerDomain,
+				rawApiKey,
+				clearApiKey,
+				host,
+				port,
+				username,
+				rawPassword,
+				clearPassword,
+				fromAddress,
+				fromName,
+				starttlsEnabled,
+				sslEnabled
+		);
+		return savePreparedProviderSettings(realmId, prepared);
+	}
+
+	public RealmSmtpSettings savePreparedProviderSettings(UUID realmId, PreparedProviderSettings prepared) {
+		requireRealmId(realmId);
+		if (prepared == null) {
+			throw new IllegalArgumentException("Prepared provider settings are required");
+		}
+		EmailProviderType effectiveProvider = prepared.providerType;
+		boolean enabled = prepared.enabled;
+		boolean clearApiKey = prepared.clearApiKey;
+		boolean clearPassword = prepared.clearPassword;
+
+		// Encrypt secrets outside the DB write transaction when called standalone.
+		String trimmedApiKey = prepared.rawApiKey != null ? prepared.rawApiKey.trim() : null;
 		String newEncryptedApiKey = (effectiveProvider.isHttpApi() && trimmedApiKey != null && !trimmedApiKey.isEmpty())
 				? this.keyEncryptionService.encrypt(trimmedApiKey, EncryptionContext.smtpApiKey(realmId))
 				: null;
 
-		String trimmedPassword = rawPassword != null ? rawPassword.trim() : null;
+		String trimmedPassword = prepared.rawPassword != null ? prepared.rawPassword.trim() : null;
 		String newEncryptedPassword = (effectiveProvider.isSmtp() && trimmedPassword != null && !trimmedPassword.isEmpty())
 				? this.keyEncryptionService.encrypt(trimmedPassword, EncryptionContext.smtpPassword(realmId))
 				: null;
-
-		final String finalHost = normalizedHost;
-		final String finalUsername = normalizedUsername;
-		final String finalRegion = normalizedRegion;
-		final String finalDomain = normalizedDomain;
-		final boolean finalStartTls = effectiveStartTls;
-		final boolean finalSsl = effectiveSsl;
 
 		return executeWrite(() -> {
 			this.realmService.getById(realmId);
@@ -431,17 +548,17 @@ public class RealmSmtpService {
 					realmId,
 					enabled,
 					effectiveProvider,
-					finalRegion,
-					finalDomain,
+					prepared.region,
+					prepared.domain,
 					apiKeyEncrypted,
-					finalHost,
-					effectivePort,
-					finalUsername,
+					prepared.host,
+					prepared.port,
+					prepared.username,
 					encryptedPassword,
-					normalizedFromAddress,
-					normalizedFromName,
-					finalStartTls,
-					finalSsl,
+					prepared.fromAddress,
+					prepared.fromName,
+					prepared.starttlsEnabled,
+					prepared.sslEnabled,
 					now()
 			);
 			RealmSmtpSettings saved = this.repository.save(toSave);

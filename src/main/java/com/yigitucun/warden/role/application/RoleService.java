@@ -168,8 +168,23 @@ public class RoleService {
 	public Role getOrCreate(UUID realmId, String name, String description) {
 		requireRealmId(realmId);
 		String normalizedName = normalizeName(name);
-		return this.roleRepository.findByRealmIdAndName(realmId, normalizedName)
-				.orElseGet(() -> create(realmId, normalizedName, description));
+		String normalizedDescription = normalizeDescription(description);
+		Optional<Role> existing = this.roleRepository.findByRealmIdAndName(realmId, normalizedName);
+		if (existing.isPresent()) {
+			return existing.get();
+		}
+		if (this.roleQueryRepository != null) {
+			this.roleQueryRepository.insertIfAbsent(realmId, normalizedName, normalizedDescription, now());
+			return this.roleRepository.findByRealmIdAndName(realmId, normalizedName)
+					.orElseThrow(() -> new IllegalStateException("Role not found after concurrent creation: " + normalizedName));
+		}
+		try {
+			return create(realmId, normalizedName, normalizedDescription);
+		}
+		catch (RoleAlreadyExistsException | DuplicateKeyException ex) {
+			return this.roleRepository.findByRealmIdAndName(realmId, normalizedName)
+					.orElseThrow(() -> ex);
+		}
 	}
 
 	@Transactional

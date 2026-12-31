@@ -169,6 +169,56 @@ class PgCacheInvalidationListenerTest {
 	}
 
 	@Test
+	void initialConnectionFailureFollowedByConnectInvalidatesAllLocalCaches() throws Exception {
+		CacheInvalidationService invalidationService = mock(CacheInvalidationService.class);
+
+		Connection recoveredConnection = mock(Connection.class);
+		Statement recoveredStatement = mock(Statement.class);
+		PGConnection recoveredPg = mock(PGConnection.class);
+		CountDownLatch connectedLatch = new CountDownLatch(1);
+		when(recoveredConnection.createStatement()).thenReturn(recoveredStatement);
+		when(recoveredConnection.unwrap(PGConnection.class)).thenReturn(recoveredPg);
+		when(recoveredConnection.isValid(anyInt())).thenReturn(true);
+		when(recoveredPg.getNotifications(anyInt())).thenAnswer(invocation -> {
+			connectedLatch.countDown();
+			Thread.sleep(30);
+			return new PGNotification[0];
+		});
+
+		AtomicInteger attempts = new AtomicInteger(0);
+		PgCacheInvalidationListener listener = new PgCacheInvalidationListener(
+				"jdbc:postgresql://localhost:5432/warden",
+				"warden",
+				"secret",
+				invalidationService,
+				true,
+				25,
+				30L,
+				200L,
+				30_000L,
+				5,
+				() -> {
+					if (attempts.incrementAndGet() == 1) {
+						throw new SQLException("Initial PostgreSQL outage");
+					}
+					return recoveredConnection;
+				}
+		);
+
+		try {
+			listener.start();
+			assertThat(connectedLatch.await(3, TimeUnit.SECONDS)).isTrue();
+			awaitCondition(listener::isConnected, 2_000L);
+			assertThat(attempts.get()).isEqualTo(2);
+			assertThat(listener.getReconnectCount()).isZero();
+			verify(invalidationService).invalidateAllLocal();
+		}
+		finally {
+			listener.stop();
+		}
+	}
+
+	@Test
 	void buildConnectionPropertiesSetsSafeSocketTimeoutAbovePollInterval() {
 		CacheInvalidationService invalidationService = mock(CacheInvalidationService.class);
 		PgCacheInvalidationListener listener = new PgCacheInvalidationListener(

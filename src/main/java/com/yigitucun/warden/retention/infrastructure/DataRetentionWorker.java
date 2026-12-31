@@ -27,7 +27,7 @@ public class DataRetentionWorker extends PollingLifecycleWorker {
 
 	@Override
 	protected long executeIteration() {
-		this.retentionService.runCleanup();
+		this.retentionService.runCleanup(this::isRunning);
 		return this.properties.getInterval().toMillis();
 	}
 

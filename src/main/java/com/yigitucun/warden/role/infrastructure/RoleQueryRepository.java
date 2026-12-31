@@ -2,11 +2,14 @@ package com.yigitucun.warden.role.infrastructure;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
 import com.yigitucun.warden.role.domain.Role;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -75,6 +78,20 @@ public class RoleQueryRepository {
 				.param("realmId", realmId)
 				.query(Long.class)
 				.single();
+	}
+
+	public void insertIfAbsent(UUID realmId, String name, @Nullable String description, Instant createdAt) {
+		this.jdbcClient.sql("""
+				INSERT INTO roles (id, realm_id, name, description, created_at)
+				VALUES (:id, :realmId, :name, :description, :createdAt)
+				ON CONFLICT (realm_id, name) DO NOTHING
+				""")
+				.param("id", UUID.randomUUID())
+				.param("realmId", realmId)
+				.param("name", name)
+				.param("description", description)
+				.param("createdAt", Timestamp.from(createdAt))
+				.update();
 	}
 
 	private Role mapRoleRow(ResultSet rs, int rowNum) throws SQLException {

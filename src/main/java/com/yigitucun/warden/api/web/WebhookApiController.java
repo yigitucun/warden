@@ -76,7 +76,6 @@ public class WebhookApiController {
 	}
 
 	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	@Operation(summary = "Create webhook", description = "Creates a new webhook with SSRF target validation and returns the generated signing secret once.")
 	public ResponseEntity<WebhookCreatedResponse> create(
 			@PathVariable("realm") String realmSlug,
@@ -94,16 +93,16 @@ public class WebhookApiController {
 				body.name(),
 				body.targetUrl(),
 				enabled,
-				body.eventTypes() != null ? body.eventTypes() : List.of()
-		);
-		this.auditHelper.record(
-				realm.id(),
-				authentication,
-				AuditAction.WEBHOOK_CREATED,
-				"WEBHOOK",
-				created.webhook().id().toString(),
-				request,
-				created.webhook().name()
+				body.eventTypes() != null ? body.eventTypes() : List.of(),
+				webhook -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.WEBHOOK_CREATED,
+						"WEBHOOK",
+						webhook.id().toString(),
+						request,
+						webhook.name()
+				)
 		);
 		URI location = URI.create("/api/v1/realms/" + realm.name() + "/webhooks/" + created.webhook().id());
 		return ResponseEntity.created(location)
@@ -111,7 +110,6 @@ public class WebhookApiController {
 	}
 
 	@PutMapping(path = "/{webhookId}", consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	@Operation(summary = "Update webhook", description = "Updates webhook metadata, target URL (with SSRF validation), enabled state, and subscribed event types.")
 	public WebhookResponse update(
 			@PathVariable("realm") String realmSlug,
@@ -131,16 +129,16 @@ public class WebhookApiController {
 				body.name(),
 				body.targetUrl(),
 				enabled,
-				body.eventTypes() != null ? body.eventTypes() : List.of()
-		);
-		this.auditHelper.record(
-				realm.id(),
-				authentication,
-				AuditAction.WEBHOOK_UPDATED,
-				"WEBHOOK",
-				updated.id().toString(),
-				request,
-				updated.name()
+				body.eventTypes() != null ? body.eventTypes() : List.of(),
+				saved -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.WEBHOOK_UPDATED,
+						"WEBHOOK",
+						saved.id().toString(),
+						request,
+						saved.name()
+				)
 		);
 		return WebhookResponse.from(updated);
 	}

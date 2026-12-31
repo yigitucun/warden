@@ -16,7 +16,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -114,7 +113,6 @@ public class IdentityProviderApiController {
 	}
 
 	@PatchMapping(path = "/{alias}", consumes = MediaType.APPLICATION_JSON_VALUE)
-	@Transactional
 	public IdentityProviderResponse patch(
 			@PathVariable("realm") String realmSlug,
 			@PathVariable("alias") String alias,
@@ -143,20 +141,17 @@ public class IdentityProviderApiController {
 				body.userIdAttribute() != null ? body.userIdAttribute() : existing.userIdAttribute(),
 				body.emailAttribute() != null ? body.emailAttribute() : existing.emailAttribute(),
 				body.nameAttribute() != null ? body.nameAttribute() : existing.nameAttribute(),
-				body.autoCreateUsers() != null ? body.autoCreateUsers() : existing.autoCreateUsers()
-		);
-		if (body.enabled() != null && body.enabled() != updated.enabled()) {
-			updated = this.identityProviderService.setEnabled(realm.id(), updated.id(), body.enabled());
-		}
-
-		this.auditHelper.record(
-				realm.id(),
-				authentication,
-				AuditAction.IDP_CONFIGURED,
-				"IDENTITY_PROVIDER",
-				updated.id().toString(),
-				request,
-				"provider=" + updated.alias() + ", enabled=" + updated.enabled()
+				body.autoCreateUsers() != null ? body.autoCreateUsers() : existing.autoCreateUsers(),
+				body.enabled(),
+				saved -> this.auditHelper.record(
+						realm.id(),
+						authentication,
+						AuditAction.IDP_CONFIGURED,
+						"IDENTITY_PROVIDER",
+						saved.id().toString(),
+						request,
+						"provider=" + saved.alias() + ", enabled=" + saved.enabled()
+				)
 		);
 		return IdentityProviderResponse.from(updated);
 	}

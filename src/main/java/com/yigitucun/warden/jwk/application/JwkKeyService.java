@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.github.benmanes.caffeine.cache.Cache;
@@ -39,6 +40,7 @@ import io.micrometer.core.instrument.binder.cache.CaffeineCacheMetrics;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
@@ -55,9 +57,11 @@ public class JwkKeyService {
 	private static final long CACHE_MAX_SIZE = 500;
 	private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 	private static final String CACHE_NAME = CacheInvalidationService.CACHE_JWK;
+	private static final String JWK_LOCK_PREFIX = "warden:jwk:";
 
 	private final JwkKeyRepository jwkKeyRepository;
 	private final KeyEncryptionService keyEncryptionService;
+	private final @Nullable JdbcClient jdbcClient;
 	private final Clock clock;
 	private final CacheInvalidationService cacheInvalidationService;
 	private final TransactionOperations readTx;
@@ -78,6 +82,7 @@ public class JwkKeyService {
 	public JwkKeyService(
 			JwkKeyRepository jwkKeyRepository,
 			KeyEncryptionService keyEncryptionService,
+			@Nullable JdbcClient jdbcClient,
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager,
 			ObjectProvider<MeterRegistry> meterRegistryProvider
@@ -85,6 +90,7 @@ public class JwkKeyService {
 		this(
 				jwkKeyRepository,
 				keyEncryptionService,
+				jdbcClient,
 				Clock.systemUTC(),
 				cacheInvalidationService,
 				transactionManager,
@@ -95,17 +101,34 @@ public class JwkKeyService {
 	public JwkKeyService(
 			JwkKeyRepository jwkKeyRepository,
 			KeyEncryptionService keyEncryptionService,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			ObjectProvider<MeterRegistry> meterRegistryProvider
+	) {
+		this(
+				jwkKeyRepository,
+				keyEncryptionService,
+				null,
+				cacheInvalidationService,
+				transactionManager,
+				meterRegistryProvider
+		);
+	}
+
+	public JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), cacheInvalidationService, null, null);
+		this(jwkKeyRepository, keyEncryptionService, null, Clock.systemUTC(), cacheInvalidationService, null, null);
 	}
 
 	public JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService) {
-		this(jwkKeyRepository, keyEncryptionService, Clock.systemUTC(), CacheInvalidationService.noop(), null, null);
+		this(jwkKeyRepository, keyEncryptionService, null, Clock.systemUTC(), CacheInvalidationService.noop(), null, null);
 	}
 
 	JwkKeyService(JwkKeyRepository jwkKeyRepository, KeyEncryptionService keyEncryptionService, Clock clock) {
-		this(jwkKeyRepository, keyEncryptionService, clock, CacheInvalidationService.noop(), null, null);
+		this(jwkKeyRepository, keyEncryptionService, null, clock, CacheInvalidationService.noop(), null, null);
 	}
 
 	JwkKeyService(
@@ -114,7 +137,7 @@ public class JwkKeyService {
 			Clock clock,
 			CacheInvalidationService cacheInvalidationService
 	) {
-		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, null, null);
+		this(jwkKeyRepository, keyEncryptionService, null, clock, cacheInvalidationService, null, null);
 	}
 
 	JwkKeyService(
@@ -124,7 +147,7 @@ public class JwkKeyService {
 			CacheInvalidationService cacheInvalidationService,
 			PlatformTransactionManager transactionManager
 	) {
-		this(jwkKeyRepository, keyEncryptionService, clock, cacheInvalidationService, transactionManager, null);
+		this(jwkKeyRepository, keyEncryptionService, null, clock, cacheInvalidationService, transactionManager, null);
 	}
 
 	JwkKeyService(
@@ -135,8 +158,21 @@ public class JwkKeyService {
 			PlatformTransactionManager transactionManager,
 			@Nullable MeterRegistry meterRegistry
 	) {
+		this(jwkKeyRepository, keyEncryptionService, null, clock, cacheInvalidationService, transactionManager, meterRegistry);
+	}
+
+	JwkKeyService(
+			JwkKeyRepository jwkKeyRepository,
+			KeyEncryptionService keyEncryptionService,
+			@Nullable JdbcClient jdbcClient,
+			Clock clock,
+			CacheInvalidationService cacheInvalidationService,
+			PlatformTransactionManager transactionManager,
+			@Nullable MeterRegistry meterRegistry
+	) {
 		this.jwkKeyRepository = jwkKeyRepository;
 		this.keyEncryptionService = keyEncryptionService;
+		this.jdbcClient = jdbcClient;
 		this.clock = clock;
 		this.cacheInvalidationService = cacheInvalidationService != null
 				? cacheInvalidationService
@@ -157,8 +193,10 @@ public class JwkKeyService {
 	public JwkKey generateKey(UUID realmId, String algorithm) {
 		requireRealmId(realmId);
 		String normalizedAlgorithm = JwkKey.normalizeAlgorithm(algorithm);
+		// Generate keypair and encrypt private JWK strictly outside any DB transaction.
 		JwkKey prepared = prepareNewKey(realmId, normalizedAlgorithm, now());
 		return executeWrite(() -> {
+			acquireRealmAdvisoryLock(realmId);
 			JwkKey saved = jwkKeyRepository.save(prepared);
 			evictRealm(realmId);
 			return saved;
@@ -167,8 +205,24 @@ public class JwkKeyService {
 
 	public JwkKey getOrCreateActiveKey(UUID realmId) {
 		requireRealmId(realmId);
-		return executeRead(() -> jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId))
-				.orElseGet(() -> generateKey(realmId));
+		Optional<JwkKey> existing = CacheInvalidationService.isInWriteTransaction()
+				? jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId)
+				: executeRead(() -> jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId));
+		if (existing.isPresent()) {
+			return existing.get();
+		}
+		// Generate keypair outside DB transaction, then double-check under realm advisory lock.
+		JwkKey prepared = prepareNewKey(realmId, JwkKey.ALGORITHM_RS256, now());
+		return executeWrite(() -> {
+			acquireRealmAdvisoryLock(realmId);
+			Optional<JwkKey> winner = jwkKeyRepository.findFirstByRealmIdAndActiveTrueOrderByCreatedAtDesc(realmId);
+			if (winner.isPresent()) {
+				return winner.get();
+			}
+			JwkKey saved = jwkKeyRepository.save(prepared);
+			evictRealm(realmId);
+			return saved;
+		});
 	}
 
 	public JWK getActiveSigningJwk(UUID realmId) {
@@ -188,7 +242,7 @@ public class JwkKeyService {
 			activeKey = existing.get();
 		}
 		else {
-			activeKey = generateKey(realmId);
+			activeKey = getOrCreateActiveKey(realmId);
 			version = this.cacheVersion.get();
 		}
 		JWK parsed = decryptAndParseSigningJwk(activeKey);
@@ -203,16 +257,25 @@ public class JwkKeyService {
 	}
 
 	public JwkKey rotateKey(UUID realmId, String algorithm) {
+		return rotateKey(realmId, algorithm, null);
+	}
+
+	public JwkKey rotateKey(UUID realmId, String algorithm, @Nullable Consumer<JwkKey> postRotateAction) {
 		requireRealmId(realmId);
 		String normalizedAlgorithm = JwkKey.normalizeAlgorithm(algorithm);
 		Instant rotatedAt = now();
+		// Generate keypair and encrypt private JWK strictly outside any DB transaction.
 		JwkKey prepared = prepareNewKey(realmId, normalizedAlgorithm, rotatedAt);
 		return executeWrite(() -> {
+			acquireRealmAdvisoryLock(realmId);
 			List<JwkKey> activeKeys = jwkKeyRepository.findAllByRealmIdAndActiveTrue(realmId);
 			for (JwkKey activeKey : activeKeys) {
 				jwkKeyRepository.save(activeKey.deactivate(rotatedAt));
 			}
 			JwkKey rotated = jwkKeyRepository.save(prepared);
+			if (postRotateAction != null) {
+				postRotateAction.accept(rotated);
+			}
 			evictRealm(realmId);
 			return rotated;
 		});
@@ -222,6 +285,7 @@ public class JwkKeyService {
 		requireRealmId(realmId);
 		requireId(keyId);
 		return executeWrite(() -> {
+			acquireRealmAdvisoryLock(realmId);
 			JwkKey existing = jwkKeyRepository.findByRealmIdAndId(realmId, keyId)
 					.orElseThrow(() -> new JwkKeyNotFoundException("JWK key not found: " + keyId));
 			if (existing.isRevoked()) {
@@ -329,6 +393,15 @@ public class JwkKeyService {
 		}
 		catch (ParseException ex) {
 			throw new IllegalStateException("Failed to parse stored signing JWK for kid: " + activeKey.kid(), ex);
+		}
+	}
+
+	private void acquireRealmAdvisoryLock(UUID realmId) {
+		if (this.jdbcClient != null) {
+			this.jdbcClient.sql("SELECT pg_advisory_xact_lock(hashtextextended(:lockKey, 0))")
+					.param("lockKey", JWK_LOCK_PREFIX + realmId)
+					.query((rs, rowNum) -> Boolean.TRUE)
+					.optional();
 		}
 	}
 
