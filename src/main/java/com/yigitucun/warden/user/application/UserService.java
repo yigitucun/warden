@@ -27,6 +27,8 @@ public class UserService {
 	public static final int DEFAULT_PAGE_SIZE = 25;
 	private static final int MAX_PAGE_SIZE = 100;
 	private static final int MAX_USERNAME_LENGTH = 64;
+	private static final int MAX_SCIM_USERNAME_LENGTH = 255;
+	private static final int MAX_SCIM_EXTERNAL_ID_LENGTH = 255;
 	private static final int MAX_EMAIL_LENGTH = 254;
 	private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$");
 	private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+$");
@@ -95,6 +97,111 @@ public class UserService {
 		catch (DuplicateKeyException ex) {
 			throw new UserAlreadyExistsException("User already exists in realm", ex);
 		}
+	}
+
+	@Transactional
+	public User createScimUser(
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String scimExternalId,
+			boolean enabled
+	) {
+		requireRealmId(realmId);
+		String normalizedUsername = normalizeScimUsername(username);
+		String normalizedEmail = normalizeEmail(email);
+		String normalizedFirstName = normalizeOptionalText(firstName);
+		String normalizedLastName = normalizeOptionalText(lastName);
+		String normalizedExternalId = normalizeScimExternalId(scimExternalId);
+
+		if (existsByUsernameIgnoreCase(realmId, normalizedUsername, null)) {
+			throw new UserAlreadyExistsException("User already exists with userName: " + normalizedUsername);
+		}
+		if (normalizedEmail != null && userRepository.existsByRealmIdAndEmail(realmId, normalizedEmail)) {
+			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail);
+		}
+		if (normalizedExternalId != null && existsByScimExternalId(realmId, normalizedExternalId, null)) {
+			throw new UserAlreadyExistsException("User already exists with externalId: " + normalizedExternalId);
+		}
+
+		try {
+			return userRepository.save(User.createForScim(
+					realmId,
+					normalizedUsername,
+					normalizedEmail,
+					normalizedFirstName,
+					normalizedLastName,
+					normalizedExternalId,
+					enabled,
+					now()
+			));
+		}
+		catch (DuplicateKeyException ex) {
+			throw new UserAlreadyExistsException("User already exists in realm", ex);
+		}
+	}
+
+	@Transactional
+	public User updateScimUser(
+			UUID realmId,
+			UUID userId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String scimExternalId
+	) {
+		requireRealmId(realmId);
+		requireUserId(userId);
+		String normalizedUsername = normalizeScimUsername(username);
+		String normalizedEmail = normalizeEmail(email);
+		String normalizedFirstName = normalizeOptionalText(firstName);
+		String normalizedLastName = normalizeOptionalText(lastName);
+		String normalizedExternalId = normalizeScimExternalId(scimExternalId);
+
+		User existing = getById(realmId, userId);
+		boolean usernameChanged = !existing.username().equalsIgnoreCase(normalizedUsername)
+				|| !existing.username().equals(normalizedUsername);
+		if (usernameChanged && existsByUsernameIgnoreCase(realmId, normalizedUsername, existing.id())) {
+			throw new UserAlreadyExistsException("User already exists with userName: " + normalizedUsername);
+		}
+		boolean emailChanged = !Objects.equals(existing.email(), normalizedEmail);
+		if (emailChanged && normalizedEmail != null && userRepository.existsByRealmIdAndEmail(realmId, normalizedEmail)) {
+			throw new UserAlreadyExistsException("User already exists with email: " + normalizedEmail);
+		}
+		boolean externalIdChanged = !Objects.equals(existing.scimExternalId(), normalizedExternalId);
+		if (externalIdChanged && normalizedExternalId != null
+				&& existsByScimExternalId(realmId, normalizedExternalId, existing.id())) {
+			throw new UserAlreadyExistsException("User already exists with externalId: " + normalizedExternalId);
+		}
+
+		boolean emailVerified = !emailChanged && existing.emailVerified();
+		try {
+			User saved = userRepository.save(existing.withScimAttributes(
+					normalizedUsername,
+					normalizedEmail,
+					normalizedFirstName,
+					normalizedLastName,
+					normalizedExternalId,
+					emailVerified,
+					now()
+			));
+			evictForwardAuthUser(realmId, saved.id());
+			return saved;
+		}
+		catch (DuplicateKeyException ex) {
+			throw new UserAlreadyExistsException("User already exists in realm", ex);
+		}
+	}
+
+	public Optional<User> findByScimExternalId(UUID realmId, String scimExternalId) {
+		requireRealmId(realmId);
+		if (scimExternalId == null || scimExternalId.isBlank()) {
+			return Optional.empty();
+		}
+		return userRepository.findByRealmIdAndScimExternalId(realmId, scimExternalId.trim());
 	}
 
 	@Transactional
@@ -381,6 +488,55 @@ public class UserService {
 		if (userId == null) {
 			throw new IllegalArgumentException("User ID must not be null");
 		}
+	}
+
+	private boolean existsByUsernameIgnoreCase(UUID realmId, String username, UUID excludeUserId) {
+		if (this.userQueryRepository != null) {
+			return this.userQueryRepository.existsByRealmIdAndUsernameIgnoreCase(realmId, username, excludeUserId);
+		}
+		return this.userRepository.existsByRealmIdAndUsername(realmId, username);
+	}
+
+	private boolean existsByScimExternalId(UUID realmId, String scimExternalId, UUID excludeUserId) {
+		if (this.userQueryRepository != null) {
+			return this.userQueryRepository.existsByRealmIdAndScimExternalId(realmId, scimExternalId, excludeUserId);
+		}
+		return this.userRepository.existsByRealmIdAndScimExternalId(realmId, scimExternalId);
+	}
+
+	private static String normalizeScimUsername(String username) {
+		if (username == null || username.isBlank()) {
+			throw new IllegalArgumentException("userName must not be blank");
+		}
+		String trimmed = username.trim();
+		if (trimmed.length() > MAX_SCIM_USERNAME_LENGTH) {
+			throw new IllegalArgumentException("userName must not exceed " + MAX_SCIM_USERNAME_LENGTH + " characters");
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (Character.isWhitespace(c) || c < 0x20 || c == 0x7F) {
+				throw new IllegalArgumentException("userName must not contain whitespace or control characters");
+			}
+		}
+		return trimmed;
+	}
+
+	private static String normalizeScimExternalId(String externalId) {
+		if (externalId == null || externalId.isBlank()) {
+			return null;
+		}
+		String trimmed = externalId.trim();
+		if (trimmed.length() > MAX_SCIM_EXTERNAL_ID_LENGTH) {
+			throw new IllegalArgumentException(
+					"externalId must not exceed " + MAX_SCIM_EXTERNAL_ID_LENGTH + " characters");
+		}
+		for (int i = 0; i < trimmed.length(); i++) {
+			char c = trimmed.charAt(i);
+			if (c < 0x20 || c == 0x7F) {
+				throw new IllegalArgumentException("externalId must not contain control characters");
+			}
+		}
+		return trimmed;
 	}
 
 	private static String normalizeUsername(String username) {

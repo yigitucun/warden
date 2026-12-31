@@ -15,9 +15,13 @@ public interface UserRepository extends CrudRepository<User, UUID> {
 
 	Optional<User> findByRealmIdAndEmail(UUID realmId, String email);
 
+	Optional<User> findByRealmIdAndScimExternalId(UUID realmId, String scimExternalId);
+
 	boolean existsByRealmIdAndUsername(UUID realmId, String username);
 
 	boolean existsByRealmIdAndEmail(UUID realmId, String email);
+
+	boolean existsByRealmIdAndScimExternalId(UUID realmId, String scimExternalId);
 
 	List<User> findAllByRealmIdOrderByUsernameAsc(UUID realmId);
 

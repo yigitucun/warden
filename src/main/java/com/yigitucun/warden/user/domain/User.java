@@ -24,6 +24,7 @@ public record User(
 		Instant lastFailedLoginAt,
 		@ReadOnlyProperty String publicMetadata,
 		@ReadOnlyProperty String privateMetadata,
+		String scimExternalId,
 		Instant createdAt,
 		Instant updatedAt
 ) {
@@ -49,11 +50,34 @@ public record User(
 			int failedLoginAttempts,
 			Instant lockedUntil,
 			Instant lastFailedLoginAt,
+			String publicMetadata,
+			String privateMetadata,
 			Instant createdAt,
 			Instant updatedAt
 	) {
 		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, emailMfaEnabled,
-				failedLoginAttempts, lockedUntil, lastFailedLoginAt, EMPTY_METADATA_JSON, EMPTY_METADATA_JSON,
+				failedLoginAttempts, lockedUntil, lastFailedLoginAt, publicMetadata, privateMetadata, null,
+				createdAt, updatedAt);
+	}
+
+	public User(
+			UUID id,
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			boolean enabled,
+			boolean emailVerified,
+			boolean emailMfaEnabled,
+			int failedLoginAttempts,
+			Instant lockedUntil,
+			Instant lastFailedLoginAt,
+			Instant createdAt,
+			Instant updatedAt
+	) {
+		this(id, realmId, username, email, firstName, lastName, enabled, emailVerified, emailMfaEnabled,
+				failedLoginAttempts, lockedUntil, lastFailedLoginAt, EMPTY_METADATA_JSON, EMPTY_METADATA_JSON, null,
 				createdAt, updatedAt);
 	}
 
@@ -118,6 +142,37 @@ public record User(
 		return new User(null, realmId, username, email, firstName, lastName, true, false, 0, null, null, now, now);
 	}
 
+	public static User createForScim(
+			UUID realmId,
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String scimExternalId,
+			boolean enabled,
+			Instant now
+	) {
+		return new User(
+				null,
+				realmId,
+				username,
+				email,
+				firstName,
+				lastName,
+				enabled,
+				false,
+				false,
+				0,
+				null,
+				null,
+				EMPTY_METADATA_JSON,
+				EMPTY_METADATA_JSON,
+				scimExternalId,
+				now,
+				now
+		);
+	}
+
 	public boolean isLocked(Instant now) {
 		return this.lockedUntil != null && this.lockedUntil.isAfter(now);
 	}
@@ -143,6 +198,38 @@ public record User(
 				this.lastFailedLoginAt,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
+				this.createdAt,
+				now
+		);
+	}
+
+	public User withScimAttributes(
+			String username,
+			String email,
+			String firstName,
+			String lastName,
+			String scimExternalId,
+			boolean emailVerified,
+			Instant now
+	) {
+		boolean effectiveEmailMfa = emailVerified && this.emailMfaEnabled;
+		return new User(
+				this.id,
+				this.realmId,
+				username,
+				email,
+				firstName,
+				lastName,
+				this.enabled,
+				emailVerified,
+				effectiveEmailMfa,
+				this.failedLoginAttempts,
+				this.lockedUntil,
+				this.lastFailedLoginAt,
+				this.publicMetadata,
+				this.privateMetadata,
+				scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -164,6 +251,7 @@ public record User(
 				this.lastFailedLoginAt,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -186,6 +274,7 @@ public record User(
 				this.lastFailedLoginAt,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -207,6 +296,7 @@ public record User(
 				this.lastFailedLoginAt,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -232,6 +322,7 @@ public record User(
 				lastFailedLoginAt,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -253,6 +344,7 @@ public record User(
 				null,
 				this.publicMetadata,
 				this.privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -274,6 +366,7 @@ public record User(
 				this.lastFailedLoginAt,
 				publicMetadata,
 				privateMetadata,
+				this.scimExternalId,
 				this.createdAt,
 				now
 		);
@@ -295,6 +388,7 @@ public record User(
 				+ ", lastFailedLoginAt=" + lastFailedLoginAt
 				+ ", publicMetadata=" + publicMetadata
 				+ ", privateMetadata=" + (EMPTY_METADATA_JSON.equals(privateMetadata) ? EMPTY_METADATA_JSON : "[REDACTED]")
+				+ ", scimExternalId=" + scimExternalId
 				+ ", createdAt=" + createdAt
 				+ ", updatedAt=" + updatedAt
 				+ "]";

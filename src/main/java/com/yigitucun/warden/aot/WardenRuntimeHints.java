@@ -104,6 +104,7 @@ import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.resourceserver.domain.ApiAccessChannel;
+import com.yigitucun.warden.scim.web.ScimDtos;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
 import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
@@ -472,7 +473,22 @@ public class WardenRuntimeHints implements RuntimeHintsRegistrar {
 				WellKnownAppLinksDtos.AppleAppLinkComponent.class,
 				WellKnownAppLinksDtos.AppleWebCredentials.class,
 				WellKnownAppLinksDtos.AndroidAssetLink.class,
-				WellKnownAppLinksDtos.AndroidAssetLinkTarget.class
+				WellKnownAppLinksDtos.AndroidAssetLinkTarget.class,
+				ScimDtos.ScimErrorResponse.class,
+				ScimDtos.ScimListResponse.class,
+				ScimDtos.ScimMeta.class,
+				ScimDtos.ScimName.class,
+				ScimDtos.ScimEmail.class,
+				ScimDtos.ScimUserResource.class,
+				ScimDtos.FeatureSupport.class,
+				ScimDtos.BulkSupport.class,
+				ScimDtos.FilterSupport.class,
+				ScimDtos.AuthenticationScheme.class,
+				ScimDtos.ServiceProviderConfigResponse.class,
+				ScimDtos.SchemaExtension.class,
+				ScimDtos.ResourceTypeResponse.class,
+				ScimDtos.SchemaAttribute.class,
+				ScimDtos.SchemaResponse.class
 		);
 
 		hints.resources().registerPattern("messages*.properties");

@@ -31,6 +31,7 @@ public class UserQueryRepository {
 					       last_failed_login_at,
 					       public_metadata::text AS public_metadata,
 					       private_metadata::text AS private_metadata,
+					       scim_external_id,
 					       created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
@@ -52,6 +53,7 @@ public class UserQueryRepository {
 				       last_failed_login_at,
 				       public_metadata::text AS public_metadata,
 				       private_metadata::text AS private_metadata,
+				       scim_external_id,
 				       created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId
@@ -100,6 +102,7 @@ public class UserQueryRepository {
 				       last_failed_login_at,
 				       public_metadata::text AS public_metadata,
 				       private_metadata::text AS private_metadata,
+				       scim_external_id,
 				       created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId AND id IN (:userIds)
@@ -127,6 +130,7 @@ public class UserQueryRepository {
 					       last_failed_login_at,
 					       public_metadata::text AS public_metadata,
 					       private_metadata::text AS private_metadata,
+					       scim_external_id,
 					       created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
@@ -145,6 +149,7 @@ public class UserQueryRepository {
 					       last_failed_login_at,
 					       public_metadata::text AS public_metadata,
 					       private_metadata::text AS private_metadata,
+					       scim_external_id,
 					       created_at, updated_at
 					FROM users
 					WHERE realm_id = :realmId
@@ -161,6 +166,7 @@ public class UserQueryRepository {
 				       last_failed_login_at,
 				       public_metadata::text AS public_metadata,
 				       private_metadata::text AS private_metadata,
+				       scim_external_id,
 				       created_at, updated_at
 				FROM users
 				WHERE realm_id = :realmId
@@ -245,6 +251,68 @@ public class UserQueryRepository {
 				.update();
 	}
 
+	public boolean existsByRealmIdAndUsernameIgnoreCase(UUID realmId, String username, UUID excludeUserId) {
+		if (excludeUserId != null) {
+			return this.jdbcClient.sql("""
+					SELECT 1
+					FROM users
+					WHERE realm_id = :realmId
+					  AND LOWER(username) = LOWER(:username)
+					  AND id <> :excludeUserId
+					LIMIT 1
+					""")
+					.param("realmId", realmId)
+					.param("username", username)
+					.param("excludeUserId", excludeUserId)
+					.query(Integer.class)
+					.optional()
+					.isPresent();
+		}
+		return this.jdbcClient.sql("""
+				SELECT 1
+				FROM users
+				WHERE realm_id = :realmId
+				  AND LOWER(username) = LOWER(:username)
+				LIMIT 1
+				""")
+				.param("realmId", realmId)
+				.param("username", username)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
+	}
+
+	public boolean existsByRealmIdAndScimExternalId(UUID realmId, String scimExternalId, UUID excludeUserId) {
+		if (excludeUserId != null) {
+			return this.jdbcClient.sql("""
+					SELECT 1
+					FROM users
+					WHERE realm_id = :realmId
+					  AND scim_external_id = :scimExternalId
+					  AND id <> :excludeUserId
+					LIMIT 1
+					""")
+					.param("realmId", realmId)
+					.param("scimExternalId", scimExternalId)
+					.param("excludeUserId", excludeUserId)
+					.query(Integer.class)
+					.optional()
+					.isPresent();
+		}
+		return this.jdbcClient.sql("""
+				SELECT 1
+				FROM users
+				WHERE realm_id = :realmId
+				  AND scim_external_id = :scimExternalId
+				LIMIT 1
+				""")
+				.param("realmId", realmId)
+				.param("scimExternalId", scimExternalId)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
+	}
+
 	private User mapRow(ResultSet rs, int rowNum) throws SQLException {
 		Timestamp lockedUntil = rs.getTimestamp("locked_until");
 		Timestamp lastFailedLoginAt = rs.getTimestamp("last_failed_login_at");
@@ -263,6 +331,7 @@ public class UserQueryRepository {
 				lastFailedLoginAt != null ? lastFailedLoginAt.toInstant() : null,
 				rs.getString("public_metadata"),
 				rs.getString("private_metadata"),
+				rs.getString("scim_external_id"),
 				rs.getTimestamp("created_at").toInstant(),
 				rs.getTimestamp("updated_at").toInstant()
 		);
