@@ -46,7 +46,7 @@ repositories {
 
 dependencyManagement {
 	imports {
-		mavenBom("org.springframework.modulith:spring-modulith-bom:2.1.3")
+		mavenBom("org.springframework.modulith:spring-modulith-bom:2.2.0")
 	}
 }
 
