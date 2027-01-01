@@ -14,9 +14,7 @@
 @param boolean allowPersonalLogin = true
 
 !{
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, clientName, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "organization", "pageTitle", "login.org.pageTitle", textVars, effectiveRealmBrand);
     String resolvedTitle = localizer.brandingText(realmBranding, "organization", "title", "login.org.heading", textVars);
@@ -29,6 +27,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     csrfToken = csrfToken,
     content = @`

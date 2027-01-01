@@ -233,6 +233,17 @@
         return clean;
     }
 
+    function normalizeBrandState(raw) {
+        const src = raw && typeof raw === 'object' ? raw : {};
+        return {
+            displayName: typeof src.displayName === 'string' ? src.displayName.trim() : '',
+            footerText: typeof src.footerText === 'string' ? src.footerText.trim() : '',
+            supportUrl: typeof src.supportUrl === 'string' ? src.supportUrl.trim() : '',
+            privacyUrl: typeof src.privacyUrl === 'string' ? src.privacyUrl.trim() : '',
+            termsUrl: typeof src.termsUrl === 'string' ? src.termsUrl.trim() : ''
+        };
+    }
+
     function getByPath(obj, path) {
         const [section, key] = path.split('.');
         return obj && obj[section] ? obj[section][key] : undefined;
@@ -323,10 +334,24 @@
 
         let savedState = normalizeThemeState(parseJsonSafe(root.dataset.initialTheme, {}));
         let currentState = deepClone(savedState);
+        let savedBrandState = normalizeBrandState(parseJsonSafe(root.dataset.initialBrand, {}));
+        let currentBrandState = deepClone(savedBrandState);
         let activeScreenIndex = 0;
         let isSubmitting = false;
 
+        const fallbackBrandName = root.dataset.realmFallbackDisplayName || root.dataset.realmDisplayName || 'Warden';
         const stage = root.querySelector('[data-studio-stage]');
+        const brandRow = root.querySelector('[data-studio-brand-row]');
+        const brandNameEl = root.querySelector('[data-studio-brand-name]');
+        const brandHeadingEl = root.querySelector('[data-studio-brand-heading]');
+        const footerEl = root.querySelector('[data-studio-footer]');
+        const footerTextEl = root.querySelector('[data-studio-footer-text]');
+        const footerLinksEl = root.querySelector('[data-studio-footer-links]');
+        const footerSupportEl = root.querySelector('[data-studio-footer-link="support"]');
+        const footerPrivacyEl = root.querySelector('[data-studio-footer-link="privacy"]');
+        const footerTermsEl = root.querySelector('[data-studio-footer-link="terms"]');
+        const footerSep1El = root.querySelector('[data-studio-footer-sep="1"]');
+        const footerSep2El = root.querySelector('[data-studio-footer-sep="2"]');
         const viewportFrame = root.querySelector('[data-studio-viewport-frame]');
         const screenSelect = root.querySelector('[data-studio-screen-select]');
         const screenCounter = root.querySelector('[data-studio-screen-counter]');
@@ -359,9 +384,15 @@
             if (primaryDot) primaryDot.style.setProperty('--preset-dot-color', primaryColor);
         });
 
+        function effectiveBrandDisplayName() {
+            return currentBrandState.displayName || fallbackBrandName;
+        }
+
         function isDirty() {
             return JSON.stringify(toPersistencePayload(currentState))
-                !== JSON.stringify(toPersistencePayload(savedState));
+                    !== JSON.stringify(toPersistencePayload(savedState))
+                || JSON.stringify(currentBrandState)
+                    !== JSON.stringify(savedBrandState);
         }
 
         function matchesPreset(preset) {
@@ -400,6 +431,12 @@
             if (jsonInput) {
                 jsonInput.value = JSON.stringify(toPersistencePayload(currentState));
             }
+            root.querySelectorAll('[data-studio-brand-hidden]').forEach((hiddenInput) => {
+                const key = hiddenInput.dataset.studioBrandHidden;
+                if (key && Object.prototype.hasOwnProperty.call(currentBrandState, key)) {
+                    hiddenInput.value = currentBrandState[key] || '';
+                }
+            });
             root.querySelectorAll('[data-studio-preset-id]').forEach((btn) => {
                 const preset = presetMap.get(btn.dataset.studioPresetId);
                 btn.setAttribute('aria-pressed', matchesPreset(preset) ? 'true' : 'false');
@@ -488,7 +525,57 @@
             stage.setAttribute('data-header-align', w.headerTextAlignment.toLowerCase());
             stage.setAttribute('data-social-layout', w.socialButtonsLayout.toLowerCase());
 
-            applySafeLogoImage(logoImg, logoDefault, w.logoUrl, root.dataset.realmDisplayName || 'Warden');
+            if (brandRow) {
+                brandRow.hidden = w.logoPosition === 'NONE';
+            }
+
+            applySafeLogoImage(logoImg, logoDefault, w.logoUrl, effectiveBrandDisplayName());
+        }
+
+        function applyBrandToStage() {
+            const displayName = effectiveBrandDisplayName();
+            if (brandNameEl) {
+                brandNameEl.textContent = displayName;
+            }
+            if (brandHeadingEl) {
+                brandHeadingEl.textContent = displayName;
+            }
+            if (logoImg instanceof HTMLImageElement) {
+                logoImg.setAttribute('alt', displayName);
+            }
+
+            const footerText = currentBrandState.footerText;
+            const hasSupport = Boolean(currentBrandState.supportUrl);
+            const hasPrivacy = Boolean(currentBrandState.privacyUrl);
+            const hasTerms = Boolean(currentBrandState.termsUrl);
+            const hasLinks = hasSupport || hasPrivacy || hasTerms;
+            const hasFooter = Boolean(footerText || hasLinks);
+
+            if (footerEl) {
+                footerEl.hidden = !hasFooter;
+            }
+            if (footerTextEl) {
+                footerTextEl.textContent = footerText;
+                footerTextEl.hidden = !footerText;
+            }
+            if (footerLinksEl) {
+                footerLinksEl.hidden = !hasLinks;
+            }
+            if (footerSupportEl) {
+                footerSupportEl.hidden = !hasSupport;
+            }
+            if (footerPrivacyEl) {
+                footerPrivacyEl.hidden = !hasPrivacy;
+            }
+            if (footerTermsEl) {
+                footerTermsEl.hidden = !hasTerms;
+            }
+            if (footerSep1El) {
+                footerSep1El.hidden = !(hasSupport && (hasPrivacy || hasTerms));
+            }
+            if (footerSep2El) {
+                footerSep2El.hidden = !(hasPrivacy && hasTerms);
+            }
         }
 
         function syncControlsFromState() {
@@ -563,6 +650,14 @@
                 const val = getByPath(currentState, path);
                 if (document.activeElement !== input) {
                     input.value = val ? String(val) : '';
+                }
+            });
+
+            // Brand & Legal inputs
+            root.querySelectorAll('[data-studio-brand-field]').forEach((input) => {
+                const key = input.dataset.studioBrandField;
+                if (key && Object.prototype.hasOwnProperty.call(currentBrandState, key) && document.activeElement !== input) {
+                    input.value = currentBrandState[key] || '';
                 }
             });
         }
@@ -655,6 +750,11 @@
             try {
                 const body = new URLSearchParams();
                 body.set('themeConfigJson', JSON.stringify(toPersistencePayload(currentState)));
+                body.set('displayName', currentBrandState.displayName || '');
+                body.set('footerText', currentBrandState.footerText || '');
+                body.set('supportUrl', currentBrandState.supportUrl || '');
+                body.set('privacyUrl', currentBrandState.privacyUrl || '');
+                body.set('termsUrl', currentBrandState.termsUrl || '');
 
                 const response = await fetch(saveUrl, {
                     method: 'POST',
@@ -680,8 +780,15 @@
                 } else {
                     savedState = deepClone(currentState);
                 }
+                if (data.brand) {
+                    savedBrandState = normalizeBrandState(data.brand);
+                    currentBrandState = deepClone(savedBrandState);
+                } else {
+                    savedBrandState = deepClone(currentBrandState);
+                }
                 syncControlsFromState();
                 applyThemeToStage();
+                applyBrandToStage();
                 showToast('success', data.message || root.dataset.msgSaved || 'Theme saved and published.');
             } catch (_) {
                 showToast('error', root.dataset.msgSaveError || 'Could not save theme.');
@@ -769,8 +876,10 @@
 
             if (e.target?.closest?.('[data-studio-discard]')) {
                 currentState = deepClone(savedState);
+                currentBrandState = deepClone(savedBrandState);
                 syncControlsFromState();
                 applyThemeToStage();
+                applyBrandToStage();
                 updateDirtyUi();
                 showToast('info', root.dataset.msgDiscarded || 'Unsaved changes discarded.');
                 return;
@@ -791,7 +900,10 @@
             if (e.target?.closest?.('[data-studio-reset-confirm]')) {
                 if (resetDialog && resetDialog.open) resetDialog.close();
                 const defaultPresetId = root.dataset.defaultPresetId || 'warden-dark';
+                currentBrandState = normalizeBrandState({});
                 applyPreset(defaultPresetId, false);
+                applyBrandToStage();
+                updateDirtyUi();
                 showToast('info', root.dataset.msgReset || 'Theme reset to Warden Dark default. Click Save & Publish to apply.');
                 return;
             }
@@ -858,6 +970,16 @@
                 setByPath(currentState, target.dataset.studioText, target.value.trim());
                 applyThemeToStage();
                 updateDirtyUi();
+                return;
+            }
+
+            if (target.dataset.studioBrandField) {
+                const key = target.dataset.studioBrandField;
+                if (Object.prototype.hasOwnProperty.call(currentBrandState, key)) {
+                    currentBrandState[key] = target.value.trim();
+                    applyBrandToStage();
+                    updateDirtyUi();
+                }
             }
         });
 
@@ -922,6 +1044,7 @@
         setViewport('desktop');
         syncControlsFromState();
         applyThemeToStage();
+        applyBrandToStage();
         updateDirtyUi();
     }
 

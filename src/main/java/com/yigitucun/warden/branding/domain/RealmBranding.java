@@ -7,6 +7,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 public record RealmBranding(
 		UUID realmId,
 		String displayName,
@@ -156,6 +158,30 @@ public record RealmBranding(
 
 	public BrandingThemeConfig resolveEffectiveTheme() {
 		return BrandingThemeConfig.resolveEffective(this);
+	}
+
+	/**
+	 * Single source of truth for the effective brand display name across live auth screens,
+	 * page titles, outside brand marks, and branding studios:
+	 * organization display name (when in org context) -> realm branding displayName ->
+	 * realm displayName -> fallback.
+	 */
+	public static String resolveEffectiveDisplayName(
+			@Nullable RealmBranding branding,
+			@Nullable String realmDisplayName,
+			@Nullable String orgDisplayName,
+			@Nullable String fallback
+	) {
+		if (orgDisplayName != null && !orgDisplayName.isBlank()) {
+			return orgDisplayName.trim();
+		}
+		if (branding != null && branding.displayName() != null && !branding.displayName().isBlank()) {
+			return branding.displayName().trim();
+		}
+		if (realmDisplayName != null && !realmDisplayName.isBlank()) {
+			return realmDisplayName.trim();
+		}
+		return fallback != null ? fallback : "";
 	}
 
 	public String primaryForegroundLight() {

@@ -24,9 +24,7 @@
 @param String csrfToken
 
 !{
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, clientName, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "device-code", "pageTitle", "device.verification.pageTitle", textVars, effectiveRealmBrand);
 }
@@ -35,6 +33,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     content = @`

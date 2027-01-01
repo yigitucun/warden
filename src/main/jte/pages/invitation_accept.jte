@@ -40,15 +40,17 @@
     String effectiveOrgName = (organizationDisplayName != null && !organizationDisplayName.isBlank())
             ? organizationDisplayName
             : (organizationName != null && !organizationName.isBlank() ? organizationName : null);
-    String pageTitleTarget = (isOrganizationInvitation && effectiveOrgName != null)
-            ? effectiveOrgName
-            : (realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName);
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+    String pageTitleTarget = isOrganizationInvitation
+            ? localizer.effectiveBrandName(realmBranding, realmDisplayName, effectiveOrgName)
+            : effectiveRealmBrand;
 }
 
 @template.layout.auth(
     localizer = localizer,
     title = localizer.text("invitation.accept.pageTitle", pageTitleTarget),
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     orgBrandingCssUrl = (isOrganizationInvitation && organizationPublicId != null && !organizationPublicId.isBlank())
             ? ("/realms/" + realmName + "/organizations/" + organizationPublicId + "/branding.css")
@@ -63,7 +65,7 @@
         <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             @if(!valid)
                 <div class="wb-auth-header space-y-1">
-                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                    <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveRealmBrand}</h1>
                 </div>
 
                 <div role="alert" class="alert" data-variant="destructive">
@@ -86,11 +88,11 @@
                                 <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.org.subtitle", effectiveOrgName)}</p>
                             @endif
                         @else
-                            <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                            <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveRealmBrand}</h1>
                             @if(clientName != null && !clientName.isBlank())
-                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitleWithClient", realmDisplayName, clientName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitleWithClient", effectiveRealmBrand, clientName)}</p>
                             @else
-                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitle", realmDisplayName)}</p>
+                                <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("invitation.accept.subtitle", effectiveRealmBrand)}</p>
                             @endif
                         @endif
                     </div>
@@ -117,7 +119,7 @@
                     <div role="status" class="alert">
                         @template.tag.icon(name = "user-check")
                         <h2>${localizer.localize("invitation.accept.org.existingSignedInTitle")}</h2>
-                        <section>${localizer.localize("invitation.accept.org.existingSignedInDescription", authenticatedUsername, effectiveOrgName != null ? effectiveOrgName : realmDisplayName)}</section>
+                        <section>${localizer.localize("invitation.accept.org.existingSignedInDescription", authenticatedUsername, effectiveOrgName != null ? effectiveOrgName : effectiveRealmBrand)}</section>
                     </div>
 
                     <form method="post" action="/realms/${realmName}/invitations/accept" class="space-y-4">
@@ -125,7 +127,7 @@
                         <input type="hidden" name="token" value="${token}">
 
                         <button type="submit" class="btn w-full" data-variant="primary" data-size="default">
-                            ${localizer.localize("invitation.accept.org.action.acceptAndJoin", effectiveOrgName != null ? effectiveOrgName : realmDisplayName)}
+                            ${localizer.localize("invitation.accept.org.action.acceptAndJoin", effectiveOrgName != null ? effectiveOrgName : effectiveRealmBrand)}
                         </button>
                     </form>
                 @elseif(isOrganizationInvitation && existingAccount)

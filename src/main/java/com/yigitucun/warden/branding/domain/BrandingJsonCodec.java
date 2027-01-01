@@ -8,10 +8,13 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadConstraints;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -23,6 +26,7 @@ public final class BrandingJsonCodec {
 	public static final String EMPTY_OBJECT_JSON = "{}";
 	public static final int MAX_THEME_JSON_BYTES = 32_768;
 
+	private static final Logger log = LoggerFactory.getLogger(BrandingJsonCodec.class);
 	private static final JsonMapper MAPPER = buildMapper();
 
 	private BrandingJsonCodec() {
@@ -69,6 +73,7 @@ public final class BrandingJsonCodec {
 			return parsed == null || parsed.isEmpty() ? BrandingThemeConfig.empty() : parsed;
 		}
 		catch (JacksonException ex) {
+			log.warn("Failed to deserialize branding theme_config JSON; falling back to empty theme: {}", ex.getMessage());
 			return BrandingThemeConfig.empty();
 		}
 	}
@@ -143,6 +148,15 @@ public final class BrandingJsonCodec {
 		}
 	}
 
+	public static String toJson(List<?> payload) {
+		try {
+			return MAPPER.writeValueAsString(payload);
+		}
+		catch (JacksonException ex) {
+			throw new IllegalStateException("Failed to serialize branding payload", ex);
+		}
+	}
+
 	public static String textOverridesToJson(@Nullable BrandingTextOverrides overrides) {
 		if (overrides == null || overrides.isEmpty()) {
 			return EMPTY_OBJECT_JSON;
@@ -170,6 +184,75 @@ public final class BrandingJsonCodec {
 		}
 		catch (JacksonException ex) {
 			return BrandingTextOverrides.empty();
+		}
+	}
+
+	/**
+	 * Strictly parses a user-supplied JSON payload into a {@link BrandingTextOverrides},
+	 * rejecting missing, oversized, malformed, non-object, or non-string field values with
+	 * an {@link IllegalArgumentException}. An empty JSON object ({@code {}}) clears all
+	 * overrides cleanly.
+	 */
+	public static BrandingTextOverrides parseStrictTextOverrides(@Nullable String rawJson) {
+		if (rawJson == null || rawJson.isBlank()) {
+			throw new IllegalArgumentException("Text overrides JSON must not be empty");
+		}
+		if (rawJson.getBytes(StandardCharsets.UTF_8).length > BrandingTextOverrides.MAX_JSON_BYTES) {
+			throw new IllegalArgumentException(
+					"Text overrides payload exceeds maximum size of " + BrandingTextOverrides.MAX_JSON_BYTES + " bytes");
+		}
+		String trimmed = rawJson.trim();
+		if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+			throw new IllegalArgumentException("Text overrides must be a JSON object");
+		}
+		try {
+			JsonNode root = MAPPER.readTree(trimmed);
+			if (root == null || !root.isObject()) {
+				throw new IllegalArgumentException("Text overrides must be a JSON object");
+			}
+			Map<String, Map<String, Map<String, String>>> raw = new LinkedHashMap<>();
+			for (Map.Entry<String, JsonNode> localeEntry : root.properties()) {
+				String localeKey = localeEntry.getKey();
+				JsonNode screensNode = localeEntry.getValue();
+				if (screensNode == null || screensNode.isNull()) {
+					continue;
+				}
+				if (!screensNode.isObject()) {
+					throw new IllegalArgumentException(
+							"Text overrides for locale '" + localeKey + "' must be a JSON object");
+				}
+				Map<String, Map<String, String>> screens = new LinkedHashMap<>();
+				for (Map.Entry<String, JsonNode> screenEntry : screensNode.properties()) {
+					String screenKey = screenEntry.getKey();
+					JsonNode fieldsNode = screenEntry.getValue();
+					if (fieldsNode == null || fieldsNode.isNull()) {
+						continue;
+					}
+					if (!fieldsNode.isObject()) {
+						throw new IllegalArgumentException(
+								"Text overrides for screen '" + screenKey + "' must be a JSON object");
+					}
+					Map<String, String> fields = new LinkedHashMap<>();
+					for (Map.Entry<String, JsonNode> fieldEntry : fieldsNode.properties()) {
+						String fieldKey = fieldEntry.getKey();
+						JsonNode valueNode = fieldEntry.getValue();
+						if (valueNode == null || valueNode.isNull()) {
+							continue;
+						}
+						if (!valueNode.isString()) {
+							throw new IllegalArgumentException(
+									"Text override '" + screenKey + "." + fieldKey + "' must be a string");
+						}
+						fields.put(fieldKey, valueNode.asString());
+					}
+					screens.put(screenKey, fields);
+				}
+				raw.put(localeKey, screens);
+			}
+			return BrandingTextOverrides.validateAndNormalize(BrandingTextOverrides.of(raw));
+		}
+		catch (JacksonException ex) {
+			throw new IllegalArgumentException("Invalid text overrides JSON", ex);
 		}
 	}
 

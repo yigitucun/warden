@@ -11,6 +11,7 @@
 @param boolean includeDropdownMenu = false
 @param boolean includeCharts = false
 @param boolean includeBrandingPreview = false
+@param boolean includeBrandingHub = false
 @param boolean includePasskeys = false
 @param boolean wideContent = false
 
@@ -38,6 +39,9 @@
         @endif
         @if(includeBrandingPreview)
             <script src="${WardenAssets.url("/js/branding-preview.js")}" defer></script>
+        @endif
+        @if(includeBrandingHub)
+            <script src="${WardenAssets.url("/js/branding-hub.js")}" defer></script>
         @endif
     `,
     content = @`

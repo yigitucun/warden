@@ -32,12 +32,10 @@
     boolean isTotpFactor = !isEmailFactor && !isWebAuthnFactor;
     int availableCount = (totpAvailable ? 1 : 0) + (emailAvailable ? 1 : 0) + (webauthnAvailable ? 1 : 0);
     boolean showFactorSwitcher = availableCount > 1;
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "mfa", "pageTitle", "login.mfa.pageTitle", textVars, effectiveRealmBrand);
-    String resolvedTitle = localizer.brandingLiteral(realmBranding, "mfa", "title", realmDisplayName, textVars);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "mfa", "title", effectiveRealmBrand, textVars);
     String resolvedSubtitle = isEmailFactor
             ? localizer.brandingText(realmBranding, "mfa", "description", "login.mfa.email.subtitle", textVars, emailCodeLength, maskedEmail)
             : (isWebAuthnFactor
@@ -49,6 +47,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     csrfHeaderName = csrfHeaderName,
     csrfToken = csrfToken,

@@ -11,10 +11,15 @@
 @param String csrfParameterName
 @param String csrfToken
 
+!{
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("callbackConfirm.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = localizer.text("callbackConfirm.pageTitle", effectiveRealmBrand),
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     content = @`

@@ -14,15 +14,20 @@
 @param String csrfParameterName = "_csrf"
 @param String csrfToken = ""
 
+!{
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("verifyEmail.code.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = localizer.text("verifyEmail.code.pageTitle", effectiveRealmBrand),
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     content = @`
         <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             <div class="wb-auth-header space-y-1">
-                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveRealmBrand}</h1>
                 @if(!verified)
                     <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("verifyEmail.code.subtitle", codeLength)}</p>
                 @endif

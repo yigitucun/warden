@@ -16,17 +16,22 @@
 @param BotDetectionProvider botProvider = null
 @param String altchaChallengeJson = null
 
+!{
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("resendVerification.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = localizer.text("resendVerification.pageTitle", effectiveRealmBrand),
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,
     content = @`
         <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             <div class="wb-auth-header space-y-1">
-                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveRealmBrand}</h1>
                 <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("resendVerification.subtitle")}</p>
             </div>
 

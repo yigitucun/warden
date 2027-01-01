@@ -19,10 +19,15 @@
 @param BotDetectionProvider botProvider = null
 @param String altchaChallengeJson = null
 
+!{
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+}
+
 @template.layout.auth(
     localizer = localizer,
-    title = localizer.text("waitlist.pageTitle", realmBranding != null && realmBranding.displayName() != null ? realmBranding.displayName() : realmDisplayName),
+    title = localizer.text("waitlist.pageTitle", effectiveRealmBrand),
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     maxWidthClass = "max-w-md",
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
@@ -30,7 +35,7 @@
     content = @`
         <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">
             <div class="wb-auth-header space-y-1">
-                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${realmDisplayName}</h1>
+                <h1 class="wb-auth-title text-lg font-semibold tracking-tight text-foreground truncate">${effectiveRealmBrand}</h1>
                 <p class="wb-auth-subtitle text-sm text-muted-foreground">${localizer.localize("waitlist.subtitle")}</p>
             </div>
 

@@ -48,13 +48,11 @@
                             ? activeOrganization.displayName()
                             : activeOrganization.name()))
             : null;
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
-    String pageTitleTarget = effectiveOrgName != null ? effectiveOrgName : effectiveRealmBrand;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
+    String pageTitleTarget = localizer.effectiveBrandName(realmBranding, realmDisplayName, effectiveOrgName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, effectiveOrgName, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "login", "pageTitle", "login.pageTitle", textVars, pageTitleTarget);
-    String resolvedTitle = localizer.brandingLiteral(realmBranding, "login", "title", effectiveOrgName != null ? effectiveOrgName : realmDisplayName, textVars);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "login", "title", pageTitleTarget, textVars);
     String resolvedSubtitle = (orgChooser && effectiveOrgName != null)
             ? localizer.brandingText(realmBranding, "login", "description", "login.hrd.chooser.subtitle", textVars, effectiveOrgName)
             : localizer.brandingText(realmBranding, "login", "description", "login.hrd.credentials.subtitle", textVars);
@@ -64,6 +62,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     orgBrandingCssUrl = orgBrandingCssUrl,
     orgDisplayName = orgDisplayName,

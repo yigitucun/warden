@@ -434,6 +434,49 @@ class BrandingThemeEngineUnitTest {
 	}
 
 	@Test
+	void studioScreenFieldsStayWithinAllowlistAndStrictParserValidatesTypes() {
+		assertThat(BrandingTextOverrides.STUDIO_SCREENS).hasSize(8);
+		assertThat(BrandingTextOverrides.STUDIO_SCREEN_FIELDS.keySet())
+				.containsExactlyElementsOf(BrandingTextOverrides.STUDIO_SCREENS);
+		BrandingTextOverrides.STUDIO_SCREEN_FIELDS.forEach((screen, fields) -> {
+			assertThat(BrandingTextOverrides.ALLOWED_SCREENS).contains(screen);
+			assertThat(fields).isNotEmpty();
+			assertThat(BrandingTextOverrides.ALLOWED_FIELDS).containsAll(fields);
+		});
+
+		BrandingTextOverrides parsed = BrandingJsonCodec.parseStrictTextOverrides("""
+				{
+				  "en": {
+				    "login": { "title": "Welcome ${realmName}", "buttonText": "Go" },
+				    "signup": { "buttonText": "Join" }
+				  },
+				  "tr": {
+				    "login": { "title": "Hoş geldiniz" }
+				  }
+				}
+				""");
+		assertThat(parsed.totalOverrideCount()).isEqualTo(4);
+		assertThat(parsed.countForLocale("en")).isEqualTo(3);
+		assertThat(parsed.countForLocale("tr")).isEqualTo(1);
+		assertThat(parsed.countForLocale("de")).isZero();
+
+		assertThat(BrandingJsonCodec.parseStrictTextOverrides("{}").isEmpty()).isTrue();
+
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides(""))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides("[]"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides("{\"en\": \"invalid\"}"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides("{\"en\": {\"login\": {\"title\": 123}}}"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides("{\"en\": {\"bad-screen\": {\"title\": \"x\"}}}"))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> BrandingJsonCodec.parseStrictTextOverrides("{\"en\": {\"login\": {\"badField\": \"x\"}}}"))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
 	void brandingThemeAndTextOverridesRoundTripThroughJsonAndYamlCodecs() {
 		BrandingThemeConfig theme = BrandingThemePresets.INDIGO_SAAS.themeConfig();
 		BrandingTextOverrides overrides = BrandingTextOverrides.validateAndNormalize(BrandingTextOverrides.of(Map.of(

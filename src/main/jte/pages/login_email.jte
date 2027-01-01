@@ -24,12 +24,10 @@
 !{
     boolean showMethodSwitcher = otpEnabled && magicLinkEnabled;
     boolean isMagicLink = "magic_link".equals(selectedMethod) && magicLinkEnabled;
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "passwordless", "pageTitle", "passwordless.pageTitle", textVars, effectiveRealmBrand);
-    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", realmDisplayName, textVars);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", effectiveRealmBrand, textVars);
     String resolvedSubtitle = isMagicLink
             ? localizer.brandingText(realmBranding, "passwordless", "description", "passwordless.magicLink.subtitle", textVars)
             : localizer.brandingText(realmBranding, "passwordless", "description", "passwordless.otp.subtitle", textVars);
@@ -39,6 +37,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,

@@ -67,6 +67,15 @@ public class BrandingTextResolver {
 		return this.messageSource.getMessage(defaultMessageKey, defaultMessageArgs, defaultMessageKey, effectiveLocale);
 	}
 
+	public static String resolveEffectiveDisplayName(
+			@Nullable RealmBranding branding,
+			@Nullable String realmDisplayName,
+			@Nullable String orgDisplayName,
+			@Nullable String fallback
+	) {
+		return RealmBranding.resolveEffectiveDisplayName(branding, realmDisplayName, orgDisplayName, fallback);
+	}
+
 	public static Optional<String> resolveOverride(
 			@Nullable RealmBranding realmBranding,
 			@Nullable Locale locale,

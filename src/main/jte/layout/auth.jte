@@ -8,6 +8,7 @@
 @param WardenLocalizer localizer
 @param String title
 @param String realmName = null
+@param String realmDisplayName = null
 @param RealmBranding branding = null
 @param String orgBrandingCssUrl = null
 @param String orgDisplayName = null
@@ -28,14 +29,9 @@
     String headerAlign = effectiveTheme.widget().headerTextAlignment().cssValue();
     String socialLayout = effectiveTheme.widget().socialButtonsLayout().cssValue();
 
-    boolean hasOrgDisplayName = orgDisplayName != null && !orgDisplayName.isBlank();
     boolean hasOrgLogo = orgLogoUrl != null && !orgLogoUrl.isBlank()
             && BrandingThemeConfig.isSafeAssetUrl(orgLogoUrl);
-    String brandDisplayName = hasOrgDisplayName
-            ? orgDisplayName
-            : ((branding != null && branding.displayName() != null && !branding.displayName().isBlank())
-                    ? branding.displayName()
-                    : localizer.text("app.name"));
+    String brandDisplayName = localizer.effectiveBrandName(branding, realmDisplayName, orgDisplayName);
     boolean hasExplicitThemeLogo = branding != null && branding.themeConfig().hasExplicitLogoUrl();
     String lightLogo = hasOrgLogo
             ? orgLogoUrl

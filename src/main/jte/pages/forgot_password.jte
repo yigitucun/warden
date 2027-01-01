@@ -18,12 +18,10 @@
 @param String altchaChallengeJson = null
 
 !{
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "forgot-password", "pageTitle", "forgotPassword.pageTitle", textVars, effectiveRealmBrand);
-    String resolvedTitle = localizer.brandingLiteral(realmBranding, "forgot-password", "title", realmDisplayName, textVars);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "forgot-password", "title", effectiveRealmBrand, textVars);
     String resolvedSubtitle = localizer.brandingText(realmBranding, "forgot-password", "description", "forgotPassword.subtitle", textVars);
 }
 
@@ -31,6 +29,7 @@
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     includeTurnstile = turnstileRequired && botProvider == null && turnstileSiteKey != null && !turnstileSiteKey.isBlank(),
     botProvider = turnstileRequired ? botProvider : null,

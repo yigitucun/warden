@@ -12,18 +12,17 @@
 @param String csrfToken = ""
 
 !{
-    String effectiveRealmBrand = (realmBranding != null && realmBranding.displayName() != null && !realmBranding.displayName().isBlank())
-            ? realmBranding.displayName()
-            : realmDisplayName;
+    String effectiveRealmBrand = localizer.effectiveBrandName(realmBranding, realmDisplayName);
     Map<String, String> textVars = WardenLocalizer.brandingVars(effectiveRealmBrand, null, null, null);
     String resolvedPageTitle = localizer.brandingText(realmBranding, "passwordless", "pageTitle", "passwordless.magicLink.confirmPageTitle", textVars, effectiveRealmBrand);
-    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", realmDisplayName, textVars);
+    String resolvedTitle = localizer.brandingLiteral(realmBranding, "passwordless", "title", effectiveRealmBrand, textVars);
 }
 
 @template.layout.auth(
     localizer = localizer,
     title = resolvedPageTitle,
     realmName = realmName,
+    realmDisplayName = realmDisplayName,
     branding = realmBranding,
     content = @`
         <div class="wb-auth-card bg-card border rounded-lg p-6 space-y-6">

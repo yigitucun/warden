@@ -13,9 +13,11 @@ import com.yigitucun.warden.branding.application.RealmBrandingUpdate;
 import com.yigitucun.warden.branding.domain.BrandingFontFamily;
 import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig.LogoPosition;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.PageLayout;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.ShapeStyle;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.SocialButtonsLayout;
+import com.yigitucun.warden.branding.domain.BrandingThemePresets;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
@@ -207,52 +209,231 @@ class AdminBrandingStudioIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
-	void brandingHubRendersStudioCardsAndPreservesIdentityFormWithoutWipingTheme() throws Exception {
+	void brandingHubRendersQuickBrandingCardAccurateBadgesAndPreservesThemeLegalAndTextOverrides() throws Exception {
 		Cookie adminSession = loginMaster("studio-super");
 
-		// Pre-populate a custom theme + identity settings
+		// Pre-populate Indigo SaaS (Plus Jakarta Sans) with logoPosition=NONE, pageLayout=RIGHT, legal links, and text overrides
+		BrandingThemeConfig indigoBase = BrandingThemePresets.INDIGO_SAAS.themeConfig();
+		BrandingThemeConfig customIndigo = new BrandingThemeConfig(
+				indigoBase.colors(),
+				indigoBase.fonts(),
+				indigoBase.borders(),
+				new BrandingThemeConfig.Widget(
+						LogoPosition.NONE,
+						"https://cdn.acme.test/logo.svg",
+						indigoBase.widget().logoHeightPx(),
+						indigoBase.widget().headerTextAlignment(),
+						indigoBase.widget().socialButtonsLayout()
+				),
+				new BrandingThemeConfig.Page(
+						"https://cdn.acme.test/fav.ico",
+						PageLayout.RIGHT,
+						indigoBase.page().backgroundColor(),
+						indigoBase.page().backgroundImageUrl()
+				)
+		);
+		BrandingTextOverrides seededText = BrandingTextOverrides.of(Map.of(
+				"en", Map.of("login", Map.of("buttonText", "Enter Now"))
+		));
 		this.realmBrandingService.save(this.acmeRealm.id(), new RealmBrandingUpdate(
 				"Acme Corp", "https://cdn.acme.test/logo.svg", null, "https://cdn.acme.test/fav.ico",
 				"#4f46e5", "#4f46e5", "#eef2ff", "#eef2ff", "#ffffff", "#ffffff", "lg",
 				"https://support.acme.test", "https://acme.test/privacy", "https://acme.test/terms", "Acme Footer",
-				BrandingThemeConfig.resolveEffective(null),
-				BrandingTextOverrides.empty()
+				customIndigo,
+				seededText
 		));
 
 		MvcResult hubResult = this.mockMvc.perform(get("/admin/realms/acme-studio/branding").cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("href=\"/admin/realms/acme-studio/branding/theme-studio\"")))
+				.andExpect(content().string(containsString("href=\"/admin/realms/acme-studio/branding/text-studio\"")))
 				.andExpect(content().string(containsString("hx-boost=\"false\"")))
 				.andExpect(content().string(containsString("href=\"/realms/acme-studio/login\"")))
-				.andExpect(content().string(containsString("Coming soon")))
+				.andExpect(content().string(containsString("Font: Plus Jakarta Sans")))
+				.andExpect(content().string(not(containsString("Font: Geist"))))
+				.andExpect(content().string(containsString("Layout: Right")))
+				.andExpect(content().string(containsString("1 custom overrides")))
 				.andExpect(content().string(containsString("id=\"realm-branding-form\"")))
+				.andExpect(content().string(containsString("data-hub-preview-stage")))
 				.andExpect(content().string(containsString("Acme Corp")))
-				.andExpect(content().string(containsString("https://support.acme.test")))
-				.andExpect(content().string(containsString("https://acme.test/privacy")))
-				.andExpect(content().string(containsString("https://acme.test/terms")))
 				.andReturn();
 		assertStrictStudioCspHtml(hubResult.getResponse().getContentAsString());
 
-		// Save only Brand Identity & Legal fields (omitting legacy color/radius params) -> preserves themeConfig & colors
+		// Save ONLY the 4 Quick Branding fields -> updates both legacy & theme_config without clobbering font, layout, logoPosition, legal, or text_overrides
 		this.mockMvc.perform(post("/admin/realms/acme-studio/branding")
 						.cookie(adminSession)
 						.with(csrf())
 						.header("HX-Request", "true")
-						.param("displayName", "Acme Renamed")
-						.param("logoUrl", "https://cdn.acme.test/logo.svg")
-						.param("faviconUrl", "https://cdn.acme.test/fav.ico")
-						.param("supportUrl", "https://help.acme.test")
-						.param("privacyUrl", "https://acme.test/privacy")
-						.param("termsUrl", "https://acme.test/terms")
-						.param("footerText", "Updated Footer"))
-				.andExpect(status().isOk());
+						.param("displayName", "Acme Quick")
+						.param("logoUrl", "https://cdn.acme.test/quick-logo.svg")
+						.param("primaryColor", "#2563eb")
+						.param("pageBackground", "#f8fafc"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Font: Plus Jakarta Sans")))
+				.andExpect(content().string(containsString("Layout: Right")));
 
 		this.realmBrandingService.clearCache();
 		RealmBranding updated = this.realmBrandingService.getOrDefaults(this.acmeRealm.id());
-		assertThat(updated.displayName()).isEqualTo("Acme Renamed");
-		assertThat(updated.supportUrl()).isEqualTo("https://help.acme.test");
-		assertThat(updated.footerText()).isEqualTo("Updated Footer");
-		assertThat(updated.themeConfig().isEmpty()).isFalse();
+		assertThat(updated.displayName()).isEqualTo("Acme Quick");
+		assertThat(updated.logoUrl()).isEqualTo("https://cdn.acme.test/quick-logo.svg");
+		assertThat(updated.primaryColorLight()).isEqualTo("#2563eb");
+		assertThat(updated.primaryColorDark()).isEqualTo("#2563eb");
+		assertThat(updated.pageBgLight()).isEqualTo("#f8fafc");
+		assertThat(updated.pageBgDark()).isEqualTo("#f8fafc");
+		assertThat(updated.themeConfig().colors().primaryButton()).isEqualTo("#2563eb");
+		assertThat(updated.themeConfig().colors().pageBackground()).isEqualTo("#f8fafc");
+		assertThat(updated.themeConfig().page().backgroundColor()).isEqualTo("#f8fafc");
+		assertThat(updated.themeConfig().widget().logoUrl()).isEqualTo("https://cdn.acme.test/quick-logo.svg");
+		// Preserved properties
+		assertThat(updated.themeConfig().fonts().fontFamily()).isEqualTo(BrandingFontFamily.PLUS_JAKARTA_SANS);
+		assertThat(updated.themeConfig().page().pageLayout()).isEqualTo(PageLayout.RIGHT);
+		assertThat(updated.themeConfig().widget().logoPosition()).isEqualTo(LogoPosition.NONE);
+		assertThat(updated.faviconUrl()).isEqualTo("https://cdn.acme.test/fav.ico");
+		assertThat(updated.supportUrl()).isEqualTo("https://support.acme.test");
+		assertThat(updated.privacyUrl()).isEqualTo("https://acme.test/privacy");
+		assertThat(updated.termsUrl()).isEqualTo("https://acme.test/terms");
+		assertThat(updated.footerText()).isEqualTo("Acme Footer");
+		assertThat(updated.textOverrides()).isEqualTo(seededText);
+
+		// Verify Hub GET still displays Plus Jakarta Sans badge after Quick Branding save
+		this.mockMvc.perform(get("/admin/realms/acme-studio/branding").cookie(adminSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Font: Plus Jakarta Sans")))
+				.andExpect(content().string(containsString("Layout: Right")));
+
+		// Backward compatibility: older callers posting supportUrl/footerText still work
+		this.mockMvc.perform(post("/admin/realms/acme-studio/branding")
+						.cookie(adminSession)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("supportUrl", "https://help.acme.test")
+						.param("footerText", "Legacy Footer"))
+				.andExpect(status().isOk());
+
+		this.realmBrandingService.clearCache();
+		RealmBranding compat = this.realmBrandingService.getOrDefaults(this.acmeRealm.id());
+		assertThat(compat.displayName()).isEqualTo("Acme Quick");
+		assertThat(compat.supportUrl()).isEqualTo("https://help.acme.test");
+		assertThat(compat.footerText()).isEqualTo("Legacy Footer");
+		assertThat(compat.themeConfig().fonts().fontFamily()).isEqualTo(BrandingFontFamily.PLUS_JAKARTA_SANS);
+	}
+
+	@Test
+	void brandDisplayNameAndLogoPositionNoneSyncAcrossLiveLoginThemeStudioAndTextStudio() throws Exception {
+		Cookie superSession = loginMaster("studio-super");
+
+		// Configure master realm with Brand display name = "Auth0" and logoPosition = NONE
+		BrandingThemeConfig base = BrandingThemePresets.INDIGO_SAAS.themeConfig();
+		BrandingThemeConfig hiddenLogoTheme = new BrandingThemeConfig(
+				base.colors(),
+				base.fonts(),
+				base.borders(),
+				new BrandingThemeConfig.Widget(
+						LogoPosition.NONE,
+						null,
+						base.widget().logoHeightPx(),
+						base.widget().headerTextAlignment(),
+						base.widget().socialButtonsLayout()
+				),
+				base.page()
+		);
+		try {
+			this.realmBrandingService.save(this.masterRealm.id(), new RealmBrandingUpdate(
+					"Auth0", null, null, null,
+					null, null, null, null, null, null, null,
+					null, null, null, null,
+					hiddenLogoTheme, BrandingTextOverrides.empty()
+			));
+
+			// 1. Live /realms/master/login renders Auth0 (NOT Master) in <title> and card heading, and omits .wb-auth-brand
+			MvcResult liveLogin = this.mockMvc.perform(get("/realms/master/login"))
+					.andExpect(status().isOk())
+					.andExpect(content().string(containsString("<title>Sign in - Auth0</title>")))
+					.andExpect(content().string(containsString(">Auth0</h1>")))
+					.andExpect(content().string(not(containsString(">Master</h1>"))))
+					.andExpect(content().string(containsString("data-logo-position=\"none\"")))
+					.andExpect(content().string(not(containsString("class=\"wb-auth-brand"))))
+					.andReturn();
+			assertStrictStudioCspHtml(liveLogin.getResponse().getContentAsString());
+
+			// 2. Visual Theme Studio emits data-logo-position="none", hides brand row, and displays Auth0
+			MvcResult themeStudio = this.mockMvc.perform(get("/admin/realms/master/branding/theme-studio")
+							.cookie(superSession))
+					.andExpect(status().isOk())
+					.andExpect(content().string(containsString("data-logo-position=\"none\"")))
+					.andExpect(content().string(containsString("data-studio-tab=\"brand\"")))
+					.andExpect(content().string(containsString("data-studio-brand-field=\"displayName\"")))
+					.andExpect(content().string(containsString(">Auth0</h2>")))
+					.andReturn();
+			assertStrictStudioCspHtml(themeStudio.getResponse().getContentAsString());
+
+			// 3. Text Studio emits data-logo-position="none", loads theme.css, and uses Auth0 in defaults & preview
+			MvcResult textStudio = this.mockMvc.perform(get("/admin/realms/master/branding/text-studio")
+							.cookie(superSession))
+					.andExpect(status().isOk())
+					.andExpect(content().string(containsString("data-logo-position=\"none\"")))
+					.andExpect(content().string(containsString("href=\"/realms/master/branding/theme.css\"")))
+					.andExpect(content().string(containsString("Sign in - Auth0")))
+					.andExpect(content().string(containsString(">Auth0</h2>")))
+					.andReturn();
+			assertStrictStudioCspHtml(textStudio.getResponse().getContentAsString());
+		}
+		finally {
+			this.realmBrandingService.reset(this.masterRealm.id());
+		}
+	}
+
+	@Test
+	void themeStudioSavesBrandAndLegalAtomicallyRendersLiveFooterAndRejectsUnsafeLegalUrls() throws Exception {
+		Cookie delegatedAdminSession = loginMaster("acme-admin");
+
+		// 1. Save theme + Brand & Legal fields atomically
+		this.mockMvc.perform(post("/admin/realms/acme-studio/branding/theme-studio")
+						.cookie(delegatedAdminSession)
+						.with(csrf())
+						.accept(MediaType.APPLICATION_JSON)
+						.param("themeConfigJson", VALID_THEME_JSON)
+						.param("displayName", "Acme Identity Cloud")
+						.param("footerText", "© 2026 Acme Identity Cloud")
+						.param("supportUrl", "https://support.acme.test")
+						.param("privacyUrl", "https://acme.test/privacy")
+						.param("termsUrl", "https://acme.test/terms"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("saved"))
+				.andExpect(jsonPath("$.brand.displayName").value("Acme Identity Cloud"))
+				.andExpect(jsonPath("$.brand.footerText").value("© 2026 Acme Identity Cloud"))
+				.andExpect(jsonPath("$.brand.supportUrl").value("https://support.acme.test"))
+				.andExpect(jsonPath("$.brand.privacyUrl").value("https://acme.test/privacy"))
+				.andExpect(jsonPath("$.brand.termsUrl").value("https://acme.test/terms"));
+
+		// Verify live /realms/acme-studio/login renders Brand & Legal fields
+		this.mockMvc.perform(get("/realms/acme-studio/login"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("<title>Sign in - Acme Identity Cloud</title>")))
+				.andExpect(content().string(containsString(">Acme Identity Cloud</h1>")))
+				.andExpect(content().string(containsString("© 2026 Acme Identity Cloud")))
+				.andExpect(content().string(containsString("href=\"https://support.acme.test\"")))
+				.andExpect(content().string(containsString("href=\"https://acme.test/privacy\"")))
+				.andExpect(content().string(containsString("href=\"https://acme.test/terms\"")));
+
+		// 2. Reject javascript: legal URLs with 400 and leave saved state untouched
+		for (String paramName : List.of("supportUrl", "privacyUrl", "termsUrl")) {
+			this.mockMvc.perform(post("/admin/realms/acme-studio/branding/theme-studio")
+							.cookie(delegatedAdminSession)
+							.with(csrf())
+							.accept(MediaType.APPLICATION_JSON)
+							.param("themeConfigJson", VALID_THEME_JSON)
+							.param(paramName, "javascript:alert(1)"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.error").isNotEmpty());
+		}
+
+		this.realmBrandingService.clearCache();
+		RealmBranding persisted = this.realmBrandingService.getOrDefaults(this.acmeRealm.id());
+		assertThat(persisted.displayName()).isEqualTo("Acme Identity Cloud");
+		assertThat(persisted.supportUrl()).isEqualTo("https://support.acme.test");
+		assertThat(persisted.privacyUrl()).isEqualTo("https://acme.test/privacy");
+		assertThat(persisted.termsUrl()).isEqualTo("https://acme.test/terms");
 	}
 
 	@Test

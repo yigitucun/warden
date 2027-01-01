@@ -24,6 +24,7 @@
 @param RealmBranding branding
 @param BrandingThemeConfig effectiveTheme
 @param String initialThemeJson
+@param String initialBrandJson
 @param String presetsJson
 @param String fontsJson
 @param List<BrandingThemePresets.ThemePreset> presets
@@ -36,16 +37,11 @@
     Borders borders = effectiveTheme.borders();
     Widget widget = effectiveTheme.widget();
     Page page = effectiveTheme.page();
-    String brandDisplayName = (branding != null && branding.displayName() != null && !branding.displayName().isBlank())
-            ? branding.displayName()
-            : (realm.displayName() != null && !realm.displayName().isBlank() ? realm.displayName() : localizer.text("app.name"));
+    String realmFallbackDisplayName = (realm.displayName() != null && !realm.displayName().isBlank())
+            ? realm.displayName()
+            : localizer.text("app.name");
+    String brandDisplayName = localizer.effectiveBrandName(branding, realm.displayName());
     boolean readOnly = layout.readOnly();
-    boolean hasFooter = branding != null && (
-            branding.footerText() != null
-                    || branding.supportUrl() != null
-                    || branding.privacyUrl() != null
-                    || branding.termsUrl() != null
-    );
 }
 
 @template.layout.studio(
@@ -58,11 +54,13 @@
              class="flex-1 min-h-0 flex flex-col overflow-hidden bg-background text-foreground"
              data-realm-name="${realm.name()}"
              data-realm-display-name="${brandDisplayName}"
+             data-realm-fallback-display-name="${realmFallbackDisplayName}"
              data-save-url="/admin/realms/${realm.name()}/branding/theme-studio"
              data-csrf-header="${layout.csrfHeaderName()}"
              data-csrf-token="${layout.csrfToken()}"
              data-read-only="${readOnly ? "true" : "false"}"
              data-initial-theme="${initialThemeJson}"
+             data-initial-brand="${initialBrandJson}"
              data-presets="${presetsJson}"
              data-fonts="${fontsJson}"
              data-default-preset-id="${BrandingThemePresets.WARDEN_DARK_ID}"
@@ -271,6 +269,16 @@
                                 @template.tag.icon(name = "image", className = "size-4 shrink-0")
                                 <span>${localizer.localize("admin.branding.studio.tab.page")}</span>
                             </button>
+                            <button type="button"
+                                    role="tab"
+                                    id="studio-tab-brand"
+                                    aria-controls="studio-panel-brand"
+                                    aria-selected="false"
+                                    data-studio-tab="brand"
+                                    class="studio-nav-tab">
+                                @template.tag.icon(name = "file-text", className = "size-4 shrink-0")
+                                <span>${localizer.localize("admin.branding.studio.tab.brand")}</span>
+                            </button>
                         </div>
                     </div>
 
@@ -310,7 +318,9 @@
                              data-header-align="${widget.headerTextAlignment().cssValue()}"
                              data-social-layout="${widget.socialButtonsLayout().cssValue()}">
                             <div class="wb-auth-shell w-full max-w-sm space-y-6">
-                                <div class="wb-auth-brand flex items-center gap-2.5" data-studio-brand-row>
+                                <div class="wb-auth-brand flex items-center gap-2.5"
+                                     data-studio-brand-row
+                                     hidden="${widget.logoPosition() == LogoPosition.NONE}">
                                     <img data-studio-logo-img
                                          alt="${brandDisplayName}"
                                          class="wb-auth-logo w-auto max-w-[180px] object-contain"
@@ -318,36 +328,14 @@
                                     <span data-studio-logo-default class="inline-flex items-center justify-center shrink-0">
                                         @template.tag.icon(name = "logo", className = "wb-auth-logo w-auto shrink-0")
                                     </span>
-                                    <span class="text-base font-semibold tracking-tight truncate">${brandDisplayName}</span>
+                                    <span class="text-base font-semibold tracking-tight truncate" data-studio-brand-name>${brandDisplayName}</span>
                                 </div>
 
-                                <div class="wb-auth-card p-6">
-                                    @template.pages.admin.branding.studioPreviewScreens(
-                                        localizer = localizer,
-                                        brandDisplayName = brandDisplayName
-                                    )
-                                </div>
-
-                                @if(hasFooter)
-                                    <footer class="wb-auth-footer space-y-1.5 text-center text-xs">
-                                        @if(branding.footerText() != null)
-                                            <p>${branding.footerText()}</p>
-                                        @endif
-                                        @if(branding.supportUrl() != null || branding.privacyUrl() != null || branding.termsUrl() != null)
-                                            <div class="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                                                @if(branding.supportUrl() != null)
-                                                    <a href="#preview-support" data-studio-preview-noop class="wb-auth-link" tabindex="-1">${localizer.localize("auth.footer.support")}</a>
-                                                @endif
-                                                @if(branding.privacyUrl() != null)
-                                                    <a href="#preview-privacy" data-studio-preview-noop class="wb-auth-link" tabindex="-1">${localizer.localize("auth.footer.privacy")}</a>
-                                                @endif
-                                                @if(branding.termsUrl() != null)
-                                                    <a href="#preview-terms" data-studio-preview-noop class="wb-auth-link" tabindex="-1">${localizer.localize("auth.footer.terms")}</a>
-                                                @endif
-                                            </div>
-                                        @endif
-                                    </footer>
-                                @endif
+                                @template.pages.admin.branding.studioPreviewScreens(
+                                    localizer = localizer,
+                                    brandDisplayName = brandDisplayName,
+                                    branding = branding
+                                )
                             </div>
                         </div>
                     </div>
@@ -1006,6 +994,98 @@
                             <p class="text-[11px] text-muted-foreground">${localizer.localize("admin.branding.studio.page.bgImageHelp")}</p>
                         </div>
                     </section>
+
+                    <%-- 6. Brand & Legal Inspector --%>
+                    <section id="studio-panel-brand"
+                             role="tabpanel"
+                             aria-labelledby="studio-tab-brand"
+                             data-studio-inspector-panel="brand"
+                             class="space-y-5"
+                             hidden>
+                        <div class="space-y-0.5">
+                            <h2 class="text-sm font-semibold text-foreground">${localizer.localize("admin.branding.studio.tab.brand")}</h2>
+                            <p class="text-xs text-muted-foreground">${localizer.localize("admin.branding.studio.brand.description")}</p>
+                        </div>
+
+                        <div class="space-y-3">
+                            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                ${localizer.localize("admin.branding.studio.brand.group.identity")}
+                            </h3>
+                            <div class="space-y-1.5">
+                                <label for="studio-brand-display-name" class="label text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.branding.field.displayName")}
+                                </label>
+                                <input id="studio-brand-display-name"
+                                       type="text"
+                                       maxlength="${RealmBranding.MAX_DISPLAY_NAME_LENGTH}"
+                                       class="input w-full"
+                                       value="${branding != null && branding.displayName() != null ? branding.displayName() : ""}"
+                                       placeholder="${realmFallbackDisplayName}"
+                                       data-studio-brand-field="displayName"
+                                       autocomplete="off"
+                                       readonly="${readOnly}">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="studio-brand-footer-text" class="label text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.branding.field.footerText")}
+                                </label>
+                                <input id="studio-brand-footer-text"
+                                       type="text"
+                                       maxlength="${RealmBranding.MAX_FOOTER_TEXT_LENGTH}"
+                                       class="input w-full"
+                                       value="${branding != null && branding.footerText() != null ? branding.footerText() : ""}"
+                                       placeholder="${localizer.text("admin.branding.field.footerTextPlaceholder")}"
+                                       data-studio-brand-field="footerText"
+                                       autocomplete="off"
+                                       readonly="${readOnly}">
+                            </div>
+                        </div>
+
+                        <div class="space-y-3 border-t border-border pt-4">
+                            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                ${localizer.localize("admin.branding.hub.identity.legalTitle")}
+                            </h3>
+                            <div class="space-y-1.5">
+                                <label for="studio-brand-support-url" class="label text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.branding.field.supportUrl")}
+                                </label>
+                                <input id="studio-brand-support-url"
+                                       type="text"
+                                       class="input w-full font-mono text-xs"
+                                       value="${branding != null && branding.supportUrl() != null ? branding.supportUrl() : ""}"
+                                       placeholder="https://... / mailto:..."
+                                       data-studio-brand-field="supportUrl"
+                                       autocomplete="off"
+                                       readonly="${readOnly}">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="studio-brand-privacy-url" class="label text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.branding.field.privacyUrl")}
+                                </label>
+                                <input id="studio-brand-privacy-url"
+                                       type="text"
+                                       class="input w-full font-mono text-xs"
+                                       value="${branding != null && branding.privacyUrl() != null ? branding.privacyUrl() : ""}"
+                                       placeholder="https://example.com/privacy"
+                                       data-studio-brand-field="privacyUrl"
+                                       autocomplete="off"
+                                       readonly="${readOnly}">
+                            </div>
+                            <div class="space-y-1.5">
+                                <label for="studio-brand-terms-url" class="label text-xs text-muted-foreground">
+                                    ${localizer.localize("admin.branding.field.termsUrl")}
+                                </label>
+                                <input id="studio-brand-terms-url"
+                                       type="text"
+                                       class="input w-full font-mono text-xs"
+                                       value="${branding != null && branding.termsUrl() != null ? branding.termsUrl() : ""}"
+                                       placeholder="https://example.com/terms"
+                                       data-studio-brand-field="termsUrl"
+                                       autocomplete="off"
+                                       readonly="${readOnly}">
+                            </div>
+                        </div>
+                    </section>
                 </aside>
             </div>
 
@@ -1016,6 +1096,11 @@
                   class="hidden">
                 <input type="hidden" name="${layout.csrfParameterName()}" value="${layout.csrfToken()}">
                 <input type="hidden" name="themeConfigJson" data-studio-json-input value="${initialThemeJson}">
+                <input type="hidden" name="displayName" data-studio-brand-hidden="displayName" value="${branding != null && branding.displayName() != null ? branding.displayName() : ""}">
+                <input type="hidden" name="footerText" data-studio-brand-hidden="footerText" value="${branding != null && branding.footerText() != null ? branding.footerText() : ""}">
+                <input type="hidden" name="supportUrl" data-studio-brand-hidden="supportUrl" value="${branding != null && branding.supportUrl() != null ? branding.supportUrl() : ""}">
+                <input type="hidden" name="privacyUrl" data-studio-brand-hidden="privacyUrl" value="${branding != null && branding.privacyUrl() != null ? branding.privacyUrl() : ""}">
+                <input type="hidden" name="termsUrl" data-studio-brand-hidden="termsUrl" value="${branding != null && branding.termsUrl() != null ? branding.termsUrl() : ""}">
             </form>
 
             <%-- Reset to Default Confirmation Dialog --%>

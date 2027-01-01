@@ -31,12 +31,32 @@ public class WardenLocalizer implements LocalizationSupport {
 		return this.messageSource.getMessage(key, args, key, resolveLocale());
 	}
 
+	public String textForLocale(@Nullable Locale locale, String key, Object... args) {
+		Locale effective = locale != null ? locale : Locale.ENGLISH;
+		return this.messageSource.getMessage(key, args, key, effective);
+	}
+
 	public String languageCode() {
 		return "tr".equalsIgnoreCase(resolveLocale().getLanguage()) ? "tr" : "en";
 	}
 
 	public Locale locale() {
 		return resolveLocale();
+	}
+
+	public String effectiveBrandName(
+			@Nullable RealmBranding branding,
+			@Nullable String realmDisplayName
+	) {
+		return RealmBranding.resolveEffectiveDisplayName(branding, realmDisplayName, null, text("app.name"));
+	}
+
+	public String effectiveBrandName(
+			@Nullable RealmBranding branding,
+			@Nullable String realmDisplayName,
+			@Nullable String orgDisplayName
+	) {
+		return RealmBranding.resolveEffectiveDisplayName(branding, realmDisplayName, orgDisplayName, text("app.name"));
 	}
 
 	public String brandingText(

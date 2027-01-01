@@ -297,6 +297,17 @@ function initLazyAdminModules() {
             });
         }
     }
+    if (document.querySelector('[data-hub-preview-stage]')) {
+        if (window.wardenBrandingHub && typeof window.wardenBrandingHub.init === 'function') {
+            window.wardenBrandingHub.init();
+        } else {
+            window.wardenEnsureScript('/js/branding-hub.js', () => {
+                if (window.wardenBrandingHub && typeof window.wardenBrandingHub.init === 'function') {
+                    window.wardenBrandingHub.init();
+                }
+            });
+        }
+    }
 }
 
 function getMultiselectSet(modal) {

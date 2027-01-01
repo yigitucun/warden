@@ -840,10 +840,6 @@
         justify-content: flex-end;
     }
 
-    .wb-auth-page[data-logo-position="none"] .wb-auth-brand {
-        display: none;
-    }
-
     .wb-auth-logo {
         height: var(--wb-logo-height, 2rem);
         max-height: 120px;
@@ -891,12 +887,65 @@
         order: 3;
     }
 
-    /* Full-Screen Branding Visual Theme Studio */
+    /* Full-Screen Branding Visual Theme Studio & Text Studio */
     [data-studio-screen][hidden],
     [data-studio-inspector-panel][hidden],
+    [data-studio-brand-row][hidden],
     [data-studio-logo-img][hidden],
-    [data-studio-logo-default][hidden] {
+    [data-studio-logo-default][hidden],
+    [data-studio-footer][hidden],
+    [data-studio-footer-text][hidden],
+    [data-studio-footer-links][hidden],
+    [data-studio-footer-link][hidden],
+    [data-studio-footer-sep][hidden],
+    [data-hub-brand-row][hidden],
+    [data-hub-logo-img][hidden],
+    [data-hub-logo-default][hidden],
+    [data-text-mode-panel][hidden],
+    [data-text-fields-screen][hidden],
+    [data-text-clear-field][hidden],
+    [data-text-custom-dot][hidden],
+    [data-text-json-error][hidden],
+    [data-text-locale][hidden],
+    [data-text-locale-empty][hidden] {
         display: none !important;
+    }
+
+    /* Quick Branding Hub miniature live preview */
+    .hub-mini-preview-frame {
+        @apply flex flex-col overflow-hidden rounded-lg border border-border bg-muted/30;
+    }
+
+    .hub-mini-browser-bar {
+        @apply flex items-center gap-2 border-b border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground;
+    }
+
+    .hub-mini-preview-stage {
+        min-height: 18.5rem;
+    }
+
+    .hub-mini-logo {
+        max-height: 1.75rem;
+    }
+
+    .text-studio-custom-dot {
+        display: inline-block;
+        width: 0.375rem;
+        height: 0.375rem;
+        border-radius: 9999px;
+        flex-shrink: 0;
+        background-color: var(--warden-chart-1);
+    }
+
+    .text-studio-tab-bar {
+        @apply flex items-center gap-2 border-b border-border bg-background px-3.5 py-2 text-xs text-muted-foreground shrink-0;
+    }
+
+    .text-studio-json-textarea {
+        @apply w-full font-mono text-xs leading-5;
+        min-height: 22rem;
+        resize: vertical;
+        tab-size: 2;
     }
 
     .studio-status-dot {
@@ -1023,6 +1072,11 @@
 .wb-auth-page .wb-auth-brand,
 .dark .wb-auth-page .wb-auth-brand {
     color: var(--wb-page-foreground, var(--wb-header-text));
+}
+
+.wb-auth-page[data-logo-position="none"] .wb-auth-brand,
+.dark .wb-auth-page[data-logo-position="none"] .wb-auth-brand {
+    display: none;
 }
 
 .wb-auth-page .wb-auth-locale .btn,
@@ -1227,4 +1281,33 @@
     border-color: var(--wb-primary);
     background-color: var(--wb-primary);
     color: var(--wb-primary-label);
+}
+
+/* Keep miniature Hub preview compact while still honoring --wb-* colors & radii */
+.hub-mini-preview-stage .wb-auth-card .hub-mini-title,
+.dark .hub-mini-preview-stage .wb-auth-card .hub-mini-title {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+}
+
+.hub-mini-preview-stage .wb-auth-card .hub-mini-subtitle,
+.dark .hub-mini-preview-stage .wb-auth-card .hub-mini-subtitle {
+    font-size: 0.75rem;
+    line-height: 1.35;
+}
+
+.hub-mini-preview-stage .wb-auth-card .hub-mini-input,
+.dark .hub-mini-preview-stage .wb-auth-card .hub-mini-input {
+    height: 1.875rem;
+    padding-inline: 0.625rem;
+    font-size: 0.75rem;
+    color: var(--wb-widget-muted, var(--wb-body-text));
+    pointer-events: none;
+}
+
+.hub-mini-preview-stage .wb-auth-card .hub-mini-btn,
+.dark .hub-mini-preview-stage .wb-auth-card .hub-mini-btn {
+    height: 1.875rem;
+    font-size: 0.75rem;
+    pointer-events: none;
 }

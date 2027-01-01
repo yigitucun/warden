@@ -29,7 +29,20 @@ public record BrandingTextOverrides(
 	public static final int MAX_JSON_BYTES = 65_536;
 	public static final int MAX_LOCALES = 20;
 
+	public static final List<String> SUPPORTED_LOCALES = List.of("en", "tr");
+
 	public static final Pattern LOCALE_KEY_PATTERN = Pattern.compile("^[a-z]{2}(?:-[a-z0-9]{2,8})?$");
+
+	public static final List<String> STUDIO_SCREENS = List.of(
+			"login",
+			"signup",
+			"mfa",
+			"passkey",
+			"passwordless",
+			"forgot-password",
+			"consent",
+			"device-code"
+	);
 
 	public static final List<String> SUPPORTED_SCREENS = List.of(
 			"login",
@@ -75,6 +88,8 @@ public record BrandingTextOverrides(
 
 	public static final Set<String> ALLOWED_FIELDS = Set.copyOf(SUPPORTED_FIELDS);
 
+	public static final Map<String, List<String>> STUDIO_SCREEN_FIELDS = buildStudioScreenFields();
+
 	private static final BrandingTextOverrides EMPTY = new BrandingTextOverrides(Map.of());
 
 	public BrandingTextOverrides {
@@ -96,6 +111,48 @@ public record BrandingTextOverrides(
 	@JsonIgnore
 	public boolean isEmpty() {
 		return this.locales.isEmpty();
+	}
+
+	@JsonIgnore
+	public int totalOverrideCount() {
+		int count = 0;
+		for (Map<String, Map<String, String>> screens : this.locales.values()) {
+			for (Map<String, String> fields : screens.values()) {
+				for (String value : fields.values()) {
+					if (value != null && !value.isBlank()) {
+						count++;
+					}
+				}
+			}
+		}
+		return count;
+	}
+
+	@JsonIgnore
+	public int countForLocale(@Nullable String localeKey) {
+		if (localeKey == null || localeKey.isBlank()) {
+			return 0;
+		}
+		Map<String, Map<String, String>> screens = this.locales.get(localeKey.trim().toLowerCase(Locale.ROOT));
+		if (screens == null || screens.isEmpty()) {
+			return 0;
+		}
+		int count = 0;
+		for (Map<String, String> fields : screens.values()) {
+			for (String value : fields.values()) {
+				if (value != null && !value.isBlank()) {
+					count++;
+				}
+			}
+		}
+		return count;
+	}
+
+	public static List<String> fieldsForStudioScreen(String screen) {
+		if (screen == null) {
+			return List.of();
+		}
+		return STUDIO_SCREEN_FIELDS.getOrDefault(screen.trim().toLowerCase(Locale.ROOT), List.of());
 	}
 
 	public Optional<String> findOverride(@Nullable Locale locale, String screen, String fieldKey) {
@@ -214,6 +271,98 @@ public record BrandingTextOverrides(
 		// Enforce total serialized JSON size bound (64 KB)
 		BrandingJsonCodec.textOverridesToJson(normalized);
 		return normalized;
+	}
+
+	private static Map<String, List<String>> buildStudioScreenFields() {
+		Map<String, List<String>> schema = new LinkedHashMap<>();
+		schema.put("login", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"buttonText",
+				"usernameLabel",
+				"usernamePlaceholder",
+				"passwordLabel",
+				"passwordPlaceholder",
+				"forgotPasswordText",
+				"separatorText",
+				"federatedConnectionButtonText",
+				"organizationButtonText",
+				"footerText",
+				"footerLinkText",
+				"passkeyButtonText",
+				"passwordlessButtonText",
+				"identifierLabel",
+				"identifierPlaceholder"
+		));
+		schema.put("signup", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"buttonText",
+				"usernameLabel",
+				"usernamePlaceholder",
+				"emailLabel",
+				"emailPlaceholder",
+				"passwordLabel",
+				"passwordPlaceholder",
+				"separatorText",
+				"federatedConnectionButtonText",
+				"footerText",
+				"footerLinkText"
+		));
+		schema.put("mfa", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"codeLabel",
+				"codePlaceholder",
+				"buttonText",
+				"backToLoginText"
+		));
+		schema.put("passkey", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"buttonText",
+				"secondaryButtonText"
+		));
+		schema.put("passwordless", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"emailLabel",
+				"emailPlaceholder",
+				"codeLabel",
+				"buttonText",
+				"backToLoginText"
+		));
+		schema.put("forgot-password", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"emailLabel",
+				"emailPlaceholder",
+				"buttonText",
+				"backToLoginText"
+		));
+		schema.put("consent", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"buttonText",
+				"secondaryButtonText"
+		));
+		schema.put("device-code", List.of(
+				"pageTitle",
+				"title",
+				"description",
+				"codeLabel",
+				"codePlaceholder",
+				"buttonText",
+				"secondaryButtonText"
+		));
+		return Collections.unmodifiableMap(schema);
 	}
 
 	private static boolean containsControlChars(String value) {
