@@ -2,7 +2,7 @@
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
     "basecoat-css": "^1.5.2",
-    "chart.js": "^4.6.3",
+    "chart.js": "^4.6.4",
     "tailwindcss": "^4.3.5"
   },
   "scripts": {
