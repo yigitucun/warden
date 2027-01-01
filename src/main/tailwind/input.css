@@ -889,6 +889,7 @@
 
     /* Full-Screen Branding Visual Theme Studio & Text Studio */
     [data-studio-screen][hidden],
+    [data-studio-preview-alert][hidden],
     [data-studio-inspector-panel][hidden],
     [data-studio-brand-row][hidden],
     [data-studio-logo-img][hidden],
@@ -1026,7 +1027,7 @@
     .wb-auth-card .wb-studio-icon-ring {
         border: 1px solid var(--wb-widget-border, var(--wb-input-border));
         background-color: var(--wb-readonly-bg, var(--muted));
-        color: var(--wb-header-text, var(--foreground));
+        color: var(--wb-icon, var(--wb-header-text, var(--foreground)));
     }
 
     .wb-auth-card .wb-studio-scope-row {
@@ -1039,6 +1040,7 @@
 /* Universal Login html.dark insulation & unlayered --wb-* token enforcement */
 .wb-auth-page,
 .dark .wb-auth-page {
+    color-scheme: var(--wb-color-scheme, light);
     --background: var(--wb-page-bg, #ffffff);
     --foreground: var(--wb-page-foreground, #09090b);
     --card: var(--wb-widget-bg, #ffffff);
@@ -1053,9 +1055,31 @@
     --muted-foreground: var(--wb-page-muted, #52525b);
     --accent: var(--wb-hover, #f4f4f5);
     --accent-foreground: var(--wb-header-text, #09090b);
+    --destructive: var(--wb-error, #d03c38);
     --border: var(--wb-widget-border, #e4e4e7);
     --input: var(--wb-input-border, #d4d4d8);
     --ring: var(--wb-focus, #18181b);
+
+    /* Rebind Tailwind v4 @theme --color-* tokens locally so html.dark never leaks */
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+
     font-family: var(--wb-font-family, inherit);
     font-size: var(--wb-font-size-base, 16px);
     background-color: var(--wb-page-bg, #ffffff);
@@ -1111,9 +1135,28 @@
 
 .wb-auth-card,
 .dark .wb-auth-card {
+    --background: var(--wb-widget-bg);
     --foreground: var(--wb-header-text);
+    --card: var(--wb-widget-bg);
+    --card-foreground: var(--wb-header-text);
+    --muted: var(--wb-readonly-bg);
     --muted-foreground: var(--wb-widget-muted, var(--wb-body-text));
     --border: var(--wb-widget-border, var(--wb-input-border));
+    --input: var(--wb-input-border);
+    --ring: var(--wb-focus);
+    --destructive: var(--wb-error, #d03c38);
+
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-destructive: var(--destructive);
+
     background-color: var(--wb-widget-bg);
     border-style: solid;
     border-width: var(--wb-widget-border-width, 1px);
@@ -1146,9 +1189,75 @@
     font-weight: var(--wb-body-weight, 400);
 }
 
+.wb-auth-card .wb-auth-icon,
+.dark .wb-auth-card .wb-auth-icon {
+    color: var(--wb-icon, var(--wb-widget-muted, var(--wb-body-text)));
+}
+
+.wb-auth-card .alert,
+.dark .wb-auth-card .alert {
+    background-color: color-mix(in srgb, var(--wb-readonly-bg, var(--wb-widget-bg)) 55%, var(--wb-widget-bg));
+    border-style: solid;
+    border-width: 1px;
+    border-color: var(--wb-widget-border, var(--wb-input-border));
+    border-radius: var(--wb-input-radius, var(--radius-md));
+    color: var(--wb-header-text);
+}
+
+.wb-auth-card .alert > svg,
+.dark .wb-auth-card .alert > svg {
+    color: var(--wb-icon, var(--wb-header-text));
+}
+
+.wb-auth-card .alert > :is(section, div, p):not([data-title]),
+.dark .wb-auth-card .alert > :is(section, div, p):not([data-title]) {
+    color: var(--wb-body-text);
+}
+
+.wb-auth-card .alert[data-variant="destructive"],
+.dark .wb-auth-card .alert[data-variant="destructive"] {
+    background-color: color-mix(in srgb, var(--wb-error, #d03c38) 10%, var(--wb-widget-bg));
+    border-color: color-mix(in srgb, var(--wb-error, #d03c38) 42%, var(--wb-widget-border, var(--wb-input-border)));
+    color: var(--wb-error, #d03c38);
+}
+
+.wb-auth-card .alert[data-variant="destructive"] > svg,
+.dark .wb-auth-card .alert[data-variant="destructive"] > svg {
+    color: var(--wb-error, #d03c38);
+}
+
+.wb-auth-card .alert[data-variant="destructive"] > :is(section, div, p):not([data-title]),
+.dark .wb-auth-card .alert[data-variant="destructive"] > :is(section, div, p):not([data-title]) {
+    color: color-mix(in srgb, var(--wb-error, #d03c38) 88%, var(--wb-header-text));
+}
+
+.wb-auth-card .alert[data-variant="success"],
+.dark .wb-auth-card .alert[data-variant="success"] {
+    background-color: color-mix(in srgb, var(--wb-success, #13a688) 10%, var(--wb-widget-bg));
+    border-color: color-mix(in srgb, var(--wb-success, #13a688) 42%, var(--wb-widget-border, var(--wb-input-border)));
+    color: var(--wb-success, #13a688);
+}
+
+.wb-auth-card .alert[data-variant="success"] > svg,
+.dark .wb-auth-card .alert[data-variant="success"] > svg {
+    color: var(--wb-success, #13a688);
+}
+
+.wb-auth-card .alert[data-variant="success"] > :is(section, div, p):not([data-title]),
+.dark .wb-auth-card .alert[data-variant="success"] > :is(section, div, p):not([data-title]) {
+    color: var(--wb-header-text);
+}
+
+.wb-auth-card .warden-altcha-verified,
+.dark .wb-auth-card .warden-altcha-verified {
+    border-color: var(--wb-success, #13a688);
+    background-color: var(--wb-success, #13a688);
+    color: #ffffff;
+}
+
 .wb-auth-card .label,
 .dark .wb-auth-card .label {
-    color: var(--wb-header-text);
+    color: var(--wb-input-label, var(--wb-header-text));
     font-size: var(--wb-label-size, 0.875rem);
     font-weight: var(--wb-label-weight, 500);
 }
@@ -1169,8 +1278,8 @@
 
 .wb-auth-card .input:not([type="checkbox"]):not([type="radio"])::placeholder,
 .wb-auth-card .textarea::placeholder {
-    color: var(--wb-widget-muted, var(--wb-body-text));
-    opacity: 0.72;
+    color: var(--wb-input-label, var(--wb-widget-muted, var(--wb-body-text)));
+    opacity: 0.78;
 }
 
 .wb-auth-card .input[readonly],

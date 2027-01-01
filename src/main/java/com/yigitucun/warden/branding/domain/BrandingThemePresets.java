@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Borders;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig.CaptchaWidgetTheme;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Colors;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Fonts;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.LinkStyle;
@@ -55,11 +56,16 @@ public final class BrandingThemePresets {
 							"#27272a",
 							"#fafafa",
 							"#27272a",
-							"#09090b"
+							"#09090b",
+							"#27272a",
+							"#a1a1aa",
+							"#a1a1aa",
+							"#f87171",
+							"#34d399"
 					),
 					defaultFonts(BrandingFontFamily.GEIST),
 					new Borders(1, ShapeStyle.ROUNDED, 6, 1, ShapeStyle.ROUNDED, 6, 12, 1, true),
-					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM),
+					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM, CaptchaWidgetTheme.AUTO),
 					new Page(null, PageLayout.CENTER, "#09090b", null)
 			)
 	);
@@ -84,11 +90,16 @@ public final class BrandingThemePresets {
 							"#d4d4d8",
 							"#09090b",
 							"#f4f4f5",
-							"#f8fafc"
+							"#f8fafc",
+							"#e4e4e7",
+							"#52525b",
+							"#52525b",
+							"#d03c38",
+							"#13a688"
 					),
 					defaultFonts(BrandingFontFamily.INTER),
 					new Borders(1, ShapeStyle.ROUNDED, 6, 1, ShapeStyle.ROUNDED, 6, 12, 1, true),
-					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM),
+					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM, CaptchaWidgetTheme.AUTO),
 					new Page(null, PageLayout.CENTER, "#f8fafc", null)
 			)
 	);
@@ -113,11 +124,16 @@ public final class BrandingThemePresets {
 							"#cbd5e1",
 							"#0f172a",
 							"#f1f5f9",
-							"#eef2ff"
+							"#eef2ff",
+							"#cbd5e1",
+							"#475569",
+							"#475569",
+							"#d03c38",
+							"#13a688"
 					),
 					defaultFonts(BrandingFontFamily.PLUS_JAKARTA_SANS),
 					new Borders(1, ShapeStyle.ROUNDED, 8, 1, ShapeStyle.ROUNDED, 8, 16, 1, true),
-					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.TOP),
+					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.TOP, CaptchaWidgetTheme.AUTO),
 					new Page(null, PageLayout.CENTER, "#eef2ff", null)
 			)
 	);
@@ -142,11 +158,16 @@ public final class BrandingThemePresets {
 							"#cbd5e1",
 							"#0f172a",
 							"#f1f5f9",
-							"#f1f5f9"
+							"#f1f5f9",
+							"#cbd5e1",
+							"#475569",
+							"#475569",
+							"#d03c38",
+							"#13a688"
 					),
 					defaultFonts(BrandingFontFamily.IBM_PLEX_SANS),
 					new Borders(1, ShapeStyle.SHARP, 0, 1, ShapeStyle.SHARP, 0, 4, 1, false),
-					new Widget(LogoPosition.LEFT, null, 40, TextAlignment.LEFT, SocialButtonsLayout.BOTTOM),
+					new Widget(LogoPosition.LEFT, null, 40, TextAlignment.LEFT, SocialButtonsLayout.BOTTOM, CaptchaWidgetTheme.AUTO),
 					new Page(null, PageLayout.CENTER, "#f1f5f9", null)
 			)
 	);
@@ -171,11 +192,16 @@ public final class BrandingThemePresets {
 							"#d6d3d1",
 							"#1c1917",
 							"#f5f5f4",
-							"#f5f0e8"
+							"#f5f0e8",
+							"#d6d3d1",
+							"#57534e",
+							"#57534e",
+							"#c23b22",
+							"#15803d"
 					),
 					defaultFonts(BrandingFontFamily.LORA),
 					new Borders(1, ShapeStyle.ROUNDED, 6, 1, ShapeStyle.ROUNDED, 6, 10, 1, true),
-					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM),
+					new Widget(LogoPosition.CENTER, null, 48, TextAlignment.CENTER, SocialButtonsLayout.BOTTOM, CaptchaWidgetTheme.AUTO),
 					new Page(null, PageLayout.CENTER, "#f5f0e8", null)
 			)
 	);

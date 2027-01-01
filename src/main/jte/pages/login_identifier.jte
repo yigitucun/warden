@@ -81,14 +81,14 @@
                 </div>
             @endif
             @if(loggedOut)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("login.status.title")}</h2>
                     <section>${localizer.localize("login.status.loggedOut")}</section>
                 </div>
             @endif
             @if(registered)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("common.alert.statusTitle")}</h2>
                     <section>
@@ -107,7 +107,7 @@
                 </div>
             @endif
             @if(passwordReset)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("common.alert.statusTitle")}</h2>
                     <section>${localizer.localize("login.status.passwordReset")}</section>

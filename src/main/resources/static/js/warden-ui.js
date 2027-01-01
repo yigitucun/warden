@@ -680,13 +680,24 @@
         document.head.appendChild(script);
     }
 
+    function resolveCaptchaThemeForWidget(widget) {
+        const authPage = widget.closest('.wb-auth-page');
+        const configured = authPage ? (authPage.dataset.captchaTheme || 'auto').toLowerCase() : 'auto';
+        if (configured === 'light' || configured === 'dark') {
+            return configured;
+        }
+        return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    }
+
     function syncTurnstileWidgets(resetWidgets) {
-        const widgets = document.querySelectorAll('[data-warden-turnstile="true"]');
+        const widgets = document.querySelectorAll('[data-warden-captcha], [data-warden-turnstile="true"]');
         if (!widgets.length) return;
-        const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         widgets.forEach((widget) => {
+            const theme = resolveCaptchaThemeForWidget(widget);
             widget.setAttribute('data-theme', theme);
-            if (resetWidgets && window.turnstile && typeof window.turnstile.reset === 'function') {
+            const isTurnstile = widget.dataset.wardenTurnstile === 'true'
+                || widget.dataset.wardenCaptcha === 'turnstile';
+            if (isTurnstile && resetWidgets && window.turnstile && typeof window.turnstile.reset === 'function') {
                 try {
                     window.turnstile.reset(widget);
                 } catch (_) {
@@ -1292,7 +1303,23 @@
         closeActiveTableDropdown(false);
         closeActiveScPopover(false);
         if (e.detail && e.detail.boosted && typeof e.detail.serverResponse === 'string') {
-            syncCsrfMetaFromHtmlResponse(e.detail.serverResponse);
+            const html = e.detail.serverResponse;
+            if (html.includes('wb-auth-page') && !document.querySelector('.wb-auth-page')) {
+                const targetUrl = e.detail.xhr && e.detail.xhr.responseURL;
+                if (targetUrl) {
+                    try {
+                        const parsed = new URL(targetUrl, window.location.origin);
+                        if (parsed.origin === window.location.origin) {
+                            e.detail.shouldSwap = false;
+                            window.location.assign(parsed.pathname + parsed.search + parsed.hash);
+                            return;
+                        }
+                    } catch (_) {
+                        // Fall through to default swap handling if URL is invalid
+                    }
+                }
+            }
+            syncCsrfMetaFromHtmlResponse(html);
         }
     });
 

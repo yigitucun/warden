@@ -22,6 +22,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.web.HtmxRedirectSupport;
 import com.yigitucun.warden.web.SafeRedirectValidator;
 import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.security.application.WardenUserDetailsPasswordService;
@@ -322,7 +323,8 @@ public class SecurityConfiguration {
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, authException) -> {
 							String realmName = currentRealmNameOrMaster();
-							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login");
+							HtmxRedirectSupport.sendRedirect(
+									request, response, request.getContextPath() + "/realms/" + realmName + "/login");
 						})
 				)
 				.headers(headers -> headers
@@ -396,7 +398,8 @@ public class SecurityConfiguration {
 				if ("GET".equalsIgnoreCase(request.getMethod())) {
 					this.requestCache.saveRequest(request, response);
 				}
-				response.sendRedirect(request.getContextPath() + "/realms/" + realm.name() + "/login");
+				HtmxRedirectSupport.sendRedirect(
+						request, response, request.getContextPath() + "/realms/" + realm.name() + "/login");
 				return;
 			}
 			filterChain.doFilter(request, response);

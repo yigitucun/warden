@@ -372,7 +372,7 @@ class AdminBrandingStudioIntegrationTest extends AbstractIntegrationTest {
 							.cookie(superSession))
 					.andExpect(status().isOk())
 					.andExpect(content().string(containsString("data-logo-position=\"none\"")))
-					.andExpect(content().string(containsString("href=\"/realms/master/branding/theme.css\"")))
+					.andExpect(content().string(containsString("href=\"/realms/master/branding/theme.css?v=")))
 					.andExpect(content().string(containsString("Sign in - Auth0")))
 					.andExpect(content().string(containsString(">Auth0</h2>")))
 					.andReturn();

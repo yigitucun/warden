@@ -143,6 +143,22 @@ public record BrandingThemeConfig(
 		}
 	}
 
+	public enum CaptchaWidgetTheme {
+		AUTO("auto"),
+		LIGHT("light"),
+		DARK("dark");
+
+		private final String cssValue;
+
+		CaptchaWidgetTheme(String cssValue) {
+			this.cssValue = cssValue;
+		}
+
+		public String cssValue() {
+			return this.cssValue;
+		}
+	}
+
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public record Colors(
 			@Nullable String primaryButton,
@@ -159,8 +175,54 @@ public record BrandingThemeConfig(
 			@Nullable String inputBorder,
 			@Nullable String inputText,
 			@Nullable String readOnlyBackground,
-			@Nullable String pageBackground
+			@Nullable String pageBackground,
+			@Nullable String widgetBorder,
+			@Nullable String inputLabelsAndPlaceholders,
+			@Nullable String icons,
+			@Nullable String error,
+			@Nullable String success
 	) {
+
+		public Colors(
+				@Nullable String primaryButton,
+				@Nullable String primaryButtonLabel,
+				@Nullable String secondaryButtonBorder,
+				@Nullable String secondaryButtonLabel,
+				@Nullable String baseFocusColor,
+				@Nullable String baseHoverColor,
+				@Nullable String linksColor,
+				@Nullable String headerText,
+				@Nullable String bodyText,
+				@Nullable String widgetBackground,
+				@Nullable String inputBackground,
+				@Nullable String inputBorder,
+				@Nullable String inputText,
+				@Nullable String readOnlyBackground,
+				@Nullable String pageBackground
+		) {
+			this(
+					primaryButton,
+					primaryButtonLabel,
+					secondaryButtonBorder,
+					secondaryButtonLabel,
+					baseFocusColor,
+					baseHoverColor,
+					linksColor,
+					headerText,
+					bodyText,
+					widgetBackground,
+					inputBackground,
+					inputBorder,
+					inputText,
+					readOnlyBackground,
+					pageBackground,
+					null,
+					null,
+					null,
+					null,
+					null
+			);
+		}
 
 		@JsonIgnore
 		public boolean isEmpty() {
@@ -178,7 +240,12 @@ public record BrandingThemeConfig(
 					&& this.inputBorder == null
 					&& this.inputText == null
 					&& this.readOnlyBackground == null
-					&& this.pageBackground == null;
+					&& this.pageBackground == null
+					&& this.widgetBorder == null
+					&& this.inputLabelsAndPlaceholders == null
+					&& this.icons == null
+					&& this.error == null
+					&& this.success == null;
 		}
 
 	}
@@ -257,8 +324,19 @@ public record BrandingThemeConfig(
 			@Nullable String logoUrl,
 			@Nullable Integer logoHeightPx,
 			@Nullable TextAlignment headerTextAlignment,
-			@Nullable SocialButtonsLayout socialButtonsLayout
+			@Nullable SocialButtonsLayout socialButtonsLayout,
+			@Nullable CaptchaWidgetTheme captchaWidgetTheme
 	) {
+
+		public Widget(
+				@Nullable LogoPosition logoPosition,
+				@Nullable String logoUrl,
+				@Nullable Integer logoHeightPx,
+				@Nullable TextAlignment headerTextAlignment,
+				@Nullable SocialButtonsLayout socialButtonsLayout
+		) {
+			this(logoPosition, logoUrl, logoHeightPx, headerTextAlignment, socialButtonsLayout, null);
+		}
 
 		@JsonIgnore
 		public boolean isEmpty() {
@@ -266,7 +344,8 @@ public record BrandingThemeConfig(
 					&& this.logoUrl == null
 					&& this.logoHeightPx == null
 					&& this.headerTextAlignment == null
-					&& this.socialButtonsLayout == null;
+					&& this.socialButtonsLayout == null
+					&& this.captchaWidgetTheme == null;
 		}
 
 	}
@@ -324,6 +403,59 @@ public record BrandingThemeConfig(
 			return this.colors.pageBackground();
 		}
 		return null;
+	}
+
+	@JsonIgnore
+	public boolean isLightWidgetSurface() {
+		String widgetBg = this.colors != null && isValidHex(this.colors.widgetBackground())
+				? this.colors.widgetBackground()
+				: BrandingThemePresets.defaultPreset().themeConfig().colors().widgetBackground();
+		return isLightHex(widgetBg);
+	}
+
+	@JsonIgnore
+	public boolean isLightPageSurface() {
+		String pageBg = effectivePageBackground();
+		if (!isValidHex(pageBg)) {
+			pageBg = BrandingThemePresets.defaultPreset().themeConfig().colors().pageBackground();
+		}
+		return isLightHex(pageBg);
+	}
+
+	@JsonIgnore
+	public String effectiveCaptchaTheme() {
+		CaptchaWidgetTheme configured = this.widget != null ? this.widget.captchaWidgetTheme() : null;
+		if (configured == CaptchaWidgetTheme.LIGHT) {
+			return "light";
+		}
+		if (configured == CaptchaWidgetTheme.DARK) {
+			return "dark";
+		}
+		return isLightWidgetSurface() ? "light" : "dark";
+	}
+
+	public static boolean isLightHex(String hex) {
+		return RealmBranding.FOREGROUND_DARK.equals(RealmBranding.computePrimaryForeground(hex));
+	}
+
+	public static String defaultWidgetBorderColor(boolean lightWidget) {
+		return lightWidget ? "#e4e4e7" : "#27272a";
+	}
+
+	public static String defaultInputLabelColor(boolean lightWidget) {
+		return lightWidget ? "#52525b" : "#a1a1aa";
+	}
+
+	public static String defaultIconsColor(boolean lightWidget) {
+		return lightWidget ? "#52525b" : "#a1a1aa";
+	}
+
+	public static String defaultErrorColor(boolean lightWidget) {
+		return lightWidget ? "#d03c38" : "#f87171";
+	}
+
+	public static String defaultSuccessColor(boolean lightWidget) {
+		return lightWidget ? "#13a688" : "#34d399";
 	}
 
 	public static BrandingThemeConfig validateAndNormalize(@Nullable BrandingThemeConfig input) {
@@ -425,6 +557,34 @@ public record BrandingThemeConfig(
 				legacyCardBg,
 				baseColors.widgetBackground()
 		);
+		boolean widgetIsLight = isLightHex(resolvedWidgetBg);
+		boolean baseWidgetIsLight = isLightHex(baseColors.widgetBackground());
+
+		String resolvedWidgetBorder = firstValidHex(
+				expColors != null ? expColors.widgetBorder() : null,
+				widgetIsLight == baseWidgetIsLight ? baseColors.widgetBorder() : null,
+				defaultWidgetBorderColor(widgetIsLight)
+		);
+		String resolvedInputLabels = firstValidHex(
+				expColors != null ? expColors.inputLabelsAndPlaceholders() : null,
+				widgetIsLight == baseWidgetIsLight ? baseColors.inputLabelsAndPlaceholders() : null,
+				defaultInputLabelColor(widgetIsLight)
+		);
+		String resolvedIcons = firstValidHex(
+				expColors != null ? expColors.icons() : null,
+				widgetIsLight == baseWidgetIsLight ? baseColors.icons() : null,
+				defaultIconsColor(widgetIsLight)
+		);
+		String resolvedError = firstValidHex(
+				expColors != null ? expColors.error() : null,
+				widgetIsLight == baseWidgetIsLight ? baseColors.error() : null,
+				defaultErrorColor(widgetIsLight)
+		);
+		String resolvedSuccess = firstValidHex(
+				expColors != null ? expColors.success() : null,
+				widgetIsLight == baseWidgetIsLight ? baseColors.success() : null,
+				defaultSuccessColor(widgetIsLight)
+		);
 
 		Colors resolvedColors = new Colors(
 				resolvedPrimary,
@@ -443,7 +603,12 @@ public record BrandingThemeConfig(
 				firstValidHex(expColors != null ? expColors.inputBorder() : null, baseColors.inputBorder()),
 				firstValidHex(expColors != null ? expColors.inputText() : null, baseColors.inputText()),
 				firstValidHex(expColors != null ? expColors.readOnlyBackground() : null, baseColors.readOnlyBackground()),
-				resolvedPageBg
+				resolvedPageBg,
+				resolvedWidgetBorder,
+				resolvedInputLabels,
+				resolvedIcons,
+				resolvedError,
+				resolvedSuccess
 		);
 
 		Fonts baseFonts = base.fonts();
@@ -496,7 +661,8 @@ public record BrandingThemeConfig(
 				resolvedLogoUrl,
 				coalesce(expWidget != null ? expWidget.logoHeightPx() : null, baseWidget.logoHeightPx(), DEFAULT_LOGO_HEIGHT_PX),
 				coalesce(expWidget != null ? expWidget.headerTextAlignment() : null, baseWidget.headerTextAlignment(), TextAlignment.CENTER),
-				coalesce(expWidget != null ? expWidget.socialButtonsLayout() : null, baseWidget.socialButtonsLayout(), SocialButtonsLayout.BOTTOM)
+				coalesce(expWidget != null ? expWidget.socialButtonsLayout() : null, baseWidget.socialButtonsLayout(), SocialButtonsLayout.BOTTOM),
+				coalesce(expWidget != null ? expWidget.captchaWidgetTheme() : null, baseWidget.captchaWidgetTheme(), CaptchaWidgetTheme.AUTO)
 		);
 
 		Page basePage = base.page();
@@ -573,7 +739,12 @@ public record BrandingThemeConfig(
 					currentColors.inputBorder(),
 					currentColors.inputText(),
 					currentColors.readOnlyBackground(),
-					pageBg
+					pageBg,
+					currentColors.widgetBorder(),
+					currentColors.inputLabelsAndPlaceholders(),
+					currentColors.icons(),
+					currentColors.error(),
+					currentColors.success()
 			);
 		}
 
@@ -584,7 +755,8 @@ public record BrandingThemeConfig(
 					safeOrgLogo,
 					currentWidget.logoHeightPx(),
 					currentWidget.headerTextAlignment(),
-					currentWidget.socialButtonsLayout()
+					currentWidget.socialButtonsLayout(),
+					currentWidget.captchaWidgetTheme()
 			);
 		}
 
@@ -704,7 +876,12 @@ public record BrandingThemeConfig(
 				validateHex(c.inputBorder(), "Theme input border color"),
 				validateHex(c.inputText(), "Theme input text color"),
 				validateHex(c.readOnlyBackground(), "Theme read-only background color"),
-				validateHex(c.pageBackground(), "Theme page background color")
+				validateHex(c.pageBackground(), "Theme page background color"),
+				validateHex(c.widgetBorder(), "Theme widget border color"),
+				validateHex(c.inputLabelsAndPlaceholders(), "Theme input labels & placeholders color"),
+				validateHex(c.icons(), "Theme icons color"),
+				validateHex(c.error(), "Theme error color"),
+				validateHex(c.success(), "Theme success color")
 		);
 		return normalized.isEmpty() ? null : normalized;
 	}
@@ -760,7 +937,8 @@ public record BrandingThemeConfig(
 				validateAssetUrl(w.logoUrl(), "Theme logo URL"),
 				validateRange(w.logoHeightPx(), MIN_LOGO_HEIGHT_PX, MAX_LOGO_HEIGHT_PX, "Logo height (px)"),
 				w.headerTextAlignment(),
-				w.socialButtonsLayout()
+				w.socialButtonsLayout(),
+				w.captchaWidgetTheme()
 		);
 		return normalized.isEmpty() ? null : normalized;
 	}

@@ -44,7 +44,7 @@
             @endif
 
             @if(sent)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("resendVerification.status.title")}</h2>
                     <section>${localizer.localize("resendVerification.status.sent")}</section>

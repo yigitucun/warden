@@ -109,6 +109,13 @@ class BrandingPreviewScriptTest {
 		String css = cssResource.getContentAsString(StandardCharsets.UTF_8);
 
 		assertThat(css).contains(".wb-auth-page[data-logo-position=none] .wb-auth-brand");
+		assertThat(css).contains("--color-card-foreground:var(--card-foreground)");
+		assertThat(css).contains("--color-border:var(--border)");
+		assertThat(css).contains("--color-destructive:var(--destructive)");
+		assertThat(css).contains(".wb-auth-card .alert[data-variant=destructive]");
+		assertThat(css).contains(".wb-auth-card .alert[data-variant=success]");
+		assertThat(css).contains("--wb-error");
+		assertThat(css).contains("--wb-success");
 	}
 
 }

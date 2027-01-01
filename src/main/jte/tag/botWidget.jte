@@ -33,17 +33,22 @@
                      data-sitekey="${siteKey}"
                      data-action="${action}"
                      data-theme="auto"
+                     data-warden-captcha="turnstile"
                      data-warden-turnstile="true"></div>
             </div>
         @elseif(effectiveProvider == BotDetectionProvider.RECAPTCHA_V2)
             <div class="flex justify-center pt-1">
                 <div class="g-recaptcha"
-                     data-sitekey="${siteKey}"></div>
+                     data-sitekey="${siteKey}"
+                     data-theme="light"
+                     data-warden-captcha="recaptcha"></div>
             </div>
         @elseif(effectiveProvider == BotDetectionProvider.HCAPTCHA)
             <div class="flex justify-center pt-1">
                 <div class="h-captcha"
-                     data-sitekey="${siteKey}"></div>
+                     data-sitekey="${siteKey}"
+                     data-theme="light"
+                     data-warden-captcha="hcaptcha"></div>
             </div>
         @endif
     @endif

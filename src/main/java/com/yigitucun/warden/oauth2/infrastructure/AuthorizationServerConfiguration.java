@@ -51,6 +51,7 @@ import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.security.filter.MfaEnforcementFilter;
 import com.yigitucun.warden.security.filter.UserSessionRevocationFilter;
+import com.yigitucun.warden.web.HtmxRedirectSupport;
 import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
@@ -511,7 +512,8 @@ public class AuthorizationServerConfiguration {
 							String realmName = RealmContext.currentOptional()
 									.map(Realm::name)
 									.orElse(Realm.MASTER_NAME);
-							response.sendRedirect(request.getContextPath() + "/realms/" + realmName + "/login");
+							HtmxRedirectSupport.sendRedirect(
+									request, response, request.getContextPath() + "/realms/" + realmName + "/login");
 						},
 						new OrRequestMatcher(createHtmlRequestMatcher(), interactiveOAuth2Endpoints)
 				)

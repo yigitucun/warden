@@ -48,7 +48,7 @@
             @endif
 
             @if(submitted)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("waitlist.status.title")}</h2>
                     <section>${localizer.localize("waitlist.status.submitted")}</section>

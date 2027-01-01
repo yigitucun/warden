@@ -43,7 +43,7 @@
     studioScript = "/js/text-studio.js",
     head = @`
         @if(realm.enabled())
-            <link rel="stylesheet" href="/realms/${realm.name()}/branding/theme.css">
+            <link rel="stylesheet" href="/realms/${realm.name()}/branding/theme.css${branding != null && branding.updatedAt() != null ? "?v=" + branding.updatedAt().toEpochMilli() : ""}">
         @endif
     `,
     content = @`

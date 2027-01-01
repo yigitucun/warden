@@ -149,6 +149,19 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void unauthenticatedHtmxRequestReturnsHxRedirectHeaderForFullPageReload() throws Exception {
+		mockMvc.perform(get("/admin").header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+						.string("HX-Redirect", "/realms/master/login"));
+
+		mockMvc.perform(get("/realms/acme/account").header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+						.string("HX-Redirect", "/realms/acme/login"));
+	}
+
+	@Test
 	void successfulLoginAuthenticatesUserAndProtectsAgainstSessionFixation() throws Exception {
 		MvcResult loginPageResult = mockMvc.perform(get("/realms/acme/login"))
 				.andExpect(status().isOk())

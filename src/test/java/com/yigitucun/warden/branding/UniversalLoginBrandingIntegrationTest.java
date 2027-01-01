@@ -248,7 +248,8 @@ class UniversalLoginBrandingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("font-src 'self'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("img-src 'self' data: https:")))
-				.andExpect(content().string(containsString("href=\"/realms/acme-theme/branding/theme.css\"")))
+				.andExpect(content().string(containsString("href=\"/realms/acme-theme/branding/theme.css?v=")))
+				.andExpect(content().string(containsString("data-captcha-theme=\"light\"")))
 				.andExpect(content().string(containsString("data-page-layout=\"left\"")))
 				.andExpect(content().string(containsString("data-logo-position=\"right\"")))
 				.andExpect(content().string(containsString("data-header-align=\"left\"")))
@@ -271,10 +272,15 @@ class UniversalLoginBrandingIntegrationTest extends AbstractIntegrationTest {
 				.andReturn();
 		assertStrictCspHtml(loginResult.getResponse().getContentAsString());
 
+		// Logged-out status banner uses explicit success alert variant (immune to html.dark)
+		this.mockMvc.perform(get("/realms/acme-theme/login").param("logout", ""))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("role=\"status\" class=\"alert\" data-variant=\"success\"")));
+
 		// Register and forgot-password screens also render overrides + data attributes + theme stylesheet
 		MvcResult registerResult = this.mockMvc.perform(get("/realms/acme-theme/register"))
 				.andExpect(status().isOk())
-				.andExpect(content().string(containsString("href=\"/realms/acme-theme/branding/theme.css\"")))
+				.andExpect(content().string(containsString("href=\"/realms/acme-theme/branding/theme.css?v=")))
 				.andExpect(content().string(containsString("data-page-layout=\"left\"")))
 				.andExpect(content().string(containsString("Join Acme Studio")))
 				.andExpect(content().string(containsString("Complete Signup")))

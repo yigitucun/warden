@@ -72,7 +72,7 @@
             @endif
 
             @if(magicLinkSent)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("passwordless.status.title")}</h2>
                     <section>${localizer.localize("passwordless.magicLink.status.sent")}</section>

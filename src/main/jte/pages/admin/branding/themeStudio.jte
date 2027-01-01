@@ -3,6 +3,7 @@
 @import com.yigitucun.warden.branding.domain.BrandingFontFamily
 @import com.yigitucun.warden.branding.domain.BrandingThemeConfig
 @import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Borders
+@import com.yigitucun.warden.branding.domain.BrandingThemeConfig.CaptchaWidgetTheme
 @import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Colors
 @import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Fonts
 @import com.yigitucun.warden.branding.domain.BrandingThemeConfig.LinkStyle
@@ -388,10 +389,48 @@
                                 ${localizer.localize("admin.branding.studio.colors.group.widgetInputs")}
                             </h3>
                             @template.pages.admin.branding.studioColorField(id = "color-widget-bg", path = "colors.widgetBackground", label = localizer.text("admin.branding.studio.color.widgetBackground"), value = colors.widgetBackground(), readOnly = readOnly)
+                            @template.pages.admin.branding.studioColorField(id = "color-widget-border", path = "colors.widgetBorder", label = localizer.text("admin.branding.studio.color.widgetBorder"), value = colors.widgetBorder(), readOnly = readOnly)
+                            @template.pages.admin.branding.studioColorField(id = "color-input-labels", path = "colors.inputLabelsAndPlaceholders", label = localizer.text("admin.branding.studio.color.inputLabelsAndPlaceholders"), value = colors.inputLabelsAndPlaceholders(), readOnly = readOnly)
                             @template.pages.admin.branding.studioColorField(id = "color-input-bg", path = "colors.inputBackground", label = localizer.text("admin.branding.studio.color.inputBackground"), value = colors.inputBackground(), readOnly = readOnly)
                             @template.pages.admin.branding.studioColorField(id = "color-input-border", path = "colors.inputBorder", label = localizer.text("admin.branding.studio.color.inputBorder"), value = colors.inputBorder(), readOnly = readOnly)
                             @template.pages.admin.branding.studioColorField(id = "color-input-text", path = "colors.inputText", label = localizer.text("admin.branding.studio.color.inputText"), value = colors.inputText(), readOnly = readOnly)
+                            @template.pages.admin.branding.studioColorField(id = "color-icons", path = "colors.icons", label = localizer.text("admin.branding.studio.color.icons"), value = colors.icons(), readOnly = readOnly)
                             @template.pages.admin.branding.studioColorField(id = "color-readonly-bg", path = "colors.readOnlyBackground", label = localizer.text("admin.branding.studio.color.readOnlyBackground"), value = colors.readOnlyBackground(), readOnly = readOnly)
+                        </div>
+
+                        <div class="space-y-3 border-t border-border pt-4">
+                            <div class="flex items-center justify-between gap-2">
+                                <h3 class="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    ${localizer.localize("admin.branding.studio.colors.group.status")}
+                                </h3>
+                                <div class="inline-flex items-center rounded-md bg-muted p-0.5 gap-0.5"
+                                     role="group"
+                                     aria-label="${localizer.text("admin.branding.studio.colors.alertPreview.label")}">
+                                    <button type="button"
+                                            class="segmented-pill px-1.5 py-0.5 text-[11px]"
+                                            data-studio-alert-preview="none"
+                                            data-active="true"
+                                            aria-pressed="true">
+                                        ${localizer.localize("admin.branding.studio.colors.alertPreview.none")}
+                                    </button>
+                                    <button type="button"
+                                            class="segmented-pill px-1.5 py-0.5 text-[11px]"
+                                            data-studio-alert-preview="error"
+                                            data-active="false"
+                                            aria-pressed="false">
+                                        ${localizer.localize("admin.branding.studio.color.error")}
+                                    </button>
+                                    <button type="button"
+                                            class="segmented-pill px-1.5 py-0.5 text-[11px]"
+                                            data-studio-alert-preview="success"
+                                            data-active="false"
+                                            aria-pressed="false">
+                                        ${localizer.localize("admin.branding.studio.color.success")}
+                                    </button>
+                                </div>
+                            </div>
+                            @template.pages.admin.branding.studioColorField(id = "color-error", path = "colors.error", label = localizer.text("admin.branding.studio.color.error"), value = colors.error(), readOnly = readOnly)
+                            @template.pages.admin.branding.studioColorField(id = "color-success", path = "colors.success", label = localizer.text("admin.branding.studio.color.success"), value = colors.success(), readOnly = readOnly)
                         </div>
 
                         <div class="space-y-3 border-t border-border pt-4">
@@ -930,6 +969,22 @@
                                     ${localizer.localize("admin.branding.studio.social.bottom")}
                                 </button>
                             </div>
+                        </div>
+
+                        <div class="space-y-1.5 border-t border-border pt-4">
+                            <span class="label text-xs text-muted-foreground">${localizer.localize("admin.branding.studio.widget.captchaTheme")}</span>
+                            <div class="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="${localizer.text("admin.branding.studio.widget.captchaTheme")}">
+                                <button type="button" class="segmented-pill justify-center" data-studio-segment="widget.captchaWidgetTheme" data-value="AUTO" data-active="${widget.captchaWidgetTheme() == null || widget.captchaWidgetTheme() == CaptchaWidgetTheme.AUTO ? "true" : "false"}" aria-pressed="${widget.captchaWidgetTheme() == null || widget.captchaWidgetTheme() == CaptchaWidgetTheme.AUTO ? "true" : "false"}" disabled="${readOnly}">
+                                    ${localizer.localize("admin.branding.studio.captchaTheme.auto")}
+                                </button>
+                                <button type="button" class="segmented-pill justify-center" data-studio-segment="widget.captchaWidgetTheme" data-value="LIGHT" data-active="${widget.captchaWidgetTheme() == CaptchaWidgetTheme.LIGHT ? "true" : "false"}" aria-pressed="${widget.captchaWidgetTheme() == CaptchaWidgetTheme.LIGHT ? "true" : "false"}" disabled="${readOnly}">
+                                    ${localizer.localize("admin.branding.studio.captchaTheme.light")}
+                                </button>
+                                <button type="button" class="segmented-pill justify-center" data-studio-segment="widget.captchaWidgetTheme" data-value="DARK" data-active="${widget.captchaWidgetTheme() == CaptchaWidgetTheme.DARK ? "true" : "false"}" aria-pressed="${widget.captchaWidgetTheme() == CaptchaWidgetTheme.DARK ? "true" : "false"}" disabled="${readOnly}">
+                                    ${localizer.localize("admin.branding.studio.captchaTheme.dark")}
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-muted-foreground">${localizer.localize("admin.branding.studio.widget.captchaThemeHelp")}</p>
                         </div>
                     </section>
 

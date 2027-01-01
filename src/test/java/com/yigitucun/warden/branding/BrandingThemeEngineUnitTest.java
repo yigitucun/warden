@@ -13,6 +13,7 @@ import com.yigitucun.warden.branding.domain.BrandingJsonCodec;
 import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Borders;
+import com.yigitucun.warden.branding.domain.BrandingThemeConfig.CaptchaWidgetTheme;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Colors;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.Fonts;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig.LinkStyle;
@@ -267,6 +268,7 @@ class BrandingThemeEngineUnitTest {
 		String systemCss = this.cssRenderer.render(systemTheme);
 		assertThat(systemCss)
 				.doesNotContain("@font-face")
+				.contains("--wb-color-scheme: light;")
 				.contains("--wb-primary: #18181b;")
 				.contains("--wb-primary-label: #ffffff;")
 				.contains("--wb-secondary-border: #e4e4e7;")
@@ -280,6 +282,10 @@ class BrandingThemeEngineUnitTest {
 				.contains("--wb-input-bg: #ffffff;")
 				.contains("--wb-input-border: #d4d4d8;")
 				.contains("--wb-input-text: #09090b;")
+				.contains("--wb-input-label: #52525b;")
+				.contains("--wb-icon: #52525b;")
+				.contains("--wb-error: #d03c38;")
+				.contains("--wb-success: #13a688;")
 				.contains("--wb-readonly-bg: #f4f4f5;")
 				.contains("--wb-page-bg: #f8fafc;")
 				.contains("--wb-page-foreground: #09090b;")
@@ -519,6 +525,76 @@ class BrandingThemeEngineUnitTest {
 			assertThat(parsed.realm().branding().themeConfig()).isEqualTo(theme);
 			assertThat(parsed.realm().branding().textOverrides()).isEqualTo(overrides);
 		}
+	}
+
+	@Test
+	void derivesLightAwareDefaultsAndHonorsExplicitStatusAndCaptchaTokens() {
+		String legacyLightJson = """
+				{
+				  "colors": {
+				    "primaryButton": "#635dff",
+				    "primaryButtonLabel": "#ffffff",
+				    "widgetBackground": "#ffffff",
+				    "pageBackground": "#f7f8fa",
+				    "headerText": "#1e212a",
+				    "bodyText": "#1e212a"
+				  }
+				}
+				""";
+		BrandingThemeConfig parsedLegacy = BrandingJsonCodec.parseStrictThemeConfig(legacyLightJson);
+		RealmBranding legacyBranding = new RealmBranding(
+				UUID.randomUUID(), "Auth0 Test", null, null, null,
+				null, null, null, null, null, null, null,
+				null, null, null, null, parsedLegacy, BrandingTextOverrides.empty(), null
+		);
+		BrandingThemeConfig resolvedLight = BrandingThemeConfig.resolveEffective(legacyBranding);
+
+		assertThat(resolvedLight.isLightWidgetSurface()).isTrue();
+		assertThat(resolvedLight.effectiveCaptchaTheme()).isEqualTo("light");
+		assertThat(resolvedLight.colors().widgetBorder()).isEqualTo("#e4e4e7");
+		assertThat(resolvedLight.colors().inputLabelsAndPlaceholders()).isEqualTo("#52525b");
+		assertThat(resolvedLight.colors().icons()).isEqualTo("#52525b");
+		assertThat(resolvedLight.colors().error()).isEqualTo("#d03c38");
+		assertThat(resolvedLight.colors().success()).isEqualTo("#13a688");
+
+		String explicitJson = """
+				{
+				  "colors": {
+				    "widgetBackground": "#ffffff",
+				    "widgetBorder": "#c9cace",
+				    "inputLabelsAndPlaceholders": "#65676e",
+				    "icons": "#65676e",
+				    "error": "#d03c38",
+				    "success": "#13a688",
+				    "pageBackground": "#f8fafc"
+				  },
+				  "widget": {
+				    "captchaWidgetTheme": "DARK"
+				  }
+				}
+				""";
+		BrandingThemeConfig explicitParsed = BrandingJsonCodec.parseStrictThemeConfig(explicitJson);
+		RealmBranding explicitBranding = new RealmBranding(
+				UUID.randomUUID(), "Auth0 Custom", null, null, null,
+				null, null, null, null, null, null, null,
+				null, null, null, null, explicitParsed, BrandingTextOverrides.empty(), null
+		);
+		BrandingThemeConfig resolvedExplicit = BrandingThemeConfig.resolveEffective(explicitBranding);
+		assertThat(resolvedExplicit.effectiveCaptchaTheme()).isEqualTo("dark");
+		assertThat(resolvedExplicit.widget().captchaWidgetTheme()).isEqualTo(CaptchaWidgetTheme.DARK);
+		assertThat(resolvedExplicit.colors().widgetBorder()).isEqualTo("#c9cace");
+		assertThat(resolvedExplicit.colors().inputLabelsAndPlaceholders()).isEqualTo("#65676e");
+		assertThat(resolvedExplicit.colors().icons()).isEqualTo("#65676e");
+
+		String renderedCss = this.cssRenderer.render(resolvedExplicit);
+		assertThat(renderedCss)
+				.contains("--wb-color-scheme: light;")
+				.contains("--wb-widget-border: #c9cace;")
+				.contains("--wb-divider: #c9cace;")
+				.contains("--wb-input-label: #65676e;")
+				.contains("--wb-icon: #65676e;")
+				.contains("--wb-error: #d03c38;")
+				.contains("--wb-success: #13a688;");
 	}
 
 	private static double contrastRatio(String hex1, String hex2) {

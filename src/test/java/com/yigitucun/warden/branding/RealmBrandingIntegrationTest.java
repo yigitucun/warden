@@ -266,7 +266,7 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 		MvcResult brandedRegister = this.mockMvc.perform(get("/realms/acme/register"))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("Acme Identity")))
-				.andExpect(content().string(containsString("href=\"/realms/acme/branding.css\"")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/branding.css?v=")))
 				.andReturn();
 		assertStylesheetOrder(brandedRegister.getResponse().getContentAsString(), "/realms/acme/branding.css");
 		assertNoInlineScriptsOrStyles(brandedRegister.getResponse().getContentAsString());
@@ -364,6 +364,9 @@ class RealmBrandingIntegrationTest extends AbstractIntegrationTest {
 	private static void assertStylesheetOrder(String html, String brandingHref) {
 		int mainCssIdx = html.indexOf("href=\"/css/main.css?v=");
 		int brandingCssIdx = html.indexOf("href=\"" + brandingHref + "\"");
+		if (brandingCssIdx < 0) {
+			brandingCssIdx = html.indexOf("href=\"" + brandingHref + "?v=");
+		}
 		assertThat(mainCssIdx).isGreaterThan(-1);
 		assertThat(brandingCssIdx).isGreaterThan(mainCssIdx);
 	}

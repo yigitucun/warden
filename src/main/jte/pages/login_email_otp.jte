@@ -43,7 +43,7 @@
                     <section>${localizer.localize("passwordless.otp.error.invalidCode")}</section>
                 </div>
             @elseif(sent)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("passwordless.status.title")}</h2>
                     <section>${localizer.localize("passwordless.otp.status.sent", codeLifetimeMinutes)}</section>

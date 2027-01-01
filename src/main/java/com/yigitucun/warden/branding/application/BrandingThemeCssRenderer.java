@@ -168,9 +168,14 @@ public class BrandingThemeCssRenderer {
 		String widgetMuted = contrastRatio(widgetBg, bodyText) >= 4.5
 				? bodyText
 				: (widgetIsLight ? "#52525b" : "#a1a1aa");
-		String widgetBorder = widgetIsLight ? "#e4e4e7" : "#27272a";
-		String divider = widgetIsLight ? "#e4e4e7" : "#27272a";
+		String widgetBorder = safeHex(colors.widgetBorder(), BrandingThemeConfig.defaultWidgetBorderColor(widgetIsLight));
+		String inputLabel = safeHex(colors.inputLabelsAndPlaceholders(), BrandingThemeConfig.defaultInputLabelColor(widgetIsLight));
+		String iconColor = safeHex(colors.icons(), BrandingThemeConfig.defaultIconsColor(widgetIsLight));
+		String errorColor = safeHex(colors.error(), BrandingThemeConfig.defaultErrorColor(widgetIsLight));
+		String successColor = safeHex(colors.success(), BrandingThemeConfig.defaultSuccessColor(widgetIsLight));
+		String divider = widgetBorder;
 
+		appendProp(css, "--wb-color-scheme", widgetIsLight ? "light" : "dark");
 		appendProp(css, "--wb-primary", primary);
 		appendProp(css, "--wb-primary-label", primaryLabel);
 		appendProp(css, "--wb-secondary-border", safeHex(colors.secondaryButtonBorder(), fallback.secondaryButtonBorder()));
@@ -184,6 +189,10 @@ public class BrandingThemeCssRenderer {
 		appendProp(css, "--wb-input-bg", safeHex(colors.inputBackground(), fallback.inputBackground()));
 		appendProp(css, "--wb-input-border", safeHex(colors.inputBorder(), fallback.inputBorder()));
 		appendProp(css, "--wb-input-text", safeHex(colors.inputText(), fallback.inputText()));
+		appendProp(css, "--wb-input-label", inputLabel);
+		appendProp(css, "--wb-icon", iconColor);
+		appendProp(css, "--wb-error", errorColor);
+		appendProp(css, "--wb-success", successColor);
 		appendProp(css, "--wb-readonly-bg", safeHex(colors.readOnlyBackground(), fallback.readOnlyBackground()));
 		appendProp(css, "--wb-page-bg", pageBg);
 		appendProp(css, "--wb-page-foreground", pageForeground);

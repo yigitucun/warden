@@ -116,7 +116,7 @@
                 @endif
 
                 @if(isOrganizationInvitation && existingAccount && authenticatedUsername != null && !authenticatedUsername.isBlank())
-                    <div role="status" class="alert">
+                    <div role="status" class="alert" data-variant="success">
                         @template.tag.icon(name = "user-check")
                         <h2>${localizer.localize("invitation.accept.org.existingSignedInTitle")}</h2>
                         <section>${localizer.localize("invitation.accept.org.existingSignedInDescription", authenticatedUsername, effectiveOrgName != null ? effectiveOrgName : effectiveRealmBrand)}</section>
@@ -131,7 +131,7 @@
                         </button>
                     </form>
                 @elseif(isOrganizationInvitation && existingAccount)
-                    <div role="status" class="alert">
+                    <div role="status" class="alert" data-variant="success">
                         @template.tag.icon(name = "info")
                         <h2>${localizer.localize("invitation.accept.org.existingTitle")}</h2>
                         <section>${localizer.localize("invitation.accept.org.existingDescription")}</section>

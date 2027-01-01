@@ -229,7 +229,7 @@ class OAuth2ConsentIntegrationTest extends AbstractIntegrationTest {
 				.andReturn();
 
 		String consentHtml = consentPage.getResponse().getContentAsString();
-		assertThat(consentHtml.indexOf("href=\"/realms/acme/branding.css\""))
+		assertThat(consentHtml.indexOf("href=\"/realms/acme/branding.css"))
 				.isGreaterThan(consentHtml.indexOf("href=\"/css/main.css?v="));
 		assertNoInlineScriptsOrStyles(consentHtml);
 

@@ -448,7 +448,7 @@ class OAuth2DeviceFlowIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("name=\"_csrf\"")))
 				.andReturn();
 		String confirmHtml = confirmPage.getResponse().getContentAsString();
-		assertThat(confirmHtml.indexOf("href=\"/realms/acme/branding.css\""))
+		assertThat(confirmHtml.indexOf("href=\"/realms/acme/branding.css"))
 				.isGreaterThan(confirmHtml.indexOf("href=\"/css/main.css?v="));
 		assertNoInlineScriptsOrStyles(confirmHtml);
 

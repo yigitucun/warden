@@ -791,7 +791,12 @@ public class AdminBrandingController {
 					currentColors != null ? currentColors.inputBorder() : null,
 					currentColors != null ? currentColors.inputText() : null,
 					currentColors != null ? currentColors.readOnlyBackground() : null,
-					pageBg
+					pageBg,
+					currentColors != null ? currentColors.widgetBorder() : null,
+					currentColors != null ? currentColors.inputLabelsAndPlaceholders() : null,
+					currentColors != null ? currentColors.icons() : null,
+					currentColors != null ? currentColors.error() : null,
+					currentColors != null ? currentColors.success() : null
 			);
 			nextColors = candidateColors.isEmpty() ? null : candidateColors;
 		}
@@ -806,7 +811,8 @@ public class AdminBrandingController {
 						normalizedLogo,
 						currentWidget != null ? currentWidget.logoHeightPx() : null,
 						currentWidget != null ? currentWidget.headerTextAlignment() : null,
-						currentWidget != null ? currentWidget.socialButtonsLayout() : null
+						currentWidget != null ? currentWidget.socialButtonsLayout() : null,
+						currentWidget != null ? currentWidget.captchaWidgetTheme() : null
 				);
 				nextWidget = candidateWidget.isEmpty() ? null : candidateWidget;
 			}

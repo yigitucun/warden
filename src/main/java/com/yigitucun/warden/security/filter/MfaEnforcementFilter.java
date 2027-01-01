@@ -12,6 +12,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.web.HtmxRedirectSupport;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -116,7 +117,9 @@ public class MfaEnforcementFilter extends OncePerRequestFilter {
 						if (!mfaSatisfiedInSession
 								&& !isAllowedDuringMandatoryEnrollment(path, userRealm.name())
 								&& !hasInteractiveMfaFactor(userRealm, userDetails)) {
-							response.sendRedirect(
+							HtmxRedirectSupport.sendRedirect(
+									request,
+									response,
 									request.getContextPath() + "/realms/" + userRealm.name() + "/account/security?mfaRequired");
 							return;
 						}

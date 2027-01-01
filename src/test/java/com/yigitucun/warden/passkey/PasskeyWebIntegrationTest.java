@@ -679,11 +679,12 @@ class PasskeyWebIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().is3xxRedirection())
 				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/account"));
 
-		// 2. Unauthenticated HX-Request should NOT be saved either
+		// 2. Unauthenticated HX-Request returns HX-Redirect for full-page reload and should NOT be saved either
 		MvcResult htmxRes = this.mockMvc.perform(
 						get("/realms/" + this.acmeRealm.name() + "/account/sessions")
 								.header("HX-Request", "true"))
-				.andExpect(status().is3xxRedirection())
+				.andExpect(status().isOk())
+				.andExpect(header().string("HX-Redirect", "/realms/" + this.acmeRealm.name() + "/login"))
 				.andReturn();
 		Cookie htmxCookie = extractSessionCookie(htmxRes);
 		var loginAfterHtmx = post("/realms/" + this.acmeRealm.name() + "/login")

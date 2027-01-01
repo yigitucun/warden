@@ -24,23 +24,41 @@
 
 !{
     BrandingThemeConfig effectiveTheme = BrandingThemeConfig.resolveEffective(branding);
+    boolean hasExplicitThemeColors = branding != null
+            && branding.themeConfig() != null
+            && branding.themeConfig().hasExplicitColors();
     String pageLayout = effectiveTheme.page().pageLayout().cssValue();
     String logoPosition = effectiveTheme.widget().logoPosition().cssValue();
     String headerAlign = effectiveTheme.widget().headerTextAlignment().cssValue();
     String socialLayout = effectiveTheme.widget().socialButtonsLayout().cssValue();
+    String captchaThemeMode = effectiveTheme.widget().captchaWidgetTheme() != null
+            ? effectiveTheme.widget().captchaWidgetTheme().cssValue()
+            : "auto";
+    String resolvedCaptchaTheme = hasExplicitThemeColors
+            ? effectiveTheme.effectiveCaptchaTheme()
+            : captchaThemeMode;
+    String brandingVersionQuery = (branding != null && branding.updatedAt() != null)
+            ? "?v=" + branding.updatedAt().toEpochMilli()
+            : "";
 
     boolean hasOrgLogo = orgLogoUrl != null && !orgLogoUrl.isBlank()
             && BrandingThemeConfig.isSafeAssetUrl(orgLogoUrl);
     String brandDisplayName = localizer.effectiveBrandName(branding, realmDisplayName, orgDisplayName);
     boolean hasExplicitThemeLogo = branding != null && branding.themeConfig().hasExplicitLogoUrl();
-    String lightLogo = hasOrgLogo
+    String rawLightLogo = hasOrgLogo
             ? orgLogoUrl
             : (hasExplicitThemeLogo
                     ? branding.themeConfig().widget().logoUrl()
                     : (branding != null ? branding.logoUrl() : null));
-    String darkLogo = (hasOrgLogo || hasExplicitThemeLogo)
+    String rawDarkLogo = (hasOrgLogo || hasExplicitThemeLogo)
             ? null
             : (branding != null ? branding.logoDarkUrl() : null);
+    String lightLogo = (hasExplicitThemeColors && rawLightLogo != null && rawDarkLogo != null && !effectiveTheme.isLightPageSurface())
+            ? rawDarkLogo
+            : rawLightLogo;
+    String darkLogo = (hasExplicitThemeColors && rawLightLogo != null && rawDarkLogo != null)
+            ? null
+            : rawDarkLogo;
     String customFavicon = (branding != null && branding.themeConfig().hasExplicitFaviconUrl())
             ? branding.themeConfig().page().faviconUrl()
             : (branding != null ? branding.faviconUrl() : null);
@@ -62,8 +80,8 @@
             <meta name="_csrf_header" content="${csrfHeaderName != null && !csrfHeaderName.isBlank() ? csrfHeaderName : "X-CSRF-TOKEN"}">
         @endif
         @if(realmName != null && !realmName.isBlank())
-            <link rel="stylesheet" href="/realms/${realmName}/branding.css">
-            <link rel="stylesheet" href="/realms/${realmName}/branding/theme.css">
+            <link rel="stylesheet" href="/realms/${realmName}/branding.css${brandingVersionQuery}">
+            <link rel="stylesheet" href="/realms/${realmName}/branding/theme.css${brandingVersionQuery}">
         @endif
         @if(orgBrandingCssUrl != null && !orgBrandingCssUrl.isBlank())
             <link rel="stylesheet" href="${orgBrandingCssUrl}">
@@ -90,7 +108,8 @@
               data-page-layout="${pageLayout}"
               data-logo-position="${logoPosition}"
               data-header-align="${headerAlign}"
-              data-social-layout="${socialLayout}">
+              data-social-layout="${socialLayout}"
+              data-captcha-theme="${resolvedCaptchaTheme}">
             <div class="wb-auth-locale absolute top-4 right-4 z-10">
                 @template.tag.localeSwitcher(localizer = localizer)
             </div>

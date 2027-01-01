@@ -94,6 +94,8 @@ public class OrganizationBrandingCssController {
 			String contrastingFg = RealmBranding.computePrimaryForeground(bg);
 			boolean isDarkBackground = "#fafafa".equalsIgnoreCase(contrastingFg)
 					|| "#ffffff".equalsIgnoreCase(contrastingFg);
+			String pageFg = isDarkBackground ? "#fafafa" : "#09090b";
+			String pageMuted = isDarkBackground ? "#a1a1aa" : "#52525b";
 			if (isDarkBackground) {
 				darkProps.append("  --background: ").append(bg).append(";\n");
 			}
@@ -101,8 +103,12 @@ public class OrganizationBrandingCssController {
 				lightProps.append("  --background: ").append(bg).append(";\n");
 			}
 			lightProps.append("  --wb-page-bg: ").append(bg).append(";\n");
+			lightProps.append("  --wb-page-foreground: ").append(pageFg).append(";\n");
+			lightProps.append("  --wb-page-muted: ").append(pageMuted).append(";\n");
 			lightProps.append("  --wb-page-bg-image: none;\n");
 			darkProps.append("  --wb-page-bg: ").append(bg).append(";\n");
+			darkProps.append("  --wb-page-foreground: ").append(pageFg).append(";\n");
+			darkProps.append("  --wb-page-muted: ").append(pageMuted).append(";\n");
 			darkProps.append("  --wb-page-bg-image: none;\n");
 		}
 		StringBuilder css = new StringBuilder();

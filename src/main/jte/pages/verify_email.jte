@@ -45,7 +45,7 @@
                     ${localizer.localize("verifyEmail.action.continueToLogin")}
                 </a>
             @elseif(verified)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("verifyEmail.success.title")}</h2>
                     <section>${localizer.localize("verifyEmail.success.description")}</section>

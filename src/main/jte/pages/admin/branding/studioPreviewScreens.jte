@@ -24,6 +24,18 @@
         <p class="wb-auth-subtitle" data-text-screen="login" data-text-slot="description">${localizer.localize("admin.branding.studio.preview.login.subtitle")}</p>
     </div>
 
+    <div role="alert" class="alert" data-variant="destructive" data-studio-preview-alert="error" hidden>
+        @template.tag.icon(name = "alert-circle")
+        <h2>${localizer.localize("login.error.title")}</h2>
+        <section>${localizer.localize("login.error.invalidCredentials")}</section>
+    </div>
+
+    <div role="status" class="alert" data-variant="success" data-studio-preview-alert="success" hidden>
+        @template.tag.icon(name = "check-circle")
+        <h2>${localizer.localize("login.status.title")}</h2>
+        <section>${localizer.localize("login.status.loggedOut")}</section>
+    </div>
+
     <div class="wb-auth-methods">
         <div class="wb-auth-primary-method space-y-4">
             <div class="space-y-1.5">

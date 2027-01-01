@@ -111,7 +111,7 @@
                     <section>${localizer.localize("login.mfa.email.cooldown.message", resendCooldownSeconds)}</section>
                 </div>
             @elseif(isEmailFactor && emailSent)
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("login.mfa.email.sent.title")}</h2>
                     <section>${localizer.localize("login.mfa.email.sent.message", maskedEmail, emailCodeLifetimeMinutes)}</section>

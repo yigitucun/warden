@@ -292,9 +292,15 @@
         const widgetMuted = contrastRatio(widgetBg, bodyText) >= 4.5
             ? bodyText
             : (widgetIsLight ? '#52525b' : '#a1a1aa');
+        const widgetBorder = validHex(c.widgetBorder) || (widgetIsLight ? '#e4e4e7' : '#27272a');
+        const inputLabel = validHex(c.inputLabelsAndPlaceholders) || (widgetIsLight ? '#52525b' : '#a1a1aa');
+        const iconColor = validHex(c.icons) || (widgetIsLight ? '#52525b' : '#a1a1aa');
+        const errorColor = validHex(c.error) || (widgetIsLight ? '#d03c38' : '#f87171');
+        const successColor = validHex(c.success) || (widgetIsLight ? '#13a688' : '#34d399');
         const safeBgImage = toSafeHttpsUrl(p.backgroundImageUrl);
 
         const props = {
+            '--wb-color-scheme': widgetIsLight ? 'light' : 'dark',
             '--wb-primary': validHex(c.primaryButton) || '#fafafa',
             '--wb-primary-label': validHex(c.primaryButtonLabel) || '#09090b',
             '--wb-secondary-border': validHex(c.secondaryButtonBorder) || '#27272a',
@@ -308,13 +314,17 @@
             '--wb-input-bg': validHex(c.inputBackground) || '#09090b',
             '--wb-input-border': validHex(c.inputBorder) || '#27272a',
             '--wb-input-text': validHex(c.inputText) || '#fafafa',
+            '--wb-input-label': inputLabel,
+            '--wb-icon': iconColor,
+            '--wb-error': errorColor,
+            '--wb-success': successColor,
             '--wb-readonly-bg': validHex(c.readOnlyBackground) || '#27272a',
             '--wb-page-bg': pageBg,
             '--wb-page-foreground': pageIsLight ? '#09090b' : '#fafafa',
             '--wb-page-muted': pageIsLight ? '#52525b' : '#a1a1aa',
             '--wb-widget-muted': widgetMuted,
-            '--wb-widget-border': widgetIsLight ? '#e4e4e7' : '#27272a',
-            '--wb-divider': widgetIsLight ? '#e4e4e7' : '#27272a',
+            '--wb-widget-border': widgetBorder,
+            '--wb-divider': widgetBorder,
             '--wb-page-bg-image': safeBgImage ? `url("${safeBgImage}")` : 'none',
             '--wb-font-family': fontMeta ? fontMeta.cssFamily : 'inherit',
             '--wb-font-size-base': `${basePx}px`,

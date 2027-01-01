@@ -48,7 +48,7 @@
                     </p>
                 </div>
 
-                <div role="status" class="alert">
+                <div role="status" class="alert" data-variant="success">
                     @template.tag.icon(name = "check-circle")
                     <h2>${localizer.localize("device.verification.activated.title")}</h2>
                     <section>${localizer.localize("device.verification.accountLabel")} ${principalName}</section>

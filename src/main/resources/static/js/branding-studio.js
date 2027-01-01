@@ -161,6 +161,8 @@
         const w = (raw && raw.widget) || {};
         const p = (raw && raw.page) || {};
         const pageBg = validHex(p.backgroundColor) || validHex(c.pageBackground) || '#09090b';
+        const widgetBg = validHex(c.widgetBackground) || '#18181b';
+        const widgetIsLight = isLightSurface(widgetBg);
 
         return {
             colors: {
@@ -173,12 +175,17 @@
                 linksColor: validHex(c.linksColor) || '#e4e4e7',
                 headerText: validHex(c.headerText) || '#fafafa',
                 bodyText: validHex(c.bodyText) || '#a1a1aa',
-                widgetBackground: validHex(c.widgetBackground) || '#18181b',
+                widgetBackground: widgetBg,
                 inputBackground: validHex(c.inputBackground) || '#09090b',
                 inputBorder: validHex(c.inputBorder) || '#27272a',
                 inputText: validHex(c.inputText) || '#fafafa',
                 readOnlyBackground: validHex(c.readOnlyBackground) || '#27272a',
-                pageBackground: pageBg
+                pageBackground: pageBg,
+                widgetBorder: validHex(c.widgetBorder) || (widgetIsLight ? '#e4e4e7' : '#27272a'),
+                inputLabelsAndPlaceholders: validHex(c.inputLabelsAndPlaceholders) || (widgetIsLight ? '#52525b' : '#a1a1aa'),
+                icons: validHex(c.icons) || (widgetIsLight ? '#52525b' : '#a1a1aa'),
+                error: validHex(c.error) || (widgetIsLight ? '#d03c38' : '#f87171'),
+                success: validHex(c.success) || (widgetIsLight ? '#13a688' : '#34d399')
             },
             fonts: {
                 fontFamily: typeof f.fontFamily === 'string' && f.fontFamily ? f.fontFamily : 'GEIST',
@@ -213,7 +220,8 @@
                 logoUrl: typeof w.logoUrl === 'string' ? w.logoUrl.trim() : '',
                 logoHeightPx: clampInt(w.logoHeightPx, 20, 120, 48),
                 headerTextAlignment: ['LEFT', 'CENTER', 'RIGHT'].includes(w.headerTextAlignment) ? w.headerTextAlignment : 'CENTER',
-                socialButtonsLayout: w.socialButtonsLayout === 'TOP' ? 'TOP' : 'BOTTOM'
+                socialButtonsLayout: w.socialButtonsLayout === 'TOP' ? 'TOP' : 'BOTTOM',
+                captchaWidgetTheme: ['AUTO', 'LIGHT', 'DARK'].includes(w.captchaWidgetTheme) ? w.captchaWidgetTheme : 'AUTO'
             },
             page: {
                 faviconUrl: typeof p.faviconUrl === 'string' ? p.faviconUrl.trim() : '',
@@ -407,6 +415,7 @@
                 && a.widget.logoHeightPx === b.widget.logoHeightPx
                 && a.widget.headerTextAlignment === b.widget.headerTextAlignment
                 && a.widget.socialButtonsLayout === b.widget.socialButtonsLayout
+                && a.widget.captchaWidgetTheme === b.widget.captchaWidgetTheme
                 && a.page.pageLayout === b.page.pageLayout
                 && a.page.backgroundColor === b.page.backgroundColor
                 && (a.page.backgroundImageUrl || null) === (b.page.backgroundImageUrl || null);
@@ -464,10 +473,15 @@
             const widgetMuted = contrastRatio(c.widgetBackground, c.bodyText) >= 4.5
                 ? c.bodyText
                 : (widgetIsLight ? '#52525b' : '#a1a1aa');
-            const widgetBorder = widgetIsLight ? '#e4e4e7' : '#27272a';
-            const divider = widgetIsLight ? '#e4e4e7' : '#27272a';
+            const widgetBorder = validHex(c.widgetBorder) || (widgetIsLight ? '#e4e4e7' : '#27272a');
+            const inputLabel = validHex(c.inputLabelsAndPlaceholders) || (widgetIsLight ? '#52525b' : '#a1a1aa');
+            const iconColor = validHex(c.icons) || (widgetIsLight ? '#52525b' : '#a1a1aa');
+            const errorColor = validHex(c.error) || (widgetIsLight ? '#d03c38' : '#f87171');
+            const successColor = validHex(c.success) || (widgetIsLight ? '#13a688' : '#34d399');
+            const divider = widgetBorder;
 
             const props = {
+                '--wb-color-scheme': widgetIsLight ? 'light' : 'dark',
                 '--wb-primary': c.primaryButton,
                 '--wb-primary-label': c.primaryButtonLabel,
                 '--wb-secondary-border': c.secondaryButtonBorder,
@@ -481,6 +495,10 @@
                 '--wb-input-bg': c.inputBackground,
                 '--wb-input-border': c.inputBorder,
                 '--wb-input-text': c.inputText,
+                '--wb-input-label': inputLabel,
+                '--wb-icon': iconColor,
+                '--wb-error': errorColor,
+                '--wb-success': successColor,
                 '--wb-readonly-bg': c.readOnlyBackground,
                 '--wb-page-bg': c.pageBackground,
                 '--wb-page-foreground': pageForeground,
@@ -699,6 +717,21 @@
             });
         }
 
+        function setAlertPreview(mode) {
+            const target = mode === 'error' || mode === 'success' ? mode : 'none';
+            if (target !== 'none' && activeScreenIndex !== 0) {
+                setActiveScreen(0);
+            }
+            root.querySelectorAll('[data-studio-preview-alert]').forEach((el) => {
+                el.hidden = el.dataset.studioPreviewAlert !== target;
+            });
+            root.querySelectorAll('[data-studio-alert-preview]').forEach((btn) => {
+                const active = btn.dataset.studioAlertPreview === target;
+                btn.dataset.active = active ? 'true' : 'false';
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        }
+
         function setViewport(mode) {
             const target = mode === 'mobile' ? 'mobile' : 'desktop';
             if (viewportFrame) {
@@ -828,6 +861,12 @@
 
             if (isReadOnly) return;
 
+            const alertPreviewBtn = e.target?.closest?.('[data-studio-alert-preview]');
+            if (alertPreviewBtn) {
+                setAlertPreview(alertPreviewBtn.dataset.studioAlertPreview);
+                return;
+            }
+
             const presetBtn = e.target?.closest?.('[data-studio-preset-id]');
             if (presetBtn) {
                 const applied = applyPreset(presetBtn.dataset.studioPresetId, true);
@@ -926,14 +965,20 @@
             if (!target) return;
 
             if (target.dataset.studioColorPicker) {
-                setColorValue(target.dataset.studioColorPicker, target.value);
+                const path = target.dataset.studioColorPicker;
+                setColorValue(path, target.value);
+                if (path === 'colors.error') setAlertPreview('error');
+                else if (path === 'colors.success') setAlertPreview('success');
                 return;
             }
 
             if (target.dataset.studioColorHex) {
+                const path = target.dataset.studioColorHex;
                 const hex = validHex(target.value);
                 if (hex) {
-                    setColorValue(target.dataset.studioColorHex, hex);
+                    setColorValue(path, hex);
+                    if (path === 'colors.error') setAlertPreview('error');
+                    else if (path === 'colors.success') setAlertPreview('success');
                 }
                 return;
             }
