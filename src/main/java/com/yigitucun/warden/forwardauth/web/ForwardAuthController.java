@@ -6,14 +6,15 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService;
 import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService.ForwardAuthUserSnapshot;
+import com.yigitucun.warden.forwardauth.application.ForwardAuthPrincipalResolver;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
@@ -43,13 +44,16 @@ public class ForwardAuthController {
 
 	private final RealmForwardAuthService forwardAuthService;
 	private final ForwardAuthIdentityService forwardAuthIdentityService;
+	private final ForwardAuthPrincipalResolver principalResolver;
 
 	public ForwardAuthController(
 			RealmForwardAuthService forwardAuthService,
-			ForwardAuthIdentityService forwardAuthIdentityService
+			ForwardAuthIdentityService forwardAuthIdentityService,
+			ForwardAuthPrincipalResolver principalResolver
 	) {
 		this.forwardAuthService = forwardAuthService;
 		this.forwardAuthIdentityService = forwardAuthIdentityService;
+		this.principalResolver = principalResolver;
 	}
 
 	@RequestMapping(value = "/realms/{realm}/outpost/auth", method = { RequestMethod.GET, RequestMethod.HEAD })
@@ -81,13 +85,15 @@ public class ForwardAuthController {
 			return noStore(HttpStatus.BAD_REQUEST);
 		}
 
-		WardenUserDetails userDetails = resolveAuthenticatedUserInRealm(authentication, realm);
-		if (userDetails == null) {
+		UUID authenticatedUserId = this.principalResolver
+				.resolveAuthenticatedUserId(authentication, realm.id())
+				.orElse(null);
+		if (authenticatedUserId == null) {
 			return unauthenticatedResponse(request, realm, mode, validatedReturnUrl.get());
 		}
 
 		ForwardAuthUserSnapshot user = this.forwardAuthIdentityService
-				.resolveActiveUser(realm.id(), userDetails.getUserId())
+				.resolveActiveUser(realm.id(), authenticatedUserId)
 				.orElse(null);
 		if (user == null) {
 			return unauthenticatedResponse(request, realm, mode, validatedReturnUrl.get());
@@ -141,19 +147,6 @@ public class ForwardAuthController {
 		HttpHeaders headers = new HttpHeaders();
 		headers.setCacheControl(CacheControl.noStore());
 		return new ResponseEntity<>(headers, status);
-	}
-
-	private static @Nullable WardenUserDetails resolveAuthenticatedUserInRealm(
-			@Nullable Authentication authentication,
-			Realm realm
-	) {
-		if (authentication == null || !authentication.isAuthenticated()) {
-			return null;
-		}
-		if (!(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			return null;
-		}
-		return realm.id().equals(userDetails.getRealmId()) ? userDetails : null;
 	}
 
 	private static @Nullable String resolveForwardedHost(HttpServletRequest request) {

@@ -1,4 +1,4 @@
-package com.yigitucun.warden.security.application;
+package com.yigitucun.warden.web;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

@@ -6,7 +6,6 @@ import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.application.LoginCompletionService;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,19 +30,19 @@ public class WardenErrorController implements ErrorController {
 	private final WardenLocalizer localizer;
 	private final RealmService realmService;
 	private final RealmBrandingService realmBrandingService;
-	private final LoginCompletionService loginCompletionService;
+	private final ErrorPageNavigationPort navigationPort;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 	public WardenErrorController(
 			WardenLocalizer localizer,
 			RealmService realmService,
 			RealmBrandingService realmBrandingService,
-			LoginCompletionService loginCompletionService
+			ErrorPageNavigationPort navigationPort
 	) {
 		this.localizer = localizer;
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
-		this.loginCompletionService = loginCompletionService;
+		this.navigationPort = navigationPort;
 	}
 
 	@RequestMapping(produces = MediaType.TEXT_HTML_VALUE)
@@ -75,10 +74,10 @@ public class WardenErrorController implements ErrorController {
 
 		boolean isAuthenticated = authentication != null && authentication.isAuthenticated()
 				&& !"anonymousUser".equals(authentication.getPrincipal());
-		boolean isAdmin = isAuthenticated && this.loginCompletionService.isMasterAdmin(authentication);
+		boolean isAdmin = isAuthenticated && this.navigationPort.isMasterAdmin(authentication);
 		String accountPortalUrl = null;
 		if (isAuthenticated && !isAdmin && (status == HttpStatus.FORBIDDEN || status == HttpStatus.NOT_FOUND)) {
-			accountPortalUrl = this.loginCompletionService.resolveAccountPath(authentication);
+			accountPortalUrl = this.navigationPort.resolveAccountPath(authentication);
 		}
 		model.addAttribute("accountPortalUrl", accountPortalUrl);
 		model.addAttribute("isAdmin", isAdmin);

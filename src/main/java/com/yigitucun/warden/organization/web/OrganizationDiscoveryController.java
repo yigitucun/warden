@@ -12,7 +12,7 @@ import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.web.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;

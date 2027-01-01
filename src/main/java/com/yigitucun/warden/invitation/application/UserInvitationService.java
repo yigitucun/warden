@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+import com.yigitucun.warden.accesscontrol.application.WaitlistInvitationPort;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.invitation.domain.UserInvitation;
@@ -36,7 +37,7 @@ import static com.yigitucun.warden.invitation.application.InvitationSupport.requ
 import static com.yigitucun.warden.invitation.application.InvitationSupport.trimToNull;
 
 @Service
-public class UserInvitationService {
+public class UserInvitationService implements WaitlistInvitationPort {
 
 	public static final int DEFAULT_TTL_SECONDS = InvitationSupport.DEFAULT_TTL_SECONDS;
 	public static final long RESEND_COOLDOWN_SECONDS = 60L;
@@ -106,16 +107,44 @@ public class UserInvitationService {
 
 	// --- Email readiness ---
 
+	@Override
 	public boolean isEmailProviderEnabled(UUID realmId) {
 		return this.emailDispatcher.isEmailProviderEnabled(realmId);
 	}
 
+	@Override
 	public boolean isInvitationTemplateEnabled(UUID realmId) {
 		return this.emailDispatcher.isInvitationTemplateEnabled(realmId);
 	}
 
+	@Override
 	public boolean isEmailDeliveryReady(UUID realmId) {
 		return this.emailDispatcher.isEmailDeliveryReady(realmId);
+	}
+
+	@Override
+	public UUID issueInvitation(
+			Realm realm,
+			String email,
+			Collection<UUID> roleIds,
+			@Nullable String clientId,
+			@Nullable UUID inviterUserId,
+			@Nullable String inviterName,
+			@Nullable String ipAddress,
+			@Nullable String userAgent,
+			boolean recordAudit
+	) {
+		return createInvitation(
+				realm,
+				email,
+				roleIds,
+				clientId,
+				inviterUserId,
+				inviterName,
+				ipAddress,
+				userAgent,
+				recordAudit
+		).invitation().id();
 	}
 
 	// --- Queries ---

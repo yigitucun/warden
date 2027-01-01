@@ -12,8 +12,8 @@ import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;
 import com.yigitucun.warden.audit.infrastructure.AuditLogQueryRepository;
 import com.yigitucun.warden.audit.infrastructure.AuditLogRepository;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
@@ -31,31 +31,35 @@ public class AuditLogService {
 
 	private final AuditLogRepository auditLogRepository;
 	private final AuditLogQueryRepository queryRepository;
-	private final ApplicationEventPublisher eventPublisher;
+	private final @Nullable ApplicationEventPublisher eventPublisher;
+	private final @Nullable AuditActorResolver actorResolver;
 	private final Clock clock;
 
 	@Autowired
 	public AuditLogService(
 			AuditLogRepository auditLogRepository,
 			AuditLogQueryRepository queryRepository,
-			ApplicationEventPublisher eventPublisher
+			ApplicationEventPublisher eventPublisher,
+			AuditActorResolver actorResolver
 	) {
-		this(auditLogRepository, queryRepository, eventPublisher, Clock.systemUTC());
+		this(auditLogRepository, queryRepository, eventPublisher, actorResolver, Clock.systemUTC());
 	}
 
 	AuditLogService(AuditLogRepository auditLogRepository, AuditLogQueryRepository queryRepository, Clock clock) {
-		this(auditLogRepository, queryRepository, null, clock);
+		this(auditLogRepository, queryRepository, null, null, clock);
 	}
 
 	AuditLogService(
 			AuditLogRepository auditLogRepository,
 			AuditLogQueryRepository queryRepository,
-			ApplicationEventPublisher eventPublisher,
+			@Nullable ApplicationEventPublisher eventPublisher,
+			@Nullable AuditActorResolver actorResolver,
 			Clock clock
 	) {
 		this.auditLogRepository = auditLogRepository;
 		this.queryRepository = queryRepository;
 		this.eventPublisher = eventPublisher;
+		this.actorResolver = actorResolver;
 		this.clock = clock;
 	}
 
@@ -106,8 +110,8 @@ public class AuditLogService {
 		String actorUsername = null;
 		if (authentication != null) {
 			actorUsername = authentication.getName();
-			if (authentication.getPrincipal() instanceof WardenUserDetails userDetails) {
-				actorUserId = userDetails.getUserId();
+			if (this.actorResolver != null) {
+				actorUserId = this.actorResolver.resolveActorUserId(authentication);
 			}
 		}
 		String ipAddress = request != null ? request.getRemoteAddr() : null;

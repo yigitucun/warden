@@ -13,8 +13,6 @@ import com.yigitucun.warden.accesscontrol.domain.WaitlistStatus;
 import com.yigitucun.warden.accesscontrol.infrastructure.WaitlistEntryRepository;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
-import com.yigitucun.warden.invitation.application.IssuedUserInvitation;
-import com.yigitucun.warden.invitation.application.UserInvitationService;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
@@ -26,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Realm-scoped waitlist submission and admin review workflows.
  *
- * <p>Approving an entry delegates directly to {@link UserInvitationService} so invitation tokens,
+ * <p>Approving an entry delegates through {@link WaitlistInvitationPort} so invitation tokens,
  * TTLs, templates, and email delivery are never duplicated.
  */
 @Service
@@ -37,7 +35,7 @@ public class WaitlistService {
 
 	private final WaitlistEntryRepository repository;
 	private final UserService userService;
-	private final UserInvitationService userInvitationService;
+	private final WaitlistInvitationPort invitationPort;
 	private final AccessRuleService accessRuleService;
 	private final AuditLogService auditLogService;
 	private final Clock clock;
@@ -46,39 +44,39 @@ public class WaitlistService {
 	public WaitlistService(
 			WaitlistEntryRepository repository,
 			UserService userService,
-			UserInvitationService userInvitationService,
+			WaitlistInvitationPort invitationPort,
 			AccessRuleService accessRuleService,
 			AuditLogService auditLogService
 	) {
-		this(repository, userService, userInvitationService, accessRuleService, auditLogService, Clock.systemUTC());
+		this(repository, userService, invitationPort, accessRuleService, auditLogService, Clock.systemUTC());
 	}
 
 	WaitlistService(
 			WaitlistEntryRepository repository,
 			UserService userService,
-			UserInvitationService userInvitationService,
+			WaitlistInvitationPort invitationPort,
 			AccessRuleService accessRuleService,
 			AuditLogService auditLogService,
 			Clock clock
 	) {
 		this.repository = repository;
 		this.userService = userService;
-		this.userInvitationService = userInvitationService;
+		this.invitationPort = invitationPort;
 		this.accessRuleService = accessRuleService;
 		this.auditLogService = auditLogService;
 		this.clock = clock;
 	}
 
 	public boolean isEmailDeliveryReady(UUID realmId) {
-		return this.userInvitationService.isEmailDeliveryReady(realmId);
+		return this.invitationPort.isEmailDeliveryReady(realmId);
 	}
 
 	public boolean isEmailProviderEnabled(UUID realmId) {
-		return this.userInvitationService.isEmailProviderEnabled(realmId);
+		return this.invitationPort.isEmailProviderEnabled(realmId);
 	}
 
 	public boolean isInvitationTemplateEnabled(UUID realmId) {
-		return this.userInvitationService.isInvitationTemplateEnabled(realmId);
+		return this.invitationPort.isInvitationTemplateEnabled(realmId);
 	}
 
 	/**
@@ -214,8 +212,8 @@ public class WaitlistService {
 			);
 		}
 
-		// Reuse existing invitation service (handles token generation, hashing, email delivery outside TX).
-		IssuedUserInvitation issued = this.userInvitationService.createInvitation(
+		// Reuse existing invitation workflow via port (handles token generation, hashing, email delivery outside TX).
+		UUID invitationId = this.invitationPort.issueInvitation(
 				realm,
 				entry.email(),
 				roleIds,
@@ -235,7 +233,7 @@ public class WaitlistService {
 		WaitlistEntry updated = this.repository.markInvited(
 				realm.id(),
 				entry.id(),
-				issued.invitation().id(),
+				invitationId,
 				validReviewerId,
 				reviewerName,
 				now()
@@ -251,10 +249,10 @@ public class WaitlistService {
 					updated.id().toString(),
 					ipAddress,
 					userAgent,
-					updated.email() + " invitation=" + issued.invitation().id()
+					updated.email() + " invitation=" + invitationId
 			);
 		}
-		return new ApproveResult(updated, issued);
+		return new ApproveResult(updated, invitationId);
 	}
 
 	@Transactional
@@ -379,7 +377,7 @@ public class WaitlistService {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
 	}
 
-	public record ApproveResult(WaitlistEntry entry, IssuedUserInvitation invitation) {
+	public record ApproveResult(WaitlistEntry entry, UUID invitationId) {
 	}
 
 }

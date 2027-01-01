@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.email.domain.RealmEmailTemplate;
-import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.web.SafeRedirectValidator;
 import org.springframework.web.util.HtmlUtils;
 
 /**

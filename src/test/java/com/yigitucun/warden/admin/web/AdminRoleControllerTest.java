@@ -15,6 +15,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.application.WardenAuditActorResolver;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.web.WardenLocalizer;
 import org.junit.jupiter.api.Test;
@@ -42,7 +43,11 @@ class AdminRoleControllerTest {
 		AuditLogQueryRepository auditLogQueryRepository = mock(AuditLogQueryRepository.class);
 		when(auditLogRepository.save(any(AuditLog.class))).thenAnswer(inv -> inv.getArgument(0));
 		AuditLogService auditLogService = new AuditLogService(
-				auditLogRepository, auditLogQueryRepository, (ApplicationEventPublisher) null);
+				auditLogRepository,
+				auditLogQueryRepository,
+				(ApplicationEventPublisher) null,
+				new WardenAuditActorResolver()
+		);
 		AdminLayoutSupport layoutSupport = mock(AdminLayoutSupport.class);
 		WardenLocalizer localizer = mock(WardenLocalizer.class);
 		when(localizer.text("admin.roles.status.updated", "editor")).thenReturn("Role updated");

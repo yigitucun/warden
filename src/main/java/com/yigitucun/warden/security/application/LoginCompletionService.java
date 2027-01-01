@@ -26,6 +26,8 @@ import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.web.ErrorPageNavigationPort;
+import com.yigitucun.warden.web.SafeRedirectValidator;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -54,7 +56,7 @@ import org.springframework.stereotype.Service;
  * callers can either issue a standard HTTP 302 redirect or return the target URL in a JSON payload.
  */
 @Service
-public class LoginCompletionService {
+public class LoginCompletionService implements ErrorPageNavigationPort {
 
 	public static final String FORWARD_AUTH_REDIRECT_PARAM = "rd";
 	public static final String MFA_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_MFA_SATISFIED";
@@ -621,10 +623,12 @@ public class LoginCompletionService {
 		);
 	}
 
+	@Override
 	public boolean isMasterAdmin(Authentication authentication) {
 		return isMasterAdmin(authentication, null);
 	}
 
+	@Override
 	public String resolveAccountPath(Authentication authentication) {
 		String realmSlug = resolveSessionRealmSlug(authentication, null);
 		if (realmSlug == null) {

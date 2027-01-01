@@ -98,7 +98,7 @@ public class WaitlistApiController {
 				"WAITLIST_ENTRY",
 				result.entry().id().toString(),
 				request,
-				result.entry().email() + " invitation=" + result.invitation().invitation().id()
+				result.entry().email() + " invitation=" + result.invitationId()
 		);
 		return WaitlistEntryResponse.from(result.entry());
 	}

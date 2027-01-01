@@ -23,7 +23,7 @@ import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
-import com.yigitucun.warden.security.application.SafeRedirectValidator;
+import com.yigitucun.warden.web.SafeRedirectValidator;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.jspecify.annotations.Nullable;

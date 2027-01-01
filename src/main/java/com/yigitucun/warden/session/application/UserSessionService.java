@@ -8,8 +8,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.yigitucun.warden.oauth2.application.BackChannelLogoutService;
-import com.yigitucun.warden.oauth2.application.OAuth2AuthorizationCleanupService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.session.infrastructure.UserSessionQueryRepository;
 import com.yigitucun.warden.session.infrastructure.UserSessionRepository;
@@ -17,6 +15,7 @@ import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +35,7 @@ public class UserSessionService {
 	private final UserSessionRepository userSessionRepository;
 	private final UserSessionQueryRepository userSessionQueryRepository;
 	private final UserService userService;
-	private final OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService;
-	private final @Nullable BackChannelLogoutService backChannelLogoutService;
+	private final @Nullable ApplicationEventPublisher eventPublisher;
 	private final Clock clock;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
@@ -47,16 +45,14 @@ public class UserSessionService {
 			UserSessionRepository userSessionRepository,
 			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
-			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
-			@Nullable BackChannelLogoutService backChannelLogoutService,
+			ApplicationEventPublisher eventPublisher,
 			PlatformTransactionManager transactionManager
 	) {
 		this(
 				userSessionRepository,
 				userSessionQueryRepository,
 				userService,
-				oauth2AuthorizationCleanupService,
-				backChannelLogoutService,
+				eventPublisher,
 				Clock.systemUTC(),
 				transactionManager
 		);
@@ -66,39 +62,24 @@ public class UserSessionService {
 			UserSessionRepository userSessionRepository,
 			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
-			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			@Nullable ApplicationEventPublisher eventPublisher,
 			Clock clock
 	) {
-		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService,
-				null, clock, null);
+		this(userSessionRepository, userSessionQueryRepository, userService, eventPublisher, clock, null);
 	}
 
 	UserSessionService(
 			UserSessionRepository userSessionRepository,
 			UserSessionQueryRepository userSessionQueryRepository,
 			UserService userService,
-			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
+			@Nullable ApplicationEventPublisher eventPublisher,
 			Clock clock,
-			PlatformTransactionManager transactionManager
-	) {
-		this(userSessionRepository, userSessionQueryRepository, userService, oauth2AuthorizationCleanupService,
-				null, clock, transactionManager);
-	}
-
-	UserSessionService(
-			UserSessionRepository userSessionRepository,
-			UserSessionQueryRepository userSessionQueryRepository,
-			UserService userService,
-			OAuth2AuthorizationCleanupService oauth2AuthorizationCleanupService,
-			@Nullable BackChannelLogoutService backChannelLogoutService,
-			Clock clock,
-			PlatformTransactionManager transactionManager
+			@Nullable PlatformTransactionManager transactionManager
 	) {
 		this.userSessionRepository = userSessionRepository;
 		this.userSessionQueryRepository = userSessionQueryRepository;
 		this.userService = userService;
-		this.oauth2AuthorizationCleanupService = oauth2AuthorizationCleanupService;
-		this.backChannelLogoutService = backChannelLogoutService;
+		this.eventPublisher = eventPublisher;
 		this.clock = clock;
 		this.readTx = createReadTx(transactionManager);
 		this.writeTx = createWriteTx(transactionManager);
@@ -314,10 +295,15 @@ public class UserSessionService {
 		List<String> revokedOidcSids = this.userSessionQueryRepository.revokeAllActiveForUserReturningOidcSids(
 				realmId, user.id(), now());
 		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
-		if (this.backChannelLogoutService != null) {
-			this.backChannelLogoutService.enqueueForUser(realmId, user.id(), user.username(), revokedOidcSids);
+		if (this.eventPublisher != null) {
+			this.eventPublisher.publishEvent(new UserSessionsRevokedEvent(
+					realmId,
+					user.id(),
+					user.username(),
+					UserSessionsRevokedEvent.Scope.ALL_USER_SESSIONS,
+					revokedOidcSids
+			));
 		}
-		this.oauth2AuthorizationCleanupService.revokeAllForUser(realmId, user.username());
 		return revokedOidcSids.size();
 	}
 
@@ -329,25 +315,32 @@ public class UserSessionService {
 		List<String> revokedOidcSids = this.userSessionQueryRepository.revokeOtherActiveForUserReturningOidcSids(
 				realmId, user.id(), keepSessionId, now());
 		this.userSessionQueryRepository.deleteRevokedSpringSessionsForUser(realmId, user.id());
-		if (this.backChannelLogoutService != null && !revokedOidcSids.isEmpty()) {
-			this.backChannelLogoutService.enqueueForSessions(realmId, user.id(), user.username(), revokedOidcSids);
+		if (this.eventPublisher != null && !revokedOidcSids.isEmpty()) {
+			this.eventPublisher.publishEvent(new UserSessionsRevokedEvent(
+					realmId,
+					user.id(),
+					user.username(),
+					UserSessionsRevokedEvent.Scope.MULTIPLE_SESSIONS,
+					revokedOidcSids
+			));
 		}
 		return revokedOidcSids.size();
 	}
 
 	private void enqueueBackChannelLogoutForSingleSession(UserSession session) {
-		if (this.backChannelLogoutService == null || session.oidcSid() == null || session.oidcSid().isBlank()) {
+		if (this.eventPublisher == null || session.oidcSid() == null || session.oidcSid().isBlank()) {
 			return;
 		}
 		String username = this.userService.findById(session.realmId(), session.userId())
 				.map(User::username)
 				.orElse(null);
-		this.backChannelLogoutService.enqueueForSession(
+		this.eventPublisher.publishEvent(new UserSessionsRevokedEvent(
 				session.realmId(),
 				session.userId(),
 				username,
-				session.oidcSid()
-		);
+				UserSessionsRevokedEvent.Scope.SINGLE_SESSION,
+				List.of(session.oidcSid())
+		));
 	}
 
 	private Instant now() {

@@ -1,4 +1,4 @@
-package com.yigitucun.warden.security.application;
+package com.yigitucun.warden.web;
 
 import java.net.URI;
 
@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * <p>By default only single-leading-slash relative paths (no {@code //}, {@code /\}, backslashes,
  * control characters, or URI schemes) are permitted. External {@code http(s)} redirects are only
  * accepted when explicitly flagged as already validated against a realm allowlist (such as
- * {@link com.yigitucun.warden.forwardauth.application.RealmForwardAuthService}).
+ * {@code RealmForwardAuthService}).
  */
 public final class SafeRedirectValidator {
 

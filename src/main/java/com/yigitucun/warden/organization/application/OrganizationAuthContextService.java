@@ -10,8 +10,8 @@ import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
-import com.yigitucun.warden.oauth2.infrastructure.OrganizationParameterSupport;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationParameterParser;
 import com.yigitucun.warden.organization.domain.PendingOrganizationAuthContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import jakarta.servlet.http.HttpServletRequest;
@@ -217,17 +217,17 @@ public class OrganizationAuthContextService {
 				|| !realmSegment.equalsIgnoreCase(realmName.trim())) {
 			return SavedOrganizationParameter.ABSENT;
 		}
-		String[] values = savedRequest.getParameterValues(OrganizationParameterSupport.ORGANIZATION_PARAMETER);
+		String[] values = savedRequest.getParameterValues(OrganizationParameterParser.ORGANIZATION_PARAMETER);
 		if (values == null || values.length == 0) {
 			return SavedOrganizationParameter.ABSENT;
 		}
 		try {
-			Optional<String> extracted = OrganizationParameterSupport.extractOrganizationValues(values);
+			Optional<String> extracted = OrganizationParameterParser.extractValues(values);
 			return extracted
 					.map(value -> new SavedOrganizationParameter(true, value, false))
 					.orElse(new SavedOrganizationParameter(true, null, true));
 		}
-		catch (OrganizationParameterSupport.InvalidOrganizationParameterException ex) {
+		catch (OrganizationParameterParser.InvalidOrganizationParameterException ex) {
 			return new SavedOrganizationParameter(true, null, true);
 		}
 	}
