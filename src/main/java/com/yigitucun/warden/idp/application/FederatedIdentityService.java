@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -22,6 +21,7 @@ import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.jspecify.annotations.Nullable;
@@ -487,10 +487,10 @@ public class FederatedIdentityService {
 	}
 
 	static String sanitizeUsername(String raw) {
-		if (raw == null) {
+		String lower = UserIdentifierNormalizer.normalizeUsernameLowercase(raw);
+		if (lower == null) {
 			return "";
 		}
-		String lower = raw.trim().toLowerCase(Locale.ROOT);
 		StringBuilder sb = new StringBuilder(lower.length());
 		for (int i = 0; i < lower.length(); i++) {
 			char c = lower.charAt(i);
@@ -517,18 +517,18 @@ public class FederatedIdentityService {
 	}
 
 	private static String normalizeOptionalEmail(String email) {
-		if (email == null || email.isBlank()) {
+		String normalized = UserIdentifierNormalizer.normalizeEmail(email);
+		if (normalized == null) {
 			return null;
 		}
-		String normalized = email.trim().toLowerCase(Locale.ROOT);
 		return EMAIL_PATTERN.matcher(normalized).matches() ? normalized : null;
 	}
 
 	private static String normalizeOptionalUsername(String username) {
-		if (username == null || username.isBlank()) {
+		String trimmed = UserIdentifierNormalizer.normalizeUsername(username);
+		if (trimmed == null) {
 			return null;
 		}
-		String trimmed = username.trim();
 		return trimmed.length() > 255 ? trimmed.substring(0, 255) : trimmed;
 	}
 

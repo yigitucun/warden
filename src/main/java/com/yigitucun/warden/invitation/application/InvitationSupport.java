@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,6 +21,7 @@ import com.yigitucun.warden.invitation.infrastructure.UserInvitationRepository;
 import com.yigitucun.warden.invitation.infrastructure.UserInvitationRepository.InvitationRoleRef;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -104,10 +104,10 @@ class InvitationSupport {
 	}
 
 	static String suggestUsername(String email) {
-		if (email == null || email.isBlank()) {
+		String trimmed = UserIdentifierNormalizer.normalizeEmail(email);
+		if (trimmed == null) {
 			return "";
 		}
-		String trimmed = email.trim().toLowerCase(Locale.ROOT);
 		int atIndex = trimmed.indexOf('@');
 		String localPart = atIndex > 0 ? trimmed.substring(0, atIndex) : trimmed;
 		int plusIndex = localPart.indexOf('+');
@@ -145,10 +145,10 @@ class InvitationSupport {
 	}
 
 	static String normalizeAndValidateEmail(String email) {
-		if (email == null || email.isBlank()) {
+		String normalized = UserIdentifierNormalizer.normalizeEmail(email);
+		if (normalized == null) {
 			throw new IllegalArgumentException("Email address is required");
 		}
-		String normalized = email.trim().toLowerCase(Locale.ROOT);
 		if (!RealmSmtpService.isValidEmail(normalized)) {
 			throw new IllegalArgumentException("Email must be a valid email address");
 		}

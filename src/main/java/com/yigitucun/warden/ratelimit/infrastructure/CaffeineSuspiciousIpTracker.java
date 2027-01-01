@@ -9,7 +9,6 @@ import java.util.Deque;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,6 +18,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Ticker;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpSnapshot;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 
 /**
  * Bounded, node-local Caffeine implementation of {@link SuspiciousIpTracker}.
@@ -140,11 +140,8 @@ public class CaffeineSuspiciousIpTracker implements SuspiciousIpTracker {
 	}
 
 	static String hashUsername(String username) {
-		if (username == null) {
-			return null;
-		}
-		String normalized = username.trim().toLowerCase(Locale.ROOT);
-		if (normalized.isEmpty()) {
+		String normalized = UserIdentifierNormalizer.normalizeUsernameLowercase(username);
+		if (normalized == null) {
 			return null;
 		}
 		try {

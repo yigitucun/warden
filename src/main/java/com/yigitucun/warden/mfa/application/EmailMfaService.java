@@ -138,6 +138,14 @@ public class EmailMfaService {
 	}
 
 	public boolean isEmailMfaUsable(Realm realm, User user) {
+		return isUsableForUser(realm, user);
+	}
+
+	/**
+	 * Pure usability check for Email MFA shared across MFA enforcement and passkey removal
+	 * without introducing a Spring bean cycle between {@link EmailMfaService} and {@link PasskeyService}.
+	 */
+	public static boolean isUsableForUser(Realm realm, User user) {
 		return realm != null
 				&& user != null
 				&& realm.id() != null

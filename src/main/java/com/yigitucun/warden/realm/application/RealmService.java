@@ -19,6 +19,7 @@ import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.AccountLinkingMode;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.RealmSearchSummary;
 import com.yigitucun.warden.realm.domain.SubFormat;
 import com.yigitucun.warden.realm.infrastructure.RealmQueryRepository;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
@@ -735,7 +736,7 @@ public class RealmService {
 		return executeRead(realmRepository::findAllByOrderByNameAsc);
 	}
 
-	public List<Realm> search(String searchQuery, int limit) {
+	public List<RealmSearchSummary> search(String searchQuery, int limit) {
 		int safeLimit = Math.clamp(limit <= 0 ? DEFAULT_SEARCH_LIMIT : limit, 1, MAX_SEARCH_LIMIT);
 		String normalizedQuery = (searchQuery == null || searchQuery.isBlank()) ? null : searchQuery.trim();
 		if (this.realmQueryRepository != null) {
@@ -743,13 +744,17 @@ public class RealmService {
 		}
 		List<Realm> all = findAll();
 		if (normalizedQuery == null) {
-			return all.stream().limit(safeLimit).toList();
+			return all.stream()
+					.limit(safeLimit)
+					.map(RealmSearchSummary::from)
+					.toList();
 		}
 		String lower = normalizedQuery.toLowerCase(Locale.ROOT);
 		return all.stream()
 				.filter(realm -> realm.name().toLowerCase(Locale.ROOT).contains(lower)
 						|| (realm.displayName() != null && realm.displayName().toLowerCase(Locale.ROOT).contains(lower)))
 				.limit(safeLimit)
+				.map(RealmSearchSummary::from)
 				.toList();
 	}
 

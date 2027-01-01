@@ -167,6 +167,39 @@ class EmailHttpTransportsTest {
 		assertThat(RealmSmtpService.isValidFromAddress("no-reply@example.test\r\nX-Evil:1")).isFalse();
 	}
 
+	@Test
+	void sharedHttpTransportSupportEnforcesMissingApiKeyAndSanitizesErrors() {
+		RealmSmtpService smtpService = mock(RealmSmtpService.class);
+		when(smtpService.decryptApiKey(any())).thenReturn(Optional.empty());
+
+		RestClient client = RestClient.builder().build();
+		ResendEmailTransport resend = new ResendEmailTransport(smtpService, client);
+		SendGridEmailTransport sendGrid = new SendGridEmailTransport(smtpService, client);
+		MailgunEmailTransport mailgun = new MailgunEmailTransport(smtpService, client);
+
+		assertThatThrownBy(() -> resend.send(settings(EmailProviderType.RESEND, null, null, 587),
+				"no-reply@example.test", "Warden", "alice@example.test", "Hi", "Text", null))
+				.isInstanceOf(EmailDeliveryException.class)
+				.hasMessageContaining("Resend API key");
+		assertThatThrownBy(() -> sendGrid.send(settings(EmailProviderType.SENDGRID, "global", null, 587),
+				"no-reply@example.test", "Warden", "alice@example.test", "Hi", "Text", null))
+				.isInstanceOf(EmailDeliveryException.class)
+				.hasMessageContaining("SendGrid API key");
+		assertThatThrownBy(() -> mailgun.send(settings(EmailProviderType.MAILGUN, "us", "mg.example.test", 587),
+				"no-reply@example.test", "Warden", "alice@example.test", "Hi", "Text", null))
+				.isInstanceOf(EmailDeliveryException.class)
+				.hasMessageContaining("Mailgun API key");
+
+		assertThat(AbstractHttpEmailTransport.sanitizeErrorMessage(null, API_KEY)).isEqualTo("no detail");
+		assertThat(AbstractHttpEmailTransport.sanitizeErrorMessage("  \r\n ", API_KEY)).isEqualTo("no detail");
+		assertThat(AbstractHttpEmailTransport.sanitizeErrorMessage("line1\r\nsecret=" + API_KEY + "\nline2", API_KEY))
+				.isEqualTo("line1 secret=[REDACTED] line2");
+		String veryLong = "x".repeat(350);
+		assertThat(AbstractHttpEmailTransport.sanitizeErrorMessage(veryLong, API_KEY))
+				.hasSize(303)
+				.endsWith("...");
+	}
+
 	private static RealmSmtpSettings settings(EmailProviderType type, String region, String domain, int port) {
 		return new RealmSmtpSettings(
 				REALM_ID,

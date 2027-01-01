@@ -8,12 +8,13 @@ import java.util.List;
 import java.util.Locale;
 
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.RealmSearchSummary;
 import com.yigitucun.warden.web.WardenLocalizer;
 
 public record AdminLayoutModel(
 		String activeNav,
 		Realm activeRealm,
-		List<Realm> realms,
+		List<RealmSearchSummary> realms,
 		boolean hasMoreRealms,
 		String username,
 		String userDisplayName,
@@ -30,6 +31,7 @@ public record AdminLayoutModel(
 ) {
 
 	public AdminLayoutModel {
+		realms = realms != null ? List.copyOf(realms) : List.of();
 		breadcrumbs = breadcrumbs != null ? List.copyOf(breadcrumbs) : List.of();
 		userDisplayName = (userDisplayName != null && !userDisplayName.isBlank())
 				? userDisplayName
@@ -42,7 +44,7 @@ public record AdminLayoutModel(
 	public AdminLayoutModel(
 			String activeNav,
 			Realm activeRealm,
-			List<Realm> realms,
+			List<RealmSearchSummary> realms,
 			boolean hasMoreRealms,
 			String username,
 			String userDisplayName,
@@ -70,7 +72,7 @@ public record AdminLayoutModel(
 	public AdminLayoutModel(
 			String activeNav,
 			Realm activeRealm,
-			List<Realm> realms,
+			List<RealmSearchSummary> realms,
 			String username,
 			String logoutRealmName,
 			String csrfHeaderName,
@@ -83,7 +85,7 @@ public record AdminLayoutModel(
 	public AdminLayoutModel(
 			String activeNav,
 			Realm activeRealm,
-			List<Realm> realms,
+			List<RealmSearchSummary> realms,
 			boolean hasMoreRealms,
 			String username,
 			String logoutRealmName,
@@ -97,7 +99,7 @@ public record AdminLayoutModel(
 	public AdminLayoutModel(
 			String activeNav,
 			Realm activeRealm,
-			List<Realm> realms,
+			List<RealmSearchSummary> realms,
 			boolean hasMoreRealms,
 			String username,
 			String logoutRealmName,

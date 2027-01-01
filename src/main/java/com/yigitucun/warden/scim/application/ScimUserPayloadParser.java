@@ -1,6 +1,5 @@
 package com.yigitucun.warden.scim.application;
 
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -8,6 +7,7 @@ import com.yigitucun.warden.scim.application.ScimUserModels.ParsedName;
 import com.yigitucun.warden.scim.application.ScimUserModels.ScimUserInput;
 import com.yigitucun.warden.scim.domain.ScimConstants;
 import com.yigitucun.warden.scim.domain.ScimException;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
@@ -82,7 +82,7 @@ public final class ScimUserPayloadParser {
 			email = ScimPatchParser.extractEmailValue(emailsNode);
 		}
 		else if (EMAIL_PATTERN.matcher(userName).matches()) {
-			email = userName.toLowerCase(Locale.ROOT);
+			email = UserIdentifierNormalizer.normalizeEmail(userName);
 		}
 		else {
 			email = null;

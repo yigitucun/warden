@@ -6,6 +6,7 @@ import java.util.List;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.RealmSearchSummary;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -67,11 +68,11 @@ class AdminLayoutSupport {
 	) {
 		Realm userRealm = resolveUserRealm(authentication);
 		Realm activeRealm = resolveActiveRealm(requestedRealmName, userRealm, authentication);
-		List<Realm> fetched = (this.adminAccessService != null)
+		List<RealmSearchSummary> fetched = (this.adminAccessService != null)
 				? this.adminAccessService.searchAccessibleRealms(authentication, null, REALM_SWITCHER_LIMIT + 1)
 				: this.realmService.search(null, REALM_SWITCHER_LIMIT + 1);
 		boolean hasMoreRealms = fetched.size() > REALM_SWITCHER_LIMIT;
-		List<Realm> switcherRealms = buildSwitcherRealms(fetched, activeRealm);
+		List<RealmSearchSummary> switcherRealms = buildSwitcherRealms(fetched, activeRealm);
 
 		String username = authentication.getName();
 		String userDisplayName = username;
@@ -144,7 +145,7 @@ class AdminLayoutSupport {
 		return this.realmService.findAll();
 	}
 
-	List<Realm> searchAccessibleRealms(Authentication authentication, String query, int limit) {
+	List<RealmSearchSummary> searchAccessibleRealms(Authentication authentication, String query, int limit) {
 		if (this.adminAccessService != null) {
 			return this.adminAccessService.searchAccessibleRealms(authentication, query, limit);
 		}
@@ -166,10 +167,10 @@ class AdminLayoutSupport {
 		return resolveActiveRealm(null, userRealm, authentication).name();
 	}
 
-	private List<Realm> buildSwitcherRealms(List<Realm> fetched, Realm activeRealm) {
-		List<Realm> limited = new ArrayList<>(Math.min(fetched.size(), REALM_SWITCHER_LIMIT));
+	private List<RealmSearchSummary> buildSwitcherRealms(List<RealmSearchSummary> fetched, Realm activeRealm) {
+		List<RealmSearchSummary> limited = new ArrayList<>(Math.min(fetched.size(), REALM_SWITCHER_LIMIT));
 		boolean containsActive = false;
-		for (Realm realm : fetched) {
+		for (RealmSearchSummary realm : fetched) {
 			if (limited.size() >= REALM_SWITCHER_LIMIT) {
 				break;
 			}
@@ -182,7 +183,7 @@ class AdminLayoutSupport {
 			if (limited.size() >= REALM_SWITCHER_LIMIT && !limited.isEmpty()) {
 				limited.remove(limited.size() - 1);
 			}
-			limited.add(0, activeRealm);
+			limited.add(0, RealmSearchSummary.from(activeRealm));
 		}
 		return List.copyOf(limited);
 	}
@@ -240,6 +241,7 @@ class AdminLayoutSupport {
 		return this.realmService.findByName(Realm.MASTER_NAME)
 				.orElseGet(() -> this.realmService.search(null, 1).stream()
 						.findFirst()
+						.flatMap(summary -> this.realmService.findById(summary.id()))
 						.orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "No realms configured")));
 	}
 

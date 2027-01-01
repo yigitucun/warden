@@ -20,6 +20,7 @@ import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpSnapshot;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -149,7 +150,7 @@ public class AttackProtectionPolicyService {
 		CompiledAllowLists allowLists = this.settingsService.getAllowLists(realmId);
 		Instant now = Instant.now(this.clock);
 		String normalizedIp = normalizeIp(clientIp);
-		String normalizedUsername = normalizeUsername(username);
+		String normalizedUsername = UserIdentifierNormalizer.normalizeUsername(username);
 
 		int ipWindowSeconds = settings.effectiveIpThrottleWindowSeconds();
 		int ipDistinctThreshold = settings.effectiveIpDistinctUsernamesThreshold();
@@ -352,14 +353,6 @@ public class AttackProtectionPolicyService {
 			return null;
 		}
 		String trimmed = clientIp.trim();
-		return trimmed.isEmpty() ? null : trimmed;
-	}
-
-	private static String normalizeUsername(String username) {
-		if (username == null) {
-			return null;
-		}
-		String trimmed = username.trim();
 		return trimmed.isEmpty() ? null : trimmed;
 	}
 

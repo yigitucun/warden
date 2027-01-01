@@ -8,6 +8,7 @@ import java.util.stream.IntStream;
 
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.RealmSearchSummary;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,7 +68,7 @@ class AdminLayoutSupportTest {
 		when(realmService.findById(masterRealm.id())).thenReturn(Optional.of(masterRealm));
 		when(realmService.findByName("acme")).thenReturn(Optional.of(acmeRealm));
 		when(realmService.search(null, AdminLayoutSupport.REALM_SWITCHER_LIMIT + 1))
-				.thenReturn(List.of(acmeRealm, masterRealm));
+				.thenReturn(List.of(RealmSearchSummary.from(acmeRealm), RealmSearchSummary.from(masterRealm)));
 
 		AdminLayoutModel selected = layoutSupport.createLayout("overview", "acme", authentication, csrfToken);
 		assertThat(selected.activeRealm().name()).isEqualTo("acme");
@@ -85,7 +86,7 @@ class AdminLayoutSupportTest {
 		when(realmService.findById(masterRealm.id())).thenReturn(Optional.of(masterRealm));
 		when(realmService.findByName("deleted-realm")).thenReturn(Optional.empty());
 		when(realmService.search(null, AdminLayoutSupport.REALM_SWITCHER_LIMIT + 1))
-				.thenReturn(List.of(masterRealm));
+				.thenReturn(List.of(RealmSearchSummary.from(masterRealm)));
 
 		AdminLayoutModel global = layoutSupport.createLayout("realms", null, authentication, csrfToken);
 		assertThat(global.activeRealm().name()).isEqualTo("master");
@@ -94,8 +95,8 @@ class AdminLayoutSupportTest {
 
 	@Test
 	void boundsSwitcherRealmsAndAlwaysIncludesActiveRealm() {
-		List<Realm> twentyOneRealms = IntStream.rangeClosed(1, 21)
-				.mapToObj(i -> realm(UUID.randomUUID(), String.format("realm-%02d", i), "Realm " + i))
+		List<RealmSearchSummary> twentyOneRealms = IntStream.rangeClosed(1, 21)
+				.mapToObj(i -> new RealmSearchSummary(UUID.randomUUID(), String.format("realm-%02d", i), "Realm " + i, true))
 				.toList();
 		Realm zetaRealm = realm(UUID.randomUUID(), "zeta-active", "Zeta Active");
 
@@ -112,16 +113,17 @@ class AdminLayoutSupportTest {
 
 	@Test
 	void mapsPermissionsAndDelegatedAdminsNavLabelKeys() {
+		RealmSearchSummary acmeSummary = RealmSearchSummary.from(acmeRealm);
 		AdminLayoutModel permissions = new AdminLayoutModel(
-				"permissions", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				"permissions", acmeRealm, List.of(acmeSummary), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel delegatedAdmins = new AdminLayoutModel(
-				"delegated-admins", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				"delegated-admins", acmeRealm, List.of(acmeSummary), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel waitlist = new AdminLayoutModel(
-				"waitlist", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				"waitlist", acmeRealm, List.of(acmeSummary), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel accessRules = new AdminLayoutModel(
-				"access-rules", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				"access-rules", acmeRealm, List.of(acmeSummary), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		AdminLayoutModel scim = new AdminLayoutModel(
-				"scim", acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				"scim", acmeRealm, List.of(acmeSummary), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 		assertThat(permissions.activeNavLabelKey()).isEqualTo("admin.nav.permissions");
 		assertThat(delegatedAdmins.activeNavLabelKey()).isEqualTo("admin.nav.delegatedAdmins");
 		assertThat(waitlist.activeNavLabelKey()).isEqualTo("admin.nav.waitlist");
@@ -153,7 +155,7 @@ class AdminLayoutSupportTest {
 
 	private AdminLayoutModel layoutForNav(String activeNav) {
 		return new AdminLayoutModel(
-				activeNav, acmeRealm, List.of(acmeRealm), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
+				activeNav, acmeRealm, List.of(RealmSearchSummary.from(acmeRealm)), "admin", "master", "X-CSRF-TOKEN", "_csrf", "token");
 	}
 
 	private static Realm realm(UUID id, String name, String displayName) {

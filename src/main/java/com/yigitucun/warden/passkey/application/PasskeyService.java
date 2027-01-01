@@ -36,6 +36,7 @@ import com.webauthn4j.data.attestation.statement.NoneAttestationStatement;
 import com.webauthn4j.data.client.challenge.DefaultChallenge;
 import com.webauthn4j.server.ServerProperty;
 import com.webauthn4j.util.exception.WebAuthnException;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.domain.UserPasskey;
@@ -43,8 +44,10 @@ import com.yigitucun.warden.passkey.domain.UserPasskeyHandle;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyHandleRepository;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyRepository;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -75,6 +78,7 @@ public class PasskeyService {
 	private final PasskeySettings settings;
 	private final UserService userService;
 	private final TotpMfaService totpMfaService;
+	private final @Nullable AdminAccessService adminAccessService;
 	private final ObjectConverter objectConverter;
 	private final WebAuthnManager webAuthnManager;
 	private final SecureRandom secureRandom;
@@ -89,6 +93,7 @@ public class PasskeyService {
 			PasskeySettings settings,
 			UserService userService,
 			TotpMfaService totpMfaService,
+			AdminAccessService adminAccessService,
 			PlatformTransactionManager transactionManager
 	) {
 		this(
@@ -97,6 +102,29 @@ public class PasskeyService {
 				settings,
 				userService,
 				totpMfaService,
+				adminAccessService,
+				new ObjectConverter(),
+				new SecureRandom(),
+				Clock.systemUTC(),
+				transactionManager
+		);
+	}
+
+	public PasskeyService(
+			UserPasskeyRepository passkeyRepository,
+			UserPasskeyHandleRepository handleRepository,
+			PasskeySettings settings,
+			UserService userService,
+			TotpMfaService totpMfaService,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				passkeyRepository,
+				handleRepository,
+				settings,
+				userService,
+				totpMfaService,
+				null,
 				new ObjectConverter(),
 				new SecureRandom(),
 				Clock.systemUTC(),
@@ -117,6 +145,7 @@ public class PasskeyService {
 				settings,
 				userService,
 				totpMfaService,
+				null,
 				new ObjectConverter(),
 				new SecureRandom(),
 				Clock.systemUTC(),
@@ -140,6 +169,7 @@ public class PasskeyService {
 				settings,
 				userService,
 				totpMfaService,
+				null,
 				objectConverter,
 				secureRandom,
 				clock,
@@ -153,6 +183,7 @@ public class PasskeyService {
 			PasskeySettings settings,
 			UserService userService,
 			TotpMfaService totpMfaService,
+			@Nullable AdminAccessService adminAccessService,
 			ObjectConverter objectConverter,
 			SecureRandom secureRandom,
 			Clock clock,
@@ -163,6 +194,7 @@ public class PasskeyService {
 		this.settings = Objects.requireNonNull(settings, "settings must not be null");
 		this.userService = Objects.requireNonNull(userService, "userService must not be null");
 		this.totpMfaService = Objects.requireNonNull(totpMfaService, "totpMfaService must not be null");
+		this.adminAccessService = adminAccessService;
 		this.objectConverter = Objects.requireNonNull(objectConverter, "objectConverter must not be null");
 		this.webAuthnManager = WebAuthnManager.createNonStrictWebAuthnManager(this.objectConverter);
 		this.secureRandom = Objects.requireNonNull(secureRandom, "secureRandom must not be null");
@@ -650,11 +682,11 @@ public class PasskeyService {
 					.filter(pk -> userId.equals(pk.userId()))
 					.orElseThrow(() -> new PasskeyNotFoundException("Passkey not found: " + passkeyId));
 
-			if (realm.mfaRequired() && !this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
+			if (isMfaMandatoryForUser(realm, userId)) {
 				long count = this.passkeyRepository.countByRealmIdAndUserId(realm.id(), userId);
-				if (count <= 1) {
+				if (count <= 1 && !hasOtherActiveMfaFactor(realm, userId)) {
 					throw new IllegalStateException(
-							"Cannot remove your last passkey while MFA is required and TOTP is not enabled");
+							"Cannot remove your last passkey while MFA is required and no other MFA factor is enabled");
 				}
 			}
 
@@ -689,6 +721,26 @@ public class PasskeyService {
 		return executeWrite(() -> this.passkeyRepository
 				.updateLabelReturning(realmId, passkeyId, userId, normalizedLabel)
 				.orElseThrow(() -> new PasskeyNotFoundException("Passkey not found: " + passkeyId)));
+	}
+
+	private boolean isMfaMandatoryForUser(Realm realm, UUID userId) {
+		if (this.adminAccessService != null) {
+			return this.adminAccessService.isMfaRequiredForUser(realm, userId);
+		}
+		return realm.isMfaAlwaysRequired();
+	}
+
+	private boolean hasOtherActiveMfaFactor(Realm realm, UUID userId) {
+		if (realm.totpMfaEnabled() && this.totpMfaService.isMfaEnabled(realm.id(), userId)) {
+			return true;
+		}
+		if (realm.emailMfaEnabled()) {
+			User user = this.userService.findById(realm.id(), userId).orElse(null);
+			if (EmailMfaService.isUsableForUser(realm, user)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private <T> T executeRead(Supplier<T> action) {

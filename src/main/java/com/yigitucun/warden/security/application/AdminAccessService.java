@@ -18,6 +18,7 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.realm.domain.RealmSearchSummary;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
@@ -211,6 +212,24 @@ public class AdminAccessService {
 				&& this.delegatedRealmAdminService.hasAnyGrant(userId);
 	}
 
+	/**
+	 * Evaluates whether MFA is mandatory for {@code userId} in {@code realm} by resolving
+	 * the user's effective roles (direct + group-inherited) and master delegated admin grants
+	 * when {@link MfaPolicy#ADMINS_ONLY} is active.
+	 */
+	public boolean isMfaRequiredForUser(Realm realm, @Nullable UUID userId) {
+		if (realm.isMfaAlwaysRequired()) {
+			return true;
+		}
+		if (realm.mfaPolicy() != MfaPolicy.ADMINS_ONLY || userId == null) {
+			return false;
+		}
+		List<String> effectiveRoles = this.groupService != null
+				? this.groupService.findEffectiveRoleNamesByUser(realm.id(), userId)
+				: List.of();
+		return isMfaRequiredForUser(realm, userId, effectiveRoles);
+	}
+
 	public Optional<String> findFirstAssignedRealmSlug(@Nullable Authentication authentication) {
 		if (!isMasterRealmUser(authentication)) {
 			return Optional.empty();
@@ -232,7 +251,7 @@ public class AdminAccessService {
 		return this.delegatedRealmAdminService.findAssignedRealms(userDetails.getUserId());
 	}
 
-	public List<Realm> searchAccessibleRealms(@Nullable Authentication authentication, @Nullable String query, int limit) {
+	public List<RealmSearchSummary> searchAccessibleRealms(@Nullable Authentication authentication, @Nullable String query, int limit) {
 		if (isSuperAdmin(authentication)) {
 			return this.realmService.search(query, limit);
 		}
@@ -240,7 +259,9 @@ public class AdminAccessService {
 			return List.of();
 		}
 		WardenUserDetails userDetails = (WardenUserDetails) authentication.getPrincipal();
-		return this.delegatedRealmAdminService.searchAssignedRealms(userDetails.getUserId(), query, limit);
+		return this.delegatedRealmAdminService.searchAssignedRealms(userDetails.getUserId(), query, limit).stream()
+				.map(RealmSearchSummary::from)
+				.toList();
 	}
 
 	/**

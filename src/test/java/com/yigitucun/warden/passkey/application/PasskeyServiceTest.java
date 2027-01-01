@@ -20,7 +20,10 @@ import com.yigitucun.warden.passkey.domain.UserPasskey;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyHandleRepository;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyRepository;
 import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.role.application.RoleService;
+import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.junit.jupiter.api.AfterEach;
@@ -53,6 +56,9 @@ class PasskeyServiceTest extends AbstractIntegrationTest {
 	private UserService userService;
 
 	@Autowired
+	private RoleService roleService;
+
+	@Autowired
 	private TotpMfaService totpMfaService;
 
 	@Autowired
@@ -78,9 +84,11 @@ class PasskeyServiceTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		cleanupPasskeyTables();
-		if (this.acmeRealm != null && this.alice != null) {
-			this.userService.findById(this.acmeRealm.id(), this.alice.id())
-					.ifPresent(u -> this.userService.delete(this.acmeRealm.id(), u.id()));
+		if (this.acmeRealm != null) {
+			this.jdbcClient.sql("DELETE FROM user_roles WHERE realm_id = :r").param("r", this.acmeRealm.id()).update();
+			this.jdbcClient.sql("DELETE FROM roles WHERE realm_id = :r").param("r", this.acmeRealm.id()).update();
+			this.userService.findAllByRealm(this.acmeRealm.id())
+					.forEach(u -> this.userService.delete(this.acmeRealm.id(), u.id()));
 		}
 		if (this.globexRealm != null && this.bob != null) {
 			this.userService.findById(this.globexRealm.id(), this.bob.id())
@@ -402,6 +410,61 @@ class PasskeyServiceTest extends AbstractIntegrationTest {
 
 		this.passkeyService.removePasskey(mfaRealm, this.alice.id(), key2.id());
 		assertThat(this.passkeyService.listPasskeys(mfaRealm.id(), this.alice.id())).isEmpty();
+	}
+
+	@Test
+	void allowsRemovingLastPasskeyUnderRequiredPolicyWhenEmailMfaIsEnrolled() {
+		Realm emailMfaRealm = this.realmService.updateEmailMfaConfig(
+				this.acmeRealm.id(), true, Realm.DEFAULT_EMAIL_MFA_CODE_LENGTH, Realm.DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES);
+		emailMfaRealm = this.realmService.updateMfaPolicy(emailMfaRealm.id(), MfaPolicy.ALWAYS);
+
+		TestSoftwareAuthenticator auth = new TestSoftwareAuthenticator();
+		UserPasskey onlyKey = registerPasskey(emailMfaRealm, this.alice, auth, true, "Only Passkey");
+
+		// Without TOTP and without Email MFA, deleting the last passkey must fail
+		Realm enforcedRealm = emailMfaRealm;
+		assertThatThrownBy(() -> this.passkeyService.removePasskey(enforcedRealm, this.alice.id(), onlyKey.id()))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("last passkey");
+
+		// Enroll usable Email MFA (verified email + user emailMfaEnabled=true)
+		this.userService.setEmailVerified(emailMfaRealm.id(), this.alice.id(), true);
+		this.userService.setEmailMfaEnabled(emailMfaRealm.id(), this.alice.id(), true);
+
+		// Now removing the last passkey succeeds because Email MFA remains active
+		this.passkeyService.removePasskey(emailMfaRealm, this.alice.id(), onlyKey.id());
+		assertThat(this.passkeyService.listPasskeys(emailMfaRealm.id(), this.alice.id())).isEmpty();
+	}
+
+	@Test
+	void enforcesAdminsOnlyMfaPolicyOnPasskeyRemoval() {
+		Realm adminsOnlyRealm = this.realmService.updateEmailMfaConfig(
+				this.acmeRealm.id(), true, Realm.DEFAULT_EMAIL_MFA_CODE_LENGTH, Realm.DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES);
+		adminsOnlyRealm = this.realmService.updateMfaPolicy(adminsOnlyRealm.id(), MfaPolicy.ADMINS_ONLY);
+
+		// Non-admin user (alice) CAN delete her last passkey even with no other MFA factor
+		TestSoftwareAuthenticator aliceAuth = new TestSoftwareAuthenticator();
+		UserPasskey aliceKey = registerPasskey(adminsOnlyRealm, this.alice, aliceAuth, true, "Alice Key");
+		this.passkeyService.removePasskey(adminsOnlyRealm, this.alice.id(), aliceKey.id());
+		assertThat(this.passkeyService.listPasskeys(adminsOnlyRealm.id(), this.alice.id())).isEmpty();
+
+		// Admin user with NO other MFA factor CANNOT delete their last passkey
+		Role adminRole = this.roleService.getOrCreate(adminsOnlyRealm.id(), Role.ADMIN_ROLE_NAME, "Realm Admin");
+		User realmAdmin = this.userService.create(adminsOnlyRealm.id(), "radmin", "radmin@acme.test", "Realm", "Admin");
+		this.roleService.assignRoleToUser(adminsOnlyRealm.id(), realmAdmin.id(), adminRole.id());
+
+		TestSoftwareAuthenticator adminAuth = new TestSoftwareAuthenticator();
+		UserPasskey adminKey = registerPasskey(adminsOnlyRealm, realmAdmin, adminAuth, true, "Admin Key");
+		Realm enforcedAdminsOnly = adminsOnlyRealm;
+		assertThatThrownBy(() -> this.passkeyService.removePasskey(enforcedAdminsOnly, realmAdmin.id(), adminKey.id()))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("last passkey");
+
+		// Admin user WITH Email MFA enrolled CAN delete their last passkey
+		this.userService.setEmailVerified(adminsOnlyRealm.id(), realmAdmin.id(), true);
+		this.userService.setEmailMfaEnabled(adminsOnlyRealm.id(), realmAdmin.id(), true);
+		this.passkeyService.removePasskey(adminsOnlyRealm, realmAdmin.id(), adminKey.id());
+		assertThat(this.passkeyService.listPasskeys(adminsOnlyRealm.id(), realmAdmin.id())).isEmpty();
 	}
 
 	@Test

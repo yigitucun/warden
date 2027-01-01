@@ -115,7 +115,7 @@ public class AdminRealmController {
 	) {
 		String trimmedQuery = query.trim();
 		int effectiveLimit = Math.clamp(limit <= 0 ? RealmService.DEFAULT_SEARCH_LIMIT : limit, 1, 50);
-		java.util.List<Realm> matched = this.layoutSupport.searchAccessibleRealms(
+		java.util.List<com.yigitucun.warden.realm.domain.RealmSearchSummary> matched = this.layoutSupport.searchAccessibleRealms(
 				authentication, trimmedQuery, effectiveLimit);
 		model.addAttribute("realms", matched);
 		model.addAttribute("activeRealmName", activeRealmName.trim());

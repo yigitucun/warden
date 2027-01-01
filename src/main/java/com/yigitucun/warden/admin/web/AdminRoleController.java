@@ -184,6 +184,7 @@ public class AdminRoleController {
 			@PathVariable("id") UUID roleId,
 			@RequestParam(name = "description", defaultValue = "") String description,
 			Authentication authentication,
+			HttpServletRequest request,
 			RedirectAttributes redirectAttributes
 	) {
 		Realm realm = getRealmOrNotFound(realmName);
@@ -191,7 +192,7 @@ public class AdminRoleController {
 		try {
 			Role updated = this.roleService.updateDescription(realm.id(), existing.id(), description);
 			this.auditLogService.recordForActor(
-					realm.id(), authentication, AuditAction.ROLE_UPDATED, "ROLE", updated.id().toString(), null, updated.name());
+					realm.id(), authentication, AuditAction.ROLE_UPDATED, "ROLE", updated.id().toString(), request, updated.name());
 			redirectAttributes.addFlashAttribute(
 					"statusMessage",
 					this.localizer.text("admin.roles.status.updated", updated.name())

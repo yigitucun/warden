@@ -1,7 +1,6 @@
 package com.yigitucun.warden.scim.application;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -21,6 +20,7 @@ import com.yigitucun.warden.scim.domain.ScimPrincipal;
 import com.yigitucun.warden.scim.domain.ScimUserPatchAction;
 import com.yigitucun.warden.scim.infrastructure.ScimUserQueryRepository;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -358,7 +358,7 @@ public class ScimUserService {
 				&& this.queryRepository.isSharedOutsideOrganization(realmId, principal.organizationId(), existing.id());
 		if (sharedOutsideOrg) {
 			String normalizedNextUsername = nextUsername != null ? nextUsername.trim() : "";
-			String normalizedNextEmail = normalizeEmailForComparison(nextEmail);
+			String normalizedNextEmail = UserIdentifierNormalizer.normalizeEmail(nextEmail);
 			boolean usernameChanged = !existing.username().equalsIgnoreCase(normalizedNextUsername);
 			boolean emailChanged = !Objects.equals(existing.email(), normalizedNextEmail);
 			if (usernameChanged || emailChanged) {
@@ -482,13 +482,6 @@ public class ScimUserService {
 
 	private static String resolveUniquenessDetail(ScimPrincipal principal, UserAlreadyExistsException ex) {
 		return principal.isOrganizationScoped() ? GENERIC_USER_UNIQUENESS_DETAIL : ex.getMessage();
-	}
-
-	private static @Nullable String normalizeEmailForComparison(@Nullable String email) {
-		if (email == null || email.isBlank()) {
-			return null;
-		}
-		return email.trim().toLowerCase(Locale.ROOT);
 	}
 
 	private static @Nullable String normalizeOptionalText(@Nullable String value) {

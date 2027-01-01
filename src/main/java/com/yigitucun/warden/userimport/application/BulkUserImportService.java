@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -17,6 +16,7 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.user.application.UserIdentifierNormalizer;
 import com.yigitucun.warden.user.application.UserMetadataValidationException;
 import com.yigitucun.warden.user.application.UserMetadataValidator;
 import com.yigitucun.warden.user.application.UserService;
@@ -123,19 +123,22 @@ public class BulkUserImportService {
 		Set<String> candidateUsernames = new HashSet<>();
 		Set<String> candidateEmails = new HashSet<>();
 		for (BulkUserImportRow row : rawRows) {
-			if (row.username() != null && !row.username().isBlank()) {
-				candidateUsernames.add(row.username().trim());
+			String normalizedUsername = UserIdentifierNormalizer.normalizeUsername(row.username());
+			if (normalizedUsername != null) {
+				candidateUsernames.add(normalizedUsername);
 			}
-			if (row.email() != null && !row.email().isBlank()) {
-				candidateEmails.add(row.email().trim().toLowerCase(Locale.ROOT));
+			String normalizedEmail = UserIdentifierNormalizer.normalizeEmail(row.email());
+			if (normalizedEmail != null) {
+				candidateEmails.add(normalizedEmail);
 			}
 		}
 		Map<String, User> existingByUsername = new HashMap<>();
 		Map<String, User> existingByEmail = new HashMap<>();
 		for (User existing : this.userService.findByUsernamesOrEmails(realmId, candidateUsernames, candidateEmails)) {
 			existingByUsername.put(existing.username(), existing);
-			if (existing.email() != null) {
-				existingByEmail.put(existing.email().toLowerCase(Locale.ROOT), existing);
+			String existingEmail = UserIdentifierNormalizer.normalizeEmail(existing.email());
+			if (existingEmail != null) {
+				existingByEmail.put(existingEmail, existing);
 			}
 		}
 
@@ -349,8 +352,8 @@ public class BulkUserImportService {
 		int rowNum = row.rowNumber();
 		boolean valid = true;
 
-		String username = row.username() != null ? row.username().trim() : "";
-		if (username.isEmpty()) {
+		String username = UserIdentifierNormalizer.normalizeUsername(row.username());
+		if (username == null) {
 			errors.add(new BulkUserImportError(rowNum, safeIdentifier(row), "username", "Username is required"));
 			return null;
 		}
@@ -361,9 +364,8 @@ public class BulkUserImportService {
 			valid = false;
 		}
 
-		String email = null;
-		if (row.email() != null && !row.email().isBlank()) {
-			email = row.email().trim().toLowerCase(Locale.ROOT);
+		String email = UserIdentifierNormalizer.normalizeEmail(row.email());
+		if (email != null) {
 			if (email.length() > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matcher(email).matches()) {
 				errors.add(new BulkUserImportError(rowNum, username, "email", "Email must be a valid email address"));
 				valid = false;
@@ -488,13 +490,11 @@ public class BulkUserImportService {
 	}
 
 	private static @Nullable String safeIdentifier(BulkUserImportRow row) {
-		if (row.username() != null && !row.username().isBlank()) {
-			return row.username().trim();
+		String username = UserIdentifierNormalizer.normalizeUsername(row.username());
+		if (username != null) {
+			return username;
 		}
-		if (row.email() != null && !row.email().isBlank()) {
-			return row.email().trim().toLowerCase(Locale.ROOT);
-		}
-		return null;
+		return UserIdentifierNormalizer.normalizeEmail(row.email());
 	}
 
 	private enum ActionType {

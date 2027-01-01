@@ -1,9 +1,9 @@
 @import java.util.List
-@import com.yigitucun.warden.realm.domain.Realm
+@import com.yigitucun.warden.realm.domain.RealmSearchSummary
 @import com.yigitucun.warden.web.WardenLocalizer
 
 @param WardenLocalizer localizer
-@param List<Realm> realms = List.of()
+@param List<RealmSearchSummary> realms = List.of()
 @param String activeRealmName = ""
 @param String searchQuery = ""
 @param boolean hasMoreRealms = false
@@ -14,7 +14,7 @@
     </p>
 @else
     <div role="listbox" id="active-realm-select-listbox" class="max-h-60 overflow-y-auto py-1 space-y-0.5">
-        @for(Realm realm : realms)
+        @for(RealmSearchSummary realm : realms)
             !{boolean isActive = realm.name().equals(activeRealmName);}
             <a href="/admin?realm=${realm.name()}"
                role="option"

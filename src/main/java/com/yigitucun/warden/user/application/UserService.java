@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -404,18 +403,20 @@ public class UserService {
 
 	public Optional<User> findByUsername(UUID realmId, String username) {
 		requireRealmId(realmId);
-		if (username == null || username.isBlank()) {
+		String normalized = UserIdentifierNormalizer.normalizeUsername(username);
+		if (normalized == null) {
 			return Optional.empty();
 		}
-		return userRepository.findByRealmIdAndUsername(realmId, username.trim());
+		return userRepository.findByRealmIdAndUsername(realmId, normalized);
 	}
 
 	public Optional<User> findByEmail(UUID realmId, String email) {
 		requireRealmId(realmId);
-		if (email == null || email.isBlank()) {
+		String normalized = UserIdentifierNormalizer.normalizeEmail(email);
+		if (normalized == null) {
 			return Optional.empty();
 		}
-		return userRepository.findByRealmIdAndEmail(realmId, email.trim().toLowerCase(Locale.ROOT));
+		return userRepository.findByRealmIdAndEmail(realmId, normalized);
 	}
 
 	public List<User> findAllByRealm(UUID realmId) {
@@ -528,10 +529,10 @@ public class UserService {
 	}
 
 	private static String normalizeScimUsername(String username) {
-		if (username == null || username.isBlank()) {
+		String trimmed = UserIdentifierNormalizer.normalizeUsername(username);
+		if (trimmed == null) {
 			throw new IllegalArgumentException("userName must not be blank");
 		}
-		String trimmed = username.trim();
 		if (trimmed.length() > MAX_SCIM_USERNAME_LENGTH) {
 			throw new IllegalArgumentException("userName must not exceed " + MAX_SCIM_USERNAME_LENGTH + " characters");
 		}
@@ -563,10 +564,10 @@ public class UserService {
 	}
 
 	private static String normalizeUsername(String username) {
-		if (username == null || username.isBlank()) {
+		String trimmed = UserIdentifierNormalizer.normalizeUsername(username);
+		if (trimmed == null) {
 			throw new IllegalArgumentException("Username must not be blank");
 		}
-		String trimmed = username.trim();
 		if (trimmed.length() > MAX_USERNAME_LENGTH || !USERNAME_PATTERN.matcher(trimmed).matches()) {
 			throw new IllegalArgumentException(
 					"Username must be 1 to 64 characters and contain only letters, digits, dots, underscores, or hyphens");
@@ -575,10 +576,10 @@ public class UserService {
 	}
 
 	private static String normalizeEmail(String email) {
-		if (email == null || email.isBlank()) {
+		String normalized = UserIdentifierNormalizer.normalizeEmail(email);
+		if (normalized == null) {
 			return null;
 		}
-		String normalized = email.trim().toLowerCase(Locale.ROOT);
 		if (normalized.length() > MAX_EMAIL_LENGTH || !EMAIL_PATTERN.matcher(normalized).matches()) {
 			throw new IllegalArgumentException("Email must be a valid email address");
 		}
