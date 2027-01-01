@@ -3,7 +3,7 @@ package com.yigitucun.warden.organization.web;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;

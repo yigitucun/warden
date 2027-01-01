@@ -23,7 +23,7 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
-import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.session.domain.UserSession;
 import com.yigitucun.warden.user.application.UserService;
@@ -712,7 +712,7 @@ class AdminRestApiPart2IntegrationTest extends AbstractIntegrationTest {
 		// Verify login page still enforces strict script-src 'self' CSP (never loosened; omits form-action 'self' for OAuth2 redirects)
 		this.mockMvc.perform(get("/realms/master/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", SecurityHeaderConstants.OAUTH2_CONTENT_SECURITY_POLICY))
 				.andExpect(header().string("Content-Security-Policy", not(containsString("script-src 'self' 'unsafe-inline'"))));
 	}
 

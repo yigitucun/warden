@@ -148,8 +148,8 @@ class JwkKeyServiceIntegrationTest extends AbstractIntegrationTest {
 		assertThat(Ed25519JcaSupport.verify(edPublic, signingInput, sig)).isTrue();
 
 		// Strict alg <-> JWK pinning: reject mismatched algorithms and disallowed families (RS384, HS256, ES384)
-		com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder strictDecoder =
-				new com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder(
+		com.yigitucun.warden.jwk.application.WardenJwtDecoder strictDecoder =
+				new com.yigitucun.warden.jwk.application.WardenJwtDecoder(
 						new com.nimbusds.jose.jwk.source.ImmutableJWKSet<>(publicJwkSet));
 		SignedJWT rs384Jwt = new SignedJWT(
 				new JWSHeader.Builder(JWSAlgorithm.RS384).keyID(rsaKey.getKeyID()).build(),
@@ -159,11 +159,11 @@ class JwkKeyServiceIntegrationTest extends AbstractIntegrationTest {
 		assertThatThrownBy(() -> strictDecoder.decode(rs384Jwt.serialize()))
 				.isInstanceOf(org.springframework.security.oauth2.jwt.BadJwtException.class);
 
-		assertThat(com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder
+		assertThat(com.yigitucun.warden.jwk.application.WardenJwtDecoder
 				.matchesPinnedAlgorithm(JWSAlgorithm.ES256, publicJwkSet.getKeyByKeyId(rsaKey.getKeyID()))).isFalse();
-		assertThat(com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder
+		assertThat(com.yigitucun.warden.jwk.application.WardenJwtDecoder
 				.matchesPinnedAlgorithm(JWSAlgorithm.EdDSA, publicJwkSet.getKeyByKeyId(es256Key.getKeyID()))).isFalse();
-		assertThat(com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder
+		assertThat(com.yigitucun.warden.jwk.application.WardenJwtDecoder
 				.matchesPinnedAlgorithm(JWSAlgorithm.RS256, publicJwkSet.getKeyByKeyId(edDsaKey.getKeyID()))).isFalse();
 	}
 

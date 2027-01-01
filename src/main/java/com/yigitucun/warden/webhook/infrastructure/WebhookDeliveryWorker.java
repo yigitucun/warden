@@ -1,6 +1,6 @@
 package com.yigitucun.warden.webhook.infrastructure;
 
-import com.yigitucun.warden.PollingLifecycleWorker;
+import com.yigitucun.warden.lifecycle.PollingLifecycleWorker;
 import com.yigitucun.warden.webhook.application.WebhookDeliveryService;
 import com.yigitucun.warden.webhook.application.WebhookProperties;
 

@@ -3,17 +3,19 @@ package com.yigitucun.warden.security.infrastructure;
 import java.util.Locale;
 import java.util.Map;
 
+import com.yigitucun.warden.security.filter.UserSessionRevocationFilter;
+import com.yigitucun.warden.security.filter.MfaEnforcementFilter;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
-import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
-import com.yigitucun.warden.attackprotection.web.TurnstileLoginFilter;
+import com.yigitucun.warden.attackprotection.filter.IpBlockEnforcementFilter;
+import com.yigitucun.warden.attackprotection.filter.TurnstileLoginFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
-import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
+import com.yigitucun.warden.ratelimit.filter.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -21,6 +23,7 @@ import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.web.SafeRedirectValidator;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.security.application.WardenUserDetailsPasswordService;
 import com.yigitucun.warden.security.application.WardenUserDetailsService;
 import com.yigitucun.warden.security.domain.EmailNotVerifiedException;
@@ -65,17 +68,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class SecurityConfiguration {
-
-	public static final String CONTENT_SECURITY_POLICY =
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
-					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
-	public static final String OAUTH2_CONTENT_SECURITY_POLICY =
-			"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-					+ "font-src 'self'; img-src 'self' data: https:; connect-src 'self'; "
-					+ "base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
-	public static final String PERMISSIONS_POLICY =
-			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
 
 	@Bean
 	@Order(Ordered.HIGHEST_PRECEDENCE + 1)
@@ -321,7 +313,7 @@ public class SecurityConfiguration {
 								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
 						.contentTypeOptions(Customizer.withDefaults())
 						.frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
-						.permissionsPolicyHeader(permissions -> permissions.policy(PERMISSIONS_POLICY))
+						.permissionsPolicyHeader(permissions -> permissions.policy(SecurityHeaderConstants.PERMISSIONS_POLICY))
 				)
 				.sessionManagement(session -> session
 						.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId)

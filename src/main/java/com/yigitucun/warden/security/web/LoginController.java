@@ -15,15 +15,15 @@ import com.yigitucun.warden.attackprotection.application.AttackProtectionSetting
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
-import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.ClientConnectionService;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
-import com.yigitucun.warden.forwardauth.web.ForwardAuthController;
+import com.yigitucun.warden.forwardauth.application.ForwardAuthIdentityService;
 import com.yigitucun.warden.organization.application.DiscoveredIdentityProvider;
 import com.yigitucun.warden.organization.application.HomeRealmDiscoveryResult;
 import com.yigitucun.warden.organization.application.HomeRealmDiscoveryService;
@@ -35,7 +35,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.AccessMode;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
-import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -169,7 +169,7 @@ public class LoginController {
 			@RequestParam(name = "logout", required = false) String logout,
 			@RequestParam(name = "registered", required = false) String registered,
 			@RequestParam(name = "reset", required = false) String reset,
-			@RequestParam(name = ForwardAuthController.REDIRECT_PARAM, required = false) String redirectUrl,
+			@RequestParam(name = ForwardAuthIdentityService.REDIRECT_PARAM, required = false) String redirectUrl,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
 			Model model
@@ -236,7 +236,7 @@ public class LoginController {
 	@PostMapping("/realms/{realm}/login/discover")
 	public String discover(
 			@RequestParam(name = "identifier", required = false) String rawIdentifier,
-			@RequestParam(name = ForwardAuthController.REDIRECT_PARAM, required = false) String redirectUrl,
+			@RequestParam(name = ForwardAuthIdentityService.REDIRECT_PARAM, required = false) String redirectUrl,
 			CsrfToken csrfToken,
 			HttpServletRequest request,
 			HttpServletResponse response,
@@ -344,7 +344,7 @@ public class LoginController {
 
 	@PostMapping("/realms/{realm}/login/discover/reset")
 	public String resetDiscovery(
-			@RequestParam(name = ForwardAuthController.REDIRECT_PARAM, required = false) String redirectUrl,
+			@RequestParam(name = ForwardAuthIdentityService.REDIRECT_PARAM, required = false) String redirectUrl,
 			HttpServletRequest request
 	) {
 		Realm realm = RealmContext.current();
@@ -700,8 +700,8 @@ public class LoginController {
 		boolean botRequired = passwordEnabled && this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.LOGIN, ClientIpResolver.resolve(request), null);
 		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
-		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		request.setAttribute(SecurityHeaderConstants.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(SecurityHeaderConstants.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
 		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
 				? this.altchaService.serializeChallengeJson(
 						this.altchaService.generateChallenge(realm.id(), TurnstileFlow.LOGIN, attackSettings))
@@ -829,7 +829,7 @@ public class LoginController {
 	private static String redirectToLogin(String realmName, @Nullable String validatedRedirect) {
 		String base = "redirect:/realms/" + realmName + "/login";
 		if (validatedRedirect != null && !validatedRedirect.isBlank()) {
-			return base + "?" + ForwardAuthController.REDIRECT_PARAM + "="
+			return base + "?" + ForwardAuthIdentityService.REDIRECT_PARAM + "="
 					+ URLEncoder.encode(validatedRedirect, StandardCharsets.UTF_8);
 		}
 		return base;

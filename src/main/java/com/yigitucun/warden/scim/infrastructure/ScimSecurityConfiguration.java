@@ -1,7 +1,7 @@
 package com.yigitucun.warden.scim.infrastructure;
 
-import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
-import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
+import com.yigitucun.warden.attackprotection.filter.IpBlockEnforcementFilter;
+import com.yigitucun.warden.ratelimit.filter.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.scim.application.ScimTokenService;
 import jakarta.servlet.http.HttpServletResponse;

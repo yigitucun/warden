@@ -4,7 +4,7 @@ import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientService;

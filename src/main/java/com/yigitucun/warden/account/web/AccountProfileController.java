@@ -26,7 +26,7 @@ import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
-import com.yigitucun.warden.oauth2.infrastructure.WardenOAuth2AuthorizationConsentService;
+import com.yigitucun.warden.oauth2.application.OAuth2UserConsentService;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -79,7 +79,7 @@ public class AccountProfileController {
 	private final IdentityProviderService identityProviderService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailTemplateService managedEmailTemplateService;
-	private final WardenOAuth2AuthorizationConsentService authorizationConsentService;
+	private final OAuth2UserConsentService authorizationConsentService;
 	private final AuditLogService auditLogService;
 	private final LocaleResolver localeResolver;
 	private final WardenLocalizer localizer;
@@ -97,7 +97,7 @@ public class AccountProfileController {
 			IdentityProviderService identityProviderService,
 			RealmSmtpService realmSmtpService,
 			EmailTemplateService managedEmailTemplateService,
-			WardenOAuth2AuthorizationConsentService authorizationConsentService,
+			OAuth2UserConsentService authorizationConsentService,
 			AuditLogService auditLogService,
 			LocaleResolver localeResolver,
 			WardenLocalizer localizer,

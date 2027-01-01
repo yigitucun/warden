@@ -8,6 +8,10 @@ public interface RateLimiter {
 
 	RateLimitResult tryAcquire(String bucketName, String clientIp);
 
+	default boolean isEnabled() {
+		return true;
+	}
+
 	void clear();
 
 }

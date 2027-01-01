@@ -5,10 +5,10 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Supplier;
 
-import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
+import com.yigitucun.warden.attackprotection.filter.IpBlockEnforcementFilter;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
-import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
+import com.yigitucun.warden.ratelimit.filter.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

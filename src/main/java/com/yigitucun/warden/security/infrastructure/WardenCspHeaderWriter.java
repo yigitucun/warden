@@ -6,9 +6,10 @@ import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyS
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
-import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.web.ClientIpResolver;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.web.header.HeaderWriter;
@@ -19,9 +20,6 @@ import org.springframework.security.web.header.HeaderWriter;
  * a remote challenge (zero external widening when disabled or using self-hosted ALTCHA).
  */
 public class WardenCspHeaderWriter implements HeaderWriter {
-
-	public static final String TURNSTILE_REQUIRED_ATTRIBUTE = "warden.turnstile.required";
-	public static final String BOT_PROVIDER_ATTRIBUTE = "warden.bot.provider";
 
 	public static final String TURNSTILE_CONTENT_SECURITY_POLICY =
 			"default-src 'self'; script-src 'self' https://challenges.cloudflare.com; "
@@ -72,8 +70,8 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 			case TURNSTILE -> TURNSTILE_CONTENT_SECURITY_POLICY;
 			case RECAPTCHA_V2 -> RECAPTCHA_V2_CONTENT_SECURITY_POLICY;
 			case HCAPTCHA -> HCAPTCHA_CONTENT_SECURITY_POLICY;
-			case ALTCHA -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
-			case null -> SecurityConfiguration.CONTENT_SECURITY_POLICY;
+			case ALTCHA -> SecurityHeaderConstants.CONTENT_SECURITY_POLICY;
+			case null -> SecurityHeaderConstants.CONTENT_SECURITY_POLICY;
 		};
 		if (isOAuth2RedirectFlowPath(request)) {
 			csp = withoutFormAction(csp);
@@ -86,11 +84,11 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 	}
 
 	private BotDetectionProvider resolveActiveBotProvider(HttpServletRequest request) {
-		Object providerAttr = request.getAttribute(BOT_PROVIDER_ATTRIBUTE);
+		Object providerAttr = request.getAttribute(SecurityHeaderConstants.BOT_PROVIDER_ATTRIBUTE);
 		if (providerAttr instanceof BotDetectionProvider provider) {
 			return provider;
 		}
-		Object requiredAttr = request.getAttribute(TURNSTILE_REQUIRED_ATTRIBUTE);
+		Object requiredAttr = request.getAttribute(SecurityHeaderConstants.TURNSTILE_REQUIRED_ATTRIBUTE);
 		if (requiredAttr instanceof Boolean required) {
 			return required ? BotDetectionProvider.TURNSTILE : null;
 		}

@@ -101,7 +101,7 @@ import com.yigitucun.warden.organization.domain.OrganizationDomainStatus;
 import com.yigitucun.warden.organization.domain.PendingOrganizationAuthContext;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
-import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
+import com.yigitucun.warden.passkey.application.PasskeyWebDtos;
 import com.yigitucun.warden.passwordless.domain.PasswordlessChallengePurpose;
 import com.yigitucun.warden.passwordless.domain.PendingPasswordlessLogin;
 import com.yigitucun.warden.realmconfig.application.RealmConfigDocument;

@@ -17,8 +17,8 @@ import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
-import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
@@ -32,7 +32,7 @@ import com.yigitucun.warden.organization.application.OrganizationAccessDeniedExc
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
-import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.user.application.UserAlreadyExistsException;
 import com.yigitucun.warden.web.WardenLocalizer;
 import jakarta.servlet.http.HttpServletRequest;
@@ -444,8 +444,8 @@ public class InvitationAcceptController {
 				&& this.attackProtectionPolicyService.isTurnstileRequired(
 						realm.id(), TurnstileFlow.SIGNUP, ClientIpResolver.resolve(request), username);
 		BotDetectionProvider botProvider = requireBot ? attackSettings.botProvider() : null;
-		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		request.setAttribute(SecurityHeaderConstants.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(SecurityHeaderConstants.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
 		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
 				? this.altchaService.serializeChallengeJson(
 						this.altchaService.generateChallenge(realm.id(), TurnstileFlow.SIGNUP, attackSettings))

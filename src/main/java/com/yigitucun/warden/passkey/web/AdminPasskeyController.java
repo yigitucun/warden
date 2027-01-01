@@ -2,6 +2,7 @@ package com.yigitucun.warden.passkey.web;
 
 import java.util.UUID;
 
+import com.yigitucun.warden.passkey.application.PasskeyWebDtos;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.passkey.application.PasskeyNotFoundException;

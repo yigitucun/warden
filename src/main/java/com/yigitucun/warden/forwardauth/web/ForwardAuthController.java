@@ -40,8 +40,6 @@ public class ForwardAuthController {
 	public static final String HEADER_GROUPS = "X-Warden-Groups";
 	public static final String HEADER_REALM = "X-Warden-Realm";
 
-	public static final String REDIRECT_PARAM = "rd";
-
 	private final RealmForwardAuthService forwardAuthService;
 	private final ForwardAuthIdentityService forwardAuthIdentityService;
 	private final ForwardAuthPrincipalResolver principalResolver;
@@ -136,7 +134,7 @@ public class ForwardAuthController {
 		}
 		String encodedReturnUrl = URLEncoder.encode(returnUrl, StandardCharsets.UTF_8);
 		String loginUrl = "/realms/" + realm.name() + "/login?"
-				+ REDIRECT_PARAM + "=" + encodedReturnUrl;
+				+ ForwardAuthIdentityService.REDIRECT_PARAM + "=" + encodedReturnUrl;
 		HttpHeaders headers = new HttpHeaders();
 		headers.setCacheControl(CacheControl.noStore());
 		headers.set(HttpHeaders.LOCATION, loginUrl);

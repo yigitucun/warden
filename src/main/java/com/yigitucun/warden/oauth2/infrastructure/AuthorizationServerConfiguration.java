@@ -18,7 +18,7 @@ import java.util.function.Function;
 
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
-import com.yigitucun.warden.attackprotection.web.IpBlockEnforcementFilter;
+import com.yigitucun.warden.attackprotection.filter.IpBlockEnforcementFilter;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.OAuth2ClientCredentialService;
@@ -30,8 +30,8 @@ import com.yigitucun.warden.client.domain.WardenSystemScopes;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
 import com.yigitucun.warden.jwk.domain.JwkKey;
-import com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder;
-import com.yigitucun.warden.jwk.infrastructure.WardenJwtEncoder;
+import com.yigitucun.warden.jwk.application.WardenJwtDecoder;
+import com.yigitucun.warden.jwk.application.WardenJwtEncoder;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.oauth2.application.RefreshTokenReuseService;
@@ -41,16 +41,17 @@ import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.permission.application.PermissionService;
-import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
+import com.yigitucun.warden.oauth2.domain.OAuth2TokenClaims;
+import com.yigitucun.warden.ratelimit.filter.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.resourceserver.application.ResourceServerService;
 import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
-import com.yigitucun.warden.security.infrastructure.MfaEnforcementFilter;
-import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
-import com.yigitucun.warden.security.infrastructure.UserSessionRevocationFilter;
+import com.yigitucun.warden.security.filter.MfaEnforcementFilter;
+import com.yigitucun.warden.security.filter.UserSessionRevocationFilter;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -158,8 +159,6 @@ public class AuthorizationServerConfiguration {
 	public static final String ORG_ID_CLAIM = "org_id";
 	public static final String ORG_NAME_CLAIM = "org_name";
 	public static final String ORG_ROLES_CLAIM = "org_roles";
-	public static final String CLIENT_ID_CLAIM = "client_id";
-	public static final String GRANT_TYPE_CLAIM = "grant_type";
 	private static final String REQUEST_TOKEN_CLAIMS_ATTRIBUTE =
 			AuthorizationServerConfiguration.class.getName() + ".TOKEN_CLAIMS";
 
@@ -476,12 +475,12 @@ public class AuthorizationServerConfiguration {
 		http.requestCache(cache -> cache.requestCache(requestCache));
 		http.cors(cors -> cors.configurationSource(wardenOAuth2CorsConfigurationSource(clientService)));
 		http.headers(headers -> headers
-				.contentSecurityPolicy(csp -> csp.policyDirectives(SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
+				.contentSecurityPolicy(csp -> csp.policyDirectives(SecurityHeaderConstants.OAUTH2_CONTENT_SECURITY_POLICY))
 				.referrerPolicy(referrer -> referrer
 						.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER))
 				.contentTypeOptions(Customizer.withDefaults())
 				.frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
-				.permissionsPolicyHeader(permissions -> permissions.policy(SecurityConfiguration.PERMISSIONS_POLICY))
+				.permissionsPolicyHeader(permissions -> permissions.policy(SecurityHeaderConstants.PERMISSIONS_POLICY))
 		);
 		http.addFilterBefore(rateLimitingFilter, SecurityContextHolderFilter.class);
 		http.addFilterBefore(ipBlockEnforcementFilter, SecurityContextHolderFilter.class);
@@ -615,8 +614,8 @@ public class AuthorizationServerConfiguration {
 			if (isAccessToken
 					&& AuthorizationGrantType.CLIENT_CREDENTIALS.equals(context.getAuthorizationGrantType())
 					&& context.getRegisteredClient() != null) {
-				context.getClaims().claim(CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
-				context.getClaims().claim(GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
+				context.getClaims().claim(OAuth2TokenClaims.CLIENT_ID_CLAIM, context.getRegisteredClient().getClientId());
+				context.getClaims().claim(OAuth2TokenClaims.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS);
 				if (ResourceGrantContext.current() == null
 						&& WardenSystemScopes.containsAdminApiScope(context.getAuthorizedScopes())) {
 					context.getClaims().audience(List.of(WardenSystemScopes.ADMIN_API_AUDIENCE));

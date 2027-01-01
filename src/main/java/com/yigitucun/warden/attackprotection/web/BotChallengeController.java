@@ -1,5 +1,6 @@
 package com.yigitucun.warden.attackprotection.web;
 
+import com.yigitucun.warden.web.ClientIpResolver;
 import com.yigitucun.warden.attackprotection.application.AltchaService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;

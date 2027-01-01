@@ -3,7 +3,7 @@ package com.yigitucun.warden.ratelimit.infrastructure;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
 import com.yigitucun.warden.ratelimit.application.SuspiciousIpTracker;
-import com.yigitucun.warden.ratelimit.web.RateLimitingFilter;
+import com.yigitucun.warden.ratelimit.filter.RateLimitingFilter;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.web.SecurityErrorResponseWriter;
 import io.micrometer.core.instrument.MeterRegistry;

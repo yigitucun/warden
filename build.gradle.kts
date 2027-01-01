@@ -43,6 +43,12 @@ repositories {
 	mavenCentral()
 }
 
+dependencyManagement {
+	imports {
+		mavenBom("org.springframework.modulith:spring-modulith-bom:2.1.3")
+	}
+}
+
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")
 	implementation("io.micrometer:micrometer-registry-prometheus")
@@ -54,6 +60,7 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
+	implementation("org.springframework.modulith:spring-modulith-api")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 	implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
 	implementation("gg.jte:jte-spring-boot-starter-4:3.2.5")
@@ -76,6 +83,7 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-testcontainers")
 	testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 	testImplementation("org.testcontainers:testcontainers-postgresql")
+	testImplementation("org.springframework.modulith:spring-modulith-starter-test")
 	testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -93,4 +101,5 @@ tasks.named<BootBuildImage>("bootBuildImage") {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	maxHeapSize = "1g"
 }

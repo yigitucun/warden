@@ -22,7 +22,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
-import com.yigitucun.warden.security.infrastructure.SecurityConfiguration;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -236,7 +236,7 @@ class V081PolishAndProvidersIntegrationTest extends AbstractIntegrationTest {
 
 		MvcResult loginAltcha = this.mockMvc.perform(get("/realms/v081-qa/login"))
 				.andExpect(status().isOk())
-				.andExpect(header().string("Content-Security-Policy", SecurityConfiguration.OAUTH2_CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy", SecurityHeaderConstants.OAUTH2_CONTENT_SECURITY_POLICY))
 				.andExpect(content().string(containsString("data-warden-altcha=\"true\"")))
 				.andExpect(content().string(containsString("/js/warden-altcha.js")))
 				.andReturn();

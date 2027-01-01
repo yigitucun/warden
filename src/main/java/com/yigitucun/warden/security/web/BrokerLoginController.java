@@ -12,7 +12,7 @@ import java.util.Base64;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
 import com.yigitucun.warden.attackprotection.domain.SecurityEventType;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.client.application.ClientConnectionService;
@@ -32,7 +32,6 @@ import com.yigitucun.warden.organization.application.OrganizationAuthContextServ
 import com.yigitucun.warden.organization.application.OrganizationLookup;
 import com.yigitucun.warden.ratelimit.application.RateLimitResult;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
-import com.yigitucun.warden.ratelimit.infrastructure.WardenRateLimitProperties;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
@@ -71,7 +70,6 @@ public class BrokerLoginController {
 	private final LoginCompletionService loginCompletionService;
 	private final AuditLogService auditLogService;
 	private final RateLimiter rateLimiter;
-	private final WardenRateLimitProperties rateLimitProperties;
 	private final AttackProtectionPolicyService attackProtectionPolicyService;
 	private final SecurityEventRecorder securityEventRecorder;
 	private final OAuth2ClientService oauth2ClientService;
@@ -88,7 +86,6 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
@@ -101,7 +98,6 @@ public class BrokerLoginController {
 				loginCompletionService,
 				auditLogService,
 				rateLimiter,
-				rateLimitProperties,
 				attackProtectionPolicyService,
 				securityEventRecorder,
 				oauth2ClientService,
@@ -121,7 +117,6 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
@@ -136,7 +131,6 @@ public class BrokerLoginController {
 				loginCompletionService,
 				auditLogService,
 				rateLimiter,
-				rateLimitProperties,
 				attackProtectionPolicyService,
 				securityEventRecorder,
 				oauth2ClientService,
@@ -170,7 +164,6 @@ public class BrokerLoginController {
 				null,
 				null,
 				null,
-				null,
 				secureRandom,
 				clock
 		);
@@ -183,7 +176,6 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties,
 			SecureRandom secureRandom,
 			Clock clock
 	) {
@@ -194,7 +186,6 @@ public class BrokerLoginController {
 				loginCompletionService,
 				auditLogService,
 				rateLimiter,
-				rateLimitProperties,
 				null,
 				null,
 				null,
@@ -213,7 +204,6 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
@@ -228,7 +218,6 @@ public class BrokerLoginController {
 				loginCompletionService,
 				auditLogService,
 				rateLimiter,
-				rateLimitProperties,
 				attackProtectionPolicyService,
 				securityEventRecorder,
 				oauth2ClientService,
@@ -247,7 +236,6 @@ public class BrokerLoginController {
 			LoginCompletionService loginCompletionService,
 			AuditLogService auditLogService,
 			RateLimiter rateLimiter,
-			WardenRateLimitProperties rateLimitProperties,
 			AttackProtectionPolicyService attackProtectionPolicyService,
 			SecurityEventRecorder securityEventRecorder,
 			OAuth2ClientService oauth2ClientService,
@@ -263,7 +251,6 @@ public class BrokerLoginController {
 		this.loginCompletionService = loginCompletionService;
 		this.auditLogService = auditLogService;
 		this.rateLimiter = rateLimiter;
-		this.rateLimitProperties = rateLimitProperties;
 		this.attackProtectionPolicyService = attackProtectionPolicyService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.oauth2ClientService = oauth2ClientService;
@@ -772,8 +759,7 @@ public class BrokerLoginController {
 			HttpServletResponse response,
 			String errorParam
 	) throws IOException {
-		if (this.rateLimiter != null
-				&& (this.rateLimitProperties == null || this.rateLimitProperties.isEnabled())) {
+		if (this.rateLimiter != null && this.rateLimiter.isEnabled()) {
 			String clientIp = request.getRemoteAddr();
 			RateLimitResult decision = this.rateLimiter.tryAcquire(RateLimiter.BUCKET_AUTH, clientIp);
 			if (!decision.allowed()) {

@@ -13,9 +13,9 @@ import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstileFlow;
-import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
-import com.yigitucun.warden.security.infrastructure.WardenCspHeaderWriter;
+import com.yigitucun.warden.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.credential.application.PasswordPolicyViolationException;
@@ -264,8 +264,8 @@ public class PasswordRecoveryController {
 		boolean botRequired = this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
 		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
-		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		request.setAttribute(SecurityHeaderConstants.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(SecurityHeaderConstants.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
 		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
 				? this.altchaService.serializeChallengeJson(this.altchaService.generateChallenge(realm.id(), TurnstileFlow.PASSWORD_RESET, attackSettings))
 				: null;
@@ -296,8 +296,8 @@ public class PasswordRecoveryController {
 		boolean botRequired = tokenValid && this.attackProtectionPolicyService.isTurnstileRequired(
 				realm.id(), TurnstileFlow.PASSWORD_RESET, ClientIpResolver.resolve(request), null);
 		BotDetectionProvider botProvider = botRequired ? attackSettings.botProvider() : null;
-		request.setAttribute(WardenCspHeaderWriter.BOT_PROVIDER_ATTRIBUTE, botProvider);
-		request.setAttribute(WardenCspHeaderWriter.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
+		request.setAttribute(SecurityHeaderConstants.BOT_PROVIDER_ATTRIBUTE, botProvider);
+		request.setAttribute(SecurityHeaderConstants.TURNSTILE_REQUIRED_ATTRIBUTE, botProvider == BotDetectionProvider.TURNSTILE);
 		String altchaChallengeJson = (botProvider == BotDetectionProvider.ALTCHA)
 				? this.altchaService.serializeChallengeJson(this.altchaService.generateChallenge(realm.id(), TurnstileFlow.PASSWORD_RESET, attackSettings))
 				: null;

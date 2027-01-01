@@ -3,8 +3,8 @@ package com.yigitucun.warden.security.application;
 import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
-import com.yigitucun.warden.attackprotection.web.ClientIpResolver;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.web.ClientIpResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmContext;

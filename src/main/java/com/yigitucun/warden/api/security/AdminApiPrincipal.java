@@ -2,7 +2,7 @@ package com.yigitucun.warden.api.security;
 
 import java.util.Optional;
 
-import com.yigitucun.warden.oauth2.infrastructure.AuthorizationServerConfiguration;
+import com.yigitucun.warden.oauth2.domain.OAuth2TokenClaims;
 import com.yigitucun.warden.realm.domain.Realm;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -44,7 +44,7 @@ public record AdminApiPrincipal(
 		if (realmSlug.isEmpty()) {
 			return Optional.empty();
 		}
-		String clientId = jwt.getClaimAsString(AuthorizationServerConfiguration.CLIENT_ID_CLAIM);
+		String clientId = jwt.getClaimAsString(OAuth2TokenClaims.CLIENT_ID_CLAIM);
 		if (clientId == null || clientId.isBlank()) {
 			clientId = jwt.getSubject();
 		}

@@ -26,7 +26,7 @@ import com.yigitucun.warden.attackprotection.domain.SecurityIpBlock;
 import com.yigitucun.warden.attackprotection.domain.SecurityTimeRange;
 import com.yigitucun.warden.attackprotection.infrastructure.SecurityAlertRepository;
 import com.yigitucun.warden.attackprotection.infrastructure.SecurityIpBlockRepository;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;

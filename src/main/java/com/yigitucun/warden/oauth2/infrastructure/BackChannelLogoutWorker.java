@@ -1,6 +1,6 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
-import com.yigitucun.warden.PollingLifecycleWorker;
+import com.yigitucun.warden.lifecycle.PollingLifecycleWorker;
 import com.yigitucun.warden.oauth2.application.BackChannelLogoutProperties;
 import com.yigitucun.warden.oauth2.application.BackChannelLogoutService;
 

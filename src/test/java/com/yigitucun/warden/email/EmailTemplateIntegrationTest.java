@@ -12,7 +12,7 @@ import com.yigitucun.warden.attackprotection.application.AttackProtectionSetting
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.domain.HibpAction;
 import com.yigitucun.warden.attackprotection.domain.HibpFlow;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;

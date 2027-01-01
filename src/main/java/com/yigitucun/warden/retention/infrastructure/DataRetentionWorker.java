@@ -1,6 +1,6 @@
 package com.yigitucun.warden.retention.infrastructure;
 
-import com.yigitucun.warden.PollingLifecycleWorker;
+import com.yigitucun.warden.lifecycle.PollingLifecycleWorker;
 import com.yigitucun.warden.retention.application.DataRetentionProperties;
 import com.yigitucun.warden.retention.application.DataRetentionService;
 

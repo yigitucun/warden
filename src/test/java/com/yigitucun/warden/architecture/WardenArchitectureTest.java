@@ -37,7 +37,7 @@ class WardenArchitectureTest {
 
 	@ArchTest
 	static final ArchRule webLayerMustNotDependOnPersistence = noClasses()
-			.that().resideInAPackage("..web..")
+			.that().resideInAnyPackage("..web..", "..filter..")
 			.should().dependOnClassesThat(
 					JavaClass.Predicates.simpleNameEndingWith("Repository")
 							.and(JavaClass.Predicates.resideInAPackage("com.yigitucun.warden.."))
@@ -50,8 +50,8 @@ class WardenArchitectureTest {
 	@ArchTest
 	static final ArchRule domainLayerMustNotDependOnWebOrInfrastructure = noClasses()
 			.that().resideInAPackage("..domain..")
-			.should().dependOnClassesThat().resideInAnyPackage("..web..", "..infrastructure..")
-			.because("Domain models must stay decoupled from web and infrastructure layers");
+			.should().dependOnClassesThat().resideInAnyPackage("..web..", "..filter..", "..infrastructure..")
+			.because("Domain models must stay decoupled from web, filter, and infrastructure layers");
 
 	@ArchTest
 	static final ArchRule tenantScopedCrudRepositoriesMustNotUseUnscopedMethods = noClasses()

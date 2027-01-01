@@ -29,6 +29,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class ForwardAuthIdentityService {
 
+	public static final String REDIRECT_PARAM = "rd";
+
 	private static final long CACHE_MAX_SIZE = 10_000;
 	private static final Duration CACHE_TTL = Duration.ofSeconds(20);
 

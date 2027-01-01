@@ -23,6 +23,7 @@ public class CaffeineRateLimiter implements RateLimiter {
 	private static final long NANOS_PER_SECOND = 1_000_000_000L;
 	private static final String UNKNOWN_IP = "unknown";
 
+	private final boolean enabled;
 	private final Map<String, BucketState> buckets;
 	private final Ticker ticker;
 
@@ -32,6 +33,7 @@ public class CaffeineRateLimiter implements RateLimiter {
 
 	public CaffeineRateLimiter(WardenRateLimitProperties properties, Ticker ticker) {
 		Objects.requireNonNull(properties, "WardenRateLimitProperties must not be null");
+		this.enabled = properties.isEnabled();
 		this.ticker = Objects.requireNonNull(ticker, "Ticker must not be null");
 		// Applied per bucket (auth + token + admin_api => worst-case total budget = 3 * maxEntries).
 		long maxEntriesPerBucket = properties.getMaxEntries();
@@ -80,6 +82,11 @@ public class CaffeineRateLimiter implements RateLimiter {
 		long retryAfter = computeRetryAfterSeconds(updated.resetAtNanos() - now);
 		boolean firstRejection = updated.count() == bucket.capacity() + 1;
 		return RateLimitResult.rejected(retryAfter, bucket.capacity(), firstRejection);
+	}
+
+	@Override
+	public boolean isEnabled() {
+		return this.enabled;
 	}
 
 	@Override

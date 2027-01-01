@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
 import com.yigitucun.warden.api.security.AdminApiScopes;
-import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
+import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;

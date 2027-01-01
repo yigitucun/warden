@@ -27,7 +27,7 @@ import com.yigitucun.warden.client.application.OAuth2ClientSettings;
 import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
-import com.yigitucun.warden.oauth2.infrastructure.AuthorizationServerConfiguration;
+import com.yigitucun.warden.oauth2.domain.OAuth2TokenClaims;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -230,8 +230,8 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 		String unsignedToken = new PlainJWT(new JWTClaimsSet.Builder()
 				.issuer("http://localhost/realms/master")
 				.subject("master-m2m-admin")
-				.claim(AuthorizationServerConfiguration.CLIENT_ID_CLAIM, "master-m2m-admin")
-				.claim(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
+				.claim(OAuth2TokenClaims.CLIENT_ID_CLAIM, "master-m2m-admin")
+				.claim(OAuth2TokenClaims.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
 				.claim("scope", AdminApiScopes.READ)
 				.expirationTime(Date.from(now.plusSeconds(300)))
 				.build()).serialize();
@@ -907,8 +907,8 @@ class AdminRestApiIntegrationTest extends AbstractIntegrationTest {
 		JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
 				.issuer(issuer)
 				.subject(clientId)
-				.claim(AuthorizationServerConfiguration.CLIENT_ID_CLAIM, clientId)
-				.claim(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
+				.claim(OAuth2TokenClaims.CLIENT_ID_CLAIM, clientId)
+				.claim(OAuth2TokenClaims.GRANT_TYPE_CLAIM, OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS)
 				.claim("scope", scope)
 				.issueTime(Date.from(issuedAt))
 				.expirationTime(Date.from(expiresAt))

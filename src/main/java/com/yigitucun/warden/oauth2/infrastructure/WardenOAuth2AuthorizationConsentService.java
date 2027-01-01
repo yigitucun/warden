@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.yigitucun.warden.oauth2.application.OAuth2UserConsentService;
 import com.yigitucun.warden.oauth2.application.UserConsentSummary;
 import com.yigitucun.warden.realm.application.RealmContext;
 import org.jspecify.annotations.Nullable;
@@ -27,7 +28,8 @@ import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
 @Service
-public class WardenOAuth2AuthorizationConsentService implements OAuth2AuthorizationConsentService {
+public class WardenOAuth2AuthorizationConsentService
+		implements OAuth2AuthorizationConsentService, OAuth2UserConsentService {
 
 	private static final String SELECT_SQL = """
 			SELECT registered_client_id, principal_name, authorities
@@ -121,6 +123,7 @@ public class WardenOAuth2AuthorizationConsentService implements OAuth2Authorizat
 		return results.isEmpty() ? null : results.getFirst();
 	}
 
+	@Override
 	@Transactional(readOnly = true)
 	public List<UserConsentSummary> findConsentsByRealmAndPrincipal(UUID realmId, String principalName) {
 		Assert.notNull(realmId, "realmId cannot be null");
@@ -139,6 +142,7 @@ public class WardenOAuth2AuthorizationConsentService implements OAuth2Authorizat
 		);
 	}
 
+	@Override
 	@Transactional
 	public boolean revokeConsent(UUID realmId, UUID registeredClientId, String principalName) {
 		Assert.notNull(realmId, "realmId cannot be null");

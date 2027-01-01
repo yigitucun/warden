@@ -20,8 +20,8 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.jwk.application.JwkKeyService;
-import com.yigitucun.warden.jwk.infrastructure.WardenJwtDecoder;
-import com.yigitucun.warden.oauth2.infrastructure.AuthorizationServerConfiguration;
+import com.yigitucun.warden.jwk.application.WardenJwtDecoder;
+import com.yigitucun.warden.oauth2.domain.OAuth2TokenClaims;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -172,11 +172,11 @@ public class AdminApiJwtDecoder implements JwtDecoder {
 		if (audience == null || audience.size() != 1 || !AdminApiScopes.ADMIN_API_AUDIENCE.equals(audience.getFirst())) {
 			throw new BadJwtException("JWT audience is not authorized for the Warden Admin API");
 		}
-		String grantType = jwt.getClaimAsString(AuthorizationServerConfiguration.GRANT_TYPE_CLAIM);
+		String grantType = jwt.getClaimAsString(OAuth2TokenClaims.GRANT_TYPE_CLAIM);
 		if (!OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS.equals(grantType)) {
 			throw new BadJwtException("Admin API requires a client_credentials service-account token");
 		}
-		String clientId = jwt.getClaimAsString(AuthorizationServerConfiguration.CLIENT_ID_CLAIM);
+		String clientId = jwt.getClaimAsString(OAuth2TokenClaims.CLIENT_ID_CLAIM);
 		String subject = jwt.getSubject();
 		if (clientId == null || clientId.isBlank() || !clientId.equals(subject)) {
 			throw new BadJwtException("JWT client identity claim is missing or inconsistent");

@@ -40,8 +40,7 @@ public class SecurityErrorResponseWriter {
 					+ "font-src 'self'; img-src 'self' data:; connect-src 'self'; "
 					+ "base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'";
 
-	public static final String DEFAULT_PERMISSIONS_POLICY =
-			"geolocation=(), microphone=(), camera=(), payment=(), usb=()";
+	public static final String DEFAULT_PERMISSIONS_POLICY = SecurityHeaderConstants.PERMISSIONS_POLICY;
 	private static final String SCIM_MEDIA_TYPE_UTF8_VALUE = "application/scim+json;charset=UTF-8";
 	private static final String SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error";
 

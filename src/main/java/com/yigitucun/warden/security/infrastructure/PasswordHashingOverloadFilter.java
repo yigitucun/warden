@@ -5,6 +5,7 @@ import java.io.IOException;
 import com.yigitucun.warden.credential.application.PasswordHashingOverloadedException;
 import com.yigitucun.warden.web.SecurityErrorResponseWriter;
 import com.yigitucun.warden.web.SecurityErrorResponseWriter.ErrorResponseKind;
+import com.yigitucun.warden.web.SecurityHeaderConstants;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -87,8 +88,8 @@ public class PasswordHashingOverloadFilter extends OncePerRequestFilter {
 				response,
 				HttpStatus.SERVICE_UNAVAILABLE,
 				ex.getRetryAfterSeconds(),
-				SecurityConfiguration.CONTENT_SECURITY_POLICY,
-				SecurityConfiguration.PERMISSIONS_POLICY,
+				SecurityHeaderConstants.CONTENT_SECURITY_POLICY,
+				SecurityHeaderConstants.PERMISSIONS_POLICY,
 				kind,
 				SERVICE_UNAVAILABLE_MESSAGE,
 				"temporarily_unavailable",

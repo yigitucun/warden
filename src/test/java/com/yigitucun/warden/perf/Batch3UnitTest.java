@@ -399,14 +399,13 @@ class Batch3UnitTest {
 				LoginCompletionService.class,
 				AuditLogService.class,
 				com.yigitucun.warden.ratelimit.application.RateLimiter.class,
-				WardenRateLimitProperties.class,
 				SecureRandom.class,
 				Clock.class
 		);
 		ctor.setAccessible(true);
 		return ctor.newInstance(
 				idpService, fedService, oauthClient, loginCompletionService, auditLogService,
-				limiter, props, new SecureRandom(), Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
+				limiter, new SecureRandom(), Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
 		);
 	}
 
