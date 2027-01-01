@@ -64,7 +64,7 @@ dependencies {
 	implementation("org.springframework.modulith:spring-modulith-api")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 	implementation("tools.jackson.dataformat:jackson-dataformat-yaml")
-	implementation("gg.jte:jte-spring-boot-starter-4:3.2.5")
+	implementation("gg.jte:jte-spring-boot-starter-4:3.3.0")
 	implementation("com.github.ben-manes.caffeine:caffeine")
 	implementation("io.nayuki:qrcodegen:1.8.0")
 	implementation("com.webauthn4j:webauthn4j-core:0.32.1.RELEASE")
