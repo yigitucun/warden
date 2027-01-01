@@ -1,4 +1,4 @@
-package com.yigitucun.warden;
+package com.yigitucun.warden.security.web;
 
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import org.springframework.security.core.Authentication;

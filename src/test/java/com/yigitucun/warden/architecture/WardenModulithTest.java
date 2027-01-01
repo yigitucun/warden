@@ -1,5 +1,6 @@
 package com.yigitucun.warden.architecture;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import com.yigitucun.warden.WardenApplication;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.modulith.core.ApplicationModule;
 import org.springframework.modulith.core.ApplicationModules;
 import org.springframework.modulith.core.NamedInterface;
+import org.springframework.modulith.docs.Documenter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -56,6 +58,21 @@ class WardenModulithTest {
 					.as("Module '%s' must not expose internal 'web' or 'infrastructure' packages", module.getIdentifier())
 					.doesNotContain("web", "infrastructure");
 		}
+	}
+
+	@Test
+	void writesIndividualModuleDiagramsAndCanvases() {
+		new Documenter(modules)
+				.writeIndividualModulesAsPlantUml()
+				.writeModuleCanvases();
+
+		Path docsDir = Path.of("build", "spring-modulith-docs");
+		assertThat(docsDir.resolve("module-cache.puml")).isRegularFile();
+		assertThat(docsDir.resolve("module-cache.adoc")).isRegularFile();
+		assertThat(docsDir.resolve("module-realm.puml")).isRegularFile();
+		assertThat(docsDir.resolve("module-realm.adoc")).isRegularFile();
+		assertThat(docsDir.resolve("module-session.puml")).isRegularFile();
+		assertThat(docsDir.resolve("module-session.adoc")).isRegularFile();
 	}
 
 }

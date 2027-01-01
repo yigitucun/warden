@@ -1,8 +1,5 @@
 package com.yigitucun.warden;
 
-import java.security.SecureRandom;
-import java.util.Base64;
-
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.application.BreachedPasswordService;
 import com.yigitucun.warden.attackprotection.application.SecurityIpBlockService;
@@ -31,25 +28,13 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @ActiveProfiles("test")
 public abstract class AbstractIntegrationTest {
 
-	private static final String TEST_MASTER_KEY = generateTestMasterKey();
-
 	@ServiceConnection
-	static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
-
-	static {
-		POSTGRES.start();
-	}
+	static final PostgreSQLContainer POSTGRES = TestPostgresContainer.INSTANCE;
 
 	@DynamicPropertySource
 	static void registerTestMasterKey(DynamicPropertyRegistry registry) {
-		registry.add("warden.security.master-key", () -> TEST_MASTER_KEY);
+		registry.add("warden.security.master-key", () -> TestPostgresContainer.TEST_MASTER_KEY);
 		registry.add("warden.security.master-key-file", () -> "");
-	}
-
-	private static String generateTestMasterKey() {
-		byte[] key = new byte[32];
-		new SecureRandom().nextBytes(key);
-		return Base64.getEncoder().encodeToString(key);
 	}
 
 	@Autowired(required = false)
