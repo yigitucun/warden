@@ -1,25 +1,46 @@
-package com.yigitucun.warden.aot;
+package com.yigitucun.warden;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.webauthn4j.data.PublicKeyCredential;
 import com.yigitucun.warden.api.web.dto.RealmResourceApiDtos;
 import com.yigitucun.warden.branding.domain.BrandingFontFamily;
 import com.yigitucun.warden.branding.domain.BrandingTextOverrides;
 import com.yigitucun.warden.branding.domain.BrandingThemeConfig;
+import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
+import com.yigitucun.warden.oauth2.web.PendingCallbackConfirmation;
+import com.yigitucun.warden.organization.domain.PendingOrganizationAuthContext;
+import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.realmconfig.application.RealmConfigDocument;
+import com.yigitucun.warden.scim.web.ScimDtos;
+import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
+import com.yigitucun.warden.security.domain.WardenUserDetails;
+import com.yigitucun.warden.userimport.application.BulkUserImportResult;
+import com.yigitucun.warden.wellknown.application.WellKnownAppLinksDtos;
 import org.junit.jupiter.api.Test;
+import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.TypeHint;
 import org.springframework.aot.hint.TypeReference;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.core.annotation.MergedAnnotations;
+import org.springframework.core.type.filter.AnnotationTypeFilter;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,10 +58,59 @@ class WardenRuntimeHintsTest {
 			"com.github.benmanes.caffeine.cache.PSWMS"
 	);
 
+	private static RuntimeHints collectAllApplicationRuntimeHints(ClassLoader classLoader) {
+		RuntimeHints hints = new RuntimeHints();
+		BindingReflectionHintsRegistrar bindingRegistrar = new BindingReflectionHintsRegistrar();
+		Set<Class<? extends RuntimeHintsRegistrar>> registrars = new LinkedHashSet<>();
+
+		ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
+		scanner.addIncludeFilter(new AnnotationTypeFilter(ImportRuntimeHints.class));
+		scanner.addIncludeFilter(new AnnotationTypeFilter(RegisterReflectionForBinding.class));
+
+		for (BeanDefinition candidate : scanner.findCandidateComponents("com.yigitucun.warden")) {
+			String className = candidate.getBeanClassName();
+			if (className == null) {
+				continue;
+			}
+			Class<?> beanClass;
+			try {
+				beanClass = Class.forName(className, false, classLoader);
+			}
+			catch (ClassNotFoundException ex) {
+				throw new IllegalStateException("Failed to load scanned class " + className, ex);
+			}
+
+			MergedAnnotations annotations = MergedAnnotations.from(beanClass, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY);
+			annotations.stream(ImportRuntimeHints.class).forEach(ann -> {
+				@SuppressWarnings("unchecked")
+				Class<? extends RuntimeHintsRegistrar>[] values =
+						(Class<? extends RuntimeHintsRegistrar>[]) ann.getClassArray("value");
+				for (Class<? extends RuntimeHintsRegistrar> registrarClass : values) {
+					registrars.add(registrarClass);
+				}
+			});
+			annotations.stream(RegisterReflectionForBinding.class).forEach(ann -> {
+				Class<?>[] classes = ann.getClassArray("classes");
+				if (classes.length > 0) {
+					bindingRegistrar.registerReflectionHints(hints.reflection(), classes);
+				}
+			});
+		}
+
+		assertThat(registrars)
+				.as("Must discover root and per-module @ImportRuntimeHints registrars")
+				.contains(WardenRuntimeHints.class)
+				.hasSizeGreaterThanOrEqualTo(19);
+
+		for (Class<? extends RuntimeHintsRegistrar> registrarClass : registrars) {
+			BeanUtils.instantiateClass(registrarClass).registerHints(hints, classLoader);
+		}
+		return hints;
+	}
+
 	@Test
 	void registersRequiredCaffeineCacheAndNodeFactoryReflectionHints() {
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
 
 		for (String className : REQUIRED_CAFFEINE_TYPES) {
 			assertThatCode(() -> Class.forName(className, false, getClass().getClassLoader()))
@@ -62,8 +132,7 @@ class WardenRuntimeHintsTest {
 
 	@Test
 	void coversActualCaffeineCacheImplementationsUsedByWarden() {
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
 
 		Cache<Object, Object> expireAfterAccessCache = Caffeine.newBuilder()
 				.maximumSize(16)
@@ -97,9 +166,8 @@ class WardenRuntimeHintsTest {
 	}
 
 	@Test
-	void registersRealmConfigDocumentHierarchyReflectionHints() {
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+	void registersRealmConfigDocumentAndModuleDtoBindingHints() {
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
 
 		List<Class<?>> configTypes = List.of(
 				RealmConfigDocument.class,
@@ -123,7 +191,11 @@ class WardenRuntimeHintsTest {
 				RealmConfigDocument.GroupConfig.class,
 				RealmConfigDocument.ClientConfig.class,
 				RealmConfigDocument.IdentityProviderConfig.class,
-				RealmConfigDocument.SmtpConfig.class
+				RealmConfigDocument.SmtpConfig.class,
+				ScimDtos.ScimUserResource.class,
+				WellKnownAppLinksDtos.AppleAppSiteAssociation.class,
+				WellKnownAppLinksDtos.AndroidAssetLink.class,
+				BulkUserImportResult.class
 		);
 
 		for (Class<?> configType : configTypes) {
@@ -139,11 +211,11 @@ class WardenRuntimeHintsTest {
 	}
 
 	@Test
-	void registersJakartaMailAndActivationNativeHints() {
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+	void registersJakartaMailActivationWebAuthnAndDisposableDomainHints() {
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
 
 		List<String> requiredResources = List.of(
+				"security/disposable-email-domains.txt",
 				"META-INF/services/jakarta.mail.Provider",
 				"META-INF/services/jakarta.mail.util.StreamProvider",
 				"META-INF/services/jakarta.activation.spi.MailcapRegistryProvider",
@@ -187,12 +259,36 @@ class WardenRuntimeHintsTest {
 					.as("Reflection hint must be registered for %s", className)
 					.accepts(hints);
 		}
+
+		assertThat(RuntimeHintsPredicates.reflection().onType(PublicKeyCredential.class)).accepts(hints);
+	}
+
+	@Test
+	void registersJavaSerializationViaReflectionHintsWithoutDeprecatedSerializationApi() {
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
+
+		List<Class<?>> sessionTypes = List.of(
+				WardenUserDetails.class,
+				PendingMfaAuthentication.class,
+				PendingPasskeyChallenge.class,
+				BrokerAuthorizationRequest.class,
+				PendingOrganizationAuthContext.class,
+				PendingCallbackConfirmation.class
+		);
+		for (Class<?> sessionType : sessionTypes) {
+			TypeHint typeHint = hints.reflection().getTypeHint(sessionType);
+			assertThat(typeHint)
+					.as("Reflection hint must exist for session type %s", sessionType.getName())
+					.isNotNull();
+			assertThat(typeHint.hasJavaSerialization())
+					.as("Java serialization must be enabled on reflection hint for %s", sessionType.getName())
+					.isTrue();
+		}
 	}
 
 	@Test
 	void registersMinimalReflectionHintsForTopLevelPrecompiledJteTemplatesOnly() {
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, getClass().getClassLoader());
+		RuntimeHints hints = collectAllApplicationRuntimeHints(getClass().getClassLoader());
 
 		List<TypeHint> jteHints = hints.reflection().typeHints()
 				.filter(hint -> hint.getType().getName().startsWith("gg.jte.generated.precompiled."))
@@ -210,23 +306,14 @@ class WardenRuntimeHintsTest {
 	}
 
 	@Test
-	@SuppressWarnings("removal")
-	void allRegisteredReflectionAndSerializationHintsResolveToExistingClasses() {
+	void allRegisteredReflectionHintsResolveToExistingClasses() {
 		ClassLoader classLoader = getClass().getClassLoader();
-		RuntimeHints hints = new RuntimeHints();
-		new WardenRuntimeHints().registerHints(hints, classLoader);
+		RuntimeHints hints = collectAllApplicationRuntimeHints(classLoader);
 
 		hints.reflection().typeHints().forEach(hint -> {
 			String typeName = hint.getType().getName();
 			assertThatCode(() -> Class.forName(typeName, false, classLoader))
 					.as("Registered reflection hint type %s must exist on classpath", typeName)
-					.doesNotThrowAnyException();
-		});
-
-		hints.serialization().javaSerializationHints().forEach(hint -> {
-			String typeName = hint.getType().getName();
-			assertThatCode(() -> Class.forName(typeName, false, classLoader))
-					.as("Registered serialization hint type %s must exist on classpath", typeName)
 					.doesNotThrowAnyException();
 		});
 	}

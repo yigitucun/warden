@@ -89,19 +89,9 @@ class WardenArchitectureTest {
 
 	@ArchTest
 	static final ArchRule apiModuleMustNotBeDependedOnByOtherFeatureModules = noClasses()
-			.that().resideOutsideOfPackages(
-					"com.yigitucun.warden.api..",
-					"com.yigitucun.warden.aot.."
-			)
+			.that().resideOutsideOfPackage("com.yigitucun.warden.api..")
 			.should().dependOnClassesThat().resideInAPackage("com.yigitucun.warden.api..")
 			.because("REST API is a top-level delivery layer; shared constants belong in lower-level domain modules");
-
-	@ArchTest
-	static final ArchRule aotModuleMustNotBeDependedOnByFeatureModules = noClasses()
-			.that().resideInAPackage("com.yigitucun.warden.(*)..")
-			.and().resideOutsideOfPackage("com.yigitucun.warden.aot..")
-			.should().dependOnClassesThat().resideInAPackage("com.yigitucun.warden.aot..")
-			.because("GraalVM runtime hints live in the root aot package and must only be imported by WardenApplication");
 
 	@ArchTest
 	static final ArchRule topLevelModulesShouldBeFreeOfCycles = slices()

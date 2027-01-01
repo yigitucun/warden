@@ -28,7 +28,10 @@ import com.yigitucun.warden.user.domain.User;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yigitucun.warden.mfa.infrastructure.MfaRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(MfaRuntimeHints.class)
 @Service
 @Transactional(readOnly = true)
 public class TotpMfaService {

@@ -52,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
+import com.yigitucun.warden.passwordless.infrastructure.PasswordlessRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
 /**
  * Passwordless primary sign-in (Email OTP & Magic Link) and sign-up email verification OTP service.
@@ -69,6 +71,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  *   <li>Email I/O runs strictly outside database transactions so slow SMTP never holds a HikariCP connection.</li>
  * </ul>
  */
+@ImportRuntimeHints(PasswordlessRuntimeHints.class)
 @Service
 public class PasswordlessAuthService {
 

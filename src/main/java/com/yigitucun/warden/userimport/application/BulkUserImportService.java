@@ -26,6 +26,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 
 /**
  * Synchronous, realm-isolated bulk user import engine supporting JSON and CSV payloads,
@@ -35,6 +36,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>No Argon2 hashing runs during import (plaintext passwords are strictly rejected), and
  * sensitive values ({@code passwordHash}, {@code privateMetadata}) are never echoed in errors or logs.
  */
+@RegisterReflectionForBinding({
+		BulkImportFormat.class,
+		BulkImportConflictMode.class,
+		BulkUserImportResult.class,
+		BulkUserImportError.class
+})
 @Service
 public class BulkUserImportService {
 

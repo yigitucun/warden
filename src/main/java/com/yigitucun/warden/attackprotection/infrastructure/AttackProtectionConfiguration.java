@@ -13,7 +13,9 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(AttackProtectionRuntimeHints.class)
 @Configuration(proxyBeanMethods = false)
 public class AttackProtectionConfiguration {
 

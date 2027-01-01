@@ -36,7 +36,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.yigitucun.warden.idp.infrastructure.IdpRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(IdpRuntimeHints.class)
 @Service
 public class IdentityProviderService {
 

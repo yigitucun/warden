@@ -21,7 +21,9 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(ScimRuntimeHints.class)
 @Configuration(proxyBeanMethods = false)
 public class ScimSecurityConfiguration {
 

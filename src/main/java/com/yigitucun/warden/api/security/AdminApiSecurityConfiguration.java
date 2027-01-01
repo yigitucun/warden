@@ -37,7 +37,9 @@ import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import tools.jackson.databind.json.JsonMapper;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(AdminApiRuntimeHints.class)
 @Configuration(proxyBeanMethods = false)
 public class AdminApiSecurityConfiguration {
 

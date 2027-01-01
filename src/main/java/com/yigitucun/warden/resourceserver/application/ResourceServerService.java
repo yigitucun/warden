@@ -33,7 +33,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yigitucun.warden.resourceserver.infrastructure.ResourceServerRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(ResourceServerRuntimeHints.class)
 @Service
 public class ResourceServerService {
 

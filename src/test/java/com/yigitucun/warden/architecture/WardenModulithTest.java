@@ -2,7 +2,6 @@ package com.yigitucun.warden.architecture;
 
 import java.util.List;
 
-import com.tngtech.archunit.core.domain.JavaClass;
 import com.yigitucun.warden.WardenApplication;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -15,9 +14,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Spring Modulith structural boundary verification across all Warden application modules.
- *
- * <p>The root {@code com.yigitucun.warden.aot} package is temporarily excluded until
- * {@code WardenRuntimeHints} is decomposed into per-module registrars in the follow-up PR.
  */
 class WardenModulithTest {
 
@@ -25,10 +21,7 @@ class WardenModulithTest {
 
 	@BeforeAll
 	static void loadModules() {
-		modules = ApplicationModules.of(
-				WardenApplication.class,
-				JavaClass.Predicates.resideInAPackage("com.yigitucun.warden.aot..")
-		);
+		modules = ApplicationModules.of(WardenApplication.class);
 	}
 
 	@AfterAll

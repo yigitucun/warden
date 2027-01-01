@@ -26,7 +26,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.yigitucun.warden.branding.infrastructure.BrandingRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(BrandingRuntimeHints.class)
 @Service
 public class RealmBrandingService {
 

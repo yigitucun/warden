@@ -20,7 +20,17 @@ import com.yigitucun.warden.wellknown.infrastructure.WellKnownAppLinksQueryRepos
 import com.yigitucun.warden.wellknown.infrastructure.WellKnownAppLinksQueryRepository.AndroidAppLinkRow;
 import com.yigitucun.warden.wellknown.infrastructure.WellKnownAppLinksQueryRepository.IosAppLinkRow;
 import org.springframework.stereotype.Service;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 
+@RegisterReflectionForBinding({
+		AppleAppSiteAssociation.class,
+		AppleAppLinks.class,
+		AppleAppLinkDetail.class,
+		AppleAppLinkComponent.class,
+		AppleWebCredentials.class,
+		AndroidAssetLink.class,
+		AndroidAssetLinkTarget.class
+})
 @Service
 public class WellKnownAppLinksService {
 

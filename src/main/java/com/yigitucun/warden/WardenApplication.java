@@ -1,6 +1,5 @@
 package com.yigitucun.warden;
 
-import com.yigitucun.warden.aot.WardenRuntimeHints;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ImportRuntimeHints;

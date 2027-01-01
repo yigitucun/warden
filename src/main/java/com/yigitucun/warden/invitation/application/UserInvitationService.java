@@ -35,7 +35,10 @@ import static com.yigitucun.warden.invitation.application.InvitationSupport.requ
 import static com.yigitucun.warden.invitation.application.InvitationSupport.requireRealm;
 import static com.yigitucun.warden.invitation.application.InvitationSupport.requireRealmId;
 import static com.yigitucun.warden.invitation.application.InvitationSupport.trimToNull;
+import com.yigitucun.warden.invitation.infrastructure.InvitationRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(InvitationRuntimeHints.class)
 @Service
 public class UserInvitationService implements WaitlistInvitationPort {
 

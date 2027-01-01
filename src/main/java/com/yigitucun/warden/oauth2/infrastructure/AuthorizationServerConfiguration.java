@@ -144,7 +144,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
+@ImportRuntimeHints(OAuth2RuntimeHints.class)
 @Configuration(proxyBeanMethods = false)
 public class AuthorizationServerConfiguration {
 

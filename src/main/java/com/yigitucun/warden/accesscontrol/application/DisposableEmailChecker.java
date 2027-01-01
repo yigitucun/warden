@@ -11,12 +11,15 @@ import java.util.Set;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
+import com.yigitucun.warden.accesscontrol.infrastructure.AccessControlRuntimeHints;
+import org.springframework.context.annotation.ImportRuntimeHints;
 
 /**
  * Zero-network disposable email domain checker backed by a compact bundled classpath list.
  *
- * <p>Registered for GraalVM Native Image via {@code WardenRuntimeHints}.
+ * <p>Registered for GraalVM Native Image via {@code AccessControlRuntimeHints}.
  */
+@ImportRuntimeHints(AccessControlRuntimeHints.class)
 @Component
 public class DisposableEmailChecker {
 
