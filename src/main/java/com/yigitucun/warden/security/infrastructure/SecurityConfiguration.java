@@ -36,6 +36,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
 import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.security.authentication.DefaultAuthenticationEventPublisher;
@@ -55,6 +56,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
@@ -76,9 +78,16 @@ public class SecurityConfiguration {
 	SecurityFilterChain staticResourcesSecurityFilterChain(HttpSecurity http) throws Exception {
 		http
 				.securityMatcher("/css/**", "/js/**", "/fonts/**", "/images/**", "/favicon.svg")
-				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-				.csrf(AbstractHttpConfigurer::disable)
+				.authorizeHttpRequests(authorize -> authorize
+						.requestMatchers(HttpMethod.GET, "/css/**", "/js/**", "/fonts/**", "/images/**", "/favicon.svg").permitAll()
+						.requestMatchers(HttpMethod.HEAD, "/css/**", "/js/**", "/fonts/**", "/images/**", "/favicon.svg").permitAll()
+						.anyRequest().denyAll()
+				)
+				.httpBasic(AbstractHttpConfigurer::disable)
+				.formLogin(AbstractHttpConfigurer::disable)
+				.logout(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
 				.headers(headers -> headers
 						.cacheControl(HeadersConfigurer.CacheControlConfig::disable)
 						.contentTypeOptions(Customizer.withDefaults())
@@ -157,9 +166,16 @@ public class SecurityConfiguration {
 	SecurityFilterChain wellKnownAppLinksSecurityFilterChain(HttpSecurity http) throws Exception {
 		http
 				.securityMatcher("/.well-known/apple-app-site-association", "/.well-known/assetlinks.json")
-				.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-				.csrf(AbstractHttpConfigurer::disable)
+				.authorizeHttpRequests(authorize -> authorize
+						.requestMatchers(HttpMethod.GET, "/.well-known/apple-app-site-association", "/.well-known/assetlinks.json").permitAll()
+						.requestMatchers(HttpMethod.HEAD, "/.well-known/apple-app-site-association", "/.well-known/assetlinks.json").permitAll()
+						.anyRequest().denyAll()
+				)
+				.httpBasic(AbstractHttpConfigurer::disable)
+				.formLogin(AbstractHttpConfigurer::disable)
+				.logout(AbstractHttpConfigurer::disable)
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+				.securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
 				.headers(headers -> headers
 						.cacheControl(HeadersConfigurer.CacheControlConfig::disable)
 						.contentTypeOptions(Customizer.withDefaults())

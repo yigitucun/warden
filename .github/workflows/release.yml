@@ -122,6 +122,9 @@ jobs:
           NET="warden-smoke-net"
           PG="warden-smoke-pg"
           APP="warden-smoke-app"
+          HEALTH_FILE="$(mktemp)"
+          OIDC_FILE="$(mktemp)"
+          BODY_FILE="$(mktemp)"
 
           cleanup() {
             local status=$?
@@ -129,6 +132,7 @@ jobs:
               echo "=== Warden container logs ==="
               docker logs "${APP}" 2>&1 || true
             fi
+            rm -f "${HEALTH_FILE}" "${OIDC_FILE}" "${BODY_FILE}"
             docker rm -f "${APP}" "${PG}" >/dev/null 2>&1 || true
             docker network rm "${NET}" >/dev/null 2>&1 || true
             exit $status
@@ -158,28 +162,62 @@ jobs:
             -e WARDEN_BOOTSTRAP_ADMIN_PASSWORD="SmokeAdminPassword123!" \
             "warden:smoke-${{ matrix.arch }}" >/dev/null
 
-          HEALTH_OK=false
+          HEALTH_URL="http://127.0.0.1:8080/actuator/health"
+          OIDC_URL="http://127.0.0.1:8080/realms/master/.well-known/openid-configuration"
+          HEALTH_STATUS="000"
+          HEALTH_UP=false
+          OIDC_STATUS="000"
+          READY=false
+
           for i in $(seq 1 40); do
-            HEALTH_BODY="$(curl -fsS http://127.0.0.1:8080/actuator/health 2>/dev/null || true)"
-            if grep -q '"UP"' <<< "${HEALTH_BODY}"; then
-              HEALTH_OK=true
+            HEALTH_STATUS="$(curl -sS -o "${HEALTH_FILE}" -w '%{http_code}' "${HEALTH_URL}" 2>/dev/null || true)"
+            HEALTH_STATUS="${HEALTH_STATUS:-000}"
+            if [[ "${HEALTH_STATUS}" == "200" ]] && grep -q '"UP"' "${HEALTH_FILE}"; then
+              HEALTH_UP=true
+            else
+              HEALTH_UP=false
+            fi
+
+            OIDC_STATUS="$(curl -sS -o "${OIDC_FILE}" -w '%{http_code}' "${OIDC_URL}" 2>/dev/null || true)"
+            OIDC_STATUS="${OIDC_STATUS:-000}"
+
+            if [[ "${HEALTH_UP}" == "true" && "${OIDC_STATUS}" == "200" ]]; then
+              READY=true
               break
             fi
             sleep 0.5
           done
-          if [[ "${HEALTH_OK}" != "true" ]]; then
-            echo "Warden failed to become healthy within 20s"
+
+          if [[ "${READY}" != "true" ]]; then
+            echo "Warden failed readiness check within 20s:"
+            if [[ "${HEALTH_UP}" != "true" ]]; then
+              echo "  - ${HEALTH_URL} -> HTTP ${HEALTH_STATUS} (body: $(cat "${HEALTH_FILE}" 2>/dev/null || true))"
+            fi
+            if [[ "${OIDC_STATUS}" != "200" ]]; then
+              echo "  - ${OIDC_URL} -> HTTP ${OIDC_STATUS}"
+            fi
             exit 1
           fi
 
-          LOGIN_HTML="$(curl -fsS http://127.0.0.1:8080/realms/master/login)"
-          grep -q 'main\.css' <<< "${LOGIN_HTML}"
+          fetch_expect_200() {
+            local url="$1"
+            local code
+            code="$(curl -sS -o "${BODY_FILE}" -w '%{http_code}' "${url}" 2>/dev/null || true)"
+            code="${code:-000}"
+            if [[ "${code}" != "200" ]]; then
+              echo "Smoke check failed: ${url} -> HTTP ${code}"
+              return 1
+            fi
+          }
 
-          OIDC_JSON="$(curl -fsS http://127.0.0.1:8080/realms/master/.well-known/openid-configuration)"
-          grep -q 'realms/master' <<< "${OIDC_JSON}"
+          fetch_expect_200 "http://127.0.0.1:8080/realms/master/login"
+          grep -q 'main\.css' "${BODY_FILE}"
 
-          JWKS_JSON="$(curl -fsS http://127.0.0.1:8080/realms/master/.well-known/jwks.json)"
-          grep -q '"keys"' <<< "${JWKS_JSON}"
+          fetch_expect_200 "${OIDC_URL}"
+          grep -q 'realms/master' "${BODY_FILE}"
+
+          fetch_expect_200 "http://127.0.0.1:8080/realms/master/.well-known/jwks.json"
+          grep -q '"keys"' "${BODY_FILE}"
 
           echo "Native smoke test passed on ${{ matrix.platform }}"
 

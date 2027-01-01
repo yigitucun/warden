@@ -1,10 +1,13 @@
 package com.yigitucun.warden.oauth2.infrastructure;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
@@ -29,6 +32,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class OAuth2AuthorizationErrorRedirector {
 
+	private static final int MAX_REDIRECT_URI_LENGTH = 2048;
+	private static final Set<String> FORBIDDEN_SCHEMES = Set.of(
+			"javascript", "data", "vbscript", "file", "blob", "about"
+	);
 	private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
 	private final OAuth2ClientService clientService;
@@ -69,7 +76,57 @@ final class OAuth2AuthorizationErrorRedirector {
 		if (client == null) {
 			return null;
 		}
-		return client.redirectUris().contains(redirectUri) ? redirectUri : null;
+		return matchRegisteredRedirectUri(client, redirectUri);
+	}
+
+	static @Nullable String matchRegisteredRedirectUri(OAuth2Client client, @Nullable String requestedRedirectUri) {
+		if (!isSafeRegisteredRedirectUri(requestedRedirectUri)) {
+			return null;
+		}
+		for (String registeredUri : client.redirectUris()) {
+			if (registeredUri != null
+					&& registeredUri.equals(requestedRedirectUri)
+					&& isSafeRegisteredRedirectUri(registeredUri)) {
+				return registeredUri;
+			}
+		}
+		return null;
+	}
+
+	static boolean isSafeRegisteredRedirectUri(@Nullable String candidate) {
+		if (candidate == null || candidate.isBlank() || candidate.length() > MAX_REDIRECT_URI_LENGTH) {
+			return false;
+		}
+		if (candidate.startsWith("//") || candidate.contains("\\")) {
+			return false;
+		}
+		for (int i = 0; i < candidate.length(); i++) {
+			char ch = candidate.charAt(i);
+			if (ch < 0x20 || ch == 0x7F || Character.isWhitespace(ch)) {
+				return false;
+			}
+		}
+		URI uri;
+		try {
+			uri = URI.create(candidate);
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
+		String scheme = uri.getScheme();
+		if (scheme == null || scheme.isBlank()) {
+			return false;
+		}
+		String lowerScheme = scheme.toLowerCase(Locale.ROOT);
+		if (FORBIDDEN_SCHEMES.contains(lowerScheme)) {
+			return false;
+		}
+		if ("http".equals(lowerScheme) || "https".equals(lowerScheme)) {
+			if (uri.getHost() == null || uri.getHost().isBlank() || uri.getRawUserInfo() != null) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	static String buildErrorRedirectUrl(
@@ -87,12 +144,12 @@ final class OAuth2AuthorizationErrorRedirector {
 		}
 		StringBuilder url = new StringBuilder(base);
 		char separator = base.indexOf('?') >= 0 ? '&' : '?';
-		url.append(separator).append("error=").append(percentEncode(errorCode));
+		url.append(separator + "error=" + percentEncode(errorCode));
 		if (StringUtils.hasText(errorDescription)) {
-			url.append("&error_description=").append(percentEncode(errorDescription));
+			url.append("&error_description=" + percentEncode(errorDescription));
 		}
 		if (StringUtils.hasText(state)) {
-			url.append("&state=").append(percentEncode(state));
+			url.append("&state=" + percentEncode(state));
 		}
 		if (fragment != null) {
 			url.append(fragment);

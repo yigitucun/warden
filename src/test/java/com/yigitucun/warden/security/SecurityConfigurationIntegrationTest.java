@@ -86,8 +86,36 @@ class SecurityConfigurationIntegrationTest extends AbstractIntegrationTest {
 
 	@Test
 	void staticCssIsPubliclyAccessible() throws Exception {
-		mockMvc.perform(get("/css/main.css"))
-				.andExpect(status().isOk());
+		MvcResult cssResult = mockMvc.perform(get("/css/main.css"))
+				.andExpect(status().isOk())
+				.andReturn();
+		assertThat(cssResult.getRequest().getSession(false)).isNull();
+		assertThat(cssResult.getResponse().getHeader("Set-Cookie")).isNull();
+
+		mockMvc.perform(post("/css/main.css"))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/css/main.css").with(csrf()))
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void wellKnownAppLinksAreStatelessReadOnlyAndRejectMutatingRequests() throws Exception {
+		MvcResult appleResult = mockMvc.perform(get("/.well-known/apple-app-site-association"))
+				.andExpect(status().isOk())
+				.andReturn();
+		assertThat(appleResult.getRequest().getSession(false)).isNull();
+		assertThat(appleResult.getResponse().getHeader("Set-Cookie")).isNull();
+
+		MvcResult androidResult = mockMvc.perform(get("/.well-known/assetlinks.json"))
+				.andExpect(status().isOk())
+				.andReturn();
+		assertThat(androidResult.getRequest().getSession(false)).isNull();
+		assertThat(androidResult.getResponse().getHeader("Set-Cookie")).isNull();
+
+		mockMvc.perform(post("/.well-known/apple-app-site-association"))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post("/.well-known/assetlinks.json").with(csrf()))
+				.andExpect(status().isForbidden());
 	}
 
 	@Test

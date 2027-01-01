@@ -75,10 +75,31 @@ class BrandingPreviewScriptTest {
 		assertThat(script).doesNotContain("document.write");
 		assertThat(script).doesNotContain("createElement('style')");
 		assertThat(script).doesNotContain("createElement(\"style\")");
+		assertThat(script).doesNotContain("setAttribute('src'");
+		assertThat(script).doesNotContain("setAttribute(\"src\"");
 		assertThat(script).contains(".textContent =");
 		assertThat(script).contains("imgEl instanceof HTMLImageElement");
-		assertThat(script).contains("imgEl.setAttribute('src', safeUrl)");
+		assertThat(script).contains("document.createElement('img')");
 		assertThat(script).contains("parsed.protocol !== 'https:'");
+	}
+
+	@Test
+	void wardenUiScriptAvoidsUnsafeHtmlSinksAndUsesSafeOrgLogoImageCreation() throws IOException {
+		ClassPathResource scriptResource = new ClassPathResource("static/js/warden-ui.js");
+		assertThat(scriptResource.exists()).isTrue();
+		String script = scriptResource.getContentAsString(StandardCharsets.UTF_8);
+
+		assertThat(script).doesNotContain("innerHTML");
+		assertThat(script).doesNotContain("outerHTML");
+		assertThat(script).doesNotContain("insertAdjacentHTML");
+		assertThat(script).doesNotContain("document.write");
+		assertThat(script).doesNotContain("setAttribute('src'");
+		assertThat(script).doesNotContain("setAttribute(\"src\"");
+		assertThat(script).contains("function toSafeOrgLogoUrl(");
+		assertThat(script).contains("imgEl instanceof HTMLImageElement");
+		assertThat(script).contains("document.createElement('img')");
+		assertThat(script).contains("parsed.protocol !== 'https:'");
+		assertThat(script).contains("parsed.username || parsed.password");
 	}
 
 	@Test

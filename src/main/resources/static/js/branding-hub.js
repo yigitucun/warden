@@ -148,14 +148,31 @@
         }
         const safeUrl = toSafeAssetUrl(rawUrl);
         if (safeUrl && (safeUrl.startsWith('https://') || (safeUrl.startsWith('/') && !safeUrl.startsWith('//')))) {
-            if (imgEl.getAttribute('src') !== safeUrl) {
-                imgEl.setAttribute('src', safeUrl);
+            if (imgEl.dataset.safeLogoUrl === safeUrl) {
+                imgEl.alt = altText || '';
+                const failed = imgEl.dataset.loadFailed === 'true';
+                imgEl.hidden = failed;
+                defaultEl.hidden = !failed;
+                return;
             }
-            imgEl.setAttribute('alt', altText || '');
-            imgEl.hidden = false;
+            const nextImg = document.createElement('img');
+            nextImg.dataset.hubLogoImg = '';
+            nextImg.dataset.safeLogoUrl = safeUrl;
+            nextImg.className = imgEl.className;
+            nextImg.alt = altText || '';
+            nextImg.hidden = false;
+            nextImg.addEventListener('error', () => {
+                nextImg.dataset.loadFailed = 'true';
+                nextImg.hidden = true;
+                defaultEl.hidden = false;
+            });
+            imgEl.replaceWith(nextImg);
+            nextImg.src = safeUrl;
             defaultEl.hidden = true;
         } else {
             imgEl.removeAttribute('src');
+            delete imgEl.dataset.safeLogoUrl;
+            delete imgEl.dataset.loadFailed;
             imgEl.hidden = true;
             defaultEl.hidden = false;
         }
@@ -179,7 +196,6 @@
         const pageBgPicker = form.querySelector('[data-hub-color-picker="pageBackground"]');
 
         const brandRow = stage.querySelector('[data-hub-brand-row]');
-        const logoImg = stage.querySelector('img[data-hub-logo-img]');
         const logoDefault = stage.querySelector('[data-hub-logo-default]');
         const brandNameEl = stage.querySelector('[data-hub-brand-name]');
         const cardHeadingEl = stage.querySelector('[data-hub-card-heading]');
@@ -262,7 +278,8 @@
             if (cardHeadingEl) cardHeadingEl.textContent = effectiveName;
 
             const logoVal = logoUrlInput ? logoUrlInput.value.trim() : '';
-            applySafeLogoImage(logoImg, logoDefault, logoVal, effectiveName);
+            const currentLogoImg = stage.querySelector('img[data-hub-logo-img]');
+            applySafeLogoImage(currentLogoImg, logoDefault, logoVal, effectiveName);
 
             const primaryHex = primaryHexInput ? validHex(primaryHexInput.value) : null;
             if (primaryHex) {
@@ -281,13 +298,6 @@
 
         if (form.dataset.hubBound !== 'true') {
             form.dataset.hubBound = 'true';
-
-            if (logoImg && logoDefault) {
-                logoImg.addEventListener('error', () => {
-                    logoImg.hidden = true;
-                    logoDefault.hidden = false;
-                });
-            }
 
             form.addEventListener('input', (e) => {
                 const target = e.target;

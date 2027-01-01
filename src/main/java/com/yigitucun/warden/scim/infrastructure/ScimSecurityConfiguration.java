@@ -53,7 +53,7 @@ public class ScimSecurityConfiguration {
 
 		http
 				.securityMatcher("/realms/{realm}/scim/v2", "/realms/{realm}/scim/v2/**")
-				.csrf(AbstractHttpConfigurer::disable)
+				.csrf(csrf -> csrf.ignoringRequestMatchers("/realms/{realm}/scim/v2", "/realms/{realm}/scim/v2/**"))
 				.httpBasic(AbstractHttpConfigurer::disable)
 				.formLogin(AbstractHttpConfigurer::disable)
 				.logout(AbstractHttpConfigurer::disable)

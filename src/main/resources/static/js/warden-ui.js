@@ -994,18 +994,29 @@
 
     const ORG_HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
-    function isSafeOrgLogoUrl(raw) {
-        if (!raw) return false;
+    function toSafeOrgLogoUrl(raw) {
+        if (typeof raw !== 'string') return null;
         const trimmed = raw.trim();
-        if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
-        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-            return true;
+        if (!trimmed || /[\u0000-\u001f\u007f\s\\<>'"`()]/.test(trimmed)) return null;
+        if (trimmed.startsWith('/')) {
+            if (trimmed.startsWith('//')) return null;
+            try {
+                const parsed = new URL(trimmed, window.location.origin);
+                if (parsed.origin !== window.location.origin) return null;
+                if (!parsed.pathname.startsWith('/') || parsed.pathname.startsWith('//')) return null;
+                return '/' + parsed.pathname.replace(/^\/+/, '') + parsed.search;
+            } catch (_) {
+                return null;
+            }
         }
         try {
             const parsed = new URL(trimmed);
-            return parsed.protocol === 'https:';
+            if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) {
+                return null;
+            }
+            return 'https://' + parsed.host + parsed.pathname + parsed.search;
         } catch (_) {
-            return false;
+            return null;
         }
     }
 
@@ -1048,32 +1059,45 @@
     }
 
     function syncOrgLogoSlot(imgEl, fallbackEl, rawUrl) {
-        if (!imgEl || !fallbackEl) return;
-        if (imgEl.dataset.orgLogoBound !== 'true') {
-            imgEl.dataset.orgLogoBound = 'true';
-            imgEl.addEventListener('load', () => {
-                const validLoad = Boolean(imgEl.dataset.orgLogoUrl) && imgEl.naturalWidth > 0;
-                setOrgLogoVisibility(imgEl, fallbackEl, validLoad);
-            });
-            imgEl.addEventListener('error', () => {
-                setOrgLogoVisibility(imgEl, fallbackEl, false);
-            });
-        }
+        if (!(imgEl instanceof HTMLImageElement) || !fallbackEl) return;
 
-        if (!isSafeOrgLogoUrl(rawUrl)) {
+        const safeUrl = toSafeOrgLogoUrl(rawUrl);
+        if (!safeUrl || !(safeUrl.startsWith('https://') || (safeUrl.startsWith('/') && !safeUrl.startsWith('//')))) {
             imgEl.dataset.orgLogoUrl = '';
             imgEl.removeAttribute('src');
             setOrgLogoVisibility(imgEl, fallbackEl, false);
             return;
         }
 
-        const safeUrl = rawUrl.trim();
-        imgEl.dataset.orgLogoUrl = safeUrl;
-        if (imgEl.getAttribute('src') !== safeUrl) {
-            setOrgLogoVisibility(imgEl, fallbackEl, false);
-            imgEl.setAttribute('src', safeUrl);
-        } else if (imgEl.complete) {
-            setOrgLogoVisibility(imgEl, fallbackEl, imgEl.naturalWidth > 0);
+        if (imgEl.dataset.orgLogoUrl === safeUrl) {
+            if (imgEl.complete) {
+                setOrgLogoVisibility(imgEl, fallbackEl, imgEl.naturalWidth > 0);
+            }
+            return;
+        }
+
+        const nextImg = document.createElement('img');
+        nextImg.className = imgEl.className;
+        nextImg.alt = imgEl.alt || '';
+        if (imgEl.hasAttribute('data-org-logo-img')) {
+            nextImg.dataset.orgLogoImg = '';
+        }
+        if (imgEl.hasAttribute('data-org-preview-logo')) {
+            nextImg.dataset.orgPreviewLogo = '';
+        }
+        nextImg.dataset.orgLogoUrl = safeUrl;
+        setOrgLogoVisibility(nextImg, fallbackEl, false);
+        nextImg.addEventListener('load', () => {
+            const validLoad = Boolean(nextImg.dataset.orgLogoUrl) && nextImg.naturalWidth > 0;
+            setOrgLogoVisibility(nextImg, fallbackEl, validLoad);
+        });
+        nextImg.addEventListener('error', () => {
+            setOrgLogoVisibility(nextImg, fallbackEl, false);
+        });
+        imgEl.replaceWith(nextImg);
+        nextImg.src = safeUrl;
+        if (nextImg.complete && nextImg.naturalWidth > 0) {
+            setOrgLogoVisibility(nextImg, fallbackEl, true);
         }
     }
 

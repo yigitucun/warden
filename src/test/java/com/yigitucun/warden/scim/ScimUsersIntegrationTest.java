@@ -1069,6 +1069,53 @@ class ScimUsersIntegrationTest extends AbstractIntegrationTest {
 				.doesNotContain("secret-orgb-ext-id");
 	}
 
+	@Test
+	void scimChainIsStrictlyStatelessNonCookieAndAcceptsBearerMutationsWithoutCsrf() throws Exception {
+		User alice = userService.create(realmA.id(), "scim-cookie-alice", "scim-cookie-alice@acme.test", "Alice", "Cookie");
+		credentialService.setPassword(realmA.id(), alice.id(), TEST_PASSWORD);
+
+		MvcResult loginResult = mockMvc.perform(post("/realms/{realm}/login", realmA.name())
+						.with(csrf())
+						.param("username", "scim-cookie-alice")
+						.param("password", TEST_PASSWORD))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(authenticated())
+				.andReturn();
+		Cookie browserSession = loginResult.getResponse().getCookie("SESSION");
+		assertThat(browserSession).isNotNull();
+
+		// Browser SESSION cookie alone MUST NEVER authenticate to SCIM (non-cookie chain)
+		mockMvc.perform(get("/realms/{realm}/scim/v2/Users", realmA.name())
+						.cookie(browserSession))
+				.andExpect(status().isUnauthorized());
+		mockMvc.perform(post("/realms/{realm}/scim/v2/Users", realmA.name())
+						.cookie(browserSession)
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "userName": "csrf-attempt@acme.test"
+								}
+								"""))
+				.andExpect(status().isUnauthorized());
+
+		// Bearer-authenticated SCIM POST works without CSRF token and creates NO session or cookie
+		MvcResult created = mockMvc.perform(post("/realms/{realm}/scim/v2/Users", realmA.name())
+						.header(HttpHeaders.AUTHORIZATION, bearer(realmAToken.rawToken()))
+						.contentType(SCIM_CONTENT_TYPE)
+						.content("""
+								{
+								  "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+								  "userName": "stateless.scim@acme.test",
+								  "emails": [{ "value": "stateless.scim@acme.test", "primary": true }]
+								}
+								"""))
+				.andExpect(status().isCreated())
+				.andReturn();
+		assertThat(created.getRequest().getSession(false)).isNull();
+		assertThat(created.getResponse().getHeader(HttpHeaders.SET_COOKIE)).isNull();
+	}
+
 	private static String bearer(String rawToken) {
 		return "Bearer " + rawToken;
 	}

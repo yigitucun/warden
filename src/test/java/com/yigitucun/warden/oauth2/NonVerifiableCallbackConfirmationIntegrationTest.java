@@ -324,6 +324,73 @@ class NonVerifiableCallbackConfirmationIntegrationTest extends AbstractIntegrati
 				.startsWith("myapp://oauth/callback?code=");
 	}
 
+	@Test
+	void promptNoneOnNonVerifiableCallbackBlocksOpenRedirectAndRedirectsOnlyToValidatedLoopbackUri() throws Exception {
+		this.realmService.updateSecurityPolicy(
+				this.acmeRealm.id(),
+				this.acmeRealm.passwordMinLength(),
+				this.acmeRealm.passwordRequireUppercase(),
+				this.acmeRealm.passwordRequireLowercase(),
+				this.acmeRealm.passwordRequireDigit(),
+				this.acmeRealm.passwordRequireSpecial(),
+				this.acmeRealm.bruteForceEnabled(),
+				this.acmeRealm.maxLoginFailures(),
+				this.acmeRealm.lockoutDurationSeconds(),
+				this.acmeRealm.mfaRequired(),
+				this.acmeRealm.passkeysEnabled(),
+				true
+		);
+
+		Cookie session = login("acme", "alice", USER_PASSWORD);
+		String challenge = s256Challenge("prompt-none-callback-verifier-01234567890123456789");
+
+		// 1. Registered loopback URI with ephemeral port -> 302 interaction_required
+		MvcResult validLoopback = this.mockMvc.perform(get("/realms/acme/oauth2/authorize")
+						.cookie(session)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "acme-desktop")
+						.queryParam("redirect_uri", "http://localhost:45678/callback")
+						.queryParam("scope", "openid")
+						.queryParam("prompt", "none")
+						.queryParam("state", "st loop")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		assertThat(validLoopback.getResponse().getHeader(HttpHeaders.LOCATION))
+				.isEqualTo("http://localhost:45678/callback?error=interaction_required&state=st%20loop");
+
+		// 2. Spoofed userinfo / unregistered host MUST NEVER redirect (returns 400)
+		MvcResult spoofedUserInfo = this.mockMvc.perform(get("/realms/acme/oauth2/authorize")
+						.cookie(session)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "acme-desktop")
+						.queryParam("redirect_uri", "http://localhost@evil.attacker.test/callback")
+						.queryParam("scope", "openid")
+						.queryParam("prompt", "none")
+						.queryParam("state", "st-evil")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().isBadRequest())
+				.andReturn();
+		assertThat(spoofedUserInfo.getResponse().getHeader(HttpHeaders.LOCATION)).isNull();
+
+		// 3. Duplicate redirect_uri parameter MUST NEVER redirect (returns 400)
+		MvcResult duplicateRedirect = this.mockMvc.perform(get("/realms/acme/oauth2/authorize")
+						.cookie(session)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", "acme-desktop")
+						.queryParam("redirect_uri", "http://localhost:3000/callback", "https://evil.attacker.test/steal")
+						.queryParam("scope", "openid")
+						.queryParam("prompt", "none")
+						.queryParam("state", "st-dup")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().isBadRequest())
+				.andReturn();
+		assertThat(duplicateRedirect.getResponse().getHeader(HttpHeaders.LOCATION)).isNull();
+	}
+
 	private Cookie login(String realmSlug, String username, String password) throws Exception {
 		MvcResult result = this.mockMvc.perform(post("/realms/" + realmSlug + "/login")
 						.with(csrf())

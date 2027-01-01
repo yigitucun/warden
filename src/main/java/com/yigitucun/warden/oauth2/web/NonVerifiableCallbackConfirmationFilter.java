@@ -1,6 +1,9 @@
 package com.yigitucun.warden.oauth2.web;
 
 import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -8,8 +11,9 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 
 import com.yigitucun.warden.client.application.NonVerifiableCallbackUriDetector;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -22,6 +26,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
@@ -46,6 +51,10 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 
 	private static final Duration CONFIRMATION_TTL = Duration.ofMinutes(10);
 	private static final int MAX_PENDING_ENTRIES = 8;
+	private static final int MAX_REDIRECT_URI_LENGTH = 2048;
+	private static final Set<String> FORBIDDEN_SCHEMES = Set.of(
+			"javascript", "data", "vbscript", "file", "blob", "about"
+	);
 
 	private final OAuth2ClientService clientService;
 	private final Clock clock;
@@ -95,8 +104,8 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 			return;
 		}
 
-		String clientId = request.getParameter(OAuth2ParameterNames.CLIENT_ID);
-		if (!StringUtils.hasText(clientId)) {
+		String clientId = getSingleNonBlankParameter(request, OAuth2ParameterNames.CLIENT_ID);
+		if (clientId == null) {
 			filterChain.doFilter(request, response);
 			return;
 		}
@@ -109,7 +118,12 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 			return;
 		}
 
-		String requestedRedirectUri = request.getParameter(OAuth2ParameterNames.REDIRECT_URI);
+		String[] redirectUriValues = request.getParameterValues(OAuth2ParameterNames.REDIRECT_URI);
+		if (redirectUriValues != null && redirectUriValues.length != 1) {
+			filterChain.doFilter(request, response);
+			return;
+		}
+		String requestedRedirectUri = redirectUriValues != null ? redirectUriValues[0] : null;
 		String effectiveRedirectUri = resolveEffectiveRedirectUri(client, requestedRedirectUri);
 		if (effectiveRedirectUri == null) {
 			filterChain.doFilter(request, response);
@@ -133,12 +147,12 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 			return;
 		}
 
-		String prompt = request.getParameter("prompt");
-		if (StringUtils.hasText(prompt) && ("none".equals(prompt.trim()) || prompt.contains(" none") || prompt.contains("none "))) {
+		String state = getSingleNonBlankParameter(request, OAuth2ParameterNames.STATE);
+		if (hasPromptNone(request)) {
 			String errorRedirect = buildErrorRedirect(
 					effectiveRedirectUri,
 					"interaction_required",
-					request.getParameter(OAuth2ParameterNames.STATE)
+					state
 			);
 			response.sendRedirect(errorRedirect);
 			return;
@@ -153,7 +167,7 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 				client.clientName(),
 				client.applicationType().name(),
 				effectiveRedirectUri,
-				request.getParameter(OAuth2ParameterNames.STATE),
+				state,
 				queryString,
 				now.plus(CONFIRMATION_TTL)
 		);
@@ -165,13 +179,22 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 		response.sendRedirect(confirmationUrl);
 	}
 
-	private static String resolveEffectiveRedirectUri(OAuth2Client client, String requestedRedirectUri) {
+	static @Nullable String resolveEffectiveRedirectUri(OAuth2Client client, @Nullable String requestedRedirectUri) {
 		if (!StringUtils.hasText(requestedRedirectUri)) {
-			return client.redirectUris().size() == 1 ? client.redirectUris().getFirst() : null;
+			if (client.redirectUris().size() == 1) {
+				String onlyRegistered = client.redirectUris().getFirst();
+				return isSafeCallbackRedirectUri(onlyRegistered) ? onlyRegistered : null;
+			}
+			return null;
 		}
 		String trimmed = requestedRedirectUri.trim();
-		if (client.redirectUris().contains(trimmed)) {
-			return trimmed;
+		if (!isSafeCallbackRedirectUri(trimmed)) {
+			return null;
+		}
+		for (String registered : client.redirectUris()) {
+			if (registered != null && registered.equals(trimmed) && isSafeCallbackRedirectUri(registered)) {
+				return registered;
+			}
 		}
 		UriComponents requested;
 		try {
@@ -180,15 +203,36 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 		catch (IllegalArgumentException ex) {
 			return null;
 		}
-		if (requested.getFragment() != null || !isLoopbackHost(requested.getHost())) {
+		String requestedScheme = requested.getScheme();
+		if (requestedScheme == null
+				|| (!"http".equalsIgnoreCase(requestedScheme) && !"https".equalsIgnoreCase(requestedScheme))
+				|| requested.getUserInfo() != null
+				|| requested.getFragment() != null
+				|| !isLoopbackHost(requested.getHost())) {
+			return null;
+		}
+		int requestedPort = requested.getPort();
+		if (requestedPort != -1 && (requestedPort < 1 || requestedPort > 65535)) {
 			return null;
 		}
 		for (String registered : client.redirectUris()) {
+			if (!isSafeCallbackRedirectUri(registered)) {
+				continue;
+			}
 			try {
+				UriComponents registeredComponents = UriComponentsBuilder.fromUriString(registered).build();
+				if (registeredComponents.getScheme() == null
+						|| !registeredComponents.getScheme().equalsIgnoreCase(requestedScheme)
+						|| registeredComponents.getUserInfo() != null
+						|| registeredComponents.getFragment() != null
+						|| !isLoopbackHost(registeredComponents.getHost())) {
+					continue;
+				}
 				UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(registered);
-				builder.port(requested.getPort());
-				if (builder.build().toString().equals(requested.toString())) {
-					return trimmed;
+				builder.port(requestedPort >= 1 ? requestedPort : null);
+				String reconstructed = builder.build().toUriString();
+				if (reconstructed.equals(trimmed) && isSafeCallbackRedirectUri(reconstructed)) {
+					return reconstructed;
 				}
 			}
 			catch (IllegalArgumentException ignored) {
@@ -196,6 +240,63 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 			}
 		}
 		return null;
+	}
+
+	static boolean isSafeCallbackRedirectUri(@Nullable String candidate) {
+		if (candidate == null || candidate.isBlank() || candidate.length() > MAX_REDIRECT_URI_LENGTH) {
+			return false;
+		}
+		if (candidate.startsWith("//") || candidate.contains("\\")) {
+			return false;
+		}
+		for (int i = 0; i < candidate.length(); i++) {
+			char ch = candidate.charAt(i);
+			if (ch < 0x20 || ch == 0x7F || Character.isWhitespace(ch)) {
+				return false;
+			}
+		}
+		URI uri;
+		try {
+			uri = URI.create(candidate);
+		}
+		catch (IllegalArgumentException ex) {
+			return false;
+		}
+		String scheme = uri.getScheme();
+		if (scheme == null || scheme.isBlank()) {
+			return false;
+		}
+		String lowerScheme = scheme.toLowerCase(Locale.ROOT);
+		if (FORBIDDEN_SCHEMES.contains(lowerScheme)) {
+			return false;
+		}
+		if ("http".equals(lowerScheme) || "https".equals(lowerScheme)) {
+			if (uri.getHost() == null || uri.getHost().isBlank() || uri.getRawUserInfo() != null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static @Nullable String getSingleNonBlankParameter(HttpServletRequest request, String name) {
+		String[] values = request.getParameterValues(name);
+		if (values == null || values.length != 1 || !StringUtils.hasText(values[0])) {
+			return null;
+		}
+		return values[0];
+	}
+
+	private static boolean hasPromptNone(HttpServletRequest request) {
+		String[] values = request.getParameterValues("prompt");
+		if (values == null || values.length != 1 || !StringUtils.hasText(values[0])) {
+			return false;
+		}
+		for (String token : values[0].trim().split("\\s+")) {
+			if ("none".equals(token)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean isLoopbackHost(String host) {
@@ -257,16 +358,28 @@ public class NonVerifiableCallbackConfirmationFilter extends OncePerRequestFilte
 		session.setAttribute(PENDING_CONFIRMATIONS_ATTR, pendingMap);
 	}
 
-	static String buildErrorRedirect(String redirectUri, String errorCode, String state) {
-		String separator = redirectUri.contains("?") ? "&" : "?";
-		StringBuilder sb = new StringBuilder(redirectUri)
-				.append(separator)
-				.append("error=")
-				.append(errorCode);
+	static String buildErrorRedirect(String redirectUri, String errorCode, @Nullable String state) {
+		String base = redirectUri;
+		String fragment = null;
+		int hashIdx = redirectUri.indexOf('#');
+		if (hashIdx >= 0) {
+			base = redirectUri.substring(0, hashIdx);
+			fragment = redirectUri.substring(hashIdx);
+		}
+		char separator = base.indexOf('?') >= 0 ? '&' : '?';
+		StringBuilder sb = new StringBuilder(base)
+				.append(separator + "error=" + percentEncode(errorCode));
 		if (StringUtils.hasText(state)) {
-			sb.append("&state=").append(java.net.URLEncoder.encode(state, java.nio.charset.StandardCharsets.UTF_8));
+			sb.append("&state=" + percentEncode(state));
+		}
+		if (fragment != null) {
+			sb.append(fragment);
 		}
 		return sb.toString();
+	}
+
+	private static String percentEncode(String value) {
+		return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
 	}
 
 	private String generateToken() {
