@@ -1,28 +1,14 @@
 package com.yigitucun.warden.architecture;
 
-import java.util.ArrayDeque;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Queue;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 
 import com.tngtech.archunit.base.DescribedPredicate;
-import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
-import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
-import com.tngtech.archunit.lang.ConditionEvents;
-import com.tngtech.archunit.lang.SimpleConditionEvent;
-import com.tngtech.archunit.library.dependencies.Slice;
-import com.tngtech.archunit.library.freeze.FreezingArchRule;
 import com.yigitucun.warden.realm.infrastructure.RealmRepository;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.data.repository.Repository;
@@ -41,8 +27,6 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 		importOptions = ImportOption.DoNotIncludeTests.class
 )
 class WardenArchitectureTest {
-
-	private static final String BASE_PACKAGE_PREFIX = "com.yigitucun.warden.";
 
 	private static final Set<String> UNSCOPED_CRUD_METHODS = Set.of(
 			"findById",
@@ -119,91 +103,10 @@ class WardenArchitectureTest {
 			.should().dependOnClassesThat().resideInAPackage("com.yigitucun.warden.aot..")
 			.because("GraalVM runtime hints live in the root aot package and must only be imported by WardenApplication");
 
-	/**
-	 * Freezes all remaining cyclic directed edges across top-level modules ({@code com.yigitucun.warden.(*)}).
-	 *
-	 * <p>Unlike ArchUnit's default {@code beFreeOfCycles()} which caps Johnson's algorithm at 100 arbitrary
-	 * elementary cycles when a dense legacy SCC exists, freezing intra-SCC directed module edges is 100%
-	 * deterministic across builds/OSes, covers every module without blind spots, fails immediately on any new
-	 * cycle or new cyclic edge, and auto-prunes edges as legacy cycles are broken.
-	 */
 	@ArchTest
-	static final ArchRule topLevelModulesShouldBeFreeOfCycles = FreezingArchRule.freeze(
-			slices()
-					.matching("com.yigitucun.warden.(*)..")
-					.should(beFreeOfCyclicModuleDependencies())
-	);
-
-	private static ArchCondition<Slice> beFreeOfCyclicModuleDependencies() {
-		return new ArchCondition<>("be free of cyclic module dependencies") {
-			private Map<String, Set<String>> cyclicEdgesBySource = Map.of();
-
-			@Override
-			public void init(Collection<Slice> allSlices) {
-				Map<String, Set<String>> adjacency = new TreeMap<>();
-				for (Slice slice : allSlices) {
-					String source = slice.getNamePart(1);
-					Set<String> targets = adjacency.computeIfAbsent(source, ignored -> new TreeSet<>());
-					for (Dependency dependency : slice.getDependenciesFromSelf()) {
-						String target = extractTopLevelModule(dependency.getTargetClass());
-						if (target != null && !target.equals(source)) {
-							targets.add(target);
-						}
-					}
-				}
-
-				Map<String, Set<String>> reachable = new HashMap<>();
-				for (String node : adjacency.keySet()) {
-					Set<String> visited = new HashSet<>();
-					Queue<String> queue = new ArrayDeque<>(adjacency.getOrDefault(node, Set.of()));
-					visited.addAll(queue);
-					while (!queue.isEmpty()) {
-						String current = queue.poll();
-						for (String next : adjacency.getOrDefault(current, Set.of())) {
-							if (visited.add(next)) {
-								queue.add(next);
-							}
-						}
-					}
-					reachable.put(node, visited);
-				}
-
-				Map<String, Set<String>> cyclic = new TreeMap<>();
-				for (Map.Entry<String, Set<String>> entry : adjacency.entrySet()) {
-					String source = entry.getKey();
-					for (String target : entry.getValue()) {
-						if (reachable.getOrDefault(target, Set.of()).contains(source)) {
-							cyclic.computeIfAbsent(source, ignored -> new TreeSet<>()).add(target);
-						}
-					}
-				}
-				this.cyclicEdgesBySource = cyclic;
-			}
-
-			@Override
-			public void check(Slice slice, ConditionEvents events) {
-				String source = slice.getNamePart(1);
-				for (String target : this.cyclicEdgesBySource.getOrDefault(source, Set.of())) {
-					events.add(SimpleConditionEvent.violated(
-							slice,
-							"Cyclic module dependency: " + source + " -> " + target
-					));
-				}
-			}
-		};
-	}
-
-	private static String extractTopLevelModule(JavaClass javaClass) {
-		String pkg = javaClass.getPackageName();
-		if (!pkg.startsWith(BASE_PACKAGE_PREFIX)) {
-			return null;
-		}
-		String remainder = pkg.substring(BASE_PACKAGE_PREFIX.length());
-		if (remainder.isEmpty()) {
-			return null;
-		}
-		int dot = remainder.indexOf('.');
-		return dot < 0 ? remainder : remainder.substring(0, dot);
-	}
+	static final ArchRule topLevelModulesShouldBeFreeOfCycles = slices()
+			.matching("com.yigitucun.warden.(*)..")
+			.should().beFreeOfCycles()
+			.because("Top-level feature modules must form a strict DAG with zero package cycles");
 
 }

@@ -169,7 +169,7 @@
                                         @template.tag.icon(name = idpView.provider().iconName(), className = "size-4 shrink-0")
                                         <span class="break-words">${idpView.provider().displayName()}</span>
                                         <code class="badge font-mono text-xs" data-variant="secondary">${idpView.provider().alias()}</code>
-                                        <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType().name()}</span>
+                                        <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType()}</span>
                                         @if(!idpView.realmEnabled())
                                             @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                                         @elseif(!idpView.effectiveEnabled())
@@ -241,7 +241,7 @@
                                         @template.tag.icon(name = idpView.provider().iconName(), className = "size-4 shrink-0")
                                         <span class="break-words">${idpView.provider().displayName()}</span>
                                         <code class="badge font-mono text-xs" data-variant="secondary">${idpView.provider().alias()}</code>
-                                        <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType().name()}</span>
+                                        <span class="badge font-mono text-xs" data-variant="outline">${idpView.provider().providerType()}</span>
                                         @if(!idpView.realmEnabled())
                                             @template.tag.statusBadge(variant = "neutral", label = @`${localizer.localize("admin.clients.connections.badge.disabledInRealm")}`)
                                         @elseif(!idpView.effectiveEnabled())

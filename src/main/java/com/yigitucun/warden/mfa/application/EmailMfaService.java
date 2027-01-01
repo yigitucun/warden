@@ -23,7 +23,6 @@ import com.yigitucun.warden.email.domain.EmailTemplateKey;
 import com.yigitucun.warden.mfa.domain.EmailMfaChallenge;
 import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.mfa.infrastructure.EmailMfaChallengeRepository;
-import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -44,7 +43,7 @@ public class EmailMfaService {
 
 	private final EmailMfaChallengeRepository challengeRepository;
 	private final TotpMfaService totpMfaService;
-	private final PasskeyService passkeyService;
+	private final PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort;
 	private final UserService userService;
 	private final RealmSmtpService realmSmtpService;
 	private final EmailTemplateService emailTemplateService;
@@ -58,7 +57,7 @@ public class EmailMfaService {
 	public EmailMfaService(
 			EmailMfaChallengeRepository challengeRepository,
 			TotpMfaService totpMfaService,
-			PasskeyService passkeyService,
+			PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort,
 			UserService userService,
 			RealmSmtpService realmSmtpService,
 			EmailTemplateService emailTemplateService,
@@ -68,7 +67,7 @@ public class EmailMfaService {
 		this(
 				challengeRepository,
 				totpMfaService,
-				passkeyService,
+				passkeyEnrollmentQueryPort,
 				userService,
 				realmSmtpService,
 				emailTemplateService,
@@ -82,7 +81,7 @@ public class EmailMfaService {
 	EmailMfaService(
 			EmailMfaChallengeRepository challengeRepository,
 			TotpMfaService totpMfaService,
-			PasskeyService passkeyService,
+			PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort,
 			UserService userService,
 			RealmSmtpService realmSmtpService,
 			EmailTemplateService emailTemplateService,
@@ -93,7 +92,7 @@ public class EmailMfaService {
 		this(
 				challengeRepository,
 				totpMfaService,
-				passkeyService,
+				passkeyEnrollmentQueryPort,
 				userService,
 				realmSmtpService,
 				emailTemplateService,
@@ -107,7 +106,7 @@ public class EmailMfaService {
 	EmailMfaService(
 			EmailMfaChallengeRepository challengeRepository,
 			TotpMfaService totpMfaService,
-			PasskeyService passkeyService,
+			PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort,
 			UserService userService,
 			RealmSmtpService realmSmtpService,
 			EmailTemplateService emailTemplateService,
@@ -118,7 +117,7 @@ public class EmailMfaService {
 	) {
 		this.challengeRepository = challengeRepository;
 		this.totpMfaService = totpMfaService;
-		this.passkeyService = passkeyService;
+		this.passkeyEnrollmentQueryPort = passkeyEnrollmentQueryPort;
 		this.userService = userService;
 		this.realmSmtpService = realmSmtpService;
 		this.emailTemplateService = emailTemplateService;
@@ -143,7 +142,7 @@ public class EmailMfaService {
 
 	/**
 	 * Pure usability check for Email MFA shared across MFA enforcement and passkey removal
-	 * without introducing a Spring bean cycle between {@link EmailMfaService} and {@link PasskeyService}.
+	 * without introducing a Spring bean cycle between {@link EmailMfaService} and the {@code passkey} module.
 	 */
 	public static boolean isUsableForUser(Realm realm, User user) {
 		return realm != null
@@ -177,8 +176,8 @@ public class EmailMfaService {
 			return true;
 		}
 		return realm.isWebAuthnMfaUsable()
-				&& this.passkeyService != null
-				&& this.passkeyService.hasPasskeys(realm.id(), userId);
+				&& this.passkeyEnrollmentQueryPort != null
+				&& this.passkeyEnrollmentQueryPort.hasPasskeys(realm.id(), userId);
 	}
 
 	public boolean hasAnyEnrolledMfaFactor(Realm realm, User user) {
@@ -192,8 +191,8 @@ public class EmailMfaService {
 			return true;
 		}
 		return realm.isWebAuthnMfaUsable()
-				&& this.passkeyService != null
-				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
+				&& this.passkeyEnrollmentQueryPort != null
+				&& this.passkeyEnrollmentQueryPort.hasPasskeys(realm.id(), user.id());
 	}
 
 	public boolean hasOtherEnrolledMfaFactorExcluding(Realm realm, User user, MfaFactorType excluded) {
@@ -210,8 +209,8 @@ public class EmailMfaService {
 		}
 		return excluded != MfaFactorType.WEBAUTHN
 				&& realm.isWebAuthnMfaUsable()
-				&& this.passkeyService != null
-				&& this.passkeyService.hasPasskeys(realm.id(), user.id());
+				&& this.passkeyEnrollmentQueryPort != null
+				&& this.passkeyEnrollmentQueryPort.hasPasskeys(realm.id(), user.id());
 	}
 
 	public boolean hasActiveUnexpiredChallenge(UUID realmId, UUID userId) {

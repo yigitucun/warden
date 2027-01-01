@@ -1,10 +1,9 @@
-package com.yigitucun.warden.idp.web;
+package com.yigitucun.warden.security.web;
 
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
@@ -297,7 +296,7 @@ public class BrokerLoginController {
 		String state = generateRandomToken();
 		String nonce = provider.isOidc() ? generateRandomToken() : null;
 		String codeVerifier = provider.preset().isPkceEnabled() ? generateRandomToken() : null;
-		String codeChallenge = codeVerifier != null ? computeS256CodeChallenge(codeVerifier) : null;
+		String codeChallenge = codeVerifier != null ? BrokerAuthorizationRequest.computeS256CodeChallenge(codeVerifier) : null;
 		String callbackUri = ServletUriComponentsBuilder.fromCurrentContextPath()
 				.path("/realms/{realm}/broker/{alias}/callback")
 				.buildAndExpand(realm.name(), provider.alias())
@@ -675,17 +674,6 @@ public class BrokerLoginController {
 		byte[] bytes = new byte[TOKEN_BYTE_LENGTH];
 		this.secureRandom.nextBytes(bytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-	}
-
-	static String computeS256CodeChallenge(String codeVerifier) {
-		try {
-			byte[] digest = MessageDigest.getInstance("SHA-256")
-					.digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
-			return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-		}
-		catch (NoSuchAlgorithmException ex) {
-			throw new IllegalStateException("SHA-256 algorithm not available", ex);
-		}
 	}
 
 	private @Nullable PendingHomeRealmLogin resolvePendingHomeRealmLogin(

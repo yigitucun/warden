@@ -17,8 +17,6 @@ import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientConnection;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientConnectionRepository;
-import com.yigitucun.warden.idp.application.IdentityProviderService;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +28,7 @@ public class ClientConnectionService {
 
 	private final OAuth2ClientConnectionRepository connectionRepository;
 	private final OAuth2ClientService clientService;
-	private final IdentityProviderService identityProviderService;
+	private final ClientIdentityProviderPort identityProviderPort;
 	private final RealmService realmService;
 	private final Clock clock;
 
@@ -38,22 +36,22 @@ public class ClientConnectionService {
 	public ClientConnectionService(
 			OAuth2ClientConnectionRepository connectionRepository,
 			OAuth2ClientService clientService,
-			IdentityProviderService identityProviderService,
+			ClientIdentityProviderPort identityProviderPort,
 			RealmService realmService
 	) {
-		this(connectionRepository, clientService, identityProviderService, realmService, Clock.systemUTC());
+		this(connectionRepository, clientService, identityProviderPort, realmService, Clock.systemUTC());
 	}
 
 	ClientConnectionService(
 			OAuth2ClientConnectionRepository connectionRepository,
 			OAuth2ClientService clientService,
-			IdentityProviderService identityProviderService,
+			ClientIdentityProviderPort identityProviderPort,
 			RealmService realmService,
 			Clock clock
 	) {
 		this.connectionRepository = connectionRepository;
 		this.clientService = clientService;
-		this.identityProviderService = identityProviderService;
+		this.identityProviderPort = identityProviderPort;
 		this.realmService = realmService;
 		this.clock = clock;
 	}
@@ -63,7 +61,7 @@ public class ClientConnectionService {
 		if (realm == null) {
 			throw new IllegalArgumentException("Realm must not be null");
 		}
-		List<IdentityProvider> realmEnabledIdps = this.identityProviderService.findEnabledByRealm(realm.id());
+		List<ClientIdentityProviderSummary> realmEnabledIdps = this.identityProviderPort.findEnabledByRealm(realm.id());
 		if (pendingOAuth2ClientId == null || pendingOAuth2ClientId.isBlank()) {
 			return new EffectiveClientConnections(
 					null,
@@ -104,7 +102,7 @@ public class ClientConnectionService {
 			}
 		}
 
-		List<IdentityProvider> allowedIdps = realmEnabledIdps.stream()
+		List<ClientIdentityProviderSummary> allowedIdps = realmEnabledIdps.stream()
 				.filter(idp -> idpOverrides.getOrDefault(idp.id(), true))
 				.toList();
 
@@ -122,7 +120,7 @@ public class ClientConnectionService {
 		requireIds(realmId, registeredClientId);
 		Realm realm = this.realmService.getById(realmId);
 		OAuth2Client client = this.clientService.getById(realmId, registeredClientId);
-		List<IdentityProvider> allIdps = sortedIdps(this.identityProviderService.findAllByRealm(realmId));
+		List<ClientIdentityProviderSummary> allIdps = sortedIdps(this.identityProviderPort.findAllByRealm(realmId));
 		List<OAuth2ClientConnection> existing =
 				this.connectionRepository.findAllByRealmIdAndRegisteredClientId(realmId, registeredClientId);
 		return buildView(realm, client, allIdps, existing);
@@ -141,9 +139,9 @@ public class ClientConnectionService {
 		Realm realm = this.realmService.getById(realmId);
 		OAuth2Client client = this.clientService.getById(realmId, registeredClientId);
 
-		List<IdentityProvider> allIdps = sortedIdps(this.identityProviderService.findAllByRealm(realmId));
-		Map<UUID, IdentityProvider> realmIdpsById = new LinkedHashMap<>();
-		for (IdentityProvider idp : allIdps) {
+		List<ClientIdentityProviderSummary> allIdps = sortedIdps(this.identityProviderPort.findAllByRealm(realmId));
+		Map<UUID, ClientIdentityProviderSummary> realmIdpsById = new LinkedHashMap<>();
+		for (ClientIdentityProviderSummary idp : allIdps) {
 			realmIdpsById.put(idp.id(), idp);
 		}
 
@@ -182,7 +180,7 @@ public class ClientConnectionService {
 		}
 
 		Map<UUID, Boolean> targetIdpEnabled = new LinkedHashMap<>();
-		for (IdentityProvider idp : allIdps) {
+		for (ClientIdentityProviderSummary idp : allIdps) {
 			UUID idpId = idp.id();
 			if (safeOverrides.containsKey(idpId)) {
 				targetIdpEnabled.put(idpId, safeOverrides.get(idpId));
@@ -198,7 +196,7 @@ public class ClientConnectionService {
 
 		int effectiveEnabledCount = (passwordEnabled ? 1 : 0)
 				+ (realm.passkeysEnabled() && passkeyEnabled ? 1 : 0);
-		for (IdentityProvider idp : allIdps) {
+		for (ClientIdentityProviderSummary idp : allIdps) {
 			if (idp.enabled() && Boolean.TRUE.equals(targetIdpEnabled.get(idp.id()))) {
 				effectiveEnabledCount++;
 			}
@@ -214,7 +212,7 @@ public class ClientConnectionService {
 		upsertNonIdp(existingPassword, realmId, registeredClientId, ClientConnectionType.PASSWORD, passwordEnabled, now);
 		upsertNonIdp(existingPasskey, realmId, registeredClientId, ClientConnectionType.PASSKEY, passkeyEnabled, now);
 
-		for (IdentityProvider idp : allIdps) {
+		for (ClientIdentityProviderSummary idp : allIdps) {
 			boolean desired = Boolean.TRUE.equals(targetIdpEnabled.get(idp.id()));
 			OAuth2ClientConnection existingRow = existingByIdp.get(idp.id());
 			if (existingRow != null) {
@@ -266,7 +264,7 @@ public class ClientConnectionService {
 	private static ClientConnectionsView buildView(
 			Realm realm,
 			OAuth2Client client,
-			List<IdentityProvider> allIdps,
+			List<ClientIdentityProviderSummary> allIdps,
 			List<OAuth2ClientConnection> existingRows
 	) {
 		boolean passwordClientEnabled = true;
@@ -285,7 +283,7 @@ public class ClientConnectionService {
 		}
 
 		List<ClientIdentityProviderConnectionView> idpViews = new ArrayList<>(allIdps.size());
-		for (IdentityProvider idp : allIdps) {
+		for (ClientIdentityProviderSummary idp : allIdps) {
 			boolean clientEnabled = idpEnabledMap.getOrDefault(idp.id(), true);
 			idpViews.add(new ClientIdentityProviderConnectionView(
 					idp,
@@ -307,10 +305,10 @@ public class ClientConnectionService {
 		);
 	}
 
-	private static List<IdentityProvider> sortedIdps(List<IdentityProvider> providers) {
+	private static List<ClientIdentityProviderSummary> sortedIdps(List<ClientIdentityProviderSummary> providers) {
 		return providers.stream()
-				.sorted(Comparator.comparing(IdentityProvider::alias, String.CASE_INSENSITIVE_ORDER)
-						.thenComparing(IdentityProvider::displayName, String.CASE_INSENSITIVE_ORDER))
+				.sorted(Comparator.comparing(ClientIdentityProviderSummary::alias, String.CASE_INSENSITIVE_ORDER)
+						.thenComparing(ClientIdentityProviderSummary::displayName, String.CASE_INSENSITIVE_ORDER))
 				.toList();
 	}
 

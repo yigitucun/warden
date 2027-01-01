@@ -3,7 +3,6 @@ package com.yigitucun.warden.client.application;
 import java.util.List;
 
 import com.yigitucun.warden.client.domain.OAuth2Client;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 
 public record ClientConnectionsView(
 		OAuth2Client client,
@@ -21,7 +20,7 @@ public record ClientConnectionsView(
 	}
 
 	public record ClientIdentityProviderConnectionView(
-			IdentityProvider provider,
+			ClientIdentityProviderSummary provider,
 			boolean realmEnabled,
 			boolean clientEnabled,
 			boolean effectiveEnabled

@@ -24,8 +24,6 @@ import com.yigitucun.warden.attackprotection.infrastructure.SecurityCenterQueryR
 import com.yigitucun.warden.attackprotection.infrastructure.SecurityCenterQueryRepository.TopKeyRow;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.OAuth2Client;
-import com.yigitucun.warden.idp.application.IdentityProviderService;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.retention.application.DataRetentionProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -40,7 +38,7 @@ public class SecurityCenterService {
 	private final SecurityIpBlockService ipBlockService;
 	private final SecurityAlertService alertService;
 	private final OAuth2ClientService clientService;
-	private final IdentityProviderService identityProviderService;
+	private final SecurityCenterIdpSummaryPort idpSummaryPort;
 	private final DataRetentionProperties retentionProperties;
 	private final Clock clock;
 
@@ -51,7 +49,7 @@ public class SecurityCenterService {
 			SecurityIpBlockService ipBlockService,
 			SecurityAlertService alertService,
 			OAuth2ClientService clientService,
-			IdentityProviderService identityProviderService,
+			SecurityCenterIdpSummaryPort idpSummaryPort,
 			DataRetentionProperties retentionProperties
 	) {
 		this(
@@ -60,7 +58,7 @@ public class SecurityCenterService {
 				ipBlockService,
 				alertService,
 				clientService,
-				identityProviderService,
+				idpSummaryPort,
 				retentionProperties,
 				Clock.systemUTC()
 		);
@@ -72,7 +70,7 @@ public class SecurityCenterService {
 			SecurityIpBlockService ipBlockService,
 			SecurityAlertService alertService,
 			OAuth2ClientService clientService,
-			IdentityProviderService identityProviderService,
+			SecurityCenterIdpSummaryPort idpSummaryPort,
 			DataRetentionProperties retentionProperties,
 			Clock clock
 	) {
@@ -81,7 +79,7 @@ public class SecurityCenterService {
 		this.ipBlockService = ipBlockService;
 		this.alertService = alertService;
 		this.clientService = clientService;
-		this.identityProviderService = identityProviderService;
+		this.idpSummaryPort = idpSummaryPort;
 		this.retentionProperties = retentionProperties;
 		this.clock = clock;
 	}
@@ -116,7 +114,7 @@ public class SecurityCenterService {
 		Map<String, String> connMap = new LinkedHashMap<>();
 		connMap.put("password", "Password");
 		connMap.put("passkey", "Passkey");
-		for (IdentityProvider idp : this.identityProviderService.findAllByRealm(realmId)) {
+		for (SecurityCenterIdpSummaryPort.IdentityProviderLabel idp : this.idpSummaryPort.findAllByRealm(realmId)) {
 			String display = (idp.displayName() != null && !idp.displayName().isBlank())
 					? idp.displayName().trim()
 					: idp.alias();

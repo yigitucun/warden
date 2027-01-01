@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
+import com.yigitucun.warden.passkey.application.PasskeyAccountPrincipalResolver;
+import com.yigitucun.warden.passkey.application.PasskeyAccountPrincipalResolver.AuthenticatedAccountPrincipal;
 import com.yigitucun.warden.passkey.application.PasskeyException;
 import com.yigitucun.warden.passkey.application.PasskeyNotFoundException;
 import com.yigitucun.warden.passkey.application.PasskeyRegistrationStart;
@@ -13,8 +15,6 @@ import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.domain.UserPasskey;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -39,28 +39,31 @@ public class AccountPasskeyController {
 
 	private final PasskeyService passkeyService;
 	private final AuditLogService auditLogService;
+	private final PasskeyAccountPrincipalResolver principalResolver;
 	private final JsonMapper jsonMapper;
 
 	public AccountPasskeyController(
 			PasskeyService passkeyService,
 			AuditLogService auditLogService,
+			PasskeyAccountPrincipalResolver principalResolver,
 			JsonMapper jsonMapper
 	) {
 		this.passkeyService = passkeyService;
 		this.auditLogService = auditLogService;
+		this.principalResolver = principalResolver;
 		this.jsonMapper = jsonMapper;
 	}
 
 	@PostMapping(value = "/options", produces = MediaType.APPLICATION_JSON_VALUE)
 	public ResponseEntity<?> registrationOptions(Authentication authentication, HttpServletRequest request) {
 		Realm realm = RealmContext.current();
-		WardenUserDetails userDetails = requireAuthenticatedUserDetails(realm, authentication, request);
+		AuthenticatedAccountPrincipal principal = requireAuthenticatedPrincipal(realm, authentication, request);
 		if (!realm.enabled() || !realm.passkeysEnabled()) {
 			return error(HttpStatus.FORBIDDEN, "Passkeys are disabled for this realm");
 		}
 
 		try {
-			PasskeyRegistrationStart start = this.passkeyService.beginRegistration(realm, userDetails.getUserId());
+			PasskeyRegistrationStart start = this.passkeyService.beginRegistration(realm, principal.userId());
 			HttpSession session = request.getSession(true);
 			session.setAttribute(PendingPasskeyChallenge.REGISTRATION_SESSION_ATTRIBUTE, start.pendingChallenge());
 			return ResponseEntity.ok()
@@ -82,7 +85,7 @@ public class AccountPasskeyController {
 			HttpServletRequest request
 	) {
 		Realm realm = RealmContext.current();
-		WardenUserDetails userDetails = requireAuthenticatedUserDetails(realm, authentication, request);
+		AuthenticatedAccountPrincipal principal = requireAuthenticatedPrincipal(realm, authentication, request);
 
 		// Consume pending challenge immediately before verification
 		PendingPasskeyChallenge pendingChallenge = consumeRegistrationChallenge(request);
@@ -99,15 +102,15 @@ public class AccountPasskeyController {
 		try {
 			UserPasskey saved = this.passkeyService.completeRegistration(
 					realm,
-					userDetails.getUserId(),
+					principal.userId(),
 					pendingChallenge,
 					payload.credentialJson(),
 					payload.label()
 			);
 			this.auditLogService.record(
 					realm.id(),
-					userDetails.getUserId(),
-					userDetails.getUsername(),
+					principal.userId(),
+					principal.username(),
 					AuditAction.PASSKEY_REGISTERED,
 					"PASSKEY",
 					saved.id().toString(),
@@ -138,10 +141,10 @@ public class AccountPasskeyController {
 			HttpServletRequest request
 	) {
 		Realm realm = RealmContext.current();
-		WardenUserDetails userDetails = requireAuthenticatedUserDetails(realm, authentication, request);
+		AuthenticatedAccountPrincipal principal = requireAuthenticatedPrincipal(realm, authentication, request);
 		String label = body != null ? body.label() : null;
 		try {
-			UserPasskey updated = this.passkeyService.renamePasskey(realm.id(), userDetails.getUserId(), passkeyId, label);
+			UserPasskey updated = this.passkeyService.renamePasskey(realm.id(), principal.userId(), passkeyId, label);
 			return ResponseEntity.ok(PasskeyWebDtos.PasskeySummaryResponse.from(updated));
 		}
 		catch (PasskeyNotFoundException ex) {
@@ -159,13 +162,13 @@ public class AccountPasskeyController {
 			HttpServletRequest request
 	) {
 		Realm realm = RealmContext.current();
-		WardenUserDetails userDetails = requireAuthenticatedUserDetails(realm, authentication, request);
+		AuthenticatedAccountPrincipal principal = requireAuthenticatedPrincipal(realm, authentication, request);
 		try {
-			this.passkeyService.removePasskey(realm, userDetails.getUserId(), passkeyId);
+			this.passkeyService.removePasskey(realm, principal.userId(), passkeyId);
 			this.auditLogService.record(
 					realm.id(),
-					userDetails.getUserId(),
-					userDetails.getUsername(),
+					principal.userId(),
+					principal.username(),
 					AuditAction.PASSKEY_REMOVED,
 					"PASSKEY",
 					passkeyId.toString(),
@@ -183,24 +186,20 @@ public class AccountPasskeyController {
 		}
 	}
 
-	private static WardenUserDetails requireAuthenticatedUserDetails(
+	private AuthenticatedAccountPrincipal requireAuthenticatedPrincipal(
 			Realm realm,
 			Authentication authentication,
 			HttpServletRequest request
 	) {
-		if (authentication == null
-				|| !authentication.isAuthenticated()
-				|| !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
-		}
-		HttpSession session = request.getSession(false);
-		if (session != null && session.getAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE) != null) {
+		AuthenticatedAccountPrincipal principal = this.principalResolver.resolve(authentication)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required"));
+		if (this.principalResolver.hasPendingMfa(request)) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "MFA verification is still pending");
 		}
-		if (!realm.id().equals(userDetails.getRealmId())) {
+		if (!realm.id().equals(principal.realmId())) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cross-realm access denied");
 		}
-		return userDetails;
+		return principal;
 	}
 
 	private PendingPasskeyChallenge consumeRegistrationChallenge(HttpServletRequest request) {

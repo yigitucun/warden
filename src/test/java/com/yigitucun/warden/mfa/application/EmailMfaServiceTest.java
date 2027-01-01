@@ -20,7 +20,6 @@ import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.mfa.domain.EmailMfaChallenge;
 import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.mfa.infrastructure.EmailMfaChallengeRepository;
-import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
@@ -54,7 +53,7 @@ class EmailMfaServiceTest {
 	private TotpMfaService totpMfaService;
 
 	@Mock
-	private PasskeyService passkeyService;
+	private PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort;
 
 	@Mock
 	private UserService userService;
@@ -79,7 +78,7 @@ class EmailMfaServiceTest {
 		this.service = new EmailMfaService(
 				this.challengeRepository,
 				this.totpMfaService,
-				this.passkeyService,
+				this.passkeyEnrollmentQueryPort,
 				this.userService,
 				this.realmSmtpService,
 				this.emailTemplateService,
@@ -277,7 +276,7 @@ class EmailMfaServiceTest {
 	void disableForUserEnforcesLastFactorGuardWhenMfaPolicyAlways() {
 		Realm alwaysRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.ALWAYS, FIXED_NOW);
 		when(this.totpMfaService.isMfaEnabled(alwaysRealm.id(), this.verifiedUser.id())).thenReturn(false);
-		when(this.passkeyService.hasPasskeys(alwaysRealm.id(), this.verifiedUser.id())).thenReturn(false);
+		when(this.passkeyEnrollmentQueryPort.hasPasskeys(alwaysRealm.id(), this.verifiedUser.id())).thenReturn(false);
 
 		assertThatThrownBy(() -> this.service.disableForUser(alwaysRealm, this.verifiedUser, "127.0.0.1", "UA"))
 				.isInstanceOf(IllegalStateException.class)
@@ -303,7 +302,7 @@ class EmailMfaServiceTest {
 	void hasOtherEnrolledFactorCountsPasskeysWhenEnabled() {
 		Realm webauthnMfaRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.NEVER, FIXED_NOW);
 		when(this.totpMfaService.isMfaEnabled(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(false);
-		when(this.passkeyService.hasPasskeys(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(true);
+		when(this.passkeyEnrollmentQueryPort.hasPasskeys(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(true);
 
 		assertThat(this.service.hasOtherEnrolledMfaFactorExcluding(webauthnMfaRealm, this.verifiedUser, MfaFactorType.EMAIL))
 				.isTrue();

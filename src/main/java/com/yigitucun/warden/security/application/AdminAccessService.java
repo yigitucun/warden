@@ -15,6 +15,7 @@ import com.yigitucun.warden.cache.application.CacheInvalidationService;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
 import com.yigitucun.warden.group.application.GroupService;
+import com.yigitucun.warden.passkey.application.PasskeyMfaPolicyPort;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.MfaPolicy;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -38,7 +39,7 @@ import org.springframework.stereotype.Service;
  * immediately even for active HTTP sessions.
  */
 @Service
-public class AdminAccessService {
+public class AdminAccessService implements PasskeyMfaPolicyPort {
 
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
 	private static final String ADMIN_REALMS_PREFIX = "/admin/realms/";
@@ -217,6 +218,7 @@ public class AdminAccessService {
 	 * the user's effective roles (direct + group-inherited) and master delegated admin grants
 	 * when {@link MfaPolicy#ADMINS_ONLY} is active.
 	 */
+	@Override
 	public boolean isMfaRequiredForUser(Realm realm, @Nullable UUID userId) {
 		if (realm.isMfaAlwaysRequired()) {
 			return true;

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.client.application.ClientIdentityProviderSummary;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.application.OAuth2ClientSettings;
@@ -17,6 +18,7 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderNotFoundException;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.application.IdpClientIdentityProviderAdapter;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.organization.application.OrganizationAlreadyExistsException;
@@ -316,7 +318,7 @@ class OrganizationCoreIntegrationTest extends AbstractIntegrationTest {
 
 		// Zero enabled connections fails closed
 		EffectiveClientConnections base = new EffectiveClientConnections(
-				null, "app", true, true, List.of(acmeIdp));
+				null, "app", true, true, List.of(IdpClientIdentityProviderAdapter.toSummary(acmeIdp)));
 		assertThat(organizationService.intersectOrganizationConnections(acmeRealm, org.id(), base)
 				.hasAnyAllowedConnection()).isFalse();
 
@@ -332,7 +334,9 @@ class OrganizationCoreIntegrationTest extends AbstractIntegrationTest {
 				organizationService.intersectOrganizationConnections(acmeRealm, org.id(), base);
 		assertThat(intersected.passwordAllowed()).isTrue();
 		assertThat(intersected.passkeyAllowed()).isFalse();
-		assertThat(intersected.allowedIdentityProviders()).extracting(IdentityProvider::id).containsExactly(acmeIdp.id());
+		assertThat(intersected.allowedIdentityProviders())
+				.extracting(ClientIdentityProviderSummary::id)
+				.containsExactly(acmeIdp.id());
 
 		organizationService.setConnectionEnabled(acmeRealm.id(), org.id(), pw.id(), false);
 		assertThat(organizationService.isConnectionEnabledForOrganization(acmeRealm.id(), org.id(), "PASSWORD")).isFalse();

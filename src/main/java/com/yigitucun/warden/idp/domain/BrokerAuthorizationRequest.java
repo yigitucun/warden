@@ -2,8 +2,12 @@ package com.yigitucun.warden.idp.domain;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
@@ -105,6 +109,17 @@ public record BrokerAuthorizationRequest(
 				Intent.LINK,
 				linkingUserId
 		);
+	}
+
+	public static String computeS256CodeChallenge(String codeVerifier) {
+		try {
+			byte[] digest = MessageDigest.getInstance("SHA-256")
+					.digest(codeVerifier.getBytes(StandardCharsets.US_ASCII));
+			return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+		}
+		catch (NoSuchAlgorithmException ex) {
+			throw new IllegalStateException("SHA-256 algorithm not available", ex);
+		}
 	}
 
 	public boolean isLink() {

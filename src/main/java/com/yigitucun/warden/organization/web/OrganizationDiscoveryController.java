@@ -1,6 +1,7 @@
 package com.yigitucun.warden.organization.web;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import com.yigitucun.warden.attackprotection.web.ClientKeyResolver;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
@@ -9,11 +10,11 @@ import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationDomainLookup;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
+import com.yigitucun.warden.organization.application.OrganizationPrincipalResolver;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.SafeRedirectValidator;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.jspecify.annotations.Nullable;
@@ -43,6 +44,7 @@ public class OrganizationDiscoveryController {
 	private final OrganizationDomainLookup organizationDomainLookup;
 	private final OrganizationAuthContextService organizationAuthContextService;
 	private final OAuth2ClientService clientService;
+	private final OrganizationPrincipalResolver principalResolver;
 	private final @Nullable MessageSource messageSource;
 
 	@Autowired
@@ -51,12 +53,14 @@ public class OrganizationDiscoveryController {
 			OrganizationDomainLookup organizationDomainLookup,
 			OrganizationAuthContextService organizationAuthContextService,
 			OAuth2ClientService clientService,
+			OrganizationPrincipalResolver principalResolver,
 			MessageSource messageSource
 	) {
 		this.organizationLookup = organizationLookup;
 		this.organizationDomainLookup = organizationDomainLookup;
 		this.organizationAuthContextService = organizationAuthContextService;
 		this.clientService = clientService;
+		this.principalResolver = principalResolver;
 		this.messageSource = messageSource;
 	}
 
@@ -113,14 +117,11 @@ public class OrganizationDiscoveryController {
 		}
 
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-		boolean authenticatedForRealm = authentication != null
-				&& authentication.isAuthenticated()
-				&& authentication.getPrincipal() instanceof WardenUserDetails userDetails
-				&& realm.id().equals(userDetails.getRealmId());
+		Optional<UUID> authenticatedUserId =
+				this.principalResolver.resolveAuthenticatedUserId(authentication, realm.id());
 
-		if (authenticatedForRealm) {
-			WardenUserDetails userDetails = (WardenUserDetails) authentication.getPrincipal();
-			if (!this.organizationLookup.isEffectiveMember(realm.id(), org.id(), userDetails.getUserId())) {
+		if (authenticatedUserId.isPresent()) {
+			if (!this.organizationLookup.isEffectiveMember(realm.id(), org.id(), authenticatedUserId.get())) {
 				populateModel(model, realm, pendingClient, csrfToken, resolveGenericError(), echoIdentifier);
 				return VIEW_NAME;
 			}

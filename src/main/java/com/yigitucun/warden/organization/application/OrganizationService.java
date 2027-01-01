@@ -21,6 +21,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.client.application.ClientIdentityProviderSummary;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
@@ -1099,7 +1100,7 @@ public class OrganizationService implements OrganizationLookup {
 
 		boolean passwordAllowed = baseConnections.passwordAllowed() && orgPasswordEnabled;
 		boolean passkeyAllowed = baseConnections.passkeyAllowed() && realm.passkeysEnabled() && orgPasskeyEnabled;
-		List<IdentityProvider> allowedIdps = baseConnections.allowedIdentityProviders().stream()
+		List<ClientIdentityProviderSummary> allowedIdps = baseConnections.allowedIdentityProviders().stream()
 				.filter(idp -> idp.enabled() && orgEnabledIdpIds.contains(idp.id()))
 				.toList();
 

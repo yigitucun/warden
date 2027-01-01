@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.yigitucun.warden.client.application.ClientIdentityProviderSummary;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientConnectionType;
@@ -214,12 +215,10 @@ class OrganizationCoreUnitTest {
 		Realm realm = new Realm(realmId, "acme", "Acme", true, FIXED_NOW, FIXED_NOW)
 				.withPasskeysEnabled(true, FIXED_NOW);
 		Organization org = Organization.create("org_0123456789ABCDEF", realmId, "acme", "Acme", FIXED_NOW);
-		IdentityProvider idpA = new IdentityProvider(
-				idpAId, realmId, IdentityProviderType.GOOGLE, "google", "Google",
-				true, "cid-a", "enc", "openid email", false, FIXED_NOW, FIXED_NOW);
-		IdentityProvider idpB = new IdentityProvider(
-				idpBId, realmId, IdentityProviderType.GITHUB, "github", "GitHub",
-				true, "cid-b", "enc", "read:user", false, FIXED_NOW, FIXED_NOW);
+		ClientIdentityProviderSummary idpA = new ClientIdentityProviderSummary(
+				idpAId, "google", "Google", "GOOGLE", "google", true, true);
+		ClientIdentityProviderSummary idpB = new ClientIdentityProviderSummary(
+				idpBId, "github", "GitHub", "GITHUB", "github", false, true);
 
 		EffectiveClientConnections base = new EffectiveClientConnections(
 				UUID.randomUUID(), "web-app", true, true, List.of(idpA, idpB));
@@ -252,14 +251,18 @@ class OrganizationCoreUnitTest {
 				this.service.intersectOrganizationConnections(realm, orgId, base);
 		assertThat(intersected.passwordAllowed()).isFalse();
 		assertThat(intersected.passkeyAllowed()).isTrue();
-		assertThat(intersected.allowedIdentityProviders()).extracting(IdentityProvider::id).containsExactly(idpAId);
+		assertThat(intersected.allowedIdentityProviders())
+				.extracting(ClientIdentityProviderSummary::id)
+				.containsExactly(idpAId);
 
 		// Realm with passkeys disabled suppresses passkey even if org enables it
 		Realm noPasskeysRealm = realm.withPasskeysEnabled(false, FIXED_NOW);
 		EffectiveClientConnections noPasskeysResult =
 				this.service.intersectOrganizationConnections(noPasskeysRealm, orgId, base);
 		assertThat(noPasskeysResult.passkeyAllowed()).isFalse();
-		assertThat(noPasskeysResult.allowedIdentityProviders()).extracting(IdentityProvider::id).containsExactly(idpAId);
+		assertThat(noPasskeysResult.allowedIdentityProviders())
+				.extracting(ClientIdentityProviderSummary::id)
+				.containsExactly(idpAId);
 	}
 
 	@Test

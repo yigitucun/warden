@@ -934,7 +934,7 @@ public final class ClientApiDtos {
 									idp.provider().id(),
 									idp.provider().alias(),
 									idp.provider().displayName(),
-									idp.provider().providerType().name(),
+									idp.provider().providerType(),
 									idp.realmEnabled(),
 									idp.clientEnabled(),
 									idp.effectiveEnabled()

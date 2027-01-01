@@ -15,9 +15,6 @@ import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientConnection;
 import com.yigitucun.warden.client.infrastructure.OAuth2ClientConnectionRepository;
-import com.yigitucun.warden.idp.application.IdentityProviderService;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,25 +35,25 @@ class ClientConnectionServiceTest {
 
 	private OAuth2ClientConnectionRepository connectionRepository;
 	private OAuth2ClientService clientService;
-	private IdentityProviderService identityProviderService;
+	private ClientIdentityProviderPort identityProviderPort;
 	private RealmService realmService;
 	private ClientConnectionService service;
 
 	private Realm realm;
 	private OAuth2Client client;
-	private IdentityProvider googleEnabled;
-	private IdentityProvider githubDisabled;
+	private ClientIdentityProviderSummary googleEnabled;
+	private ClientIdentityProviderSummary githubDisabled;
 
 	@BeforeEach
 	void setUp() {
 		this.connectionRepository = mock(OAuth2ClientConnectionRepository.class);
 		this.clientService = mock(OAuth2ClientService.class);
-		this.identityProviderService = mock(IdentityProviderService.class);
+		this.identityProviderPort = mock(ClientIdentityProviderPort.class);
 		this.realmService = mock(RealmService.class);
 		this.service = new ClientConnectionService(
 				this.connectionRepository,
 				this.clientService,
-				this.identityProviderService,
+				this.identityProviderPort,
 				this.realmService,
 				Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
 		);
@@ -83,18 +80,16 @@ class ClientConnectionServiceTest {
 				FIXED_NOW,
 				FIXED_NOW
 		);
-		this.googleEnabled = new IdentityProvider(
-				UUID.randomUUID(), realmId, IdentityProviderType.GOOGLE,
-				"google", "Google", true, "cid", "enc", "openid email", true, FIXED_NOW, FIXED_NOW);
-		this.githubDisabled = new IdentityProvider(
-				UUID.randomUUID(), realmId, IdentityProviderType.GITHUB,
-				"github", "GitHub", false, "cid2", "enc2", "user:email", true, FIXED_NOW, FIXED_NOW);
+		this.googleEnabled = new ClientIdentityProviderSummary(
+				UUID.randomUUID(), "google", "Google", "GOOGLE", "google", true, true);
+		this.githubDisabled = new ClientIdentityProviderSummary(
+				UUID.randomUUID(), "github", "GitHub", "GITHUB", "github", false, false);
 
 		when(this.realmService.getById(realmId)).thenReturn(this.realm);
 		when(this.clientService.findByClientId(realmId, "web-app")).thenReturn(Optional.of(this.client));
 		when(this.clientService.getById(realmId, this.client.id())).thenReturn(this.client);
-		when(this.identityProviderService.findEnabledByRealm(realmId)).thenReturn(List.of(this.googleEnabled));
-		when(this.identityProviderService.findAllByRealm(realmId))
+		when(this.identityProviderPort.findEnabledByRealm(realmId)).thenReturn(List.of(this.googleEnabled));
+		when(this.identityProviderPort.findAllByRealm(realmId))
 				.thenReturn(List.of(this.googleEnabled, this.githubDisabled));
 	}
 

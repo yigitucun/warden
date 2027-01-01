@@ -6,12 +6,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientIdentityProviderSummary;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
 import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
@@ -49,8 +49,8 @@ class HomeRealmDiscoveryServiceTest {
 
 	private Realm realm;
 	private Organization org;
-	private IdentityProvider oktaIdp;
-	private IdentityProvider entraIdp;
+	private ClientIdentityProviderSummary oktaIdp;
+	private ClientIdentityProviderSummary entraIdp;
 
 	@BeforeEach
 	void setUp() {
@@ -229,36 +229,21 @@ class HomeRealmDiscoveryServiceTest {
 		assertThat(indRes.applyOrganizationContext()).isFalse();
 	}
 
-	private static IdentityProvider createIdp(
+	private static ClientIdentityProviderSummary createIdp(
 			UUID realmId,
 			String alias,
 			String displayName,
 			IdentityProviderProtocol protocol,
 			boolean enabled
 	) {
-		return new IdentityProvider(
+		return new ClientIdentityProviderSummary(
 				UUID.randomUUID(),
-				realmId,
-				IdentityProviderType.OIDC,
-				IdentityProviderPreset.OIDC.key(),
-				protocol,
 				alias,
 				displayName,
-				enabled,
-				"client-id-" + alias,
-				"enc-secret",
-				"https://" + alias + ".example.com",
-				"https://" + alias + ".example.com/authorize",
-				"https://" + alias + ".example.com/token",
-				"https://" + alias + ".example.com/userinfo",
-				"https://" + alias + ".example.com/jwks",
-				"openid email profile",
-				"sub",
-				"email",
-				"name",
-				true,
-				NOW,
-				NOW
+				IdentityProviderType.OIDC.name(),
+				IdentityProviderPreset.OIDC.iconName(),
+				protocol.isOidc(),
+				enabled
 		);
 	}
 

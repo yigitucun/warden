@@ -9,11 +9,11 @@ import java.util.UUID;
 
 import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
+import com.yigitucun.warden.idp.application.IdpPrincipalResolver;
 import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.domain.WardenUserDetails;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -30,7 +30,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Initiates CSRF-protected, session-bound federated identity linking flows from the Account Portal.
- * The callback itself is handled by {@link BrokerLoginController} using the existing registered
+ * The callback itself is handled by {@code BrokerLoginController} using the existing registered
  * broker callback URI, strictly verifying that {@code intent == LINK} and the authenticated session
  * matches the initiating {@code user_id} and {@code realm_id}.
  */
@@ -42,25 +42,29 @@ public class AccountIdentityLinkingController {
 
 	private final IdentityProviderService identityProviderService;
 	private final FederatedIdentityService federatedIdentityService;
+	private final IdpPrincipalResolver principalResolver;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
 	@Autowired
 	public AccountIdentityLinkingController(
 			IdentityProviderService identityProviderService,
-			FederatedIdentityService federatedIdentityService
+			FederatedIdentityService federatedIdentityService,
+			IdpPrincipalResolver principalResolver
 	) {
-		this(identityProviderService, federatedIdentityService, new SecureRandom(), Clock.systemUTC());
+		this(identityProviderService, federatedIdentityService, principalResolver, new SecureRandom(), Clock.systemUTC());
 	}
 
 	AccountIdentityLinkingController(
 			IdentityProviderService identityProviderService,
 			FederatedIdentityService federatedIdentityService,
+			IdpPrincipalResolver principalResolver,
 			SecureRandom secureRandom,
 			Clock clock
 	) {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
+		this.principalResolver = principalResolver;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -73,7 +77,7 @@ public class AccountIdentityLinkingController {
 			HttpServletResponse response
 	) throws IOException {
 		Realm realm = RealmContext.current();
-		WardenUserDetails principal = requirePrincipalInRealm(authentication, realm);
+		IdpPrincipalResolver.AuthenticatedPrincipal principal = requirePrincipalInRealm(authentication, realm);
 		if (!realm.allowSelfServiceAccountLinking()) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Self-service account linking is disabled for this realm");
 		}
@@ -82,14 +86,14 @@ public class AccountIdentityLinkingController {
 				.filter(IdentityProvider::enabled)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Identity provider not available"));
 
-		if (this.federatedIdentityService.findByUserAndProvider(realm.id(), principal.getUserId(), provider.id()).isPresent()) {
+		if (this.federatedIdentityService.findByUserAndProvider(realm.id(), principal.userId(), provider.id()).isPresent()) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "This identity provider is already linked to your account");
 		}
 
 		String state = generateRandomToken();
 		String nonce = provider.isOidc() ? generateRandomToken() : null;
 		String codeVerifier = provider.preset().isPkceEnabled() ? generateRandomToken() : null;
-		String codeChallenge = codeVerifier != null ? BrokerLoginController.computeS256CodeChallenge(codeVerifier) : null;
+		String codeChallenge = codeVerifier != null ? BrokerAuthorizationRequest.computeS256CodeChallenge(codeVerifier) : null;
 		String callbackUri = ServletUriComponentsBuilder.fromCurrentContextPath()
 				.path("/realms/{realm}/broker/{alias}/callback")
 				.buildAndExpand(realm.name(), provider.alias())
@@ -104,7 +108,7 @@ public class AccountIdentityLinkingController {
 				codeVerifier,
 				callbackUri,
 				Instant.now(this.clock),
-				principal.getUserId()
+				principal.userId()
 		);
 		HttpSession session = request.getSession(true);
 		session.setAttribute(BrokerAuthorizationRequest.SESSION_ATTRIBUTE, linkRequest);
@@ -133,16 +137,13 @@ public class AccountIdentityLinkingController {
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 	}
 
-	private static WardenUserDetails requirePrincipalInRealm(Authentication authentication, Realm realm) {
-		if (authentication == null
-				|| !authentication.isAuthenticated()
-				|| !(authentication.getPrincipal() instanceof WardenUserDetails userDetails)) {
-			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Authentication required");
-		}
-		if (!realm.id().equals(userDetails.getRealmId())) {
+	private IdpPrincipalResolver.AuthenticatedPrincipal requirePrincipalInRealm(Authentication authentication, Realm realm) {
+		IdpPrincipalResolver.AuthenticatedPrincipal principal = this.principalResolver.resolve(authentication)
+				.orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Authentication required"));
+		if (!realm.id().equals(principal.realmId())) {
 			throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cross-realm account access denied");
 		}
-		return userDetails;
+		return principal;
 	}
 
 }

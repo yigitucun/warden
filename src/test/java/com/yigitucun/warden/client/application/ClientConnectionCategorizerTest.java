@@ -1,13 +1,11 @@
 package com.yigitucun.warden.client.application;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import com.yigitucun.warden.client.application.ClientConnectionCategorizer.CategorizedIdentityProviders;
 import com.yigitucun.warden.client.application.ClientConnectionCategorizer.IdentityProviderCategory;
 import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +21,7 @@ class ClientConnectionCategorizerTest {
 				case GOOGLE, GITHUB, MICROSOFT, DISCORD, GITLAB, LINKEDIN, FACEBOOK, X -> IdentityProviderCategory.SOCIAL;
 				case OIDC, OAUTH2 -> IdentityProviderCategory.ENTERPRISE;
 			};
-			assertThat(ClientConnectionCategorizer.categoryOf(type))
+			assertThat(ClientConnectionCategorizer.categoryOf(type.name()))
 					.as("category for %s", type)
 					.isEqualTo(expected);
 		}
@@ -76,20 +74,14 @@ class ClientConnectionCategorizerTest {
 			boolean clientEnabled,
 			boolean effectiveEnabled
 	) {
-		Instant now = Instant.parse("2026-01-01T00:00:00Z");
-		IdentityProvider provider = new IdentityProvider(
+		ClientIdentityProviderSummary provider = new ClientIdentityProviderSummary(
 				UUID.randomUUID(),
-				UUID.randomUUID(),
-				type,
 				alias,
 				type.defaultDisplayName(),
-				realmEnabled,
-				"client-id",
-				"encrypted-secret",
-				type.defaultScopes(),
-				true,
-				now,
-				now
+				type.name(),
+				type.iconName(),
+				type.oidc(),
+				realmEnabled
 		);
 		return new ClientIdentityProviderConnectionView(provider, realmEnabled, clientEnabled, effectiveEnabled);
 	}

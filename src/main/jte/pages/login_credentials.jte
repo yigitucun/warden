@@ -2,7 +2,7 @@
 @import java.util.Map
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
-@import com.yigitucun.warden.idp.domain.IdentityProvider
+@import com.yigitucun.warden.client.application.ClientIdentityProviderSummary
 @import com.yigitucun.warden.organization.application.DiscoveredIdentityProvider
 @import com.yigitucun.warden.organization.domain.Organization
 @import com.yigitucun.warden.web.WardenLocalizer
@@ -21,7 +21,7 @@
 @param String orgDisplayName = null
 @param String orgLogoUrl = null
 @param List<DiscoveredIdentityProvider> discoveredProviders = List.of()
-@param List<IdentityProvider> identityProviders = List.of()
+@param List<ClientIdentityProviderSummary> identityProviders = List.of()
 @param boolean passwordEnabled = true
 @param boolean passkeysEnabled = false
 @param boolean passwordlessEmailEnabled = false
@@ -308,7 +308,7 @@
                                     <div data-passkey-feedback class="hidden"></div>
                                 </div>
                             @endif
-                            @for(IdentityProvider provider : identityProviders)
+                            @for(ClientIdentityProviderSummary provider : identityProviders)
                                 !{
                                     Map<String, String> connVars = WardenLocalizer.brandingVars(
                                             effectiveRealmBrand, null, effectiveOrgName, provider.displayName());

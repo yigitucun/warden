@@ -2,7 +2,7 @@
 @import java.util.Map
 @import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider
 @import com.yigitucun.warden.branding.domain.RealmBranding
-@import com.yigitucun.warden.idp.domain.IdentityProvider
+@import com.yigitucun.warden.client.application.ClientIdentityProviderSummary
 @import com.yigitucun.warden.organization.domain.Organization
 @import com.yigitucun.warden.web.WardenLocalizer
 
@@ -40,7 +40,7 @@
 @param boolean passwordlessEmailOtpEnabled = false
 @param boolean passwordlessMagicLinkEnabled = false
 @param boolean emailVerificationCodeEnabled = false
-@param List<IdentityProvider> identityProviders = List.of()
+@param List<ClientIdentityProviderSummary> identityProviders = List.of()
 @param String forwardAuthRedirect = null
 @param boolean turnstileRequired = false
 @param String turnstileSiteKey = null
@@ -274,7 +274,7 @@
                                     <div data-passkey-feedback class="hidden"></div>
                                 </div>
                             @endif
-                            @for(IdentityProvider provider : identityProviders)
+                            @for(ClientIdentityProviderSummary provider : identityProviders)
                                 !{
                                     Map<String, String> connVars = WardenLocalizer.brandingVars(
                                             effectiveRealmBrand, null, effectiveOrgName, provider.displayName());
@@ -283,7 +283,7 @@
                                    class="btn wb-auth-secondary-btn w-full"
                                    data-variant="outline"
                                    data-size="default">
-                                    @template.tag.icon(name = provider.providerType().iconName(), dataIcon = "inline-start")
+                                    @template.tag.icon(name = provider.iconName(), dataIcon = "inline-start")
                                     <span>${localizer.brandingText(realmBranding, "login", "federatedConnectionButtonText", "login.action.continueWith", connVars, provider.displayName())}</span>
                                 </a>
                             @endfor

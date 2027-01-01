@@ -6,11 +6,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.yigitucun.warden.client.application.ClientConnectionService;
+import com.yigitucun.warden.client.application.ClientIdentityProviderSummary;
 import com.yigitucun.warden.client.application.EffectiveClientConnections;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
-import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -31,9 +31,9 @@ public class HomeRealmDiscoveryService {
 
 	public static final int MAX_IDENTIFIER_LENGTH = 254;
 
-	private static final Comparator<IdentityProvider> PROVIDER_ORDER = Comparator
-			.comparing(IdentityProvider::alias, String.CASE_INSENSITIVE_ORDER)
-			.thenComparing(IdentityProvider::displayName, String.CASE_INSENSITIVE_ORDER);
+	private static final Comparator<ClientIdentityProviderSummary> PROVIDER_ORDER = Comparator
+			.comparing(ClientIdentityProviderSummary::alias, String.CASE_INSENSITIVE_ORDER)
+			.thenComparing(ClientIdentityProviderSummary::displayName, String.CASE_INSENSITIVE_ORDER);
 
 	private final RealmService realmService;
 	private final OrganizationDomainLookup organizationDomainLookup;
@@ -244,19 +244,19 @@ public class HomeRealmDiscoveryService {
 				.orElse(null);
 	}
 
-	private static List<DiscoveredIdentityProvider> toDiscoveredProviders(List<IdentityProvider> providers) {
+	private static List<DiscoveredIdentityProvider> toDiscoveredProviders(List<ClientIdentityProviderSummary> providers) {
 		if (providers == null || providers.isEmpty()) {
 			return List.of();
 		}
 		return providers.stream()
-				.filter(IdentityProvider::enabled)
+				.filter(ClientIdentityProviderSummary::enabled)
 				.sorted(PROVIDER_ORDER)
 				.map(idp -> new DiscoveredIdentityProvider(
 						idp.id(),
 						idp.alias(),
 						idp.displayName(),
 						idp.iconName(),
-						idp.isOidc()
+						idp.oidc()
 				))
 				.toList();
 	}

@@ -38,6 +38,7 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
+import com.yigitucun.warden.security.application.WardenOrganizationPrincipalResolver;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.security.infrastructure.ClientConnectionLoginFilter;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -170,7 +171,7 @@ class OrganizationAuthUnitTest {
 		OrganizationAuthContextService authContextService = new OrganizationAuthContextService(
 				lookup, clientService, Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
 		OrganizationDiscoveryController controller = new OrganizationDiscoveryController(
-				lookup, domainLookup, authContextService, clientService, null);
+				lookup, domainLookup, authContextService, clientService, new WardenOrganizationPrincipalResolver(), null);
 
 		Realm realm = new Realm(UUID.randomUUID(), "acme", "Acme", true, FIXED_NOW, FIXED_NOW);
 		Organization org = new Organization(UUID.randomUUID(), ORG_PUBLIC_ID, realm.id(), "acme-org", "Acme Org",

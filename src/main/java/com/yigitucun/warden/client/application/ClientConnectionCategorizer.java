@@ -2,9 +2,9 @@ package com.yigitucun.warden.client.application;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import com.yigitucun.warden.client.application.ClientConnectionsView.ClientIdentityProviderConnectionView;
-import com.yigitucun.warden.idp.domain.IdentityProviderType;
 
 public final class ClientConnectionCategorizer {
 
@@ -28,13 +28,15 @@ public final class ClientConnectionCategorizer {
 
 	}
 
-	public static IdentityProviderCategory categoryOf(IdentityProviderType type) {
-		if (type == null) {
+	public static IdentityProviderCategory categoryOf(String providerType) {
+		if (providerType == null || providerType.isBlank()) {
 			throw new IllegalArgumentException("Identity provider type must not be null");
 		}
-		return switch (type) {
-			case GOOGLE, GITHUB, MICROSOFT, DISCORD, GITLAB, LINKEDIN, FACEBOOK, X -> IdentityProviderCategory.SOCIAL;
-			case OIDC, OAUTH2 -> IdentityProviderCategory.ENTERPRISE;
+		return switch (providerType.trim().toUpperCase(Locale.ROOT)) {
+			case "GOOGLE", "GITHUB", "MICROSOFT", "DISCORD", "GITLAB", "LINKEDIN", "FACEBOOK", "X" ->
+					IdentityProviderCategory.SOCIAL;
+			case "OIDC", "OAUTH2" -> IdentityProviderCategory.ENTERPRISE;
+			default -> throw new IllegalArgumentException("Unsupported identity provider type: " + providerType);
 		};
 	}
 

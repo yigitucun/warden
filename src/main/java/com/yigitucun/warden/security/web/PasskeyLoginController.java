@@ -1,4 +1,4 @@
-package com.yigitucun.warden.passkey.web;
+package com.yigitucun.warden.security.web;
 
 import java.util.Base64;
 
@@ -19,6 +19,7 @@ import com.yigitucun.warden.passkey.application.PasskeyAuthenticationStart;
 import com.yigitucun.warden.passkey.application.PasskeyException;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
+import com.yigitucun.warden.passkey.web.PasskeyWebDtos;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;

@@ -37,6 +37,7 @@ import com.webauthn4j.data.client.challenge.DefaultChallenge;
 import com.webauthn4j.server.ServerProperty;
 import com.webauthn4j.util.exception.WebAuthnException;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
+import com.yigitucun.warden.mfa.application.PasskeyEnrollmentQueryPort;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.passkey.domain.PendingPasskeyChallenge;
 import com.yigitucun.warden.passkey.domain.UserPasskey;
@@ -44,7 +45,6 @@ import com.yigitucun.warden.passkey.domain.UserPasskeyHandle;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyHandleRepository;
 import com.yigitucun.warden.passkey.infrastructure.UserPasskeyRepository;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
 import org.jspecify.annotations.Nullable;
@@ -56,7 +56,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-public class PasskeyService {
+public class PasskeyService implements PasskeyEnrollmentQueryPort {
 
 	public static final int MAX_PASSKEYS_PER_USER = 20;
 	public static final int MAX_LABEL_LENGTH = 128;
@@ -78,7 +78,7 @@ public class PasskeyService {
 	private final PasskeySettings settings;
 	private final UserService userService;
 	private final TotpMfaService totpMfaService;
-	private final @Nullable AdminAccessService adminAccessService;
+	private final @Nullable PasskeyMfaPolicyPort mfaPolicyPort;
 	private final ObjectConverter objectConverter;
 	private final WebAuthnManager webAuthnManager;
 	private final SecureRandom secureRandom;
@@ -93,7 +93,7 @@ public class PasskeyService {
 			PasskeySettings settings,
 			UserService userService,
 			TotpMfaService totpMfaService,
-			AdminAccessService adminAccessService,
+			PasskeyMfaPolicyPort mfaPolicyPort,
 			PlatformTransactionManager transactionManager
 	) {
 		this(
@@ -102,7 +102,7 @@ public class PasskeyService {
 				settings,
 				userService,
 				totpMfaService,
-				adminAccessService,
+				mfaPolicyPort,
 				new ObjectConverter(),
 				new SecureRandom(),
 				Clock.systemUTC(),
@@ -183,7 +183,7 @@ public class PasskeyService {
 			PasskeySettings settings,
 			UserService userService,
 			TotpMfaService totpMfaService,
-			@Nullable AdminAccessService adminAccessService,
+			@Nullable PasskeyMfaPolicyPort mfaPolicyPort,
 			ObjectConverter objectConverter,
 			SecureRandom secureRandom,
 			Clock clock,
@@ -194,7 +194,7 @@ public class PasskeyService {
 		this.settings = Objects.requireNonNull(settings, "settings must not be null");
 		this.userService = Objects.requireNonNull(userService, "userService must not be null");
 		this.totpMfaService = Objects.requireNonNull(totpMfaService, "totpMfaService must not be null");
-		this.adminAccessService = adminAccessService;
+		this.mfaPolicyPort = mfaPolicyPort;
 		this.objectConverter = Objects.requireNonNull(objectConverter, "objectConverter must not be null");
 		this.webAuthnManager = WebAuthnManager.createNonStrictWebAuthnManager(this.objectConverter);
 		this.secureRandom = Objects.requireNonNull(secureRandom, "secureRandom must not be null");
@@ -208,6 +208,7 @@ public class PasskeyService {
 		return executeRead(() -> this.passkeyRepository.findAllByRealmIdAndUserId(realmId, userId));
 	}
 
+	@Override
 	public boolean hasPasskeys(UUID realmId, UUID userId) {
 		requireIds(realmId, userId);
 		return executeRead(() -> this.passkeyRepository.countByRealmIdAndUserId(realmId, userId) > 0);
@@ -724,8 +725,8 @@ public class PasskeyService {
 	}
 
 	private boolean isMfaMandatoryForUser(Realm realm, UUID userId) {
-		if (this.adminAccessService != null) {
-			return this.adminAccessService.isMfaRequiredForUser(realm, userId);
+		if (this.mfaPolicyPort != null) {
+			return this.mfaPolicyPort.isMfaRequiredForUser(realm, userId);
 		}
 		return realm.isMfaAlwaysRequired();
 	}
