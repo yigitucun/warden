@@ -4,7 +4,7 @@
 # Stage 1: Frontend assets (Tailwind CSS 4 + Basecoat CSS + Chart.js bundle)
 # Executes on BUILDPLATFORM to avoid cross-architecture emulation overhead.
 # ==============================================================================
-FROM --platform=$BUILDPLATFORM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS assets
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS assets
 WORKDIR /workspace
 
 COPY package.json package-lock.json ./
