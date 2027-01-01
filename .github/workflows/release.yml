@@ -216,7 +216,15 @@ jobs:
           fetch_expect_200 "${OIDC_URL}"
           grep -q 'realms/master' "${BODY_FILE}"
 
-          fetch_expect_200 "http://127.0.0.1:8080/realms/master/.well-known/jwks.json"
+          RAW_JWKS_URI="$(jq -er '.jwks_uri' "${BODY_FILE}")"
+          JWKS_PATH="${RAW_JWKS_URI#*://*/}"
+          if [[ "${JWKS_PATH}" == "${RAW_JWKS_URI}" || -z "${JWKS_PATH}" ]]; then
+            echo "Smoke check failed: invalid jwks_uri '${RAW_JWKS_URI}' in ${OIDC_URL}"
+            exit 1
+          fi
+          JWKS_URL="http://127.0.0.1:8080/${JWKS_PATH}"
+
+          fetch_expect_200 "${JWKS_URL}"
           grep -q '"keys"' "${BODY_FILE}"
 
           echo "Native smoke test passed on ${{ matrix.platform }}"
