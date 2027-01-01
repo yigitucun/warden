@@ -25,7 +25,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
 
       - name: Set up Gradle
@@ -39,3 +39,26 @@ jobs:
 
       - name: Verify Spring AOT compilation
         run: ./gradlew processAot compileAotJava -Pnative=true --console=plain
+
+  docker-verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.3.0
+        with:
+          dockerfile: Dockerfile
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Run BuildKit Dockerfile checks
+        run: docker buildx build --check .
+
+      - name: Verify frontend assets and zlib runtime stages
+        run: |
+          docker buildx build --target assets .
+          docker buildx build --target zlib-runtime .

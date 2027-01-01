@@ -9,25 +9,47 @@ permissions:
   contents: read
   packages: write
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/yigitucun/warden
+
 jobs:
-  build-and-publish:
+  verify:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_latest: ${{ steps.version.outputs.is_latest }}
+      build_date: ${{ steps.version.outputs.build_date }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Extract release version
+      - name: Extract release metadata
         id: version
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +"%Y-%m-%dT%H:%M:%SZ")" >> "$GITHUB_OUTPUT"
+
           if [[ "${VERSION}" == *-* ]]; then
-            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
           else
-            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+            HIGHEST_STABLE="$(git tag -l 'v*' --sort=-v:refname | awk '!/-/{print; exit}')"
+            if [[ "${TAG}" == "${HIGHEST_STABLE}" ]]; then
+              echo "is_latest=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
+
+      - name: Lint Dockerfile with Hadolint
+        uses: hadolint/hadolint-action@v3.3.0
+        with:
+          dockerfile: Dockerfile
 
       - name: Set up Java 25
         uses: actions/setup-java@v4
@@ -38,7 +60,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
 
       - name: Set up Gradle
@@ -50,27 +72,182 @@ jobs:
       - name: Run tests
         run: chmod +x ./gradlew && ./gradlew test --console=plain
 
+  build:
+    name: Build & Smoke Test Native Image (${{ matrix.platform }})
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
+          registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build GraalVM Native Image
-        run: |
-          ./gradlew bootBuildImage \
-            -Pnative=true \
-            -Pversion="${{ steps.version.outputs.version }}" \
-            --imageName="ghcr.io/yigitucun/warden:${{ steps.version.outputs.version }}" \
-            --console=plain
+      - name: Build native image locally for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: warden:smoke-${{ matrix.arch }}
+          build-args: |
+            WARDEN_VERSION=${{ needs.verify.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ needs.verify.outputs.build_date }}
+          cache-from: type=gha,scope=warden-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=warden-${{ matrix.arch }}
 
-      - name: Push release image to GHCR
+      - name: Smoke test native image against PostgreSQL 18
         run: |
-          IMAGE="ghcr.io/yigitucun/warden"
-          VERSION="${{ steps.version.outputs.version }}"
-          docker push "${IMAGE}:${VERSION}"
-          if [[ "${{ steps.version.outputs.is_prerelease }}" == "false" ]]; then
-            docker tag "${IMAGE}:${VERSION}" "${IMAGE}:latest"
-            docker push "${IMAGE}:latest"
+          set -euo pipefail
+          NET="warden-smoke-net"
+          PG="warden-smoke-pg"
+          APP="warden-smoke-app"
+
+          cleanup() {
+            local status=$?
+            if [[ $status -ne 0 ]]; then
+              echo "=== Warden container logs ==="
+              docker logs "${APP}" 2>&1 || true
+            fi
+            docker rm -f "${APP}" "${PG}" >/dev/null 2>&1 || true
+            docker network rm "${NET}" >/dev/null 2>&1 || true
+            exit $status
+          }
+          trap cleanup EXIT
+
+          docker network create "${NET}" >/dev/null
+          docker run -d --name "${PG}" --network "${NET}" \
+            -e POSTGRES_DB=warden \
+            -e POSTGRES_USER=warden \
+            -e POSTGRES_PASSWORD=smoke-pass \
+            postgres:18-alpine >/dev/null
+
+          for i in $(seq 1 30); do
+            if docker exec "${PG}" pg_isready -U warden -d warden >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+
+          MASTER_KEY="$(openssl rand -base64 32)"
+          docker run -d --name "${APP}" --network "${NET}" -p 127.0.0.1:8080:8080 \
+            -e WARDEN_DB_URL="jdbc:postgresql://${PG}:5432/warden" \
+            -e WARDEN_DB_USERNAME=warden \
+            -e WARDEN_DB_PASSWORD=smoke-pass \
+            -e WARDEN_SECURITY_MASTER_KEY="${MASTER_KEY}" \
+            -e WARDEN_BOOTSTRAP_ADMIN_PASSWORD="SmokeAdminPassword123!" \
+            "warden:smoke-${{ matrix.arch }}" >/dev/null
+
+          HEALTH_OK=false
+          for i in $(seq 1 40); do
+            HEALTH_BODY="$(curl -fsS http://127.0.0.1:8080/actuator/health 2>/dev/null || true)"
+            if grep -q '"UP"' <<< "${HEALTH_BODY}"; then
+              HEALTH_OK=true
+              break
+            fi
+            sleep 0.5
+          done
+          if [[ "${HEALTH_OK}" != "true" ]]; then
+            echo "Warden failed to become healthy within 20s"
+            exit 1
           fi
+
+          LOGIN_HTML="$(curl -fsS http://127.0.0.1:8080/realms/master/login)"
+          grep -q 'main\.css' <<< "${LOGIN_HTML}"
+
+          OIDC_JSON="$(curl -fsS http://127.0.0.1:8080/realms/master/.well-known/openid-configuration)"
+          grep -q 'realms/master' <<< "${OIDC_JSON}"
+
+          JWKS_JSON="$(curl -fsS http://127.0.0.1:8080/realms/master/.well-known/jwks.json)"
+          grep -q '"keys"' <<< "${JWKS_JSON}"
+
+          echo "Native smoke test passed on ${{ matrix.platform }}"
+
+      - name: Push verified native image by digest
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            WARDEN_VERSION=${{ needs.verify.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ needs.verify.outputs.build_date }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true
+          cache-from: type=gha,scope=warden-${{ matrix.arch }}
+
+      - name: Export image digest
+        run: |
+          mkdir -p "${RUNNER_TEMP}/digests"
+          printf '%s' "${{ steps.build.outputs.digest }}" > "${RUNNER_TEMP}/digests/${{ matrix.arch }}"
+
+      - name: Upload image digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Publish Multi-Arch Manifest
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Create and push multi-arch manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          VERSION="${{ needs.verify.outputs.version }}"
+          AMD64_DIGEST="$(cat amd64)"
+          ARM64_DIGEST="$(cat arm64)"
+
+          TAG_ARGS=("-t" "${IMAGE_NAME}:${VERSION}")
+          if [[ "${{ needs.verify.outputs.is_latest }}" == "true" ]]; then
+            TAG_ARGS+=("-t" "${IMAGE_NAME}:latest")
+          fi
+
+          docker buildx imagetools create \
+            "${TAG_ARGS[@]}" \
+            "${IMAGE_NAME}@${AMD64_DIGEST}" \
+            "${IMAGE_NAME}@${ARM64_DIGEST}"
+
+          docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}"
