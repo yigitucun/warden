@@ -240,7 +240,7 @@ jobs:
             WARDEN_VERSION=${{ needs.verify.outputs.version }}
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ needs.verify.outputs.build_date }}
-          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=warden-${{ matrix.arch }}
 
       - name: Export image digest
