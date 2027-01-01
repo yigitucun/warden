@@ -1,0 +1,31 @@
+# Version control & IDE metadata
+.git
+.gitignore
+.github
+.idea
+.vscode
+.agent
+AGENTS.md
+
+# Local secrets & environment files (never bake into image layers)
+.env
+.env.*
+!.env.example
+
+# Build outputs & caches
+.gradle
+build
+node_modules
+jte-classes
+out
+bin
+
+# Tests, benchmarks, compose & documentation
+src/test
+benchmarks
+docs
+compose.yaml
+compose.dev.yaml
+*.md
+LICENSE
+HELP.md

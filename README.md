@@ -185,7 +185,7 @@ For **mTLS client authentication**, `WardenX509ClientCertificateAuthenticationPr
 
 ## Local Development
 
-Prerequisites: Java 25, Node.js 22+, and Docker (for PostgreSQL and Testcontainers).
+Prerequisites: Java 25, Node.js 24+, and Docker (for PostgreSQL and Testcontainers).
 
 ```bash
 npm ci
@@ -193,6 +193,7 @@ npm run build
 docker compose -f compose.dev.yaml up -d
 ./gradlew test --console=plain
 ./gradlew bootRun --args='--spring.profiles.active=dev'
+docker build -t warden:local .
 ./gradlew bootBuildImage --imageName=warden:local
 ```
 

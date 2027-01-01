@@ -23,6 +23,7 @@ if (nativeBuildRequested) {
 	extensions.configure<GraalVMExtension> {
 		binaries.named("main") {
 			buildArgs.add("-Os")
+			buildArgs.add("-march=compatibility")
 		}
 	}
 }
@@ -96,7 +97,7 @@ jte {
 tasks.named<BootBuildImage>("bootBuildImage") {
 	// Optimize GraalVM Native Image for smaller executable footprint without overriding
 	// Paketo buildpack defaults or other configured environment variables.
-	environment.put("BP_NATIVE_IMAGE_BUILD_ARGUMENTS", "-Os")
+	environment.put("BP_NATIVE_IMAGE_BUILD_ARGUMENTS", "-Os -march=compatibility")
 }
 
 tasks.withType<Test> {
