@@ -22,7 +22,7 @@ public class RealmConfigCodec {
 
 	public static final int MAX_PAYLOAD_BYTES = 1_048_576; // 1 MiB
 	private static final int MAX_NESTING_DEPTH = 32;
-	private static final int MAX_STRING_LENGTH = 65_536;
+	private static final int MAX_STRING_LENGTH = 131_072;
 
 	private final JsonMapper jsonMapper;
 	private final YAMLMapper yamlMapper;

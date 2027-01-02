@@ -86,6 +86,7 @@ public class AdminWebhookController {
 		model.addAttribute("deliveries", deliveries);
 		model.addAttribute("webhookNames", webhookNames);
 		model.addAttribute("editingWebhook", editingWebhook);
+		model.addAttribute("eventCategories", WebhookEventCatalog.categorizedEventTypes());
 		model.addAttribute("availableEventTypes", WebhookEventCatalog.allowedEventTypes());
 		if (!model.containsAttribute("generatedWebhookSecret")) {
 			model.addAttribute("generatedWebhookSecret", null);

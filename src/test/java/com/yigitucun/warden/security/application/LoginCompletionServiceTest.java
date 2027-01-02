@@ -12,6 +12,7 @@ import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.security.domain.MfaCompletionMethod;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.session.application.UserSessionService;
@@ -278,6 +279,85 @@ class LoginCompletionServiceTest {
 
 		assertThat(result.status()).isEqualTo(LoginCompletionResult.Status.AUTHENTICATED);
 		assertThat(result.targetUrl()).isEqualTo("/admin");
+	}
+
+	@Test
+	void resolveAuthMethodsCoversAllPrimaryAndSecondFactorCombinationsAndDeduplicates() {
+		// Null primary edge cases
+		assertThat(LoginCompletionService.resolveAuthMethods(null, null)).isEmpty();
+		assertThat(LoginCompletionService.resolveAuthMethods(null, MfaCompletionMethod.TOTP))
+				.containsExactly("otp", "mfa");
+
+		// Primary-only (no second factor)
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, null)).containsExactly("pwd");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.EMAIL_OTP, null)).containsExactly("otp");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.MAGIC_LINK, null)).containsExactly("otp");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_NON_UV, null)).containsExactly("hwk");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_UV, null)).containsExactly("hwk", "user", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.FEDERATED_IDP, null)).containsExactly("fed");
+
+		// PASSWORD x all second factors
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, MfaCompletionMethod.TOTP))
+				.containsExactly("pwd", "otp", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, MfaCompletionMethod.EMAIL))
+				.containsExactly("pwd", "otp", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, MfaCompletionMethod.WEBAUTHN))
+				.containsExactly("pwd", "hwk", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, MfaCompletionMethod.WEBAUTHN_UV))
+				.containsExactly("pwd", "hwk", "user", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, MfaCompletionMethod.RECOVERY_CODE))
+				.containsExactly("pwd", "kba", "mfa");
+
+		// Deduplication on overlapping methods
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.EMAIL_OTP, MfaCompletionMethod.TOTP))
+				.containsExactly("otp", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.MAGIC_LINK, MfaCompletionMethod.EMAIL))
+				.containsExactly("otp", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_NON_UV, MfaCompletionMethod.WEBAUTHN_UV))
+				.containsExactly("hwk", "user", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_UV, MfaCompletionMethod.WEBAUTHN))
+				.containsExactly("hwk", "user", "mfa");
+		assertThat(LoginCompletionService.resolveAuthMethods(
+				PendingMfaAuthentication.PrimaryAuthMethod.FEDERATED_IDP, MfaCompletionMethod.RECOVERY_CODE))
+				.containsExactly("fed", "kba", "mfa");
+	}
+
+	@Test
+	void completeLoginStoresPlainCommaSeparatedAmrStringInSession() {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		when(this.groupService.findEffectiveRoleNamesByUser(this.realm.id(), this.user.id()))
+				.thenReturn(List.of("USER"));
+
+		this.service.completeUserLogin(
+				this.realm,
+				this.user,
+				true,
+				false,
+				PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD,
+				null,
+				MfaCompletionMethod.TOTP,
+				request,
+				response
+		);
+
+		Object stored = request.getSession(false).getAttribute(LoginCompletionService.AUTH_METHODS_SESSION_ATTRIBUTE);
+		assertThat(stored).isInstanceOf(String.class).isEqualTo("pwd,otp,mfa");
 	}
 
 }

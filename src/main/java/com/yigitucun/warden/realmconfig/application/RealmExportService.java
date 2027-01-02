@@ -8,11 +8,18 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.domain.RealmAccessRule;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.attackprotection.domain.HibpAction;
+import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
 import com.yigitucun.warden.branding.domain.RealmBranding;
 import com.yigitucun.warden.client.application.ClientApplicationIdsValidator;
@@ -23,7 +30,10 @@ import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.client.domain.OAuth2ClientConnection;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.DefaultEmailTemplates;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
@@ -34,6 +44,7 @@ import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.application.OrganizationService.OrganizationExportSnapshot;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationDomain;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.permission.domain.Permission;
@@ -46,6 +57,8 @@ import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.resourceserver.domain.ResourceServerScope;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.webhook.application.WebhookService;
+import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +80,9 @@ public class RealmExportService {
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final OrganizationService organizationService;
 	private final PermissionService permissionService;
+	private final AccessRuleService accessRuleService;
+	private final EmailTemplateService emailTemplateService;
+	private final WebhookService webhookService;
 	private final RealmConfigCodec codec;
 	private final Clock clock;
 
@@ -85,6 +101,9 @@ public class RealmExportService {
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			OrganizationService organizationService,
 			PermissionService permissionService,
+			AccessRuleService accessRuleService,
+			EmailTemplateService emailTemplateService,
+			WebhookService webhookService,
 			RealmConfigCodec codec
 	) {
 		this(
@@ -101,6 +120,9 @@ public class RealmExportService {
 				attackProtectionSettingsService,
 				organizationService,
 				permissionService,
+				accessRuleService,
+				emailTemplateService,
+				webhookService,
 				codec,
 				Clock.systemUTC()
 		);
@@ -223,6 +245,48 @@ public class RealmExportService {
 			RealmConfigCodec codec,
 			Clock clock
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				organizationService,
+				permissionService,
+				null,
+				null,
+				null,
+				codec,
+				clock
+		);
+	}
+
+	RealmExportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			PermissionService permissionService,
+			AccessRuleService accessRuleService,
+			EmailTemplateService emailTemplateService,
+			WebhookService webhookService,
+			RealmConfigCodec codec,
+			Clock clock
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -236,6 +300,9 @@ public class RealmExportService {
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.organizationService = organizationService;
 		this.permissionService = permissionService;
+		this.accessRuleService = accessRuleService;
+		this.emailTemplateService = emailTemplateService;
+		this.webhookService = webhookService;
 		this.codec = codec;
 		this.clock = clock;
 	}
@@ -428,26 +495,10 @@ public class RealmExportService {
 				.map(RealmExportService::toSmtpConfig)
 				.orElse(null);
 
-		RealmConfigDocument.BotDetectionConfig botDetection = null;
-		if (this.attackProtectionSettingsService != null) {
-			RealmAttackProtection ap = this.attackProtectionSettingsService.getOrDefaults(realmId);
-			if (ap.updatedAt() != null && (ap.turnstileEnabled() || ap.turnstileSiteKey() != null || ap.botProvider() != null)) {
-				botDetection = new RealmConfigDocument.BotDetectionConfig(
-						ap.turnstileEnabled(),
-						ap.botProvider().name(),
-						ap.turnstileSiteKey(),
-						null, // Never export bot detection secret key
-						ap.turnstileIpAllowlist() != null && !ap.turnstileIpAllowlist().isBlank() ? ap.turnstileIpAllowlist() : null,
-						ap.turnstileLoginPolicy().name(),
-						ap.turnstileSignupPolicy().name(),
-						ap.turnstilePasswordResetPolicy().name(),
-						ap.turnstileFailureThreshold(),
-						ap.turnstileFailOpen(),
-						ap.altchaDifficulty(),
-						ap.altchaChallengeTtlSeconds()
-				);
-			}
-		}
+		RealmConfigDocument.AttackProtectionConfig attackProtection = exportAttackProtection(realmId);
+		List<RealmConfigDocument.AccessRuleConfig> accessRules = exportAccessRules(realmId);
+		List<RealmConfigDocument.EmailTemplateConfig> emailTemplates = exportEmailTemplates(realmId);
+		List<RealmConfigDocument.WebhookConfig> webhooks = exportWebhooks(realmId);
 
 		List<RealmConfigDocument.OrganizationConfig> organizations =
 				exportOrganizations(realmId, idpAliasById, clientIdById, m2mClientIdById);
@@ -466,9 +517,13 @@ public class RealmExportService {
 				identityProviders,
 				smtp,
 				resourceServers.isEmpty() ? null : resourceServers,
-				botDetection,
+				null, // Legacy top-level botDetection superseded by attackProtection.botDetection
 				organizations.isEmpty() ? null : organizations,
-				permissions.isEmpty() ? null : permissions
+				permissions.isEmpty() ? null : permissions,
+				attackProtection,
+				accessRules.isEmpty() ? null : accessRules,
+				emailTemplates.isEmpty() ? null : emailTemplates,
+				webhooks.isEmpty() ? null : webhooks
 		);
 
 		return new RealmConfigDocument(
@@ -708,6 +763,12 @@ public class RealmExportService {
 							.filter(java.util.Objects::nonNull)
 							.sorted()
 							.toList();
+					List<RealmConfigDocument.OrganizationDomainConfig> domains = snapshot.domainsByOrg()
+							.getOrDefault(org.id(), List.of()).stream()
+							.sorted(Comparator.comparing(OrganizationDomain::domain))
+							// Never export verificationToken or status; imported domains always start PENDING.
+							.map(d -> new RealmConfigDocument.OrganizationDomainConfig(d.domain(), d.discoveryEnabled()))
+							.toList();
 					return new RealmConfigDocument.OrganizationConfig(
 							org.name(),
 							org.displayName(),
@@ -721,10 +782,211 @@ public class RealmExportService {
 							orgGroups,
 							orgConnections,
 							applications,
-							m2mClients
+							m2mClients,
+							domains.isEmpty() ? null : domains
 					);
 				})
 				.toList();
+	}
+
+	private RealmConfigDocument.AttackProtectionConfig exportAttackProtection(UUID realmId) {
+		if (this.attackProtectionSettingsService == null) {
+			return null;
+		}
+		RealmAttackProtection ap = this.attackProtectionSettingsService.getOrDefaults(realmId);
+		if (ap.updatedAt() == null) {
+			return null;
+		}
+		RealmConfigDocument.BruteForceConfig bruteForce = isBruteForceCustomized(ap)
+				? new RealmConfigDocument.BruteForceConfig(
+						ap.bruteForceEnabled(),
+						ap.bruteForceUseCustom(),
+						ap.maxFailedAttempts(),
+						ap.failureWindowSeconds(),
+						ap.lockoutDurationSeconds(),
+						blankToNull(ap.bruteForceAllowlist())
+				)
+				: null;
+		RealmConfigDocument.SuspiciousIpThrottlingConfig ipThrottling = isIpThrottlingCustomized(ap)
+				? new RealmConfigDocument.SuspiciousIpThrottlingConfig(
+						ap.ipThrottleEnabled(),
+						ap.ipThrottleMode() != null ? ap.ipThrottleMode().name() : IpThrottleMode.ACTIVE.name(),
+						ap.ipThrottleUseCustom(),
+						ap.ipDistinctUsernamesThreshold(),
+						ap.ipMaxFailedAttempts(),
+						ap.ipThrottleWindowSeconds(),
+						ap.ipBlockDurationSeconds(),
+						blankToNull(ap.ipThrottleAllowlist())
+				)
+				: null;
+		RealmConfigDocument.BreachedPasswordsConfig breachedPasswords = isHibpCustomized(ap)
+				? new RealmConfigDocument.BreachedPasswordsConfig(
+						ap.hibpEnabled(),
+						ap.hibpAction() != null ? ap.hibpAction().name() : HibpAction.WARN.name(),
+						ap.hibpProtectSignup(),
+						ap.hibpProtectPasswordReset(),
+						ap.hibpProtectPasswordChange(),
+						ap.hibpTimeoutMs(),
+						ap.hibpFailOpen()
+				)
+				: null;
+		RealmConfigDocument.BotDetectionConfig botDetection = isBotDetectionCustomized(ap)
+				? new RealmConfigDocument.BotDetectionConfig(
+						ap.turnstileEnabled(),
+						ap.botProvider().name(),
+						ap.turnstileSiteKey(),
+						null, // Never export bot detection secret key
+						blankToNull(ap.turnstileIpAllowlist()),
+						ap.turnstileLoginPolicy().name(),
+						ap.turnstileSignupPolicy().name(),
+						ap.turnstilePasswordResetPolicy().name(),
+						ap.turnstileFailureThreshold(),
+						ap.turnstileFailOpen(),
+						ap.altchaDifficulty(),
+						ap.altchaChallengeTtlSeconds()
+				)
+				: null;
+		RealmConfigDocument.SignupProtectionConfig signupProtection = isSignupProtectionCustomized(ap)
+				? new RealmConfigDocument.SignupProtectionConfig(
+						ap.blockDisposableEmails(),
+						ap.blockEmailSubaddresses(),
+						ap.preventUserEnumeration()
+				)
+				: null;
+		if (bruteForce == null
+				&& ipThrottling == null
+				&& breachedPasswords == null
+				&& botDetection == null
+				&& signupProtection == null) {
+			return null;
+		}
+		return new RealmConfigDocument.AttackProtectionConfig(
+				bruteForce,
+				ipThrottling,
+				breachedPasswords,
+				botDetection,
+				signupProtection
+		);
+	}
+
+	private List<RealmConfigDocument.AccessRuleConfig> exportAccessRules(UUID realmId) {
+		if (this.accessRuleService == null) {
+			return List.of();
+		}
+		return this.accessRuleService.listByRealm(realmId, null, null).stream()
+				.sorted(Comparator.comparing((RealmAccessRule r) -> r.ruleType().name())
+						.thenComparing(r -> r.matchType().name())
+						.thenComparing(RealmAccessRule::value))
+				.map(r -> new RealmConfigDocument.AccessRuleConfig(
+						r.ruleType().name(),
+						r.matchType().name(),
+						r.value(),
+						r.reason()
+				))
+				.toList();
+	}
+
+	private List<RealmConfigDocument.EmailTemplateConfig> exportEmailTemplates(UUID realmId) {
+		if (this.emailTemplateService == null) {
+			return List.of();
+		}
+		return this.emailTemplateService.listByRealm(realmId).stream()
+				.filter(t -> isEmailTemplateCustomized(t, DefaultEmailTemplates.defaultFor(realmId, t.templateKey(), null)))
+				.sorted(Comparator.comparing(t -> t.templateKey().name()))
+				.map(t -> new RealmConfigDocument.EmailTemplateConfig(
+						t.templateKey().name(),
+						t.enabled(),
+						t.fromAddress(),
+						t.subject(),
+						t.bodyHtml(),
+						t.bodyText(),
+						t.redirectUrl(),
+						t.urlLifetimeSeconds()
+				))
+				.toList();
+	}
+
+	private List<RealmConfigDocument.WebhookConfig> exportWebhooks(UUID realmId) {
+		if (this.webhookService == null) {
+			return List.of();
+		}
+		return this.webhookService.findAllByRealm(realmId).stream()
+				.sorted(Comparator.comparing(RealmWebhook::name)
+						.thenComparing(RealmWebhook::targetUrl)
+						.thenComparing(RealmWebhook::id))
+				.map(w -> new RealmConfigDocument.WebhookConfig(
+						w.name(),
+						w.targetUrl(),
+						w.enabled(),
+						sortedCopy(w.eventTypes()),
+						null // Never export webhook signing secret
+				))
+				.toList();
+	}
+
+	static boolean isBruteForceCustomized(RealmAttackProtection ap) {
+		return !ap.bruteForceEnabled()
+				|| ap.bruteForceUseCustom()
+				|| ap.maxFailedAttempts() != RealmAttackProtection.DEFAULT_MAX_FAILED_ATTEMPTS
+				|| ap.failureWindowSeconds() != RealmAttackProtection.DEFAULT_FAILURE_WINDOW_SECONDS
+				|| ap.lockoutDurationSeconds() != RealmAttackProtection.DEFAULT_LOCKOUT_DURATION_SECONDS
+				|| blankToNull(ap.bruteForceAllowlist()) != null;
+	}
+
+	static boolean isIpThrottlingCustomized(RealmAttackProtection ap) {
+		return !ap.ipThrottleEnabled()
+				|| ap.ipThrottleMode() != IpThrottleMode.ACTIVE
+				|| ap.ipThrottleUseCustom()
+				|| ap.ipDistinctUsernamesThreshold() != RealmAttackProtection.DEFAULT_IP_DISTINCT_USERNAMES_THRESHOLD
+				|| ap.ipMaxFailedAttempts() != RealmAttackProtection.DEFAULT_IP_MAX_FAILED_ATTEMPTS
+				|| ap.ipThrottleWindowSeconds() != RealmAttackProtection.DEFAULT_IP_THROTTLE_WINDOW_SECONDS
+				|| ap.ipBlockDurationSeconds() != RealmAttackProtection.DEFAULT_IP_BLOCK_DURATION_SECONDS
+				|| blankToNull(ap.ipThrottleAllowlist()) != null;
+	}
+
+	static boolean isHibpCustomized(RealmAttackProtection ap) {
+		return ap.hibpEnabled()
+				|| ap.hibpAction() != HibpAction.WARN
+				|| !ap.hibpProtectSignup()
+				|| !ap.hibpProtectPasswordReset()
+				|| !ap.hibpProtectPasswordChange()
+				|| ap.hibpTimeoutMs() != RealmAttackProtection.DEFAULT_HIBP_TIMEOUT_MS
+				|| !ap.hibpFailOpen();
+	}
+
+	static boolean isBotDetectionCustomized(RealmAttackProtection ap) {
+		return ap.turnstileEnabled()
+				|| ap.botProvider() != BotDetectionProvider.TURNSTILE
+				|| blankToNull(ap.turnstileSiteKey()) != null
+				|| ap.hasTurnstileSecret()
+				|| blankToNull(ap.turnstileIpAllowlist()) != null
+				|| ap.turnstileLoginPolicy() != TurnstilePolicy.NEVER
+				|| ap.turnstileSignupPolicy() != TurnstilePolicy.NEVER
+				|| ap.turnstilePasswordResetPolicy() != TurnstilePolicy.NEVER
+				|| ap.turnstileFailureThreshold() != RealmAttackProtection.DEFAULT_TURNSTILE_FAILURE_THRESHOLD
+				|| !ap.turnstileFailOpen()
+				|| ap.altchaDifficulty() != RealmAttackProtection.DEFAULT_ALTCHA_DIFFICULTY
+				|| ap.altchaChallengeTtlSeconds() != RealmAttackProtection.DEFAULT_ALTCHA_TTL_SECONDS;
+	}
+
+	static boolean isSignupProtectionCustomized(RealmAttackProtection ap) {
+		return ap.blockDisposableEmails()
+				|| ap.blockEmailSubaddresses()
+				|| ap.preventUserEnumeration();
+	}
+
+	static boolean isEmailTemplateCustomized(RealmEmailTemplate template, RealmEmailTemplate factoryDefault) {
+		return template.enabled() != factoryDefault.enabled()
+				|| !Objects.equals(template.fromAddress(), factoryDefault.fromAddress())
+				|| !Objects.equals(template.subject(), factoryDefault.subject())
+				|| !Objects.equals(template.bodyHtml(), factoryDefault.bodyHtml())
+				|| !Objects.equals(template.bodyText(), factoryDefault.bodyText())
+				|| !Objects.equals(template.redirectUrl(), factoryDefault.redirectUrl())
+				|| !Objects.equals(template.urlLifetimeSeconds(), factoryDefault.urlLifetimeSeconds());
+	}
+
+	private static String blankToNull(String value) {
+		return (value == null || value.isBlank()) ? null : value;
 	}
 
 	private static List<String> sortedCopy(List<String> values) {

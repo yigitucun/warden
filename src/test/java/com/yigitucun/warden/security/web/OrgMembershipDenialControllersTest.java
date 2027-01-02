@@ -167,7 +167,8 @@ class OrgMembershipDenialControllersTest {
 		when(this.totpMfaService.verifyChallenge(this.realm.id(), this.user.id(), "123456", true))
 				.thenReturn(MfaChallengeOutcome.TOTP_SUCCESS);
 		when(this.loginCompletionService.completeUserLogin(
-				eq(this.realm), eq(this.user), eq(true), eq(false), any(), any()))
+				eq(this.realm), eq(this.user), eq(true), eq(false),
+				any(), any(), any(), any(), any()))
 				.thenReturn(new LoginCompletionResult(
 						LoginCompletionResult.Status.DENIED,
 						"/realms/acme/login?error=organization",
@@ -210,7 +211,8 @@ class OrgMembershipDenialControllersTest {
 		when(this.passkeyService.completeAuthentication(eq(this.realm), eq(challenge), anyString()))
 				.thenReturn(new PasskeyAuthenticationResult(this.user, mock(UserPasskey.class), true));
 		when(this.loginCompletionService.completeUserLogin(
-				eq(this.realm), eq(this.user), eq(true), eq(false), any(), any()))
+				eq(this.realm), eq(this.user), eq(true), eq(false),
+				any(), any(), any(), any(), any()))
 				.thenReturn(new LoginCompletionResult(
 						LoginCompletionResult.Status.DENIED,
 						"/realms/acme/login?error=organization",

@@ -21,6 +21,7 @@ public final class PendingMfaAuthentication implements Serializable {
 		EMAIL_OTP,
 		MAGIC_LINK,
 		PASSKEY_NON_UV,
+		PASSKEY_UV,
 		FEDERATED_IDP
 	}
 

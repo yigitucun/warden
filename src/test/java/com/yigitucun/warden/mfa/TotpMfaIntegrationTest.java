@@ -508,6 +508,149 @@ class TotpMfaIntegrationTest extends AbstractIntegrationTest {
 				acmeRealm.id(), AuditAction.MFA_DISABLED.name(), 0, 10).items()).hasSize(1);
 	}
 
+	@Test
+	void userCanRegenerateRecoveryCodesWithDownloadButtonAndPasswordAndPolicyGuards() throws Exception {
+		Cookie aliceCookie = loginWithoutMfa("acme", "alice", USER_PASSWORD);
+		String setupHtml = mockMvc.perform(post("/realms/acme/account/mfa/setup")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String secret = extractBase32Secret(setupHtml);
+		MvcResult confirmResult = mockMvc.perform(post("/realms/acme/account/mfa/confirm")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("code", totpService.generateCurrentCode(secret, Instant.now())))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-download-value=")))
+				.andExpect(content().string(containsString("data-download-filename=\"warden-acme-recovery-codes.txt\"")))
+				.andReturn();
+		List<String> oldCodes = extractRecoveryCodes(confirmResult.getResponse().getContentAsString());
+		assertThat(oldCodes).hasSize(TotpMfaService.RECOVERY_CODE_COUNT);
+
+		// Wrong password is rejected with 422 and keeps old codes intact
+		mockMvc.perform(post("/realms/acme/account/mfa/recovery-codes/regenerate")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("currentPassword", "WrongPass999!"))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("Current password is incorrect.")));
+		assertThat(totpMfaService.countUnusedRecoveryCodes(acmeRealm.id(), alice.id()))
+				.isEqualTo(TotpMfaService.RECOVERY_CODE_COUNT);
+
+		// Valid password regenerates 10 new codes, renders download button, and audits without raw codes
+		MvcResult regenResult = mockMvc.perform(post("/realms/acme/account/mfa/recovery-codes/regenerate")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("currentPassword", USER_PASSWORD))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("data-download-value=")))
+				.andExpect(content().string(containsString("data-download-filename=\"warden-acme-recovery-codes.txt\"")))
+				.andReturn();
+		List<String> newCodes = extractRecoveryCodes(regenResult.getResponse().getContentAsString());
+		assertThat(newCodes)
+				.hasSize(TotpMfaService.RECOVERY_CODE_COUNT)
+				.doesNotContainAnyElementsOf(oldCodes);
+
+		List<AuditLog> regenLogs = auditLogService
+				.findPageByRealm(acmeRealm.id(), AuditAction.MFA_RECOVERY_CODES_REGENERATED.name(), 0, 10)
+				.items();
+		assertThat(regenLogs).hasSize(1);
+		String regenDetails = String.valueOf(regenLogs.getFirst().details());
+		assertThat(regenDetails)
+				.doesNotContain(oldCodes.getFirst())
+				.doesNotContain(newCodes.getFirst());
+
+		// Old code is rejected during MFA login; new code is accepted
+		mockMvc.perform(post("/realms/acme/logout").cookie(aliceCookie).with(csrf()))
+				.andExpect(status().is3xxRedirection());
+		Cookie pendingSession = mockMvc.perform(post("/realms/acme/login")
+						.with(csrf())
+						.param("username", "alice")
+						.param("password", USER_PASSWORD))
+				.andExpect(redirectedUrl("/realms/acme/login/mfa"))
+				.andReturn()
+				.getResponse()
+				.getCookie("SESSION");
+		mockMvc.perform(post("/realms/acme/login/mfa")
+						.cookie(pendingSession)
+						.with(csrf())
+						.param("code", oldCodes.getFirst()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/login/mfa?error"))
+				.andExpect(unauthenticated());
+		Cookie newCodeSession = mockMvc.perform(post("/realms/acme/login/mfa")
+						.cookie(pendingSession)
+						.with(csrf())
+						.param("code", newCodes.getFirst()))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme/account"))
+				.andExpect(authenticated())
+				.andReturn()
+				.getResponse()
+				.getCookie("SESSION");
+		assertThat(newCodeSession).isNotNull();
+
+		// When recoveryCodesEnabled=false, endpoint returns 422 and security page hides regenerate form
+		realmService.updateMfaSettings(
+				acmeRealm.id(), true, false, false, false, 30, acmeRealm.mfaPolicy());
+		mockMvc.perform(post("/realms/acme/account/mfa/recovery-codes/regenerate")
+						.cookie(newCodeSession)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("currentPassword", USER_PASSWORD))
+				.andExpect(status().isUnprocessableContent());
+		mockMvc.perform(get("/realms/acme/account/security").cookie(newCodeSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/account/mfa/recovery-codes/regenerate"))));
+	}
+
+	@Test
+	void passwordlessUserCanRegenerateRecoveryCodesWithoutCurrentPassword() throws Exception {
+		Cookie bobCookie = loginWithoutMfa("acme", "bob", USER_PASSWORD);
+		String setupHtml = mockMvc.perform(post("/realms/acme/account/mfa/setup")
+						.cookie(bobCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String secret = extractBase32Secret(setupHtml);
+		MvcResult confirmResult = mockMvc.perform(post("/realms/acme/account/mfa/confirm")
+						.cookie(bobCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("code", totpService.generateCurrentCode(secret, Instant.now())))
+				.andExpect(status().isOk())
+				.andReturn();
+		List<String> oldCodes = extractRecoveryCodes(confirmResult.getResponse().getContentAsString());
+
+		// Remove password credential so Bob is passwordless
+		credentialService.deleteAllForUser(acmeRealm.id(), bob.id());
+
+		mockMvc.perform(get("/realms/acme/account/security").cookie(bobCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("id=\"mfa-regenerate-password\""))));
+
+		MvcResult regenResult = mockMvc.perform(post("/realms/acme/account/mfa/recovery-codes/regenerate")
+						.cookie(bobCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andReturn();
+		List<String> newCodes = extractRecoveryCodes(regenResult.getResponse().getContentAsString());
+		assertThat(newCodes)
+				.hasSize(TotpMfaService.RECOVERY_CODE_COUNT)
+				.doesNotContainAnyElementsOf(oldCodes);
+		assertThat(auditLogService.findPageByRealm(
+				acmeRealm.id(), AuditAction.MFA_RECOVERY_CODES_REGENERATED.name(), 0, 10).items()).hasSize(1);
+	}
+
 	private Cookie loginWithoutMfa(String realmName, String username, String password) throws Exception {
 		MvcResult result = mockMvc.perform(post("/realms/" + realmName + "/login")
 						.with(csrf())

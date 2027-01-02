@@ -12,6 +12,11 @@
 @param Realm realm
 @param AuditLogPage logPage
 @param String selectedAction = ""
+@param String selectedActor = ""
+@param String selectedFrom = ""
+@param String selectedTo = ""
+@param String filterErrorMessage = null
+@param String filterQuerySuffix = ""
 @param List<AuditAction> availableActions
 
 @template.layout.admin(
@@ -25,7 +30,31 @@
                     <h1 class="text-2xl font-semibold tracking-tight">${localizer.localize("admin.audit.title")}</h1>
                     <p class="text-sm text-muted-foreground">${localizer.localize("admin.audit.description", realm.name())}</p>
                 </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <a href="/admin/realms/${realm.name()}/audit-logs/export?format=csv${filterQuerySuffix}"
+                       hx-boost="false"
+                       class="btn"
+                       data-variant="outline">
+                        @template.tag.icon(name = "download", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.audit.export.csv")}</span>
+                    </a>
+                    <a href="/admin/realms/${realm.name()}/audit-logs/export?format=json${filterQuerySuffix}"
+                       hx-boost="false"
+                       class="btn"
+                       data-variant="outline">
+                        @template.tag.icon(name = "download", dataIcon = "inline-start")
+                        <span>${localizer.localize("admin.audit.export.json")}</span>
+                    </a>
+                </div>
             </div>
+
+            @if(filterErrorMessage != null)
+                <div role="alert" class="alert" data-variant="destructive">
+                    @template.tag.icon(name = "alert-circle")
+                    <h2>${localizer.localize("common.alert.errorTitle")}</h2>
+                    <section>${filterErrorMessage}</section>
+                </div>
+            @endif
 
             <div class="space-y-4">
                 <form method="get"
@@ -42,9 +71,32 @@
                             <option value="${action.name()}" selected="${action.name().equals(selectedAction)}">${action.name()}</option>
                         @endfor
                     </select>
+                    <label for="audit-actor-filter" class="sr-only">${localizer.localize("admin.audit.filter.actor")}</label>
+                    <input id="audit-actor-filter"
+                           name="actor"
+                           type="text"
+                           value="${selectedActor}"
+                           placeholder="${localizer.text("admin.audit.filter.actorPlaceholder")}"
+                           class="input w-full sm:max-w-48">
+                    <label for="audit-from-filter" class="sr-only">${localizer.localize("admin.audit.filter.from")}</label>
+                    <input id="audit-from-filter"
+                           name="from"
+                           type="datetime-local"
+                           value="${selectedFrom}"
+                           aria-label="${localizer.text("admin.audit.filter.from")}"
+                           title="${localizer.text("admin.audit.filter.from")}"
+                           class="input w-full sm:w-auto">
+                    <label for="audit-to-filter" class="sr-only">${localizer.localize("admin.audit.filter.to")}</label>
+                    <input id="audit-to-filter"
+                           name="to"
+                           type="datetime-local"
+                           value="${selectedTo}"
+                           aria-label="${localizer.text("admin.audit.filter.to")}"
+                           title="${localizer.text("admin.audit.filter.to")}"
+                           class="input w-full sm:w-auto">
                     <div class="flex items-center gap-2">
                         <button type="submit" class="btn" data-variant="outline">${localizer.localize("admin.audit.filter.apply")}</button>
-                        @if(!selectedAction.isEmpty())
+                        @if(!selectedAction.isEmpty() || !selectedActor.isEmpty() || !selectedFrom.isEmpty() || !selectedTo.isEmpty())
                             <a href="/admin/realms/${realm.name()}/audit-logs?size=${logPage.pageSize()}" class="btn" data-variant="ghost">
                                 ${localizer.localize("admin.audit.filter.clear")}
                             </a>
@@ -114,7 +166,7 @@
                             </p>
                             <div class="flex items-center gap-2">
                                 @if(logPage.hasPrevious())
-                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() - 1}&size=${logPage.pageSize()}${filterQuerySuffix}"
                                        class="btn"
                                        data-variant="outline">
                                         ${localizer.localize("admin.audit.pagination.previous")}
@@ -125,7 +177,7 @@
                                     </button>
                                 @endif
                                 @if(logPage.hasNext())
-                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}&size=${logPage.pageSize()}${selectedAction.isEmpty() ? "" : "&action=" + selectedAction}"
+                                    <a href="/admin/realms/${realm.name()}/audit-logs?page=${logPage.page() + 1}&size=${logPage.pageSize()}${filterQuerySuffix}"
                                        class="btn"
                                        data-variant="outline">
                                         ${localizer.localize("admin.audit.pagination.next")}

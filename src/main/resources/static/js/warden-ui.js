@@ -1721,6 +1721,22 @@
             wardenCopy(copyBtn);
             return;
         }
+        const downloadBtn = e.target?.closest?.('[data-download-value]');
+        if (downloadBtn) {
+            const content = downloadBtn.dataset.downloadValue || '';
+            const rawFilename = downloadBtn.dataset.downloadFilename || '';
+            const filename = rawFilename.replace(/[^a-zA-Z0-9._-]/g, '-') || 'warden-recovery-codes.txt';
+            const blob = new Blob([content + '\n'], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            return;
+        }
         const appIdsTab = e.target?.closest?.('[data-app-ids-tab]');
         if (appIdsTab) {
             const container = appIdsTab.closest('[data-app-ids-root]');

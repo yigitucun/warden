@@ -7,6 +7,7 @@
 @param String csrfParameterName
 @param String csrfToken
 @param boolean mfaEnabled = false
+@param boolean recoveryCodesEnabled = true
 @param boolean canDisableTotp = true
 @param boolean hasPassword = true
 @param TotpSetupData mfaSetupData = null
@@ -66,7 +67,7 @@
                         <code class="font-mono text-xs text-foreground select-all">${recoveryCode}</code>
                     @endfor
                 </div>
-                <div>
+                <div class="flex flex-wrap items-center gap-2">
                     <button type="button"
                             class="btn"
                             data-variant="outline"
@@ -76,6 +77,15 @@
                             title="${localizer.text("common.copy")}">
                         @template.tag.icon(name = "copy", dataIcon = "inline-start")
                         <span>${localizer.localize("common.copy")}</span>
+                    </button>
+                    <button type="button"
+                            class="btn"
+                            data-variant="outline"
+                            data-size="xs"
+                            data-download-value="${String.join("\n", oneTimeRecoveryCodes)}"
+                            data-download-filename="warden-${realmName}-recovery-codes.txt">
+                        @template.tag.icon(name = "download", dataIcon = "inline-start")
+                        <span>${localizer.localize("account.mfa.recovery.action.download")}</span>
                     </button>
                 </div>
             </section>
@@ -172,6 +182,39 @@
                     <h2>${localizer.localize("account.mfa.lastFactor.title")}</h2>
                     <section>${localizer.localize("account.mfa.lastFactor.description")}</section>
                 </div>
+            @endif
+
+            @if(recoveryCodesEnabled)
+                <form method="post"
+                      action="/realms/${realmName}/account/mfa/recovery-codes/regenerate"
+                      hx-post="/realms/${realmName}/account/mfa/recovery-codes/regenerate"
+                      hx-target="#account-mfa-section"
+                      hx-swap="outerHTML"
+                      hx-disinherit="hx-target hx-swap"
+                      hx-confirm="${localizer.text("account.mfa.recovery.regenerate.confirm")}"
+                      class="space-y-3 border-t pt-4">
+                    <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
+                    <p class="text-sm text-muted-foreground">${localizer.localize(hasPassword ? "account.mfa.recovery.regenerate.description" : "account.mfa.recovery.regenerate.descriptionNoPassword")}</p>
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+                        @if(hasPassword)
+                            <div class="max-w-xs flex-1 space-y-2">
+                                <label for="mfa-regenerate-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
+                                <input id="mfa-regenerate-password"
+                                       name="currentPassword"
+                                       type="password"
+                                       value=""
+                                       class="input w-full"
+                                       placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
+                                       required
+                                       autocomplete="current-password">
+                            </div>
+                        @endif
+                        <button type="submit" class="btn shrink-0" data-variant="outline">
+                            @template.tag.icon(name = "refresh-cw", dataIcon = "inline-start")
+                            <span>${localizer.localize("account.mfa.recovery.action.regenerate")}</span>
+                        </button>
+                    </div>
+                </form>
             @endif
 
             <form method="post"

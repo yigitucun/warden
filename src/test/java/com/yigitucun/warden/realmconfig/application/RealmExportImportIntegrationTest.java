@@ -1,10 +1,21 @@
 package com.yigitucun.warden.realmconfig.application;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleMatchType;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleType;
+import com.yigitucun.warden.accesscontrol.domain.RealmAccessRule;
+import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
+import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.attackprotection.domain.HibpAction;
+import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
+import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
+import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;
@@ -19,7 +30,10 @@ import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
 import com.yigitucun.warden.credential.application.CredentialService;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.email.domain.RealmSmtpSettings;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
@@ -28,11 +42,16 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.jwk.application.EncryptionContext;
+import com.yigitucun.warden.jwk.application.KeyEncryptionService;
+import com.yigitucun.warden.organization.application.DnsTxtResolver;
+import com.yigitucun.warden.organization.application.OrganizationDomainService;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.domain.Organization;
+import com.yigitucun.warden.organization.domain.OrganizationDomain;
+import com.yigitucun.warden.organization.domain.OrganizationDomainStatus;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
-import com.yigitucun.warden.realm.application.RealmAlreadyExistsException;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.application.RoleService;
@@ -40,6 +59,10 @@ import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.role.infrastructure.RoleRepository;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.webhook.application.WebhookService;
+import com.yigitucun.warden.webhook.application.WebhookUrlValidator;
+import com.yigitucun.warden.webhook.application.WebhookWithSecret;
+import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,12 +72,17 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -106,6 +134,24 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 	private OrganizationService organizationService;
 
 	@Autowired
+	private OrganizationDomainService organizationDomainService;
+
+	@Autowired
+	private AccessRuleService accessRuleService;
+
+	@Autowired
+	private AttackProtectionSettingsService attackProtectionSettingsService;
+
+	@Autowired
+	private EmailTemplateService emailTemplateService;
+
+	@Autowired
+	private WebhookService webhookService;
+
+	@Autowired
+	private KeyEncryptionService keyEncryptionService;
+
+	@Autowired
 	private RealmExportService realmExportService;
 
 	@Autowired
@@ -123,10 +169,19 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 	@Autowired
 	private JdbcClient jdbcClient;
 
+	@MockitoSpyBean
+	private WebhookUrlValidator webhookUrlValidator;
+
+	@MockitoBean
+	private DnsTxtResolver dnsTxtResolver;
+
 	private Realm masterRealm;
 
 	@BeforeEach
 	void setUp() {
+		reset(this.webhookUrlValidator, this.dnsTxtResolver);
+		doAnswer(inv -> URI.create(inv.getArgument(0)))
+				.when(this.webhookUrlValidator).validateAndResolve(anyString());
 		this.masterRealm = this.realmService.findByName(Realm.MASTER_NAME)
 				.orElseGet(() -> this.realmService.create(Realm.MASTER_NAME, "Master"));
 		Role adminRole = this.roleService.getOrCreate(this.masterRealm.id(), Role.ADMIN_ROLE_NAME, "System admin");
@@ -142,6 +197,10 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 		for (Realm realm : this.realmService.findAll()) {
 			if (!realm.isMaster()) {
 				this.jdbcClient.sql("DELETE FROM audit_logs WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM webhook_deliveries WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM realm_webhooks WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM realm_access_rules WHERE realm_id = :realmId").param("realmId", realm.id()).update();
+				this.jdbcClient.sql("DELETE FROM organization_domains WHERE realm_id = :realmId").param("realmId", realm.id()).update();
 				this.jdbcClient.sql("DELETE FROM oauth2_clients WHERE realm_id = :realmId").param("realmId", realm.id()).update();
 				this.jdbcClient.sql("DELETE FROM realm_identity_providers WHERE realm_id = :realmId").param("realmId", realm.id()).update();
 				this.jdbcClient.sql("DELETE FROM groups WHERE realm_id = :realmId").param("realmId", realm.id()).update();
@@ -880,6 +939,297 @@ class RealmExportImportIntegrationTest extends AbstractIntegrationTest {
 		Realm allowed = this.realmService.getByName("startup-allowed");
 		IdentityProvider idp = this.identityProviderService.findByAlias(allowed.id(), "github").orElseThrow();
 		assertThat(this.identityProviderService.decryptClientSecret(idp)).isEqualTo("allowed-prefixed-secret");
+	}
+
+	@Test
+	void untouchedRealmOmitsAttackProtectionAndAllFiveNewDomainsRoundTripSafely() {
+		// 1. Untouched realm omits attackProtection, accessRules, emailTemplates, webhooks
+		Realm untouched = this.realmService.create("untouched-ap", "Untouched AP");
+		RealmConfigDocument untouchedDoc = this.realmExportService.exportDocument(untouched.id());
+		assertThat(untouchedDoc.realm().attackProtection()).isNull();
+		assertThat(untouchedDoc.realm().botDetection()).isNull();
+		assertThat(untouchedDoc.realm().accessRules()).isEmpty();
+		assertThat(untouchedDoc.realm().emailTemplates()).isEmpty();
+		assertThat(untouchedDoc.realm().webhooks()).isEmpty();
+
+		// 2. Populate all 5 new domains on source realm
+		Realm source = this.realmService.create("cluster2-src", "Cluster 2 Source");
+		OAuth2Client appClient = this.oauth2ClientService.create(
+				source.id(),
+				"c2-app",
+				new OAuth2ClientSettings(
+						"C2 App",
+						List.of(OAuth2ClientService.AUTH_METHOD_NONE),
+						List.of(OAuth2ClientService.GRANT_TYPE_AUTHORIZATION_CODE),
+						List.of("https://app.c2.test/callback"),
+						List.of(),
+						List.of("openid", "email"),
+						true,
+						false,
+						900,
+						3600
+				)
+		).client();
+		assertThat(appClient.clientId()).isEqualTo("c2-app");
+
+		Organization org = this.organizationService.create(source.id(), "c2-org", "C2 Org");
+		OrganizationDomain srcDomain = this.organizationDomainService.addDomain(
+				source.id(), org.id(), "corp.c2.test", null, "admin", "127.0.0.1", "JUnit");
+		doAnswer(inv -> List.of(srcDomain.txtRecordValue()))
+				.when(this.dnsTxtResolver).resolveTxtRecords(srcDomain.txtRecordName());
+		OrganizationDomain verifiedDomain = this.organizationDomainService.verifyDomain(
+				source.id(), org.id(), srcDomain.id(), null, "admin", "127.0.0.1", "JUnit");
+		assertThat(verifiedDomain.status()).isEqualTo(OrganizationDomainStatus.VERIFIED);
+		this.organizationDomainService.setDiscoveryEnabled(
+				source.id(), org.id(), verifiedDomain.id(), true, null, "admin", "127.0.0.1", "JUnit");
+
+		this.accessRuleService.create(
+				source.id(), AccessRuleType.ALLOW, AccessRuleMatchType.DOMAIN, "c2.test", "Partner domain",
+				null, "admin", "127.0.0.1", "JUnit", false);
+		this.accessRuleService.create(
+				source.id(), AccessRuleType.BLOCK, AccessRuleMatchType.EMAIL, "blocked@c2.test", "Abuse",
+				null, "admin", "127.0.0.1", "JUnit", false);
+
+		String botSecret = "turnstile-secret-do-not-export";
+		this.attackProtectionSettingsService.updateBruteForce(
+				source.id(), true, true, 8, 600, 1200, "203.0.113.10");
+		this.attackProtectionSettingsService.updateIpThrottling(
+				source.id(), true, IpThrottleMode.MONITORING, true, 15, 30, 300, 1800, "198.51.100.0/24");
+		this.attackProtectionSettingsService.updateHibp(
+				source.id(), true, HibpAction.BLOCK, true, true, false, 3500, false);
+		this.attackProtectionSettingsService.updateBotDetection(
+				source.id(), true, BotDetectionProvider.TURNSTILE, "site-key-c2", botSecret, false,
+				"192.0.2.1", TurnstilePolicy.ALWAYS, TurnstilePolicy.AFTER_FAILURES, TurnstilePolicy.NEVER,
+				4, false, 50_000, 300);
+		this.attackProtectionSettingsService.updateSignupProtection(source.id(), true, true, true);
+
+		// Customized template exceeding old 65_536 char limit (tests MAX_STRING_LENGTH = 131_072) + client redirect origin
+		String largeHtml = "<html><body><p>Custom C2</p><a href=\"{{ url }}\">Verify</a><p>"
+				+ "x".repeat(66_000) + "</p></body></html>";
+		this.emailTemplateService.updateTemplate(
+				source.id(),
+				EmailTemplateKey.VERIFICATION_EMAIL,
+				true,
+				"Security <security@c2.test>",
+				"Custom Verify {{ realm.name }}",
+				largeHtml,
+				"Verify at {{ url }}",
+				"https://app.c2.test/verified",
+				7200
+		);
+
+		WebhookWithSecret createdWebhook = this.webhookService.create(
+				source.id(), "audit-hook", "https://hooks.c2.test/events", true, List.of("USER_CREATED", "LOGIN_SUCCESS"));
+
+		// Export must redact all secrets & verification tokens and omit factory-default email templates
+		String exportedJson = this.realmExportService.export(source.id(), RealmExportFormat.JSON);
+		assertThat(exportedJson)
+				.doesNotContain(botSecret)
+				.doesNotContain(createdWebhook.rawSecret())
+				.doesNotContain(srcDomain.verificationToken())
+				.doesNotContain("verificationToken")
+				.doesNotContain("\"VERIFIED\"")
+				.contains("\"attackProtection\"")
+				.contains("\"accessRules\"")
+				.contains("\"emailTemplates\"")
+				.contains("\"VERIFICATION_EMAIL\"")
+				.doesNotContain("\"WELCOME_EMAIL\"")
+				.contains("\"webhooks\"")
+				.contains("\"audit-hook\"");
+
+		// Reject both legacy botDetection and attackProtection.botDetection simultaneously
+		String dualBotYaml = """
+				formatVersion: 1
+				realm:
+				  slug: dual-bot-invalid
+				  botDetection:
+				    enabled: false
+				    provider: ALTCHA
+				    failureThreshold: 3
+				    failOpen: true
+				  attackProtection:
+				    botDetection:
+				      enabled: false
+				      provider: ALTCHA
+				      failureThreshold: 3
+				      failOpen: true
+				""";
+		assertThatThrownBy(() -> this.realmImportService.importConfig(
+				dualBotYaml, RealmExportFormat.YAML, RealmImportStrategy.CREATE_ONLY))
+				.isInstanceOf(RealmConfigException.class)
+				.hasMessageContaining("both");
+
+		// Import into fresh target realm with startup env placeholders for bot & webhook secrets
+		String targetJson = exportedJson
+				.replace("\"slug\" : \"cluster2-src\"", "\"slug\" : \"cluster2-dst\"")
+				.replace("\"siteKey\" : \"site-key-c2\",",
+						"\"siteKey\" : \"site-key-c2\",\n        \"secretKey\" : \"${WARDEN_IMPORT_SECRET_BOT}\",")
+				.replace("\"targetUrl\" : \"https://hooks.c2.test/events\",",
+						"\"targetUrl\" : \"https://hooks.c2.test/events\",\n      \"secret\" : \"${WARDEN_IMPORT_SECRET_WH}\",");
+		Map<String, String> env = Map.of(
+				"WARDEN_IMPORT_SECRET_BOT", "imported-bot-secret-xyz",
+				"WARDEN_IMPORT_SECRET_WH", "whsec_imported_webhook_secret_xyz"
+		);
+		this.realmImportService.importConfig(
+				targetJson, RealmExportFormat.JSON, RealmImportStrategy.CREATE_ONLY, env::get);
+
+		Realm target = this.realmService.getByName("cluster2-dst");
+
+		// Organization domain ALWAYS starts PENDING with discoveryEnabled=false and a fresh verification token
+		Organization importedOrg = this.organizationService.findByIdentifier(target.id(), "c2-org").orElseThrow();
+		List<OrganizationDomain> importedDomains = this.organizationDomainService.findAllByOrganization(target.id(), importedOrg.id());
+		assertThat(importedDomains).hasSize(1);
+		assertThat(importedDomains.getFirst().domain()).isEqualTo("corp.c2.test");
+		assertThat(importedDomains.getFirst().status()).isEqualTo(OrganizationDomainStatus.PENDING);
+		assertThat(importedDomains.getFirst().discoveryEnabled()).isFalse();
+		assertThat(importedDomains.getFirst().verificationToken()).isNotEqualTo(srcDomain.verificationToken());
+
+		// Access rules restored
+		List<RealmAccessRule> importedRules = this.accessRuleService.listByRealm(target.id(), null, null);
+		assertThat(importedRules).hasSize(2);
+		assertThat(importedRules).anyMatch(r -> r.ruleType() == AccessRuleType.ALLOW && r.value().equals("c2.test")
+				&& "Partner domain".equals(r.reason()));
+		assertThat(importedRules).anyMatch(r -> r.ruleType() == AccessRuleType.BLOCK && r.value().equals("blocked@c2.test")
+				&& "Abuse".equals(r.reason()));
+
+		// Full attack protection restored
+		RealmAttackProtection ap = this.attackProtectionSettingsService.getOrDefaults(target.id());
+		assertThat(ap.bruteForceUseCustom()).isTrue();
+		assertThat(ap.maxFailedAttempts()).isEqualTo(8);
+		assertThat(ap.bruteForceAllowlist()).isEqualTo("203.0.113.10");
+		assertThat(ap.ipThrottleMode()).isEqualTo(IpThrottleMode.MONITORING);
+		assertThat(ap.ipDistinctUsernamesThreshold()).isEqualTo(15);
+		assertThat(ap.hibpEnabled()).isTrue();
+		assertThat(ap.hibpAction()).isEqualTo(HibpAction.BLOCK);
+		assertThat(ap.hibpTimeoutMs()).isEqualTo(3500);
+		assertThat(ap.turnstileEnabled()).isTrue();
+		assertThat(ap.turnstileSiteKey()).isEqualTo("site-key-c2");
+		assertThat(this.attackProtectionSettingsService.decryptTurnstileSecret(ap))
+				.contains("imported-bot-secret-xyz");
+		assertThat(ap.blockDisposableEmails()).isTrue();
+		assertThat(ap.blockEmailSubaddresses()).isTrue();
+		assertThat(ap.preventUserEnumeration()).isTrue();
+
+		// Customized large email template restored (with redirectUrl validated against newly imported client)
+		RealmEmailTemplate importedTemplate = this.emailTemplateService.getOrDefault(
+				target.id(), EmailTemplateKey.VERIFICATION_EMAIL);
+		assertThat(importedTemplate.subject()).isEqualTo("Custom Verify {{ realm.name }}");
+		assertThat(importedTemplate.redirectUrl()).isEqualTo("https://app.c2.test/verified");
+		assertThat(importedTemplate.urlLifetimeSeconds()).isEqualTo(7200);
+		assertThat(importedTemplate.bodyHtml()).hasSize(largeHtml.length());
+
+		// Webhook restored with startup secret
+		List<RealmWebhook> importedWebhooks = this.webhookService.findAllByRealm(target.id());
+		assertThat(importedWebhooks).hasSize(1);
+		RealmWebhook importedHook = importedWebhooks.getFirst();
+		assertThat(importedHook.name()).isEqualTo("audit-hook");
+		assertThat(importedHook.eventTypes()).containsExactlyInAnyOrder("USER_CREATED", "LOGIN_SUCCESS");
+		assertThat(this.keyEncryptionService.decrypt(
+				importedHook.secretEncrypted(),
+				EncryptionContext.webhookSecret(target.id(), importedHook.id())))
+				.isEqualTo("whsec_imported_webhook_secret_xyz");
+
+		// SKIP_EXISTING leaves existing rules, templates, attackProtection, and webhooks untouched
+		String skipYaml = """
+				formatVersion: 1
+				realm:
+				  slug: cluster2-dst
+				  accessRules:
+				    - ruleType: ALLOW
+				      matchType: DOMAIN
+				      value: c2.test
+				      reason: Should not overwrite
+				  emailTemplates:
+				    - templateKey: VERIFICATION_EMAIL
+				      subject: Should not overwrite
+				  attackProtection:
+				    signupProtection:
+				      blockDisposableEmails: false
+				      blockEmailSubaddresses: false
+				      preventUserEnumeration: false
+				  webhooks:
+				    - name: audit-hook
+				      targetUrl: https://other.c2.test/events
+				      enabled: false
+				      eventTypes:
+				        - USER_DELETED
+				""";
+		this.realmImportService.importConfig(skipYaml, RealmExportFormat.YAML, RealmImportStrategy.SKIP_EXISTING);
+		assertThat(this.accessRuleService.listByRealm(target.id(), AccessRuleType.ALLOW, AccessRuleMatchType.DOMAIN)
+				.getFirst().reason()).isEqualTo("Partner domain");
+		assertThat(this.emailTemplateService.getOrDefault(target.id(), EmailTemplateKey.VERIFICATION_EMAIL).subject())
+				.isEqualTo("Custom Verify {{ realm.name }}");
+		assertThat(this.attackProtectionSettingsService.getOrDefaults(target.id()).blockDisposableEmails()).isTrue();
+		assertThat(this.webhookService.findAllByRealm(target.id()).getFirst().targetUrl())
+				.isEqualTo("https://hooks.c2.test/events");
+
+		// UPSERT updates reason, webhook targetUrl (preserving secret when omitted), and email template
+		String upsertYaml = """
+				formatVersion: 1
+				realm:
+				  slug: cluster2-dst
+				  accessRules:
+				    - ruleType: ALLOW
+				      matchType: DOMAIN
+				      value: c2.test
+				      reason: Updated partner domain
+				  emailTemplates:
+				    - templateKey: VERIFICATION_EMAIL
+				      subject: Updated Verify {{ realm.name }}
+				  webhooks:
+				    - name: audit-hook
+				      targetUrl: https://hooks-v2.c2.test/events
+				      enabled: true
+				      eventTypes:
+				        - USER_CREATED
+				""";
+		this.realmImportService.importConfig(upsertYaml, RealmExportFormat.YAML, RealmImportStrategy.UPSERT);
+		assertThat(this.accessRuleService.listByRealm(target.id(), AccessRuleType.ALLOW, AccessRuleMatchType.DOMAIN)
+				.getFirst().reason()).isEqualTo("Updated partner domain");
+		assertThat(this.emailTemplateService.getOrDefault(target.id(), EmailTemplateKey.VERIFICATION_EMAIL).subject())
+				.isEqualTo("Updated Verify {{ realm.name }}");
+		RealmWebhook upsertedHook = this.webhookService.findAllByRealm(target.id()).getFirst();
+		assertThat(upsertedHook.targetUrl()).isEqualTo("https://hooks-v2.c2.test/events");
+		assertThat(this.keyEncryptionService.decrypt(
+				upsertedHook.secretEncrypted(),
+				EncryptionContext.webhookSecret(target.id(), upsertedHook.id())))
+				.isEqualTo("whsec_imported_webhook_secret_xyz");
+
+		// HTTP/UI (no env resolver) MUST reject ${...} placeholders in webhook and botDetection secrets
+		String webhookPlaceholderYaml = """
+				formatVersion: 1
+				realm:
+				  slug: cluster2-dst
+				  webhooks:
+				    - name: placeholder-hook
+				      targetUrl: https://hooks.c2.test/placeholder
+				      enabled: true
+				      eventTypes:
+				        - USER_CREATED
+				      secret: "${WARDEN_IMPORT_SECRET_WH}"
+				""";
+		assertThatThrownBy(() -> this.realmImportService.importConfig(
+				webhookPlaceholderYaml, RealmExportFormat.YAML, RealmImportStrategy.UPSERT))
+				.isInstanceOf(RealmConfigException.class)
+				.hasMessageContaining("not allowed");
+
+		String botPlaceholderYaml = """
+				formatVersion: 1
+				realm:
+				  slug: cluster2-dst
+				  attackProtection:
+				    botDetection:
+				      enabled: true
+				      provider: TURNSTILE
+				      siteKey: site-key-c2
+				      secretKey: "${WARDEN_IMPORT_SECRET_BOT}"
+				      failureThreshold: 3
+				      failOpen: true
+				""";
+		assertThatThrownBy(() -> this.realmImportService.importConfig(
+				botPlaceholderYaml, RealmExportFormat.YAML, RealmImportStrategy.UPSERT))
+				.isInstanceOf(RealmConfigException.class)
+				.hasMessageContaining("not allowed");
 	}
 
 	private Cookie loginAsAdmin() throws Exception {

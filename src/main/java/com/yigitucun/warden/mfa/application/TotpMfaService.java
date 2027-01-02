@@ -225,6 +225,23 @@ public class TotpMfaService {
 	}
 
 	@Transactional
+	public List<String> regenerateRecoveryCodes(UUID realmId, UUID userId) {
+		requireIds(realmId, userId);
+		this.userService.getById(realmId, userId);
+
+		UserTotpCredential credential = this.totpRepository.findByRealmIdAndUserId(realmId, userId)
+				.filter(UserTotpCredential::enabled)
+				.orElseThrow(() -> new IllegalStateException("TOTP MFA is not enabled"));
+
+		List<String> rawRecoveryCodes = generateUniqueRecoveryCodes();
+		List<String> hashes = rawRecoveryCodes.stream()
+				.map(TotpMfaService::hashRecoveryCode)
+				.toList();
+		this.recoveryCodeRepository.replaceCodesForUser(realmId, credential.userId(), hashes, now());
+		return rawRecoveryCodes;
+	}
+
+	@Transactional
 	public void disableMfa(UUID realmId, UUID userId) {
 		requireIds(realmId, userId);
 		this.userService.getById(realmId, userId);

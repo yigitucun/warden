@@ -653,6 +653,16 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 			};
 		}).when(this.outboundDnsResolver).resolve(anyString());
 
+		AtomicBoolean webhookDnsSawTx = new AtomicBoolean(false);
+		AtomicInteger webhookDnsCalls = new AtomicInteger(0);
+		doAnswer(inv -> {
+			webhookDnsCalls.incrementAndGet();
+			if (TransactionSynchronizationManager.isActualTransactionActive()) {
+				webhookDnsSawTx.set(true);
+			}
+			return URI.create(inv.getArgument(0));
+		}).when(this.webhookUrlValidator).validateAndResolve(anyString());
+
 		AtomicBoolean encodeSawTx = new AtomicBoolean(false);
 		AtomicInteger encodeCalls = new AtomicInteger(0);
 		doAnswer(inv -> {
@@ -711,6 +721,12 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 				    fromName: Imported Mailer
 				    starttlsEnabled: true
 				    sslEnabled: false
+				  webhooks:
+				    - name: imported-webhook
+				      targetUrl: https://hooks.imported.example.test/events
+				      enabled: true
+				      eventTypes:
+				        - USER_CREATED
 				""".formatted(slug);
 
 		RealmImportSummary summary = this.realmImportService.importConfig(
@@ -722,6 +738,8 @@ class NonTransactionalIoAndCryptoIntegrationTest extends AbstractIntegrationTest
 		assertThat(encodeSawTx.get()).isFalse();
 		assertThat(outboundDnsCalls.get()).isGreaterThan(0);
 		assertThat(outboundDnsSawTx.get()).isFalse();
+		assertThat(webhookDnsCalls.get()).isGreaterThan(0);
+		assertThat(webhookDnsSawTx.get()).isFalse();
 	}
 
 }

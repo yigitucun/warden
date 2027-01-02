@@ -158,6 +158,17 @@ public class AccessRuleService {
 	}
 
 	@Transactional
+	public RealmAccessRule updateReason(UUID realmId, UUID ruleId, @Nullable String reason) {
+		requireRealmId(realmId);
+		if (ruleId == null) {
+			throw new IllegalArgumentException("Rule ID must not be null");
+		}
+		String normalizedReason = normalizeReason(reason);
+		return this.repository.updateReason(realmId, ruleId, normalizedReason)
+				.orElseThrow(() -> new AccessRuleNotFoundException("Access rule not found: " + ruleId));
+	}
+
+	@Transactional
 	public void delete(
 			UUID realmId,
 			UUID ruleId,

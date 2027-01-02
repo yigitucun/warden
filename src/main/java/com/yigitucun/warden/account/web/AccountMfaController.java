@@ -130,6 +130,7 @@ public class AccountMfaController {
 				this.support.populateCommon(model, realm, user, "security", csrfToken);
 				model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
 				model.addAttribute("mfaEnabled", true);
+				model.addAttribute("recoveryCodesEnabled", realm.recoveryCodesEnabled());
 				model.addAttribute("mfaSetupRequired", false);
 				model.addAttribute("canDisableTotp",
 						!this.support.isMfaRequiredForCurrentUser(realm)
@@ -150,6 +151,66 @@ public class AccountMfaController {
 			return renderTotpError(realm, user, this.localizer.text("account.mfa.error.invalidCode"),
 					hxRequest, csrfToken, model);
 		}
+	}
+
+	@PostMapping("/mfa/recovery-codes/regenerate")
+	public String regenerateRecoveryCodes(
+			@RequestParam(name = "currentPassword", defaultValue = "") String currentPassword,
+			@RequestHeader(name = HX_REQUEST_HEADER, required = false) String hxRequest,
+			Authentication authentication,
+			CsrfToken csrfToken,
+			HttpServletRequest request,
+			HttpServletResponse response,
+			RedirectAttributes redirectAttributes,
+			Model model
+	) {
+		Realm realm = RealmContext.current();
+		User user = this.support.requireUserInRealm(authentication, realm);
+
+		if (!realm.recoveryCodesEnabled()) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderTotpError(realm, user, this.localizer.text("account.mfa.error.recoveryCodesDisabled"),
+					hxRequest, csrfToken, model);
+		}
+		if (!this.totpMfaService.isMfaEnabled(realm.id(), user.id())) {
+			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+			return renderTotpError(realm, user, this.localizer.text("account.mfa.error.notEnabled"),
+					hxRequest, csrfToken, model);
+		}
+
+		if (this.credentialService.hasPassword(realm.id(), user.id())) {
+			String passwordError = verifyCurrentPasswordError(realm, user, currentPassword);
+			if (passwordError != null) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderTotpError(realm, user, passwordError, hxRequest, csrfToken, model);
+			}
+		}
+
+		List<String> newCodes = this.totpMfaService.regenerateRecoveryCodes(realm.id(), user.id());
+		this.auditLogService.record(
+				realm.id(),
+				user.id(),
+				user.username(),
+				AuditAction.MFA_RECOVERY_CODES_REGENERATED,
+				"USER",
+				user.id().toString(),
+				request.getRemoteAddr(),
+				request.getHeader("User-Agent"),
+				null
+		);
+
+		String statusMessage = this.localizer.text("account.mfa.status.recoveryCodesRegenerated");
+		if (isHtmxRequest(hxRequest)) {
+			this.support.populateCommon(model, realm, user, "security", csrfToken);
+			this.support.populateMfaAttributes(model, realm, user);
+			model.addAttribute("oneTimeRecoveryCodes", newCodes);
+			model.addAttribute("mfaStatusMessage", statusMessage);
+			model.addAttribute("mfaErrorMessage", null);
+			return "pages/account/mfaSection";
+		}
+		redirectAttributes.addFlashAttribute("oneTimeRecoveryCodes", newCodes);
+		redirectAttributes.addFlashAttribute("mfaStatusMessage", statusMessage);
+		return "redirect:/realms/" + realm.name() + "/account/security";
 	}
 
 	@PostMapping("/mfa/disable")

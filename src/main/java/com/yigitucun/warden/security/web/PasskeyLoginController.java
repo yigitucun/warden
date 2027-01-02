@@ -272,7 +272,9 @@ public class PasskeyLoginController {
 				user,
 				uvVerified,
 				!uvVerified,
-				PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_NON_UV,
+				uvVerified
+						? PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_UV
+						: PendingMfaAuthentication.PrimaryAuthMethod.PASSKEY_NON_UV,
 				primaryCredentialId,
 				effectiveRequest,
 				response

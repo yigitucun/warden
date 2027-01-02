@@ -25,7 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuditLogService {
 
 	public static final int DEFAULT_PAGE_SIZE = 25;
+	public static final int DEFAULT_EXPORT_MAX_ROWS = 10_000;
 	private static final int MAX_PAGE_SIZE = 100;
+
+	public record AuditLogExportBatch(List<AuditLog> items, boolean truncated) {
+	}
 	private static final int MAX_USER_AGENT_LENGTH = 255;
 	private static final int MAX_DETAILS_LENGTH = 500;
 
@@ -152,6 +156,31 @@ public class AuditLogService {
 						realmId, normalizedAction, normalizedActor, from, to, safeSize, effectivePage * safeSize);
 
 		return new AuditLogPage(items, effectivePage, safeSize, totalItems, totalPages);
+	}
+
+	public AuditLogExportBatch findForExport(
+			UUID realmId,
+			@Nullable String actionFilter,
+			@Nullable String actorFilter,
+			@Nullable Instant from,
+			@Nullable Instant to,
+			int maxRows
+	) {
+		if (realmId == null) {
+			throw new IllegalArgumentException("Realm ID must not be null");
+		}
+		if (from != null && to != null && from.isAfter(to)) {
+			throw new IllegalArgumentException("'from' timestamp must not be after 'to' timestamp");
+		}
+		int safeMaxRows = Math.clamp(maxRows <= 0 ? DEFAULT_EXPORT_MAX_ROWS : maxRows, 1, DEFAULT_EXPORT_MAX_ROWS);
+		String normalizedAction = normalizeActionFilter(actionFilter);
+		String normalizedActor = (actorFilter == null || actorFilter.isBlank()) ? null : actorFilter.trim();
+
+		List<AuditLog> rows = this.queryRepository.findByRealm(
+				realmId, normalizedAction, normalizedActor, from, to, safeMaxRows + 1, 0);
+		boolean truncated = rows.size() > safeMaxRows;
+		List<AuditLog> items = truncated ? List.copyOf(rows.subList(0, safeMaxRows)) : rows;
+		return new AuditLogExportBatch(items, truncated);
 	}
 
 	public AuditLogPage findPageByRealmAndUser(UUID realmId, UUID userId, String username, int page, int pageSize) {

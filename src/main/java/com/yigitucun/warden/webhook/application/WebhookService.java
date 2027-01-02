@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -156,6 +157,118 @@ public class WebhookService {
 				? DEFAULT_RECENT_DELIVERIES_LIMIT
 				: Math.min(limit, MAX_RECENT_DELIVERIES_LIMIT);
 		return executeRead(() -> this.deliveryRepository.findRecentByRealmId(realmId, webhookId, status, effectiveLimit));
+	}
+
+	public record PreparedWebhookInput(
+			String name,
+			String targetUrl,
+			List<String> eventTypes,
+			@Nullable String rawSecret
+	) {
+
+		public PreparedWebhookInput {
+			eventTypes = eventTypes == null ? List.of() : List.copyOf(eventTypes);
+		}
+
+		@Override
+		public String toString() {
+			return "PreparedWebhookInput[name=" + this.name
+					+ ", targetUrl=" + this.targetUrl
+					+ ", eventTypes=" + this.eventTypes
+					+ ", rawSecret=" + (this.rawSecret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
+	}
+
+	public PreparedWebhookInput prepareInput(
+			String name,
+			String targetUrl,
+			List<String> eventTypes,
+			@Nullable String rawSecret
+	) {
+		String validatedName = validateName(name);
+		// Run blocking DNS resolution and SSRF validation strictly outside any DB transaction.
+		String validatedUrl = this.urlValidator.validateAndResolve(targetUrl).toString();
+		List<String> validatedEvents = validateEventTypes(eventTypes);
+		String normalizedSecret = (rawSecret == null || rawSecret.isBlank()) ? null : rawSecret.trim();
+		return new PreparedWebhookInput(validatedName, validatedUrl, validatedEvents, normalizedSecret);
+	}
+
+	public WebhookWithSecret createPrepared(UUID realmId, PreparedWebhookInput prepared, boolean enabled) {
+		requireRealmId(realmId);
+		Objects.requireNonNull(prepared, "Prepared webhook input must not be null");
+		UUID webhookId = UUID.randomUUID();
+		String rawSecret = prepared.rawSecret() != null ? prepared.rawSecret() : WebhookSigner.generateSecret();
+		String encryptedSecret = this.keyEncryptionService.encrypt(
+				rawSecret,
+				EncryptionContext.webhookSecret(realmId, webhookId)
+		);
+		return executeWrite(() -> {
+			Instant timestamp = now();
+			RealmWebhook webhook = new RealmWebhook(
+					webhookId,
+					realmId,
+					prepared.name(),
+					prepared.targetUrl(),
+					encryptedSecret,
+					enabled,
+					prepared.eventTypes(),
+					timestamp,
+					timestamp
+			);
+			this.webhookRepository.insert(webhook);
+			evictEnabledWebhooks(realmId);
+			return new WebhookWithSecret(webhook, rawSecret);
+		});
+	}
+
+	public RealmWebhook updatePrepared(
+			UUID realmId,
+			UUID webhookId,
+			PreparedWebhookInput prepared,
+			boolean enabled
+	) {
+		requireRealmId(realmId);
+		Objects.requireNonNull(prepared, "Prepared webhook input must not be null");
+		if (webhookId == null) {
+			throw new WebhookNotFoundException("Webhook not found: null");
+		}
+		String encryptedNewSecret = prepared.rawSecret() != null
+				? this.keyEncryptionService.encrypt(
+						prepared.rawSecret(),
+						EncryptionContext.webhookSecret(realmId, webhookId)
+				)
+				: null;
+		return executeWrite(() -> {
+			RealmWebhook existing = this.webhookRepository.findByRealmIdAndId(realmId, webhookId)
+					.orElseThrow(() -> new WebhookNotFoundException("Webhook not found: " + webhookId));
+			Instant timestamp = now();
+			String effectiveSecret = encryptedNewSecret != null ? encryptedNewSecret : existing.secretEncrypted();
+			RealmWebhook updated = new RealmWebhook(
+					existing.id(),
+					existing.realmId(),
+					prepared.name(),
+					prepared.targetUrl(),
+					effectiveSecret,
+					enabled,
+					prepared.eventTypes(),
+					existing.createdAt(),
+					timestamp
+			);
+			int rows = this.webhookRepository.update(updated);
+			if (rows == 0) {
+				throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+			}
+			if (encryptedNewSecret != null) {
+				int secretRows = this.webhookRepository.updateSecret(realmId, webhookId, encryptedNewSecret, timestamp);
+				if (secretRows == 0) {
+					throw new WebhookNotFoundException("Webhook not found: " + webhookId);
+				}
+			}
+			evictEnabledWebhooks(realmId);
+			return updated;
+		});
 	}
 
 	public WebhookWithSecret create(UUID realmId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {

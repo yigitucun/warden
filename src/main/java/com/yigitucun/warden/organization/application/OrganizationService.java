@@ -36,6 +36,7 @@ import com.yigitucun.warden.organization.application.OrganizationConnectionsView
 import com.yigitucun.warden.organization.application.OrganizationM2mView.OrganizationM2mClientItem;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.organization.domain.OrganizationDomain;
 import com.yigitucun.warden.organization.domain.OrganizationMetadataEntry;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
@@ -309,6 +310,8 @@ public class OrganizationService implements OrganizationLookup {
 				this.queryRepository.findAllLinkedApplicationIdsByRealm(realmId);
 		Map<UUID, Set<UUID>> m2mClientIdsByOrg =
 				this.queryRepository.findAllGrantedM2mClientIdsByRealm(realmId);
+		Map<UUID, List<OrganizationDomain>> domainsByOrg =
+				this.queryRepository.findAllDomainsByRealm(realmId);
 		return new OrganizationExportSnapshot(
 				organizations,
 				metadataByOrg,
@@ -316,7 +319,8 @@ public class OrganizationService implements OrganizationLookup {
 				exportGroupsByOrg,
 				connectionsByOrg,
 				applicationIdsByOrg,
-				m2mClientIdsByOrg
+				m2mClientIdsByOrg,
+				domainsByOrg
 		);
 	}
 
@@ -330,12 +334,38 @@ public class OrganizationService implements OrganizationLookup {
 			Map<UUID, List<OrganizationExportGroup>> linkedGroupsByOrg,
 			Map<UUID, List<OrganizationConnection>> connectionsByOrg,
 			Map<UUID, Set<UUID>> applicationClientIdsByOrg,
-			Map<UUID, Set<UUID>> m2mClientIdsByOrg
+			Map<UUID, Set<UUID>> m2mClientIdsByOrg,
+			Map<UUID, List<OrganizationDomain>> domainsByOrg
 	) {
+
+		public OrganizationExportSnapshot {
+			domainsByOrg = domainsByOrg == null ? Map.of() : domainsByOrg;
+		}
+
+		public OrganizationExportSnapshot(
+				List<Organization> organizations,
+				Map<UUID, Map<String, String>> metadataByOrg,
+				Map<UUID, List<OrganizationRole>> rolesByOrg,
+				Map<UUID, List<OrganizationExportGroup>> linkedGroupsByOrg,
+				Map<UUID, List<OrganizationConnection>> connectionsByOrg,
+				Map<UUID, Set<UUID>> applicationClientIdsByOrg,
+				Map<UUID, Set<UUID>> m2mClientIdsByOrg
+		) {
+			this(
+					organizations,
+					metadataByOrg,
+					rolesByOrg,
+					linkedGroupsByOrg,
+					connectionsByOrg,
+					applicationClientIdsByOrg,
+					m2mClientIdsByOrg,
+					Map.of()
+			);
+		}
 
 		static OrganizationExportSnapshot empty() {
 			return new OrganizationExportSnapshot(
-					List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+					List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
 		}
 
 	}

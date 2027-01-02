@@ -67,6 +67,7 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 
 	public static final String OIDC_SID_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_SID";
 	public static final String OIDC_AUTH_TIME_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_AUTH_TIME";
+	public static final String OIDC_AMR_ATTRIBUTE = "com.yigitucun.warden.oauth2.OIDC_AMR";
 
 	private static final String COLUMNS = """
 			id,
@@ -550,15 +551,23 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 	}
 
 	private static Map<String, Object> enrichAttributesWithAuthTime(Map<String, Object> attributes) {
-		if (attributes.containsKey(OIDC_AUTH_TIME_ATTRIBUTE)) {
+		boolean hasAuthTime = attributes.containsKey(OIDC_AUTH_TIME_ATTRIBUTE);
+		boolean hasAmr = attributes.containsKey(OIDC_AMR_ATTRIBUTE);
+		if (hasAuthTime && hasAmr) {
 			return attributes;
 		}
-		Long authTimeEpochSecond = resolveSessionAuthTimeEpochSecond();
-		if (authTimeEpochSecond == null) {
+		Long authTimeEpochSecond = hasAuthTime ? null : resolveSessionAuthTimeEpochSecond();
+		String amr = hasAmr ? null : resolveSessionAmr();
+		if (authTimeEpochSecond == null && amr == null) {
 			return attributes;
 		}
 		Map<String, Object> enriched = new LinkedHashMap<>(attributes);
-		enriched.put(OIDC_AUTH_TIME_ATTRIBUTE, Long.toString(authTimeEpochSecond));
+		if (authTimeEpochSecond != null) {
+			enriched.put(OIDC_AUTH_TIME_ATTRIBUTE, Long.toString(authTimeEpochSecond));
+		}
+		if (amr != null) {
+			enriched.put(OIDC_AMR_ATTRIBUTE, amr);
+		}
 		return enriched;
 	}
 
@@ -572,6 +581,19 @@ public class WardenOAuth2AuthorizationService implements OAuth2AuthorizationServ
 				}
 				if (value instanceof Number number) {
 					return number.longValue();
+				}
+			}
+		}
+		return null;
+	}
+
+	private static @Nullable String resolveSessionAmr() {
+		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs) {
+			HttpSession httpSession = attrs.getRequest().getSession(false);
+			if (httpSession != null) {
+				Object value = httpSession.getAttribute(LoginCompletionService.AUTH_METHODS_SESSION_ATTRIBUTE);
+				if (value instanceof String amr && StringUtils.hasText(amr)) {
+					return amr.trim();
 				}
 			}
 		}

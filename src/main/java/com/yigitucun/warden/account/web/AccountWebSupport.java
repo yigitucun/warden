@@ -105,6 +105,7 @@ class AccountWebSupport {
 		boolean mfaRequiredForUser = isMfaRequiredForCurrentUser(realm);
 		model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
 		model.addAttribute("mfaEnabled", mfaEnabled);
+		model.addAttribute("recoveryCodesEnabled", realm.recoveryCodesEnabled());
 		model.addAttribute("mfaSetupRequired", mfaRequiredForUser && !hasAnyEnrolledFactor);
 		model.addAttribute("canDisableTotp",
 				!mfaRequiredForUser || this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));

@@ -111,6 +111,20 @@ public class RealmAccessRuleRepository {
 				.single();
 	}
 
+	public Optional<RealmAccessRule> updateReason(UUID realmId, UUID ruleId, @Nullable String reason) {
+		return this.jdbcClient.sql("""
+				UPDATE realm_access_rules
+				SET reason = :reason
+				WHERE realm_id = :realmId AND id = :ruleId
+				RETURNING id, realm_id, rule_type, match_type, value, reason, created_at
+				""")
+				.param("realmId", realmId)
+				.param("ruleId", ruleId)
+				.param("reason", reason)
+				.query(RealmAccessRuleRepository::mapRow)
+				.optional();
+	}
+
 	public int deleteByRealmIdAndId(UUID realmId, UUID ruleId) {
 		return this.jdbcClient.sql("""
 				DELETE FROM realm_access_rules

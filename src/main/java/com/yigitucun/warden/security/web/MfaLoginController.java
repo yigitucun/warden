@@ -30,6 +30,7 @@ import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.security.application.LoginCompletionResult;
 import com.yigitucun.warden.security.application.LoginCompletionService;
 import com.yigitucun.warden.web.SafeRedirectValidator;
+import com.yigitucun.warden.security.domain.MfaCompletionMethod;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
@@ -454,7 +455,8 @@ public class MfaLoginController {
 				return;
 			}
 
-			completeAndRedirect(realm, user, AuditAction.MFA_CHALLENGE_SUCCESS, "factor=email", "email_mfa",
+			completeAndRedirect(realm, user, pending.primaryAuthMethod(), MfaCompletionMethod.EMAIL,
+					AuditAction.MFA_CHALLENGE_SUCCESS, "factor=email", "email_mfa",
 					trustDevice, clientKey, session, request, response);
 			return;
 		}
@@ -496,7 +498,11 @@ public class MfaLoginController {
 		AuditAction mfaAction = outcome == MfaChallengeOutcome.RECOVERY_CODE_SUCCESS
 				? AuditAction.MFA_RECOVERY_CODE_USED
 				: AuditAction.MFA_CHALLENGE_SUCCESS;
-		completeAndRedirect(realm, user, mfaAction, null, "mfa", trustDevice, clientKey, session, request, response);
+		MfaCompletionMethod mfaMethod = outcome == MfaChallengeOutcome.RECOVERY_CODE_SUCCESS
+				? MfaCompletionMethod.RECOVERY_CODE
+				: MfaCompletionMethod.TOTP;
+		completeAndRedirect(realm, user, pending.primaryAuthMethod(), mfaMethod,
+				mfaAction, null, "mfa", trustDevice, clientKey, session, request, response);
 	}
 
 	@PostMapping(value = "/realms/{realm}/login/mfa/webauthn/options", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -603,9 +609,13 @@ public class MfaLoginController {
 		}
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);
+		PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod = pending.primaryAuthMethod();
+		MfaCompletionMethod mfaMethod = authResult.uvVerified()
+				? MfaCompletionMethod.WEBAUTHN_UV
+				: MfaCompletionMethod.WEBAUTHN;
 		session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
 		LoginCompletionResult completion = this.loginCompletionService.completeUserLogin(
-				realm, user, true, false, request, response);
+				realm, user, true, false, primaryAuthMethod, null, mfaMethod, request, response);
 		if (completion.isDenied()) {
 			return ResponseEntity.status(HttpStatus.FORBIDDEN)
 					.contentType(MediaType.APPLICATION_JSON)
@@ -632,6 +642,8 @@ public class MfaLoginController {
 	private void completeAndRedirect(
 			Realm realm,
 			User user,
+			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod,
+			MfaCompletionMethod mfaCompletionMethod,
 			AuditAction mfaAction,
 			String mfaAuditDetails,
 			String securityEventDetail,
@@ -644,7 +656,7 @@ public class MfaLoginController {
 		session.removeAttribute(PendingMfaAuthentication.SESSION_ATTRIBUTE);
 		session.removeAttribute(PendingPasskeyChallenge.MFA_AUTHENTICATION_SESSION_ATTRIBUTE);
 		LoginCompletionResult result = this.loginCompletionService.completeUserLogin(
-				realm, user, true, false, request, response);
+				realm, user, true, false, primaryAuthMethod, null, mfaCompletionMethod, request, response);
 
 		if (!result.isDenied()) {
 			if (trustDevice && realm.trustedDeviceEnabled() && this.trustedDeviceService != null) {

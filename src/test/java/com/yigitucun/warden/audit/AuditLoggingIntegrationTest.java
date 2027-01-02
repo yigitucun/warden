@@ -1,5 +1,7 @@
 package com.yigitucun.warden.audit;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -28,9 +30,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -40,6 +45,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @AutoConfigureMockMvc
@@ -294,6 +300,160 @@ class AuditLoggingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Page 2 of")));
 
 		mockMvc.perform(get("/admin/realms/does-not-exist/audit-logs").cookie(adminCookie))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void supportsActorAndTimestampFiltersWithValidationInUi() throws Exception {
+		Cookie adminCookie = login("master", "admin");
+
+		AuditLog early = auditLogService.record(acmeRealm.id(), null, "actor-one", AuditAction.USER_CREATED,
+				"USER", "target-early", "10.0.0.1", "agent-1", "detail-early");
+		AuditLog middle = auditLogService.record(acmeRealm.id(), null, "actor-two", AuditAction.USER_UPDATED,
+				"USER", "target-middle", "10.0.0.2", "agent-2", "detail-middle");
+		AuditLog late = auditLogService.record(acmeRealm.id(), null, "actor-one", AuditAction.USER_DELETED,
+				"USER", "target-late", "10.0.0.3", "agent-3", "detail-late");
+
+		jdbcClient.sql("UPDATE audit_logs SET created_at = :ts WHERE id = :id")
+				.param("ts", Timestamp.from(Instant.parse("2027-01-01T08:00:00Z")))
+				.param("id", early.id())
+				.update();
+		jdbcClient.sql("UPDATE audit_logs SET created_at = :ts WHERE id = :id")
+				.param("ts", Timestamp.from(Instant.parse("2027-01-02T12:30:00Z")))
+				.param("id", middle.id())
+				.update();
+		jdbcClient.sql("UPDATE audit_logs SET created_at = :ts WHERE id = :id")
+				.param("ts", Timestamp.from(Instant.parse("2027-01-03T18:00:00Z")))
+				.param("id", late.id())
+				.update();
+
+		// Actor filter
+		mockMvc.perform(get("/admin/realms/acme/audit-logs")
+						.cookie(adminCookie)
+						.queryParam("actor", "actor-two"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("target-middle")))
+				.andExpect(content().string(not(containsString("target-early"))))
+				.andExpect(content().string(not(containsString("target-late"))));
+
+		// datetime-local format (interpreted as UTC)
+		mockMvc.perform(get("/admin/realms/acme/audit-logs")
+						.cookie(adminCookie)
+						.queryParam("from", "2027-01-02T00:00")
+						.queryParam("to", "2027-01-02T23:59"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("target-middle")))
+				.andExpect(content().string(not(containsString("target-early"))))
+				.andExpect(content().string(not(containsString("target-late"))));
+
+		// ISO-8601 Instant format combined with actor filter
+		mockMvc.perform(get("/admin/realms/acme/audit-logs")
+						.cookie(adminCookie)
+						.queryParam("actor", "actor-one")
+						.queryParam("from", "2027-01-03T00:00:00Z")
+						.queryParam("to", "2027-01-03T23:59:59Z"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("target-late")))
+				.andExpect(content().string(not(containsString("target-early"))))
+				.andExpect(content().string(not(containsString("target-middle"))));
+
+		// Invalid timestamp returns 200 with inline error alert (never 500)
+		mockMvc.perform(get("/admin/realms/acme/audit-logs")
+						.cookie(adminCookie)
+						.queryParam("from", "not-a-timestamp"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("role=\"alert\"")))
+				.andExpect(content().string(containsString("data-variant=\"destructive\"")))
+				.andExpect(content().string(not(containsString("target-early"))));
+
+		// from > to returns 200 with inline error alert (never 500)
+		mockMvc.perform(get("/admin/realms/acme/audit-logs")
+						.cookie(adminCookie)
+						.queryParam("from", "2027-01-05T00:00")
+						.queryParam("to", "2027-01-01T00:00"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("role=\"alert\"")))
+				.andExpect(content().string(containsString("data-variant=\"destructive\"")))
+				.andExpect(content().string(not(containsString("target-middle"))));
+	}
+
+	@Test
+	void exportsCsvAndJsonWithFilteringIsolationFormulaNeutralizationAndValidation() throws Exception {
+		Cookie adminCookie = login("master", "admin");
+
+		auditLogService.record(acmeRealm.id(), null, "exporter", AuditAction.USER_CREATED,
+				"USER", "target-csv", "10.0.0.10", "agent, \"quoted\"", "=SUM(A1:A2)");
+		auditLogService.record(acmeRealm.id(), null, "other-actor", AuditAction.ROLE_CREATED,
+				"ROLE", "target-other", "10.0.0.11", "agent-other", "+cmd|' /C calc'!A0");
+		auditLogService.record(globexRealm.id(), null, "exporter", AuditAction.USER_CREATED,
+				"USER", "globex-export-secret", "10.0.0.99", "globex-agent", "globex-only");
+
+		// CSV export with actor filter + formula neutralization + RFC 4180 quoting
+		MvcResult csvResult = mockMvc.perform(get("/admin/realms/acme/audit-logs/export")
+						.cookie(adminCookie)
+						.queryParam("format", "csv")
+						.queryParam("actor", "exporter"))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.CONTENT_TYPE, containsString("text/csv")))
+				.andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+				.andExpect(header().string(HttpHeaders.PRAGMA, "no-cache"))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("attachment")))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("acme-audit-logs.csv")))
+				.andReturn();
+
+		String csv = csvResult.getResponse().getContentAsString();
+		assertThat(csv)
+				.startsWith("id,created_at,action,actor_user_id,actor_username,target_type,target_id,ip_address,user_agent,details\r\n")
+				.contains("target-csv")
+				.contains("\"agent, \"\"quoted\"\"\"")
+				.contains("'=SUM(A1:A2)")
+				.doesNotContain("target-other")
+				.doesNotContain("globex-export-secret");
+
+		// JSON export with action filter + cross-realm isolation
+		MvcResult jsonResult = mockMvc.perform(get("/admin/realms/acme/audit-logs/export")
+						.cookie(adminCookie)
+						.queryParam("format", "json")
+						.queryParam("action", AuditAction.ROLE_CREATED.name()))
+				.andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.CONTENT_TYPE, containsString("application/json")))
+				.andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
+				.andExpect(header().string(HttpHeaders.PRAGMA, "no-cache"))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("acme-audit-logs.json")))
+				.andReturn();
+
+		String jsonBody = jsonResult.getResponse().getContentAsString();
+		assertThat(jsonBody).doesNotContain("globex-export-secret").doesNotContain("target-csv");
+		JsonNode root = JsonMapper.builder().build().readTree(jsonBody);
+		assertThat(root.path("realm").asString()).isEqualTo("acme");
+		assertThat(root.path("truncated").asBoolean()).isFalse();
+		assertThat(root.path("count").asInt()).isEqualTo(1);
+		assertThat(root.path("exportedAt").asString()).isNotBlank();
+		assertThat(root.path("items")).hasSize(1);
+		assertThat(root.path("items").get(0).path("targetId").asString()).isEqualTo("target-other");
+		assertThat(root.path("items").get(0).path("actorUsername").asString()).isEqualTo("other-actor");
+		assertThat(root.path("items").get(0).path("details").asString()).isEqualTo("+cmd|' /C calc'!A0");
+
+		// Invalid format -> 400
+		mockMvc.perform(get("/admin/realms/acme/audit-logs/export")
+						.cookie(adminCookie)
+						.queryParam("format", "xml"))
+				.andExpect(status().isBadRequest());
+
+		// from > to -> 400
+		mockMvc.perform(get("/admin/realms/acme/audit-logs/export")
+						.cookie(adminCookie)
+						.queryParam("format", "csv")
+						.queryParam("from", "2027-02-01T00:00:00Z")
+						.queryParam("to", "2027-01-01T00:00:00Z"))
+				.andExpect(status().isBadRequest());
+
+		// Unknown realm -> 404
+		mockMvc.perform(get("/admin/realms/does-not-exist/audit-logs/export")
+						.cookie(adminCookie)
+						.queryParam("format", "csv"))
 				.andExpect(status().isNotFound());
 	}
 

@@ -1,6 +1,8 @@
 package com.yigitucun.warden.realmconfig.application;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -15,8 +17,16 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import com.yigitucun.warden.accesscontrol.application.AccessRuleService;
+import com.yigitucun.warden.accesscontrol.application.EmailIdentifierNormalizer;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleMatchType;
+import com.yigitucun.warden.accesscontrol.domain.AccessRuleType;
+import com.yigitucun.warden.accesscontrol.domain.RealmAccessRule;
 import com.yigitucun.warden.attackprotection.application.AttackProtectionSettingsService;
 import com.yigitucun.warden.attackprotection.domain.BotDetectionProvider;
+import com.yigitucun.warden.attackprotection.domain.HibpAction;
+import com.yigitucun.warden.attackprotection.domain.IpAllowListMatcher;
+import com.yigitucun.warden.attackprotection.domain.IpThrottleMode;
 import com.yigitucun.warden.attackprotection.domain.RealmAttackProtection;
 import com.yigitucun.warden.attackprotection.domain.TurnstilePolicy;
 import com.yigitucun.warden.branding.application.RealmBrandingService;
@@ -33,17 +43,24 @@ import com.yigitucun.warden.client.domain.ClientConnectionType;
 import com.yigitucun.warden.client.domain.ClientLoginExperience;
 import com.yigitucun.warden.client.domain.OAuth2ApplicationType;
 import com.yigitucun.warden.client.domain.OAuth2Client;
+import com.yigitucun.warden.email.application.EmailTemplateService;
 import com.yigitucun.warden.email.application.RealmSmtpService;
+import com.yigitucun.warden.email.domain.DefaultEmailTemplates;
 import com.yigitucun.warden.email.domain.EmailProviderType;
+import com.yigitucun.warden.email.domain.EmailTemplateKey;
+import com.yigitucun.warden.email.domain.RealmEmailTemplate;
 import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.group.application.GroupService;
 import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.organization.application.OrganizationDomainService;
+import com.yigitucun.warden.organization.application.OrganizationDomainValidator;
 import com.yigitucun.warden.organization.application.OrganizationService;
 import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.organization.domain.OrganizationDomain;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
 import com.yigitucun.warden.permission.application.PermissionService;
@@ -61,6 +78,8 @@ import com.yigitucun.warden.resourceserver.domain.ResourceServer;
 import com.yigitucun.warden.resourceserver.domain.ResourceServerScope;
 import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.webhook.application.WebhookService;
+import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -76,6 +95,8 @@ public class RealmImportService {
 	private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\$\\{([^}]*)\\}");
 	private static final Pattern ENV_VAR_NAME_PATTERN = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
 
+	private static final int MAX_WEBHOOK_NAME_LENGTH = 128;
+
 	private final RealmService realmService;
 	private final RealmBrandingService realmBrandingService;
 	private final RealmForwardAuthService realmForwardAuthService;
@@ -88,7 +109,11 @@ public class RealmImportService {
 	private final ResourceServerService resourceServerService;
 	private final AttackProtectionSettingsService attackProtectionSettingsService;
 	private final OrganizationService organizationService;
+	private final OrganizationDomainService organizationDomainService;
 	private final PermissionService permissionService;
+	private final AccessRuleService accessRuleService;
+	private final EmailTemplateService emailTemplateService;
+	private final WebhookService webhookService;
 	private final RealmConfigCodec codec;
 	private final Function<String, String> envResolver;
 	private final TransactionOperations readTx;
@@ -108,7 +133,11 @@ public class RealmImportService {
 			ResourceServerService resourceServerService,
 			AttackProtectionSettingsService attackProtectionSettingsService,
 			OrganizationService organizationService,
+			OrganizationDomainService organizationDomainService,
 			PermissionService permissionService,
+			AccessRuleService accessRuleService,
+			EmailTemplateService emailTemplateService,
+			WebhookService webhookService,
 			RealmConfigCodec codec,
 			@Nullable PlatformTransactionManager transactionManager
 	) {
@@ -125,7 +154,11 @@ public class RealmImportService {
 				resourceServerService,
 				attackProtectionSettingsService,
 				organizationService,
+				organizationDomainService,
 				permissionService,
+				accessRuleService,
+				emailTemplateService,
+				webhookService,
 				codec,
 				System::getenv,
 				transactionManager
@@ -287,6 +320,52 @@ public class RealmImportService {
 			Function<String, String> envResolver,
 			@Nullable PlatformTransactionManager transactionManager
 	) {
+		this(
+				realmService,
+				realmBrandingService,
+				realmForwardAuthService,
+				roleService,
+				groupService,
+				oauth2ClientService,
+				clientConnectionService,
+				identityProviderService,
+				realmSmtpService,
+				resourceServerService,
+				attackProtectionSettingsService,
+				organizationService,
+				null,
+				permissionService,
+				null,
+				null,
+				null,
+				codec,
+				envResolver,
+				transactionManager
+		);
+	}
+
+	public RealmImportService(
+			RealmService realmService,
+			RealmBrandingService realmBrandingService,
+			RealmForwardAuthService realmForwardAuthService,
+			RoleService roleService,
+			GroupService groupService,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			IdentityProviderService identityProviderService,
+			RealmSmtpService realmSmtpService,
+			ResourceServerService resourceServerService,
+			AttackProtectionSettingsService attackProtectionSettingsService,
+			OrganizationService organizationService,
+			OrganizationDomainService organizationDomainService,
+			PermissionService permissionService,
+			AccessRuleService accessRuleService,
+			EmailTemplateService emailTemplateService,
+			WebhookService webhookService,
+			RealmConfigCodec codec,
+			Function<String, String> envResolver,
+			@Nullable PlatformTransactionManager transactionManager
+	) {
 		this.realmService = realmService;
 		this.realmBrandingService = realmBrandingService;
 		this.realmForwardAuthService = realmForwardAuthService;
@@ -299,7 +378,11 @@ public class RealmImportService {
 		this.resourceServerService = resourceServerService;
 		this.attackProtectionSettingsService = attackProtectionSettingsService;
 		this.organizationService = organizationService;
+		this.organizationDomainService = organizationDomainService;
 		this.permissionService = permissionService;
+		this.accessRuleService = accessRuleService;
+		this.emailTemplateService = emailTemplateService;
+		this.webhookService = webhookService;
 		this.codec = codec;
 		this.envResolver = envResolver != null ? envResolver : System::getenv;
 		if (transactionManager != null) {
@@ -400,30 +483,33 @@ public class RealmImportService {
 		String slug = cfg.slug().trim();
 
 		// 1. Short read-only probe to fail fast on CREATE_ONLY and avoid unnecessary DNS/Argon2 work on SKIP_EXISTING.
+		RealmConfigDocument.BotDetectionConfig effectiveBotCfg = effectiveBotDetection(cfg);
 		record ExistingImportState(
 				boolean realmExists,
 				boolean smtpExists,
-				boolean botDetectionExists,
+				boolean botDetectionCustomized,
 				Set<String> clientIds,
-				Set<String> idpAliases
+				Set<String> idpAliases,
+				Set<String> webhookNames
 		) {
 		}
 		ExistingImportState existingState = this.readTx.execute(status -> {
 			Optional<Realm> existingRealmOpt = this.realmService.findByName(slug);
 			if (existingRealmOpt.isEmpty()) {
-				return new ExistingImportState(false, false, false, Set.of(), Set.of());
+				return new ExistingImportState(false, false, false, Set.of(), Set.of(), Set.of());
 			}
 			if (effectiveStrategy == RealmImportStrategy.CREATE_ONLY) {
 				throw new RealmAlreadyExistsException(slug);
 			}
 			if (effectiveStrategy != RealmImportStrategy.SKIP_EXISTING) {
-				return new ExistingImportState(true, false, false, Set.of(), Set.of());
+				return new ExistingImportState(true, false, false, Set.of(), Set.of(), Set.of());
 			}
 			UUID existingRealmId = existingRealmOpt.get().id();
 			boolean smtpExists = cfg.smtp() != null && this.realmSmtpService.findByRealmId(existingRealmId).isPresent();
-			boolean botExists = cfg.botDetection() != null
+			boolean botCustomized = effectiveBotCfg != null
 					&& this.attackProtectionSettingsService != null
-					&& this.attackProtectionSettingsService.getOrDefaults(existingRealmId).updatedAt() != null;
+					&& RealmExportService.isBotDetectionCustomized(
+							this.attackProtectionSettingsService.getOrDefaults(existingRealmId));
 			Set<String> existingClients = new HashSet<>();
 			if (!cfg.clients().isEmpty()) {
 				for (OAuth2Client c : this.oauth2ClientService.findAllByRealm(existingRealmId)) {
@@ -436,15 +522,21 @@ public class RealmImportService {
 					existingIdps.add(idp.alias().toLowerCase(Locale.ROOT));
 				}
 			}
-			return new ExistingImportState(true, smtpExists, botExists, existingClients, existingIdps);
+			Set<String> existingWebhookNames = new HashSet<>();
+			if (!cfg.webhooks().isEmpty() && this.webhookService != null) {
+				for (RealmWebhook webhook : this.webhookService.findAllByRealm(existingRealmId)) {
+					existingWebhookNames.add(webhook.name());
+				}
+			}
+			return new ExistingImportState(true, smtpExists, botCustomized, existingClients, existingIdps, existingWebhookNames);
 		});
 
 		// 2. Strictly outside any DB transaction: resolve secrets, validate outbound URLs/DNS, and hash client secrets.
 		String preparedBotSecret = null;
-		if (cfg.botDetection() != null
+		if (effectiveBotCfg != null
 				&& this.attackProtectionSettingsService != null
-				&& !(existingState.botDetectionExists() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING)) {
-			preparedBotSecret = resolveSecret(cfg.botDetection().secretKey(), activeEnvResolver);
+				&& !(existingState.botDetectionCustomized() && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING)) {
+			preparedBotSecret = resolveSecret(effectiveBotCfg.secretKey(), activeEnvResolver);
 		}
 
 		RealmSmtpService.PreparedProviderSettings preparedSmtp = null;
@@ -511,6 +603,25 @@ public class RealmImportService {
 			));
 		}
 
+		Map<String, WebhookService.PreparedWebhookInput> preparedWebhooks = new LinkedHashMap<>();
+		if (this.webhookService != null) {
+			for (RealmConfigDocument.WebhookConfig whCfg : cfg.webhooks()) {
+				String whName = whCfg.name().trim();
+				if (effectiveStrategy == RealmImportStrategy.SKIP_EXISTING
+						&& existingState.webhookNames().contains(whName)) {
+					continue;
+				}
+				String resolvedSecret = resolveSecret(whCfg.secret(), activeEnvResolver);
+				try {
+					preparedWebhooks.put(whName, this.webhookService.prepareInput(
+							whName, whCfg.targetUrl(), whCfg.eventTypes(), resolvedSecret));
+				}
+				catch (RuntimeException ex) {
+					throw new RealmConfigException("Invalid webhook '" + whName + "': " + ex.getMessage(), ex);
+				}
+			}
+		}
+
 		// 3. Single short atomic write transaction using pre-validated and pre-hashed inputs.
 		final String finalBotSecret = preparedBotSecret;
 		final RealmSmtpService.PreparedProviderSettings finalPreparedSmtp = preparedSmtp;
@@ -523,7 +634,8 @@ public class RealmImportService {
 				finalBotSecret,
 				finalPreparedSmtp,
 				preparedClients,
-				preparedIdps
+				preparedIdps,
+				preparedWebhooks
 		));
 	}
 
@@ -536,7 +648,8 @@ public class RealmImportService {
 			@Nullable String preparedBotSecret,
 			RealmSmtpService.@Nullable PreparedProviderSettings preparedSmtp,
 			Map<String, OAuth2ClientService.PreparedClientInput> preparedClients,
-			Map<String, IdentityProviderService.PreparedIdentityProviderInput> preparedIdps
+			Map<String, IdentityProviderService.PreparedIdentityProviderInput> preparedIdps,
+			Map<String, WebhookService.PreparedWebhookInput> preparedWebhooks
 	) {
 		int created = 0;
 		int updated = 0;
@@ -606,47 +719,21 @@ public class RealmImportService {
 			}
 		}
 
-		if (cfg.botDetection() != null && this.attackProtectionSettingsService != null) {
-			RealmAttackProtection existingAp = this.attackProtectionSettingsService.getOrDefaults(realmId);
-			boolean apExists = existingRealmOpt.isPresent() && existingAp.updatedAt() != null;
-			if (apExists && effectiveStrategy == RealmImportStrategy.SKIP_EXISTING) {
-				skipped++;
-			}
-			else {
-				RealmConfigDocument.BotDetectionConfig botCfg = cfg.botDetection();
-				String resolvedBotSecret = preparedBotSecret != null
-						? preparedBotSecret
-						: resolveSecret(botCfg.secretKey(), activeEnvResolver);
-				BotDetectionProvider provider = BotDetectionProvider.parse(botCfg.provider());
-				int difficulty = botCfg.altchaDifficulty() != null
-						? botCfg.altchaDifficulty()
-						: RealmAttackProtection.DEFAULT_ALTCHA_DIFFICULTY;
-				int ttl = botCfg.altchaChallengeTtlSeconds() != null
-						? botCfg.altchaChallengeTtlSeconds()
-						: RealmAttackProtection.DEFAULT_ALTCHA_TTL_SECONDS;
-				this.attackProtectionSettingsService.updateBotDetection(
-						realmId,
-						botCfg.enabled(),
-						provider,
-						botCfg.siteKey(),
-						resolvedBotSecret,
-						false,
-						botCfg.ipAllowlist(),
-						TurnstilePolicy.parse(botCfg.loginPolicy()),
-						TurnstilePolicy.parse(botCfg.signupPolicy()),
-						TurnstilePolicy.parse(botCfg.passwordResetPolicy()),
-						botCfg.failureThreshold() > 0 ? botCfg.failureThreshold() : RealmAttackProtection.DEFAULT_TURNSTILE_FAILURE_THRESHOLD,
-						botCfg.failOpen(),
-						difficulty,
-						ttl
-				);
-				if (apExists) {
-					updated++;
-				}
-				else {
-					created++;
-				}
-			}
+		// Apply full attackProtection (and/or legacy top-level botDetection) AFTER applyRealmSettings
+		// so securityPolicy brute-force values are never clobbered when attackProtection.bruteForce is omitted.
+		if (this.attackProtectionSettingsService != null
+				&& (cfg.attackProtection() != null || cfg.botDetection() != null)) {
+			int[] apCounters = applyAttackProtection(
+					realmId,
+					existingRealmOpt.isPresent(),
+					cfg,
+					effectiveStrategy,
+					activeEnvResolver,
+					preparedBotSecret
+			);
+			created += apCounters[0];
+			updated += apCounters[1];
+			skipped += apCounters[2];
 		}
 
 		if (cfg.smtp() != null) {
@@ -914,12 +1001,36 @@ public class RealmImportService {
 			}
 		}
 
+		// Apply email templates AFTER clients so allowed redirect origins include newly imported clients.
+		if (!cfg.emailTemplates().isEmpty() && this.emailTemplateService != null) {
+			int[] templateCounters = importEmailTemplates(
+					realmId, existingRealmOpt.isPresent(), cfg.emailTemplates(), effectiveStrategy);
+			created += templateCounters[0];
+			updated += templateCounters[1];
+			skipped += templateCounters[2];
+		}
+
 		// Import organizations AFTER roles, groups, clients, and identity providers exist.
 		if (!cfg.organizations().isEmpty() && this.organizationService != null) {
 			int[] counters = importOrganizations(realmId, cfg.organizations(), idpsByAlias, effectiveStrategy);
 			created += counters[0];
 			updated += counters[1];
 			skipped += counters[2];
+		}
+
+		if (!cfg.accessRules().isEmpty() && this.accessRuleService != null) {
+			int[] ruleCounters = importAccessRules(realmId, cfg.accessRules(), effectiveStrategy);
+			created += ruleCounters[0];
+			updated += ruleCounters[1];
+			skipped += ruleCounters[2];
+		}
+
+		if (!cfg.webhooks().isEmpty() && this.webhookService != null) {
+			int[] webhookCounters = importWebhooks(
+					realmId, cfg.webhooks(), preparedWebhooks, activeEnvResolver, effectiveStrategy);
+			created += webhookCounters[0];
+			updated += webhookCounters[1];
+			skipped += webhookCounters[2];
 		}
 
 		return new RealmImportSummary(realmId, realm.name(), effectiveStrategy, created, updated, skipped);
@@ -1526,8 +1637,420 @@ public class RealmImportService {
 				}
 				this.organizationService.grantM2mAccess(realmId, orgId, client.id());
 			}
+
+			// Sync org domains: new domains ALWAYS start PENDING with discoveryEnabled=false and a fresh token.
+			if (!orgCfg.domains().isEmpty() && this.organizationDomainService != null) {
+				Map<String, OrganizationDomain> existingDomainsByName = new HashMap<>();
+				for (OrganizationDomain domain : this.organizationDomainService.findAllByOrganization(realmId, orgId)) {
+					existingDomainsByName.put(domain.domain(), domain);
+				}
+				for (RealmConfigDocument.OrganizationDomainConfig dc : orgCfg.domains()) {
+					String normalizedDomain;
+					try {
+						normalizedDomain = OrganizationDomainValidator.normalize(dc.domain());
+					}
+					catch (RuntimeException ex) {
+						throw new RealmConfigException(
+								"Organization '" + name + "' contains invalid domain '" + dc.domain() + "': " + ex.getMessage(),
+								ex
+						);
+					}
+					OrganizationDomain existingDomain = existingDomainsByName.get(normalizedDomain);
+					if (existingDomain == null) {
+						OrganizationDomain added = this.organizationDomainService.addDomain(
+								realmId, orgId, normalizedDomain, null, "realm-import", null, null, false);
+						existingDomainsByName.put(added.domain(), added);
+					}
+					else if (existingDomain.isVerified()
+							&& dc.discoveryEnabled() != null
+							&& existingDomain.discoveryEnabled() != dc.discoveryEnabled()) {
+						// Preserve existing verification status & token; only toggle discovery on already-VERIFIED domains.
+						this.organizationDomainService.setDiscoveryEnabled(
+								realmId, orgId, existingDomain.id(), dc.discoveryEnabled(), null, "realm-import", null, null, false);
+					}
+				}
+			}
 		}
 		return new int[] { created, updated, skipped };
+	}
+
+	private int[] applyAttackProtection(
+			UUID realmId,
+			boolean realmExisted,
+			RealmConfigDocument.RealmConfig cfg,
+			RealmImportStrategy strategy,
+			Function<String, String> activeEnvResolver,
+			@Nullable String preparedBotSecret
+	) {
+		int created = 0;
+		int updated = 0;
+		int skipped = 0;
+		RealmConfigDocument.AttackProtectionConfig apCfg = cfg.attackProtection();
+		RealmAttackProtection existing = this.attackProtectionSettingsService.getOrDefaults(realmId);
+
+		if (apCfg != null && apCfg.bruteForce() != null) {
+			boolean customized = realmExisted && RealmExportService.isBruteForceCustomized(existing);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				RealmConfigDocument.BruteForceConfig bf = apCfg.bruteForce();
+				boolean enabled = bf.enabled() != null ? bf.enabled() : existing.bruteForceEnabled();
+				boolean useCustom = bf.useCustom() != null ? bf.useCustom() : existing.bruteForceUseCustom();
+				int maxFailed = bf.maxFailedAttempts() != null ? bf.maxFailedAttempts() : existing.maxFailedAttempts();
+				int window = bf.failureWindowSeconds() != null ? bf.failureWindowSeconds() : existing.failureWindowSeconds();
+				int lockout = bf.lockoutDurationSeconds() != null ? bf.lockoutDurationSeconds() : existing.lockoutDurationSeconds();
+				String allowlist = bf.allowlist() != null ? bf.allowlist() : existing.bruteForceAllowlist();
+				try {
+					existing = this.attackProtectionSettingsService.updateBruteForce(
+							realmId, enabled, useCustom, maxFailed, window, lockout, allowlist);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException("Invalid attackProtection.bruteForce configuration: " + ex.getMessage(), ex);
+				}
+				if (customized) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		if (apCfg != null && apCfg.suspiciousIpThrottling() != null) {
+			boolean customized = realmExisted && RealmExportService.isIpThrottlingCustomized(existing);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				RealmConfigDocument.SuspiciousIpThrottlingConfig ip = apCfg.suspiciousIpThrottling();
+				boolean enabled = ip.enabled() != null ? ip.enabled() : existing.ipThrottleEnabled();
+				IpThrottleMode mode;
+				try {
+					mode = (ip.mode() != null && !ip.mode().isBlank())
+							? IpThrottleMode.parse(ip.mode())
+							: existing.ipThrottleMode();
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.suspiciousIpThrottling.mode: " + ip.mode(), ex);
+				}
+				boolean useCustom = ip.useCustom() != null ? ip.useCustom() : existing.ipThrottleUseCustom();
+				int distinct = ip.distinctUsernamesThreshold() != null
+						? ip.distinctUsernamesThreshold()
+						: existing.ipDistinctUsernamesThreshold();
+				int maxFailed = ip.maxFailedAttempts() != null ? ip.maxFailedAttempts() : existing.ipMaxFailedAttempts();
+				int window = ip.windowSeconds() != null ? ip.windowSeconds() : existing.ipThrottleWindowSeconds();
+				int blockDuration = ip.blockDurationSeconds() != null
+						? ip.blockDurationSeconds()
+						: existing.ipBlockDurationSeconds();
+				String allowlist = ip.allowlist() != null ? ip.allowlist() : existing.ipThrottleAllowlist();
+				try {
+					existing = this.attackProtectionSettingsService.updateIpThrottling(
+							realmId, enabled, mode, useCustom, distinct, maxFailed, window, blockDuration, allowlist);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.suspiciousIpThrottling configuration: " + ex.getMessage(), ex);
+				}
+				if (customized) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		if (apCfg != null && apCfg.breachedPasswords() != null) {
+			boolean customized = realmExisted && RealmExportService.isHibpCustomized(existing);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				RealmConfigDocument.BreachedPasswordsConfig bp = apCfg.breachedPasswords();
+				boolean enabled = bp.enabled() != null ? bp.enabled() : existing.hibpEnabled();
+				HibpAction action;
+				try {
+					action = (bp.action() != null && !bp.action().isBlank())
+							? HibpAction.parse(bp.action())
+							: existing.hibpAction();
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.breachedPasswords.action: " + bp.action(), ex);
+				}
+				boolean protectSignup = bp.protectSignup() != null ? bp.protectSignup() : existing.hibpProtectSignup();
+				boolean protectReset = bp.protectPasswordReset() != null
+						? bp.protectPasswordReset()
+						: existing.hibpProtectPasswordReset();
+				boolean protectChange = bp.protectPasswordChange() != null
+						? bp.protectPasswordChange()
+						: existing.hibpProtectPasswordChange();
+				int timeoutMs = bp.timeoutMs() != null ? bp.timeoutMs() : existing.hibpTimeoutMs();
+				boolean failOpen = bp.failOpen() != null ? bp.failOpen() : existing.hibpFailOpen();
+				try {
+					existing = this.attackProtectionSettingsService.updateHibp(
+							realmId, enabled, action, protectSignup, protectReset, protectChange, timeoutMs, failOpen);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.breachedPasswords configuration: " + ex.getMessage(), ex);
+				}
+				if (customized) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		RealmConfigDocument.BotDetectionConfig botCfg = effectiveBotDetection(cfg);
+		if (botCfg != null) {
+			boolean customized = realmExisted && RealmExportService.isBotDetectionCustomized(existing);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				String resolvedBotSecret = preparedBotSecret != null
+						? preparedBotSecret
+						: resolveSecret(botCfg.secretKey(), activeEnvResolver);
+				try {
+					BotDetectionProvider provider = BotDetectionProvider.parse(botCfg.provider());
+					int difficulty = botCfg.altchaDifficulty() != null
+							? botCfg.altchaDifficulty()
+							: RealmAttackProtection.DEFAULT_ALTCHA_DIFFICULTY;
+					int ttl = botCfg.altchaChallengeTtlSeconds() != null
+							? botCfg.altchaChallengeTtlSeconds()
+							: RealmAttackProtection.DEFAULT_ALTCHA_TTL_SECONDS;
+					existing = this.attackProtectionSettingsService.updateBotDetection(
+							realmId,
+							botCfg.enabled(),
+							provider,
+							botCfg.siteKey(),
+							resolvedBotSecret,
+							false,
+							botCfg.ipAllowlist(),
+							TurnstilePolicy.parse(botCfg.loginPolicy()),
+							TurnstilePolicy.parse(botCfg.signupPolicy()),
+							TurnstilePolicy.parse(botCfg.passwordResetPolicy()),
+							botCfg.failureThreshold() > 0
+									? botCfg.failureThreshold()
+									: RealmAttackProtection.DEFAULT_TURNSTILE_FAILURE_THRESHOLD,
+							botCfg.failOpen(),
+							difficulty,
+							ttl
+					);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid botDetection configuration: " + ex.getMessage(), ex);
+				}
+				if (customized) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		if (apCfg != null && apCfg.signupProtection() != null) {
+			boolean customized = realmExisted && RealmExportService.isSignupProtectionCustomized(existing);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				RealmConfigDocument.SignupProtectionConfig sp = apCfg.signupProtection();
+				boolean blockDisposable = sp.blockDisposableEmails() != null
+						? sp.blockDisposableEmails()
+						: existing.blockDisposableEmails();
+				boolean blockSubaddresses = sp.blockEmailSubaddresses() != null
+						? sp.blockEmailSubaddresses()
+						: existing.blockEmailSubaddresses();
+				boolean preventEnumeration = sp.preventUserEnumeration() != null
+						? sp.preventUserEnumeration()
+						: existing.preventUserEnumeration();
+				this.attackProtectionSettingsService.updateSignupProtection(
+						realmId, blockDisposable, blockSubaddresses, preventEnumeration);
+				if (customized) {
+					updated++;
+				}
+				else {
+					created++;
+				}
+			}
+		}
+
+		return new int[] { created, updated, skipped };
+	}
+
+	private int[] importEmailTemplates(
+			UUID realmId,
+			boolean realmExisted,
+			List<RealmConfigDocument.EmailTemplateConfig> templateConfigs,
+			RealmImportStrategy strategy
+	) {
+		int created = 0;
+		int updated = 0;
+		int skipped = 0;
+		Map<EmailTemplateKey, RealmEmailTemplate> currentByKey = new EnumMap<>(EmailTemplateKey.class);
+		for (RealmEmailTemplate t : this.emailTemplateService.listByRealm(realmId)) {
+			currentByKey.put(t.templateKey(), t);
+		}
+		for (RealmConfigDocument.EmailTemplateConfig tc : templateConfigs) {
+			EmailTemplateKey key = EmailTemplateKey.parse(tc.templateKey())
+					.orElseThrow(() -> new RealmConfigException("Invalid email template key: " + tc.templateKey()));
+			RealmEmailTemplate factoryDefault = DefaultEmailTemplates.defaultFor(realmId, key, null);
+			RealmEmailTemplate current = currentByKey.getOrDefault(key, factoryDefault);
+			boolean customized = realmExisted && RealmExportService.isEmailTemplateCustomized(current, factoryDefault);
+			if (customized && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+				continue;
+			}
+			boolean enabled = tc.enabled() != null ? tc.enabled() : current.enabled();
+			String fromAddress = tc.fromAddress() != null ? tc.fromAddress() : current.fromAddress();
+			String subject = tc.subject() != null ? tc.subject() : current.subject();
+			String bodyHtml = tc.bodyHtml() != null ? tc.bodyHtml() : current.bodyHtml();
+			String bodyText = tc.bodyText() != null ? tc.bodyText() : current.bodyText();
+			String redirectUrl = tc.redirectUrl() != null ? tc.redirectUrl() : current.redirectUrl();
+			Integer urlLifetimeSeconds = tc.urlLifetimeSeconds() != null
+					? tc.urlLifetimeSeconds()
+					: current.urlLifetimeSeconds();
+			try {
+				this.emailTemplateService.updateTemplate(
+						realmId, key, enabled, fromAddress, subject, bodyHtml, bodyText, redirectUrl, urlLifetimeSeconds);
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException(
+						"Invalid email template '" + key.name() + "': " + ex.getMessage(), ex);
+			}
+			if (customized) {
+				updated++;
+			}
+			else {
+				created++;
+			}
+		}
+		return new int[] { created, updated, skipped };
+	}
+
+	private int[] importAccessRules(
+			UUID realmId,
+			List<RealmConfigDocument.AccessRuleConfig> ruleConfigs,
+			RealmImportStrategy strategy
+	) {
+		int created = 0;
+		int updated = 0;
+		int skipped = 0;
+		Map<String, RealmAccessRule> existingByKey = new HashMap<>();
+		for (RealmAccessRule rule : this.accessRuleService.listByRealm(realmId, null, null)) {
+			existingByKey.put(accessRuleKey(rule.ruleType(), rule.matchType(), rule.value()), rule);
+		}
+		for (RealmConfigDocument.AccessRuleConfig rc : ruleConfigs) {
+			AccessRuleType ruleType;
+			AccessRuleMatchType matchType;
+			String normalizedValue;
+			try {
+				ruleType = AccessRuleType.parse(rc.ruleType());
+				matchType = AccessRuleMatchType.parse(rc.matchType());
+				normalizedValue = matchType == AccessRuleMatchType.EMAIL
+						? EmailIdentifierNormalizer.normalizeEmail(rc.value())
+						: EmailIdentifierNormalizer.normalizeDomain(rc.value());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid access rule configuration: " + ex.getMessage(), ex);
+			}
+			String key = accessRuleKey(ruleType, matchType, normalizedValue);
+			RealmAccessRule existingRule = existingByKey.get(key);
+			if (existingRule == null) {
+				try {
+					RealmAccessRule saved = this.accessRuleService.create(
+							realmId, ruleType, matchType, normalizedValue, rc.reason(), null, "realm-import", null, null, false);
+					existingByKey.put(key, saved);
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException("Invalid access rule configuration: " + ex.getMessage(), ex);
+				}
+				created++;
+			}
+			else if (strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+			}
+			else {
+				try {
+					this.accessRuleService.updateReason(realmId, existingRule.id(), rc.reason());
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException("Invalid access rule reason: " + ex.getMessage(), ex);
+				}
+				updated++;
+			}
+		}
+		return new int[] { created, updated, skipped };
+	}
+
+	private int[] importWebhooks(
+			UUID realmId,
+			List<RealmConfigDocument.WebhookConfig> webhookConfigs,
+			Map<String, WebhookService.PreparedWebhookInput> preparedWebhooks,
+			Function<String, String> activeEnvResolver,
+			RealmImportStrategy strategy
+	) {
+		int created = 0;
+		int updated = 0;
+		int skipped = 0;
+		Map<String, List<RealmWebhook>> existingByName = new HashMap<>();
+		for (RealmWebhook webhook : this.webhookService.findAllByRealm(realmId)) {
+			existingByName.computeIfAbsent(webhook.name(), ignored -> new ArrayList<>()).add(webhook);
+		}
+		for (RealmConfigDocument.WebhookConfig whCfg : webhookConfigs) {
+			String whName = whCfg.name().trim();
+			List<RealmWebhook> matches = existingByName.getOrDefault(whName, List.of());
+			if (!matches.isEmpty() && strategy == RealmImportStrategy.SKIP_EXISTING) {
+				skipped++;
+				continue;
+			}
+			if (matches.size() > 1) {
+				throw new RealmConfigException(
+						"Cannot upsert webhook '" + whName + "': multiple existing webhooks share this name");
+			}
+			WebhookService.PreparedWebhookInput prepared = preparedWebhooks.get(whName);
+			if (prepared == null) {
+				String resolvedSecret = resolveSecret(whCfg.secret(), activeEnvResolver);
+				try {
+					prepared = this.webhookService.prepareInput(
+							whName, whCfg.targetUrl(), whCfg.eventTypes(), resolvedSecret);
+				}
+				catch (RuntimeException ex) {
+					throw new RealmConfigException("Invalid webhook '" + whName + "': " + ex.getMessage(), ex);
+				}
+			}
+			if (matches.isEmpty()) {
+				boolean enabled = whCfg.enabled() == null || whCfg.enabled();
+				this.webhookService.createPrepared(realmId, prepared, enabled);
+				created++;
+			}
+			else {
+				RealmWebhook existing = matches.getFirst();
+				boolean enabled = whCfg.enabled() != null ? whCfg.enabled() : existing.enabled();
+				this.webhookService.updatePrepared(realmId, existing.id(), prepared, enabled);
+				updated++;
+			}
+		}
+		return new int[] { created, updated, skipped };
+	}
+
+	private static RealmConfigDocument.BotDetectionConfig effectiveBotDetection(RealmConfigDocument.RealmConfig cfg) {
+		if (cfg.attackProtection() != null && cfg.attackProtection().botDetection() != null) {
+			return cfg.attackProtection().botDetection();
+		}
+		return cfg.botDetection();
+	}
+
+	private static String accessRuleKey(AccessRuleType ruleType, AccessRuleMatchType matchType, String value) {
+		return ruleType.name() + ":" + matchType.name() + ":" + value;
 	}
 
 	private void validateOrganizationReferences(UUID realmId, RealmConfigDocument.RealmConfig cfg) {
@@ -1829,6 +2352,221 @@ public class RealmImportService {
 			if (!idpAliases.add(alias)) {
 				throw new RealmConfigException("Duplicate identity provider alias in configuration: " + alias);
 			}
+		}
+
+		if (cfg.botDetection() != null
+				&& cfg.attackProtection() != null
+				&& cfg.attackProtection().botDetection() != null) {
+			throw new RealmConfigException(
+					"Cannot specify both legacy 'botDetection' and 'attackProtection.botDetection'");
+		}
+
+		validateAttackProtectionStructure(cfg.attackProtection(), effectiveBotDetection(cfg));
+
+		for (RealmConfigDocument.OrganizationConfig org : cfg.organizations()) {
+			if (org == null) {
+				continue;
+			}
+			Set<String> orgDomains = new HashSet<>();
+			for (RealmConfigDocument.OrganizationDomainConfig dc : org.domains()) {
+				if (dc == null || dc.domain() == null || dc.domain().isBlank()) {
+					throw new RealmConfigException(
+							"Organization '" + org.name() + "' contains a blank domain entry");
+				}
+				String normalized;
+				try {
+					normalized = OrganizationDomainValidator.normalize(dc.domain());
+				}
+				catch (RuntimeException ex) {
+					throw new RealmConfigException(
+							"Organization '" + org.name() + "' contains invalid domain '" + dc.domain() + "': " + ex.getMessage(),
+							ex
+					);
+				}
+				if (!orgDomains.add(normalized)) {
+					throw new RealmConfigException(
+							"Duplicate domain '" + normalized + "' in organization: " + org.name());
+				}
+			}
+		}
+
+		Set<String> accessRuleKeys = new HashSet<>();
+		for (RealmConfigDocument.AccessRuleConfig rule : cfg.accessRules()) {
+			if (rule == null) {
+				throw new RealmConfigException("Access rule entry must not be null");
+			}
+			AccessRuleType ruleType;
+			AccessRuleMatchType matchType;
+			String normalizedValue;
+			try {
+				ruleType = AccessRuleType.parse(rule.ruleType());
+				matchType = AccessRuleMatchType.parse(rule.matchType());
+				normalizedValue = matchType == AccessRuleMatchType.EMAIL
+						? EmailIdentifierNormalizer.normalizeEmail(rule.value())
+						: EmailIdentifierNormalizer.normalizeDomain(rule.value());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid access rule configuration: " + ex.getMessage(), ex);
+			}
+			if (rule.reason() != null && rule.reason().trim().length() > RealmAccessRule.MAX_REASON_LENGTH) {
+				throw new RealmConfigException(
+						"Access rule reason must not exceed " + RealmAccessRule.MAX_REASON_LENGTH + " characters");
+			}
+			String key = accessRuleKey(ruleType, matchType, normalizedValue);
+			if (!accessRuleKeys.add(key)) {
+				throw new RealmConfigException("Duplicate access rule in configuration: " + key);
+			}
+		}
+
+		Set<EmailTemplateKey> templateKeys = EnumSet.noneOf(EmailTemplateKey.class);
+		for (RealmConfigDocument.EmailTemplateConfig template : cfg.emailTemplates()) {
+			if (template == null || template.templateKey() == null || template.templateKey().isBlank()) {
+				throw new RealmConfigException("Email template key must not be blank");
+			}
+			EmailTemplateKey key = EmailTemplateKey.parse(template.templateKey())
+					.orElseThrow(() -> new RealmConfigException("Invalid email template key: " + template.templateKey()));
+			if (!templateKeys.add(key)) {
+				throw new RealmConfigException("Duplicate email template key in configuration: " + key.name());
+			}
+			if (key.supportsLinkSettings() && template.urlLifetimeSeconds() != null) {
+				int lifetime = template.urlLifetimeSeconds();
+				if (lifetime < RealmEmailTemplate.MIN_URL_LIFETIME_SECONDS
+						|| lifetime > RealmEmailTemplate.MAX_URL_LIFETIME_SECONDS) {
+					throw new RealmConfigException(
+							"Email template '" + key.name() + "' urlLifetimeSeconds must be between "
+									+ RealmEmailTemplate.MIN_URL_LIFETIME_SECONDS + " and "
+									+ RealmEmailTemplate.MAX_URL_LIFETIME_SECONDS);
+				}
+			}
+		}
+
+		Set<String> webhookNames = new HashSet<>();
+		for (RealmConfigDocument.WebhookConfig webhook : cfg.webhooks()) {
+			if (webhook == null || webhook.name() == null || webhook.name().isBlank()) {
+				throw new RealmConfigException("Webhook name must not be blank");
+			}
+			String whName = webhook.name().trim();
+			if (whName.length() > MAX_WEBHOOK_NAME_LENGTH) {
+				throw new RealmConfigException(
+						"Webhook name must not exceed " + MAX_WEBHOOK_NAME_LENGTH + " characters");
+			}
+			if (!webhookNames.add(whName)) {
+				throw new RealmConfigException("Duplicate webhook name in configuration: " + whName);
+			}
+		}
+	}
+
+	private static void validateAttackProtectionStructure(
+			RealmConfigDocument.@Nullable AttackProtectionConfig ap,
+			RealmConfigDocument.@Nullable BotDetectionConfig bot
+	) {
+		if (ap != null && ap.bruteForce() != null) {
+			RealmConfigDocument.BruteForceConfig bf = ap.bruteForce();
+			validateOptionalRange(bf.maxFailedAttempts(),
+					RealmAttackProtection.MIN_MAX_FAILED_ATTEMPTS,
+					RealmAttackProtection.MAX_MAX_FAILED_ATTEMPTS,
+					"attackProtection.bruteForce.maxFailedAttempts");
+			validateOptionalRange(bf.failureWindowSeconds(),
+					RealmAttackProtection.MIN_FAILURE_WINDOW_SECONDS,
+					RealmAttackProtection.MAX_FAILURE_WINDOW_SECONDS,
+					"attackProtection.bruteForce.failureWindowSeconds");
+			validateOptionalRange(bf.lockoutDurationSeconds(),
+					RealmAttackProtection.MIN_LOCKOUT_DURATION_SECONDS,
+					RealmAttackProtection.MAX_LOCKOUT_DURATION_SECONDS,
+					"attackProtection.bruteForce.lockoutDurationSeconds");
+			validateOptionalAllowlist(bf.allowlist(), "attackProtection.bruteForce.allowlist");
+		}
+		if (ap != null && ap.suspiciousIpThrottling() != null) {
+			RealmConfigDocument.SuspiciousIpThrottlingConfig ip = ap.suspiciousIpThrottling();
+			if (ip.mode() != null && !ip.mode().isBlank()) {
+				try {
+					IpThrottleMode.parse(ip.mode());
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.suspiciousIpThrottling.mode: " + ip.mode(), ex);
+				}
+			}
+			validateOptionalRange(ip.distinctUsernamesThreshold(),
+					RealmAttackProtection.MIN_IP_DISTINCT_USERNAMES_THRESHOLD,
+					RealmAttackProtection.MAX_IP_DISTINCT_USERNAMES_THRESHOLD,
+					"attackProtection.suspiciousIpThrottling.distinctUsernamesThreshold");
+			validateOptionalRange(ip.maxFailedAttempts(),
+					RealmAttackProtection.MIN_IP_MAX_FAILED_ATTEMPTS,
+					RealmAttackProtection.MAX_IP_MAX_FAILED_ATTEMPTS,
+					"attackProtection.suspiciousIpThrottling.maxFailedAttempts");
+			validateOptionalRange(ip.windowSeconds(),
+					RealmAttackProtection.MIN_IP_THROTTLE_WINDOW_SECONDS,
+					RealmAttackProtection.MAX_IP_THROTTLE_WINDOW_SECONDS,
+					"attackProtection.suspiciousIpThrottling.windowSeconds");
+			validateOptionalRange(ip.blockDurationSeconds(),
+					RealmAttackProtection.MIN_IP_BLOCK_DURATION_SECONDS,
+					RealmAttackProtection.MAX_IP_BLOCK_DURATION_SECONDS,
+					"attackProtection.suspiciousIpThrottling.blockDurationSeconds");
+			validateOptionalAllowlist(ip.allowlist(), "attackProtection.suspiciousIpThrottling.allowlist");
+		}
+		if (ap != null && ap.breachedPasswords() != null) {
+			RealmConfigDocument.BreachedPasswordsConfig bp = ap.breachedPasswords();
+			if (bp.action() != null && !bp.action().isBlank()) {
+				try {
+					HibpAction.parse(bp.action());
+				}
+				catch (IllegalArgumentException ex) {
+					throw new RealmConfigException(
+							"Invalid attackProtection.breachedPasswords.action: " + bp.action(), ex);
+				}
+			}
+			validateOptionalRange(bp.timeoutMs(),
+					RealmAttackProtection.MIN_HIBP_TIMEOUT_MS,
+					RealmAttackProtection.MAX_HIBP_TIMEOUT_MS,
+					"attackProtection.breachedPasswords.timeoutMs");
+		}
+		if (bot != null) {
+			try {
+				BotDetectionProvider.parse(bot.provider());
+				TurnstilePolicy.parse(bot.loginPolicy());
+				TurnstilePolicy.parse(bot.signupPolicy());
+				TurnstilePolicy.parse(bot.passwordResetPolicy());
+			}
+			catch (IllegalArgumentException ex) {
+				throw new RealmConfigException("Invalid botDetection enum value: " + ex.getMessage(), ex);
+			}
+			if (bot.failureThreshold() != 0) {
+				validateOptionalRange(bot.failureThreshold(),
+						RealmAttackProtection.MIN_TURNSTILE_FAILURE_THRESHOLD,
+						RealmAttackProtection.MAX_TURNSTILE_FAILURE_THRESHOLD,
+						"botDetection.failureThreshold");
+			}
+			validateOptionalRange(bot.altchaDifficulty(),
+					RealmAttackProtection.MIN_ALTCHA_DIFFICULTY,
+					RealmAttackProtection.MAX_ALTCHA_DIFFICULTY,
+					"botDetection.altchaDifficulty");
+			validateOptionalRange(bot.altchaChallengeTtlSeconds(),
+					RealmAttackProtection.MIN_ALTCHA_TTL_SECONDS,
+					RealmAttackProtection.MAX_ALTCHA_TTL_SECONDS,
+					"botDetection.altchaChallengeTtlSeconds");
+			validateOptionalAllowlist(bot.ipAllowlist(), "botDetection.ipAllowlist");
+		}
+	}
+
+	private static void validateOptionalRange(@Nullable Integer value, int min, int max, String field) {
+		if (value != null && (value < min || value > max)) {
+			throw new RealmConfigException(field + " must be between " + min + " and " + max);
+		}
+	}
+
+	private static void validateOptionalAllowlist(@Nullable String raw, String field) {
+		if (raw == null || raw.isBlank()) {
+			return;
+		}
+		IpAllowListMatcher.ValidationResult result = IpAllowListMatcher.validate(raw);
+		if (result.tooLong()) {
+			throw new RealmConfigException(
+					field + " must not exceed " + IpAllowListMatcher.MAX_ALLOWLIST_LENGTH + " characters");
+		}
+		if (!result.valid()) {
+			throw new RealmConfigException(
+					field + " contains invalid IP or CIDR entries: " + String.join(", ", result.invalidEntries()));
 		}
 	}
 

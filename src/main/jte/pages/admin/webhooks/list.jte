@@ -16,7 +16,7 @@
 @param List<WebhookDelivery> deliveries
 @param Map<UUID, String> webhookNames
 @param RealmWebhook editingWebhook = null
-@param List<String> availableEventTypes
+@param List<WebhookEventCatalog.EventCategory> eventCategories
 @param String generatedWebhookSecret = null
 @param String webhookStatusMessage = null
 @param String webhookErrorMessage = null
@@ -137,25 +137,32 @@
                     <fieldset class="space-y-2">
                         <legend class="text-sm font-medium text-foreground">${localizer.localize("admin.webhooks.field.events")}</legend>
                         <p class="text-xs text-muted-foreground">${localizer.localize("admin.webhooks.field.eventsHelp")}</p>
-                        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 rounded-lg border bg-muted/30 p-3 max-h-56 overflow-y-auto">
-                            <label class="flex items-center gap-2 text-xs font-medium text-foreground">
+                        <div class="space-y-4 rounded-lg border bg-muted/30 p-3 max-h-80 overflow-y-auto">
+                            <label class="flex items-center gap-2 text-xs font-medium text-foreground pb-2 border-b border-border">
                                 <input type="checkbox"
                                        name="eventTypes"
                                        value="${WebhookEventCatalog.WILDCARD}"
                                        checked="${editingWebhook != null && editingWebhook.eventTypes().contains(WebhookEventCatalog.WILDCARD)}"
-                                       class="checkbox">
+                                       class="checkbox shrink-0">
                                 <span class="font-mono">*</span>
                                 <span class="text-muted-foreground">${localizer.localize("admin.webhooks.field.allEvents")}</span>
                             </label>
-                            @for(String eventType : availableEventTypes)
-                                <label class="flex items-center gap-2 text-xs text-foreground">
-                                    <input type="checkbox"
-                                           name="eventTypes"
-                                           value="${eventType}"
-                                           checked="${editingWebhook != null && editingWebhook.eventTypes().contains(eventType)}"
-                                           class="checkbox">
-                                    <span class="font-mono truncate">${eventType}</span>
-                                </label>
+                            @for(WebhookEventCatalog.EventCategory category : eventCategories)
+                                <div class="space-y-2">
+                                    <p class="text-xs font-semibold text-foreground">${localizer.localize("admin.webhooks.category." + category.key())}</p>
+                                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                        @for(String eventType : category.eventTypes())
+                                            <label class="flex items-center gap-2 text-xs text-foreground min-w-0">
+                                                <input type="checkbox"
+                                                       name="eventTypes"
+                                                       value="${eventType}"
+                                                       checked="${editingWebhook != null && editingWebhook.eventTypes().contains(eventType)}"
+                                                       class="checkbox shrink-0">
+                                                <span class="font-mono truncate" title="${eventType}">${eventType}</span>
+                                            </label>
+                                        @endfor
+                                    </div>
+                                </div>
                             @endfor
                         </div>
                     </fieldset>

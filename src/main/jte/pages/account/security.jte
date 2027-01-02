@@ -20,6 +20,7 @@
 @param String passwordStatusMessage = null
 @param String passwordWarningMessage = null
 @param boolean mfaEnabled = false
+@param boolean recoveryCodesEnabled = true
 @param boolean mfaSetupRequired = false
 @param boolean canDisableTotp = true
 @param boolean hasPassword = true
@@ -80,6 +81,7 @@
                 csrfParameterName = csrfParameterName,
                 csrfToken = csrfToken,
                 mfaEnabled = mfaEnabled,
+                recoveryCodesEnabled = recoveryCodesEnabled,
                 canDisableTotp = canDisableTotp,
                 hasPassword = hasPassword,
                 mfaSetupData = mfaSetupData,

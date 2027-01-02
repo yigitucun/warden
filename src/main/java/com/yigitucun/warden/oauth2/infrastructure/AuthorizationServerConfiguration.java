@@ -427,6 +427,7 @@ public class AuthorizationServerConfiguration {
 											StandardClaimNames.FAMILY_NAME,
 											StandardClaimNames.PREFERRED_USERNAME,
 											"sid",
+											IdTokenClaimNames.AMR,
 											ROLES_CLAIM,
 											GROUPS_CLAIM,
 											ORG_ID_CLAIM,
@@ -739,6 +740,20 @@ public class AuthorizationServerConfiguration {
 								IdTokenClaimNames.AUTH_TIME,
 								Date.from(Instant.ofEpochSecond(authTimeInstant.getEpochSecond()))
 						);
+					}
+					Object amrAttr = context.getAuthorization()
+							.getAttribute(WardenOAuth2AuthorizationService.OIDC_AMR_ATTRIBUTE);
+					if (amrAttr instanceof String amrStr && StringUtils.hasText(amrStr)) {
+						List<String> amrValues = new ArrayList<>();
+						for (String part : amrStr.split(",")) {
+							String trimmed = part.trim();
+							if (!trimmed.isEmpty() && !amrValues.contains(trimmed)) {
+								amrValues.add(trimmed);
+							}
+						}
+						if (!amrValues.isEmpty()) {
+							context.getClaims().claim(IdTokenClaimNames.AMR, amrValues);
+						}
 					}
 				}
 				com.yigitucun.warden.realm.domain.SubFormat subFormat = RealmContext.currentOptional()

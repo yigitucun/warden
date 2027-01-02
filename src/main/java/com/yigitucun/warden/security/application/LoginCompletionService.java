@@ -3,7 +3,9 @@ package com.yigitucun.warden.security.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import com.yigitucun.warden.audit.application.AuditLogService;
@@ -20,6 +22,7 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.domain.MfaCompletionMethod;
 import com.yigitucun.warden.security.domain.PendingHomeRealmLogin;
 import com.yigitucun.warden.security.domain.PendingMfaAuthentication;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
@@ -61,6 +64,7 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 	public static final String FORWARD_AUTH_REDIRECT_PARAM = "rd";
 	public static final String MFA_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_MFA_SATISFIED";
 	public static final String AUTH_TIME_SESSION_ATTRIBUTE = "WARDEN_AUTH_TIME";
+	public static final String AUTH_METHODS_SESSION_ATTRIBUTE = "WARDEN_AUTH_METHODS";
 	public static final String OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE = "WARDEN_OIDC_REAUTH_PENDING";
 	public static final String OIDC_REAUTH_SATISFIED_SESSION_ATTRIBUTE = "WARDEN_OIDC_REAUTH_SATISFIED";
 	private static final String ADMIN_AUTHORITY = "ROLE_" + Role.ADMIN_ROLE_NAME;
@@ -336,6 +340,39 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 		this.adminAccessService = adminAccessService;
 	}
 
+	public static List<String> resolveAuthMethods(
+			PendingMfaAuthentication.@Nullable PrimaryAuthMethod primary,
+			@Nullable MfaCompletionMethod secondFactor
+	) {
+		Set<String> methods = new LinkedHashSet<>();
+		if (primary != null) {
+			switch (primary) {
+				case PASSWORD -> methods.add("pwd");
+				case EMAIL_OTP, MAGIC_LINK -> methods.add("otp");
+				case PASSKEY_NON_UV -> methods.add("hwk");
+				case PASSKEY_UV -> {
+					methods.add("hwk");
+					methods.add("user");
+					methods.add("mfa");
+				}
+				case FEDERATED_IDP -> methods.add("fed");
+			}
+		}
+		if (secondFactor != null) {
+			switch (secondFactor) {
+				case TOTP, EMAIL -> methods.add("otp");
+				case WEBAUTHN -> methods.add("hwk");
+				case WEBAUTHN_UV -> {
+					methods.add("hwk");
+					methods.add("user");
+				}
+				case RECOVERY_CODE -> methods.add("kba");
+			}
+			methods.add("mfa");
+		}
+		return List.copyOf(methods);
+	}
+
 	/**
 	 * Completes login for flows that have already authenticated a {@link User} outside Spring
 	 * Security's form-login filter (such as TOTP/Email MFA verification, federated IdP broker callbacks,
@@ -373,6 +410,30 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 			boolean checkMfaEnrollment,
 			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod,
 			@Nullable String primaryCredentialId,
+			HttpServletRequest request,
+			HttpServletResponse response
+	) {
+		return completeUserLogin(
+				realm,
+				user,
+				mfaSatisfied,
+				checkMfaEnrollment,
+				primaryAuthMethod,
+				primaryCredentialId,
+				null,
+				request,
+				response
+		);
+	}
+
+	public LoginCompletionResult completeUserLogin(
+			Realm realm,
+			User user,
+			boolean mfaSatisfied,
+			boolean checkMfaEnrollment,
+			PendingMfaAuthentication.PrimaryAuthMethod primaryAuthMethod,
+			@Nullable String primaryCredentialId,
+			@Nullable MfaCompletionMethod completedMfaMethod,
 			HttpServletRequest request,
 			HttpServletResponse response
 	) {
@@ -443,7 +504,11 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 		else {
 			activeSession.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 		}
-		recordInteractiveAuthentication(activeSession, now);
+		recordInteractiveAuthentication(
+				activeSession,
+				now,
+				resolveAuthMethods(effectivePrimary, completedMfaMethod)
+		);
 		if (user.failedLoginAttempts() > 0 || user.lockedUntil() != null) {
 			this.userService.resetFailedLoginAttempts(realm.id(), user.id());
 		}
@@ -591,7 +656,11 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 			else {
 				session.removeAttribute(MFA_SATISFIED_SESSION_ATTRIBUTE);
 			}
-			recordInteractiveAuthentication(session, Instant.now(this.clock));
+			recordInteractiveAuthentication(
+					session,
+					Instant.now(this.clock),
+					resolveAuthMethods(PendingMfaAuthentication.PrimaryAuthMethod.PASSWORD, null)
+			);
 			this.userSessionService.recordSession(
 					userDetails.getRealmId(),
 					userDetails.getUserId(),
@@ -837,7 +906,21 @@ public class LoginCompletionService implements ErrorPageNavigationPort {
 	}
 
 	private static void recordInteractiveAuthentication(HttpSession session, Instant authTime) {
+		recordInteractiveAuthentication(session, authTime, List.of());
+	}
+
+	private static void recordInteractiveAuthentication(
+			HttpSession session,
+			Instant authTime,
+			List<String> authMethods
+	) {
 		session.setAttribute(AUTH_TIME_SESSION_ATTRIBUTE, authTime);
+		if (authMethods != null && !authMethods.isEmpty()) {
+			session.setAttribute(AUTH_METHODS_SESSION_ATTRIBUTE, String.join(",", authMethods));
+		}
+		else {
+			session.removeAttribute(AUTH_METHODS_SESSION_ATTRIBUTE);
+		}
 		Object pendingReauth = session.getAttribute(OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE);
 		if (pendingReauth instanceof String pendingKey && !pendingKey.isBlank()) {
 			session.removeAttribute(OIDC_REAUTH_PENDING_SESSION_ATTRIBUTE);

@@ -35,7 +35,11 @@ public record RealmConfigDocument(
 			List<ResourceServerConfig> resourceServers,
 			BotDetectionConfig botDetection,
 			List<OrganizationConfig> organizations,
-			List<PermissionConfig> permissions
+			List<PermissionConfig> permissions,
+			AttackProtectionConfig attackProtection,
+			List<AccessRuleConfig> accessRules,
+			List<EmailTemplateConfig> emailTemplates,
+			List<WebhookConfig> webhooks
 	) {
 
 		public RealmConfig {
@@ -46,6 +50,51 @@ public record RealmConfigDocument(
 			resourceServers = resourceServers == null ? List.of() : List.copyOf(resourceServers);
 			organizations = organizations == null ? List.of() : List.copyOf(organizations);
 			permissions = permissions == null ? List.of() : List.copyOf(permissions);
+			accessRules = accessRules == null ? List.of() : List.copyOf(accessRules);
+			emailTemplates = emailTemplates == null ? List.of() : List.copyOf(emailTemplates);
+			webhooks = webhooks == null ? List.of() : List.copyOf(webhooks);
+		}
+
+		public RealmConfig(
+				String slug,
+				String displayName,
+				Boolean enabled,
+				SecurityPolicyConfig securityPolicy,
+				SelfServiceConfig selfService,
+				BrandingConfig branding,
+				ForwardAuthConfig forwardAuth,
+				List<RoleConfig> roles,
+				List<GroupConfig> groups,
+				List<ClientConfig> clients,
+				List<IdentityProviderConfig> identityProviders,
+				SmtpConfig smtp,
+				List<ResourceServerConfig> resourceServers,
+				BotDetectionConfig botDetection,
+				List<OrganizationConfig> organizations,
+				List<PermissionConfig> permissions
+		) {
+			this(
+					slug,
+					displayName,
+					enabled,
+					securityPolicy,
+					selfService,
+					branding,
+					forwardAuth,
+					roles,
+					groups,
+					clients,
+					identityProviders,
+					smtp,
+					resourceServers,
+					botDetection,
+					organizations,
+					permissions,
+					null,
+					List.of(),
+					List.of(),
+					List.of()
+			);
 		}
 
 		public RealmConfig(
@@ -1280,7 +1329,8 @@ public record RealmConfigDocument(
 			List<OrganizationGroupConfig> groups,
 			List<OrganizationConnectionConfig> connections,
 			List<String> applications,
-			List<String> m2mClients
+			List<String> m2mClients,
+			List<OrganizationDomainConfig> domains
 	) {
 
 		public OrganizationConfig {
@@ -1290,8 +1340,49 @@ public record RealmConfigDocument(
 			connections = connections == null ? List.of() : List.copyOf(connections);
 			applications = applications == null ? List.of() : List.copyOf(applications);
 			m2mClients = m2mClients == null ? List.of() : List.copyOf(m2mClients);
+			domains = domains == null ? List.of() : List.copyOf(domains);
 		}
 
+		public OrganizationConfig(
+				String name,
+				String displayName,
+				String logoUrl,
+				String primaryColor,
+				String pageBackgroundColor,
+				String thirdPartyAccessPolicy,
+				Boolean perAppAccessEnabled,
+				Map<String, String> metadata,
+				List<OrganizationRoleConfig> roles,
+				List<OrganizationGroupConfig> groups,
+				List<OrganizationConnectionConfig> connections,
+				List<String> applications,
+				List<String> m2mClients
+		) {
+			this(
+					name,
+					displayName,
+					logoUrl,
+					primaryColor,
+					pageBackgroundColor,
+					thirdPartyAccessPolicy,
+					perAppAccessEnabled,
+					metadata,
+					roles,
+					groups,
+					connections,
+					applications,
+					m2mClients,
+					List.of()
+			);
+		}
+
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record OrganizationDomainConfig(
+			String domain,
+			Boolean discoveryEnabled
+	) {
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)
@@ -1319,6 +1410,107 @@ public record RealmConfigDocument(
 			String alias,
 			Boolean enabled
 	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BruteForceConfig(
+			Boolean enabled,
+			Boolean useCustom,
+			Integer maxFailedAttempts,
+			Integer failureWindowSeconds,
+			Integer lockoutDurationSeconds,
+			String allowlist
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record SuspiciousIpThrottlingConfig(
+			Boolean enabled,
+			String mode,
+			Boolean useCustom,
+			Integer distinctUsernamesThreshold,
+			Integer maxFailedAttempts,
+			Integer windowSeconds,
+			Integer blockDurationSeconds,
+			String allowlist
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record BreachedPasswordsConfig(
+			Boolean enabled,
+			String action,
+			Boolean protectSignup,
+			Boolean protectPasswordReset,
+			Boolean protectPasswordChange,
+			Integer timeoutMs,
+			Boolean failOpen
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record SignupProtectionConfig(
+			Boolean blockDisposableEmails,
+			Boolean blockEmailSubaddresses,
+			Boolean preventUserEnumeration
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record AttackProtectionConfig(
+			BruteForceConfig bruteForce,
+			SuspiciousIpThrottlingConfig suspiciousIpThrottling,
+			BreachedPasswordsConfig breachedPasswords,
+			BotDetectionConfig botDetection,
+			SignupProtectionConfig signupProtection
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record AccessRuleConfig(
+			String ruleType,
+			String matchType,
+			String value,
+			String reason
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record EmailTemplateConfig(
+			String templateKey,
+			Boolean enabled,
+			String fromAddress,
+			String subject,
+			String bodyHtml,
+			String bodyText,
+			String redirectUrl,
+			Integer urlLifetimeSeconds
+	) {
+	}
+
+	@JsonInclude(JsonInclude.Include.NON_NULL)
+	public record WebhookConfig(
+			String name,
+			String targetUrl,
+			Boolean enabled,
+			List<String> eventTypes,
+			String secret
+	) {
+
+		public WebhookConfig {
+			eventTypes = eventTypes == null ? List.of() : List.copyOf(eventTypes);
+		}
+
+		@Override
+		public String toString() {
+			return "WebhookConfig[name=" + this.name
+					+ ", targetUrl=" + this.targetUrl
+					+ ", enabled=" + this.enabled
+					+ ", eventTypes=" + this.eventTypes
+					+ ", secret=" + (this.secret != null ? "[REDACTED]" : "null")
+					+ "]";
+		}
+
 	}
 
 	@JsonInclude(JsonInclude.Include.NON_NULL)

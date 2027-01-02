@@ -20,6 +20,8 @@ import com.yigitucun.warden.group.domain.Group;
 import com.yigitucun.warden.organization.application.OrganizationRoleSummary;
 import com.yigitucun.warden.organization.application.OrganizationSummary;
 import com.yigitucun.warden.organization.domain.OrganizationConnection;
+import com.yigitucun.warden.organization.domain.OrganizationDomain;
+import com.yigitucun.warden.organization.domain.OrganizationDomainStatus;
 import com.yigitucun.warden.organization.domain.OrganizationMetadataEntry;
 import com.yigitucun.warden.organization.domain.OrganizationRole;
 import com.yigitucun.warden.organization.domain.ThirdPartyAccessPolicy;
@@ -1317,6 +1319,37 @@ public class OrganizationQueryRepository {
 					UUID orgId = rs.getObject("organization_id", UUID.class);
 					UUID clientId = rs.getObject("registered_client_id", UUID.class);
 					result.computeIfAbsent(orgId, ignored -> new LinkedHashSet<>()).add(clientId);
+				});
+		return result;
+	}
+
+	public Map<UUID, List<OrganizationDomain>> findAllDomainsByRealm(UUID realmId) {
+		Map<UUID, List<OrganizationDomain>> result = new LinkedHashMap<>();
+		this.jdbcClient.sql("""
+				SELECT id, realm_id, organization_id, domain, verification_token, status,
+				       discovery_enabled, last_checked_at, verified_at, created_at, updated_at
+				FROM organization_domains
+				WHERE realm_id = :realmId
+				ORDER BY organization_id ASC, domain ASC
+				""")
+				.param("realmId", realmId)
+				.query(rs -> {
+					Timestamp lastCheckedAt = rs.getTimestamp("last_checked_at");
+					Timestamp verifiedAt = rs.getTimestamp("verified_at");
+					OrganizationDomain domain = new OrganizationDomain(
+							rs.getObject("id", UUID.class),
+							rs.getObject("realm_id", UUID.class),
+							rs.getObject("organization_id", UUID.class),
+							rs.getString("domain"),
+							rs.getString("verification_token"),
+							OrganizationDomainStatus.parse(rs.getString("status")),
+							rs.getBoolean("discovery_enabled"),
+							lastCheckedAt != null ? lastCheckedAt.toInstant() : null,
+							verifiedAt != null ? verifiedAt.toInstant() : null,
+							rs.getTimestamp("created_at").toInstant(),
+							rs.getTimestamp("updated_at").toInstant()
+					);
+					result.computeIfAbsent(domain.organizationId(), ignored -> new ArrayList<>()).add(domain);
 				});
 		return result;
 	}
