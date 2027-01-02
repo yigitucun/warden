@@ -6,6 +6,63 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+- **Mandatory `private_key_jwt` `jti` Replay Protection:** Enforced mandatory `jti` claims on `private_key_jwt` client assertions with fail-closed replay protection.
+- **Session-Bound OAuth2 Revocation:** Single- and multi-session revocation now revokes session-bound OAuth2 authorizations and refresh token history.
+- **Password Reset Header Hardening:** Added `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/reset-password`.
+- **Registration Enumeration Parity:** Aligned registration code-only verification responses to prevent user enumeration.
+- **MFA Policy Enforcement:** Enforced `ADMINS_ONLY` last-factor protection on Email MFA and delegated realm admins.
+- **JIT Organization Membership Guard:** Restricted HRD + Enterprise SSO JIT organization membership to verified domains and newly created users only.
+
+### Fixed
+- **Forward Auth Cross-Subdomain & Nginx Support:** Fixed Forward Auth absolute cross-subdomain redirects using `WardenPublicUrl` and added the Nginx `auth_request` `?mode=401` + `error_page 401 = @warden_login` snippet.
+- **Microsoft Entra ID & External `EdDSA` Verification:** Fixed Microsoft Entra ID multi-tenant issuer validation (`/common`, `/organizations`, `/consumers`) and external `EdDSA` OIDC ID token verification.
+- **Chromium CSP `form-action` Allowance:** Added CSP `form-action` allowances on `/account`, `/account/identities/*/link`, `/login/discover`, and `/broker/*/login`.
+- **OAuth2/OIDC SPA CORS:** Fixed `OPTIONS` preflight handling in Spring Security 7, enabled wildcard `*` CORS on public discovery/RFC 8414/JWKS endpoints, applied case-insensitive origin matching, and widened allowed SPA headers.
+- **Remote Client JWKS Refresh Cooldown:** Added unknown-`kid` refresh with a 30-second cooldown for remote client JWKS endpoints.
+- **Passwordless/SSO Account & MFA Flows:** Allowed passwordless/SSO-only users to set an initial password and disable MFA without `currentPassword`.
+- **Admin MFA Reset & REST API Parity:** Admin Reset MFA now clears both TOTP and Email MFA, and the User REST API `mfaEnabled` field reflects all enrolled factors.
+- **Delegated Admin Account Portal Link:** Displayed the `Admin Console` link in the Account Portal for delegated admins.
+- **Client Org Prompt & Org Invite UI:** Wired `OAuth2Client.showOrgPrompt` for `BOTH` clients and removed the non-functional `connectionKeys` dropdown from the organization invite UI.
+- **Device Flow Webhook & Audit Cleanup:** Fixed Device Flow entries in `WebhookEventCatalog` (`DEVICE_AUTHORIZATION_APPROVED`/`DENIED`) and removed dead `AuditAction` constants.
+- **Webhook Deliveries Filtering:** Added SQL-level `webhookId`, `status`, and `limit` filtering on the webhook deliveries API.
+- **Realm Import, Cache Listener & Retention:** Removed a duplicate permissions validation loop in `RealmImportService`, added `super-admin` to `PgCacheInvalidationListener.KNOWN_CACHE_NAMES`, and introduced round-robin batch scheduling in `DataRetentionService` to prevent `audit_logs` starvation.
+- **Realm-Branded Error Pages & Studio Accessibility:** Applied realm branding (`V58` `theme.css`, `wb-auth-page`) to error pages without leaking `/admin` links on 429/403/503 responses, and fixed Branding Studio `aria-label`/`title` accessibility attributes.
+
+## [1.7.3] - 2027-01-01
+
+Schema unchanged (`V1`–`V58`).
+
+### Fixed
+- **Tailwind v4 Auth Theme Isolation & Semantic Tokens:** Isolated Tailwind v4 auth theme styles and added semantic branding tokens (`15801f7`).
+- **HTMX Session Expiry Redirect:** Returned `HX-Redirect` on session expiry so HTMX requests redirect cleanly instead of swapping login HTML into fragments (`15801f7`).
+
+## [1.7.2] - 2027-01-01
+
+Schema unchanged (`V1`–`V58`).
+
+### Changed
+- **Spring Modulith 2.1.3 & Zero-Cycle ArchUnit:** Eliminated remaining package cycles and adopted Spring Modulith 2.1.3 strict module boundaries with sealed internal packages and zero-cycle ArchUnit enforcement (`d00f8b4`, `42c5876`, `60b289c`, `ee86ad4`).
+- **Distributed Per-Module `RuntimeHints`:** Moved AOT `RuntimeHints` into their owning modules and enforced zero-exception Modulith verification (`825a72e`).
+- **Multi-Stage Distroless GraalVM 25 Container & CI:** Added a multi-stage Distroless GraalVM 25 native `Dockerfile`, Dockerfile checks, Dependabot, and a multi-arch (`linux/amd64` + `linux/arm64`) native release workflow with PostgreSQL 18 smoke tests (`e9f5417`, `3bf40d2`, `e527e5a`, `611b4ff`).
+
+### Security
+- **DOM Logo, OAuth2 Redirect & Stateless CSRF Hardening:** Hardened DOM logo rendering, OAuth2 redirects, and stateless CSRF filter chains (`1ee780b`).
+
+## [1.7.1] - 2027-01-01
+
+Schema unchanged (`V1`–`V58`).
+
+### Fixed
+- **Passkey MFA Removal, Audit Context & Code Hygiene:** Hardened passkey MFA removal, captured IP and User-Agent context in role audit events, and cleaned up internal code (`098425b`).
+
+## [1.7.0] - 2027-01-01
+
+Schema migration: `V58` (`V58__branding_theme_and_text_overrides.sql`, backward-compatible branding theme and text overrides for existing realms).
+
+### Added
+- **Universal Login & Branding Studio (`V58`):** Added the redesigned Branding Hub, full-screen 3-panel Visual Theme Studio, Text & Translations Studio, 10 self-hosted OFL fonts, the `--wb-*` theme CSS engine served at `/realms/{realm}/branding/theme.css`, Branding REST API endpoints, and `RealmConfigDocument` export/import support (`25aab70`, `9b8abc7`, `0ce774d`).
+
 ## [1.6.1] - 2026-12-31
 
 Schema migration: `V57` (`V57__ha_schema_and_index_hardening.sql`, backward-compatible schema, constraint, and index hardening for existing realms).
@@ -237,7 +294,11 @@ Schema migrations: `V35`–`V36`.
 - Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
 - Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.
 
-[Unreleased]: https://github.com/yigitucun/warden/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/yigitucun/warden/compare/v1.7.3...HEAD
+[1.7.3]: https://github.com/yigitucun/warden/compare/v1.7.2...v1.7.3
+[1.7.2]: https://github.com/yigitucun/warden/compare/v1.7.1...v1.7.2
+[1.7.1]: https://github.com/yigitucun/warden/compare/v1.7.0...v1.7.1
+[1.7.0]: https://github.com/yigitucun/warden/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/yigitucun/warden/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/yigitucun/warden/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/yigitucun/warden/compare/v1.4.0...v1.5.0

@@ -47,8 +47,8 @@ Self-hosted Identity and Access Management (IAM) server with multi-realm OAuth2 
 
 ## Why Warden?
 
-- **GraalVM Native Image:** Standalone native binary container with ~`1.3s` cold starts and ~`135 MiB` idle RSS (`postgres:18-alpine` as the only external service).
-- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC; `private_key_jwt` `jti` replay protection is enforced atomically in PostgreSQL (`V55`). Flyway migrations cover `V1`–`V56` (`V27` uses `pg_trgm`).
+- **GraalVM Native Image:** Standalone multi-arch (`linux/amd64` & `linux/arm64`) Distroless GraalVM 25 Native Image container with ~`1.3s` cold starts and ~`135 MiB` idle RSS (`postgres:18-alpine` as the only external service).
+- **PostgreSQL Only:** No Redis, no message broker, and no separate frontend deployment. Read-heavy configuration is cached in-process with Caffeine and invalidated across nodes via PostgreSQL `LISTEN/NOTIFY`; HTTP sessions are persisted in PostgreSQL via Spring Session JDBC; `private_key_jwt` `jti` replay protection is enforced atomically in PostgreSQL (`V55`). Flyway migrations cover **`V1`–`V58`** (`V27` requires the PostgreSQL **`pg_trgm`** extension; on managed PostgreSQL such as AWS RDS, Cloud SQL, Azure Flexible Server, Neon, or Supabase, pre-install `CREATE EXTENSION IF NOT EXISTS pg_trgm;` if the application DB user is not a superuser).
 - **Server-Rendered UI:** Precompiled JTE templates, HTMX, Tailwind CSS `4.3.5`, and Basecoat CSS `1.5.2` (`nova`) — zero SPA bundle, strict `script-src 'self'` CSP, zero inline `<script>` tags or `on*=` handlers, content-hashed offline assets (`?v=<hash>`), and full **English (`en`) / Turkish (`tr`)** localization with Dark/Light mode.
 
 ## Getting Started (Docker Compose)
@@ -71,9 +71,13 @@ docker compose up -d
 
 3. Open the Admin Console at `http://localhost:8080/admin` and sign in with your bootstrap admin credentials (`master` realm).
 
+> **Note:** When using an external or managed PostgreSQL database (AWS RDS, Cloud SQL, Azure Flexible Server, Neon, Supabase, etc.) where the application user is not a superuser, pre-install the **`pg_trgm`** extension required by migration `V27` (`CREATE EXTENSION IF NOT EXISTS pg_trgm;`).
+
 ## Core Features
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.6.1`).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.7.3`).
+
+- **Universal Login & Branding Studio (`V58`):** Redesigned Branding Hub, full-screen 3-panel Visual Theme Studio, Text & Translations Studio, 10 self-hosted OFL fonts, `--wb-*` theme CSS engine (`/realms/{realm}/branding/theme.css`), Branding REST API, and `RealmConfigDocument` export/import support.
 
 - **Multi-Realm OAuth2 & OpenID Connect:** Isolated realms with realm-specific issuers, Authorization Code + PKCE, Client Credentials, **Device Authorization Flow — RFC 8628 (`V51`)** with public/confidential clients, explicit anti-phishing approval, and multi-node `slow_down` backoff, OIDC Discovery, UserInfo (`GET` + `POST` body token), Revocation, Introspection, **OIDC Back-Channel Logout 1.0 (`V46`)** with opaque `oidc_sid` / `logout+jwt` / `FOR UPDATE SKIP LOCKED` outbox, **`RS256` / `ES256` / `EdDSA` (`Ed25519`)** JWKS signing key rotation, **Refresh Token Reuse Detection** with authorization-family revocation (`V42`), SHA-256 hash-indexed + AES-256-GCM encrypted token storage (`V41`), configurable `sub_format` (`UUID` | `USERNAME`), and branded User Consent UI. Verified locally against the OpenID Foundation Conformance Suite (`release-v5.3.6`: `oidcc-config`, `oidcc-backchannel-rp-initiated-logout`, `oidcc-basic`, and `oidcc-rp-initiated-logout` — not a paid official certification).
 - **Account Linking & Hash-Preserving Bulk Migration (`V50`, `V52`):** Realm-scoped federated **Account Linking** (`MANUAL_ONLY` / `VERIFIED_EMAIL_AUTO`) with self-service link/unlink and last-auth-method anti-lockout protection, plus **JSON/CSV Bulk User Import** (max 1,000 users / 5 MB, `dryRun`, `SKIP`/`FAIL`/`UPSERT`) preserving `Argon2id`, `BCrypt` (`$2a$`/`$2b$`/`$2y$`), and `PBKDF2-SHA256`/`512` hashes with transparent non-transactional lazy upgrade to Warden Argon2id on first sign-in.
@@ -101,14 +105,16 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (`v0.8.1` → `v1.
 | `/admin/realms/{realm}/waitlist` & `/access-rules` | Access Mode waitlist queue and Email/Domain Allowlist & Blocklist management |
 | `/admin/realms/{realm}/mfa` | Conditional MFA policy (`NEVER`/`ADMINS_ONLY`/`ALWAYS`), factor toggles, and Trusted Devices |
 | `/admin/realms/{realm}/security-center` | Overview, Threat Monitoring, Blocked IPs, and Alert History |
+| `/admin/realms/{realm}/branding` | Universal Login & Branding Studio (Visual Theme Studio & Text & Translations Studio, `V58`) |
 | `/admin/realms/{realm}/email` | Email provider (`Resend`, `SendGrid`, `Mailgun`, `SES`, `SMTP`) and Templates editor |
+| `/realms/{realm}/branding/theme.css` | Realm-specific Universal Login CSS variables (`--wb-*`, `V58`) |
 | `/realms/{realm}/login` | Realm login (password, passkeys, social/OIDC IdPs, and links to passwordless email login) |
 | `/realms/{realm}/login/email` & `/login/magic` | Passwordless Email OTP and Magic Link authentication |
 | `/realms/{realm}/login/mfa` | Second-factor verification (TOTP, Recovery Codes, WebAuthn 2FA, Email OTP, Trusted Device opt-in) |
 | `/realms/{realm}/waitlist` | Public waitlist submission when `access_mode = WAITLIST` |
 | `/realms/{realm}/account` | User Account Portal (profile, passkeys, MFA, password, sessions, trusted devices, theme, language) |
 | `/realms/{realm}/.well-known/openid-configuration` | Realm-specific OIDC Discovery document |
-| `/realms/{realm}/.well-known/jwks.json` | Realm-specific JWKS (`RS256`, `ES256`, `EdDSA`/`Ed25519`) |
+| `/realms/{realm}/oauth2/jwks` | Realm-specific JWKS (`RS256`, `ES256`, `EdDSA`/`Ed25519`) |
 | `/realms/{realm}/scim/v2/**` | SCIM 2.0 Discovery, `/Users`, and `/Groups` endpoints (`application/scim+json`, `wscim_` bearer auth) |
 | `/api/v1/realms/{realm}/**` | JWT-authenticated Admin REST API (`aud: "warden:admin-api"`) |
 | `/actuator/health` | Liveness and readiness health probes |
@@ -139,7 +145,9 @@ All runtime settings are configured via environment variables (see [.env.example
 | `WARDEN_PUBLIC_URL` | Recommended | `http://localhost:8080` | Canonical public base URL for email links and default WebAuthn RP ID / origin. |
 | `WARDEN_WEBAUTHN_RP_ID` / `WARDEN_WEBAUTHN_ALLOWED_ORIGINS` | No | Derived from `WARDEN_PUBLIC_URL` | Optional WebAuthn RP ID and comma-separated exact origin overrides. |
 | `SERVER_FORWARD_HEADERS_STRATEGY` | No | `none` | Set to `framework` **only** behind a trusted reverse proxy overwriting `X-Forwarded-*`. |
+| `WARDEN_EMAIL_ALLOW_INSECURE_TARGETS` | No | `false` | Allows `http://`/loopback SMTP targets (dev only; never enable in production). |
 | `WARDEN_IDP_ALLOW_INSECURE_TARGETS` | No | `false` | Allows `http://`/loopback IdP targets (dev only; never enable in production). |
+| `WARDEN_OIDC_BACKCHANNEL_LOGOUT_ENABLED` / `WARDEN_OIDC_BACKCHANNEL_LOGOUT_ALLOW_INSECURE_TARGETS` | No | `true` / `false` | OIDC Back-Channel Logout outbox worker toggle and dev-only loopback allowance. |
 | `WARDEN_WEBHOOKS_ENABLED` / `WARDEN_WEBHOOKS_ALLOW_INSECURE_TARGETS` | No | `true` / `false` | Outbound webhook worker toggle and dev-only loopback allowance. |
 | `WARDEN_IMPORT_SECRET_*` | No | — | Env var expansion allowlist for startup file imports (`WARDEN_IMPORT_LOCATIONS`). |
 | `WARDEN_CACHE_PG_NOTIFY_ENABLED` | No | `true` | Multi-node Caffeine invalidation via PostgreSQL `LISTEN/NOTIFY`. |
@@ -167,6 +175,13 @@ Measured against the GraalVM Native Image (`warden:local-v1.0.2`, `cpus: 2.0`, `
 *\*\*Per-request latency across the 5-step Authorization Code + PKCE flow; end-to-end 5-step flow `p95` was `677.63 ms`.*
 
 > See [benchmarks/README.md](benchmarks/README.md) for test conditions and reproduction steps.
+
+## Quickstart Guides
+
+- [Next.js (Auth.js)](docs/quickstarts/nextjs-authjs.md) — Authorization Code + PKCE integration for Next.js applications.
+- [React SPA (PKCE)](docs/quickstarts/react-spa-pkce.md) — browser-based public client OAuth2/OIDC flow with PKCE.
+- [Spring Boot](docs/quickstarts/spring-boot.md) — OAuth2 Login and JWT Resource Server setup with Spring Boot.
+- [Admin REST API](docs/quickstarts/admin-rest-api.md) — authenticating and automating realm management via `/api/v1/**`.
 
 ## Production Operations Guides
 

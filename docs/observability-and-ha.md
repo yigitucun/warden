@@ -35,7 +35,7 @@ All Warden custom metrics use strictly bounded, low-cardinality tags (never real
 | --- | --- | --- | --- | --- |
 | `warden.cache.pg_listener.connected` | `warden_cache_pg_listener_connected` | Gauge | *(none)* | Dedicated PG listener status (`1` = connected, `0` = disconnected). |
 | `warden.cache.pg_listener.reconnects` | `warden_cache_pg_listener_reconnects_total` | Counter | *(none)* | Total listener reconnections after initial startup (each reconnect triggers a full local cache flush). |
-| `warden.cache.pg_listener.notifications` | `warden_cache_pg_listener_notifications_total` | Counter | `cache` (`realm`, `oauth2-client`, `jwk`, `idp`, `realm-branding`, `realm-smtp`, `realm-forward-auth`, `forward-auth-user`, `realm-webhook`, `attack-protection-settings`, `security-ip-blocks`, `email-templates`, `other`) | Total invalidation notifications received on `warden_cache_invalidation`. |
+| `warden.cache.pg_listener.notifications` | `warden_cache_pg_listener_notifications_total` | Counter | `cache` (`realm`, `oauth2-client`, `jwk`, `idp`, `realm-branding`, `realm-smtp`, `realm-forward-auth`, `forward-auth-user`, `realm-webhook`, `attack-protection-settings`, `security-ip-blocks`, `email-templates`, `super-admin`, `other`) | Total invalidation notifications received on `warden_cache_invalidation`. |
 
 ### Core Caffeine Caches (`CaffeineCacheMetrics`)
 
@@ -62,9 +62,11 @@ Standard Micrometer cache meters (`cache_gets_total{result="hit"|"miss"}`, `cach
 | `warden.ratelimit.requests` | `warden_ratelimit_requests_total` | Counter | `bucket` (`auth` \| `token` \| `admin_api` \| `other`), `outcome` (`allowed` \| `rejected`) | HTTP requests evaluated by `RateLimitingFilter`. |
 | `warden.oauth2.token.signed` | `warden_oauth2_token_signed_seconds_*` | Timer | `alg` (`RS256` \| `ES256` \| `EdDSA` \| `other`) | Duration of OAuth2/OIDC JWT signing operations (`WardenJwtEncoder`). |
 | `warden.audit.events` | `warden_audit_events_total` | Counter | `action` (`AuditAction` enum name) | Security and administrative audit events recorded after transaction commit. |
-| `warden.retention.deleted` | `warden_retention_deleted_total` | Counter | `table` (`audit_logs`, `webhook_deliveries`, `oidc_backchannel_logout_deliveries`, `oauth2_authorizations`, `oauth2_refresh_token_history`, `oauth2_client_assertion_jtis`, `user_action_tokens`, `passwordless_login_challenges`, `user_trusted_devices`, `user_sessions`, `spring_session`, `security_ip_blocks`, `security_metric_buckets`, `security_alerts`) | Rows purged per sweep by `DataRetentionService`. |
+| `warden.retention.deleted` | `warden_retention_deleted_total` | Counter | `table` (`audit_logs`, `webhook_deliveries`, `oidc_backchannel_logout_deliveries`, `oauth2_authorizations`, `oauth2_refresh_token_history`, `oauth2_client_assertion_jtis`, `user_action_tokens`, `passwordless_login_challenges`, `email_mfa_challenges`, `altcha_consumed_challenges`, `user_trusted_devices`, `user_sessions`, `spring_session`, `security_ip_blocks`, `security_metric_buckets`, `security_alerts`) | Rows purged per sweep by `DataRetentionService`. |
 
 ## Multi-Node High Availability Architecture
+
+> **PostgreSQL Prerequisite:** Migration `V27` requires the PostgreSQL **`pg_trgm`** extension. On managed PostgreSQL services (AWS RDS, Cloud SQL, Azure Flexible Server, Neon, Supabase), pre-install `CREATE EXTENSION IF NOT EXISTS pg_trgm;` if the application database user is not a superuser.
 
 ### PostgreSQL `LISTEN/NOTIFY` Cache Coherence
 
@@ -83,7 +85,7 @@ Standard Micrometer cache meters (`cache_gets_total{result="hit"|"miss"}`, `cach
 
 ### Graceful Worker Shutdown, Outbox Safety & Retention Locking
 
-- **Graceful shutdown (`PollingLifecycleWorker`):** `WebhookDeliveryWorker`, `BackChannelLogoutWorker`, and `DataRetentionWorker` share a `SmartLifecycle` virtual-thread loop woken via `CountDownLatch` (5s join timeout inside `WARDEN_SHUTDOWN_TIMEOUT=30s`) instead of interrupting in-flight DB commits or HTTP calls.
+- **Graceful shutdown (`PollingLifecycleWorker`):** `WebhookDeliveryWorker`, `BackChannelLogoutWorker`, and `DataRetentionWorker` share a `SmartLifecycle` virtual-thread loop woken via `CountDownLatch` (25s join timeout inside `WARDEN_SHUTDOWN_TIMEOUT=30s`) instead of interrupting in-flight DB commits or HTTP calls.
 - **Transactional outboxes:** `WebhookDeliveryRepository` and `BackChannelLogoutDeliveryRepository` claim work via `FOR UPDATE SKIP LOCKED` with 2-minute leases and sweep exhausted poison-pill rows (`attempt_count >= maxAttempts`) to terminal `DEAD`/`FAILED` states automatically.
-- **Retention coordination:** `DataRetentionService` acquires PostgreSQL session advisory lock `ADVISORY_LOCK_KEY` (`0x57415244454E5254L`) on a dedicated non-pooled connection (`ApplicationName=warden-retention-lock`) so only one node purges expired rows at a time within `WARDEN_RETENTION_MAX_RUN_DURATION`.
-- **Remaining node-local controls:** Per-node IP rate limiting (`CaffeineRateLimiter`) and ALTCHA replay deduplication (`AltchaService`, 50k entries / 35m TTL) remain in-memory per replica. In multi-replica deployments, also enforce ingress / reverse-proxy rate limits alongside Warden's per-node buckets.
+- **Retention coordination:** `DataRetentionService` acquires PostgreSQL session advisory lock `ADVISORY_LOCK_KEY` (`0x57415244454E5254L`) on a dedicated non-pooled connection (`ApplicationName=warden-retention-lock`) so only one node purges expired rows at a time within `WARDEN_RETENTION_MAX_RUN_DURATION`, using round-robin batch scheduling across all 16 retention tables so large `audit_logs` backlogs cannot starve other tables.
+- **Remaining node-local controls:** Per-node IP rate limiting (`CaffeineRateLimiter`), `CaffeineSuspiciousIpTracker` (Suspicious IP Throttling & Bot `AFTER_FAILURES` counters), and the `PasswordlessAuthService` non-existent-email cooldown cache remain in-memory per replica (ALTCHA replay tracking moved to PostgreSQL `altcha_consumed_challenges` in `V57`). In multi-replica deployments, also enforce ingress / reverse-proxy rate limits alongside Warden's per-node buckets.

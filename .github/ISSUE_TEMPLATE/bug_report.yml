@@ -1,0 +1,79 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Warden. Do not use for security vulnerabilities.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug!
+        **Security notice:** Do not report security vulnerabilities here. Use [GitHub Security Advisories](https://github.com/yigitucun/warden/security/advisories/new) instead.
+
+  - type: input
+    id: version
+    attributes:
+      label: Warden version / image tag
+      description: Release version, container tag, or commit SHA you are running.
+      placeholder: "e.g., 1.6.0 or ghcr.io/yigitucun/warden:1.6.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method
+      options:
+        - Docker Compose
+        - Standalone Native/JAR
+        - Kubernetes
+        - Local Dev
+    validations:
+      required: true
+
+  - type: input
+    id: postgres_version
+    attributes:
+      label: PostgreSQL version
+      description: PostgreSQL server version backing this deployment.
+      placeholder: "e.g., 18.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps needed to reproduce the issue.
+      placeholder: |
+        1. Configure ...
+        2. Navigate to ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs actual behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: |
+        Paste any relevant log output, HTTP responses, or stack traces.
+        **Please redact all secrets, master keys, tokens, client secrets, authorization codes, and passwords before posting.**
+      render: shell
+    validations:
+      required: false

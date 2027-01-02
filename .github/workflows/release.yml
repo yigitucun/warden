@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY: ghcr.io
@@ -76,6 +75,9 @@ jobs:
     name: Build & Smoke Test Native Image (${{ matrix.platform }})
     needs: verify
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: true
       matrix:
@@ -260,6 +262,9 @@ jobs:
     name: Publish Multi-Arch Manifest
     needs: [verify, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Set up Docker Buildx
@@ -297,3 +302,67 @@ jobs:
             "${IMAGE_NAME}@${ARM64_DIGEST}"
 
           docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}"
+
+  github-release:
+    name: Create GitHub Release
+    needs: [verify, build, merge]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download platform digests
+        uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          IS_LATEST: ${{ needs.verify.outputs.is_latest }}
+        run: |
+          set -euo pipefail
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists"
+            exit 0
+          fi
+
+          AMD64_DIGEST="$(cat "${RUNNER_TEMP}/digests/amd64")"
+          ARM64_DIGEST="$(cat "${RUNNER_TEMP}/digests/arm64")"
+
+          NOTES="$(cat <<EOF
+          ## Container Image
+
+          \`\`\`bash
+          docker pull ${IMAGE_NAME}:${VERSION}
+          \`\`\`
+
+          | Platform | Digest |
+          | --- | --- |
+          | \`linux/amd64\` | \`${AMD64_DIGEST}\` |
+          | \`linux/arm64\` | \`${ARM64_DIGEST}\` |
+
+          See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md) for detailed release notes.
+          EOF
+          )"
+
+          RELEASE_FLAGS=()
+          if [[ "${VERSION}" == *-* ]]; then
+            RELEASE_FLAGS+=("--prerelease")
+          elif [[ "${IS_LATEST}" == "true" ]]; then
+            RELEASE_FLAGS+=("--latest")
+          else
+            RELEASE_FLAGS+=("--latest=false")
+          fi
+
+          gh release create "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Warden ${TAG}" \
+            --notes "${NOTES}" \
+            --generate-notes \
+            "${RELEASE_FLAGS[@]}"
