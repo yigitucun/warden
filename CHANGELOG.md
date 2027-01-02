@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.7.4] - 2027-01-02
+
+Schema unchanged (`V1`–`V58`).
+
+### Added
+- **Expanded Categorized Webhook Event Catalog:** Expanded `WebhookEventCatalog` from 58 to 150 events grouped across 7 categories (`authentication`, `mfa`, `users`, `organizations`, `rolesGroups`, `clientsKeys`, `settingsSecurity`) in the Admin Console, keeping loop-prone webhook meta-events, realm creation/deletion, and high-volume/diagnostic noise excluded.
+- **Audit Log UI Filters & CSV/JSON Export:** Added `actor`, `from`, and `to` (UTC) filtering with graceful inline validation in the Admin Console Audit Logs page, plus bounded CSV and JSON exports (`/admin/realms/{realm}/audit-logs/export`, max 10,000 rows, `X-Warden-Truncated` header, `no-store`, `nosniff`, RFC 4180 quoting with spreadsheet formula-injection neutralization).
+- **Complete Realm Export/Import Coverage (`realmconfig`):** Added export/import support for `organization_domains` (always imported `PENDING` with `discoveryEnabled=false` and a fresh verification token), `realm_access_rules`, full `realm_attack_protection` (brute force, suspicious IP throttling, HIBP, bot detection, signup protection), customized `realm_email_templates` (raised codec string limit to 131,072 chars for 100 KiB HTML templates), and `realm_webhooks` (non-transactional DNS/SSRF validation via `WebhookService.prepareInput`, redacted secrets, startup `${WARDEN_IMPORT_SECRET_*}` support).
+- **TOTP Recovery Code Regeneration & `.txt` Download:** Added self-service `POST /realms/{realm}/account/mfa/recovery-codes/regenerate` (with password verification when set, passwordless support, `recoveryCodesEnabled` guard, `MFA_RECOVERY_CODES_REGENERATED` audit event) and a strict-CSP-compliant `.txt` download button in the Account Portal.
+- **OIDC `amr` Claim (RFC 8176):** Published `"amr"` in OIDC Discovery `claims_supported` and emitted ordered, deduplicated RFC 8176 `amr` arrays on ID Tokens (e.g., `["pwd"]`, `["pwd","otp","mfa"]`, `["pwd","kba","mfa"]`, `["hwk","user","mfa"]`), omitting `"mfa"` on trusted-device bypasses and never exposing `amr` on access tokens.
+- **Documentation, Quickstarts, Community Files & Release Automation:** Removed stale `HELP.md` and pre-`v1.6.1` `docs/architecture-security-reliability-audit.md`; synced `README.md`, `CHANGELOG.md`, `SECURITY.md`, and `docs/observability-and-ha.md` to `v1.7.x` (including `pg_trgm` prerequisite and corrected `/oauth2/jwks` path); added 4 framework quickstarts under `docs/quickstarts/` (`nextjs-authjs`, `react-spa-pkce`, `spring-boot`, `admin-rest-api`), `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, GitHub Issue/PR templates, and automated GitHub Release creation in `.github/workflows/release.yml` (`d7529c9`).
+
 ### Security
 - **Mandatory `private_key_jwt` `jti` Replay Protection:** Enforced mandatory `jti` claims on `private_key_jwt` client assertions with fail-closed replay protection.
 - **Session-Bound OAuth2 Revocation:** Single- and multi-session revocation now revokes session-bound OAuth2 authorizations and refresh token history.
@@ -28,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Webhook Deliveries Filtering:** Added SQL-level `webhookId`, `status`, and `limit` filtering on the webhook deliveries API.
 - **Realm Import, Cache Listener & Retention:** Removed a duplicate permissions validation loop in `RealmImportService`, added `super-admin` to `PgCacheInvalidationListener.KNOWN_CACHE_NAMES`, and introduced round-robin batch scheduling in `DataRetentionService` to prevent `audit_logs` starvation.
 - **Realm-Branded Error Pages & Studio Accessibility:** Applied realm branding (`V58` `theme.css`, `wb-auth-page`) to error pages without leaking `/admin` links on 429/403/503 responses, and fixed Branding Studio `aria-label`/`title` accessibility attributes.
+- **False-Positive Default Bot Detection Export:** Fixed `RealmExportService` so untouched default realms omit `attackProtection` and `botDetection` blocks cleanly.
 
 ## [1.7.3] - 2027-01-01
 
@@ -294,7 +307,8 @@ Schema migrations: `V35`–`V36`.
 - Zero-SDK HTTP email provider transports for `Resend`, `SendGrid`, and `Mailgun` plus `Amazon SES (SMTP)` and `Custom SMTP`.
 - Unified semantic status badges (`tag/statusBadge.jte`), collapsible sidebar groups with `localStorage` persistence, and unified `/admin/realms/{realm}/email` navigation.
 
-[Unreleased]: https://github.com/yigitucun/warden/compare/v1.7.3...HEAD
+[Unreleased]: https://github.com/yigitucun/warden/compare/v1.7.4...HEAD
+[1.7.4]: https://github.com/yigitucun/warden/compare/v1.7.3...v1.7.4
 [1.7.3]: https://github.com/yigitucun/warden/compare/v1.7.2...v1.7.3
 [1.7.2]: https://github.com/yigitucun/warden/compare/v1.7.1...v1.7.2
 [1.7.1]: https://github.com/yigitucun/warden/compare/v1.7.0...v1.7.1

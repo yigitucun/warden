@@ -126,13 +126,14 @@ When submitting a report, please include:
 - **Conditional MFA & WebAuthn 2FA (`V45`):** Centralized `ADMINS_ONLY`/`ALWAYS` evaluation, user-scoped WebAuthn second-factor verification reusing enrolled passkeys with dedicated session challenge isolation and atomic `signCount` checks, plus backend dependency enforcement (no Recovery Codes without TOTP, no enforced MFA with zero enabled strategies).
 - **Password History (`V45`):** Per-realm `password_history_count` capped at `12` to bound worst-case Argon2 verification checks executed outside DB transactions.
 
-### Upcoming (`v1.7.4` / Unreleased)
+### `v1.7.4` Security Controls
 
 - **Mandatory `private_key_jwt` `jti` Replay Protection:** Enforces mandatory `jti` claims on `private_key_jwt` client assertions with fail-closed replay protection.
 - **Session-Bound OAuth2 Revocation:** Single- and multi-session revocation cascades to session-bound OAuth2 authorizations and refresh token history.
 - **Password Reset & Registration Hardening:** Adds `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on `/reset-password` and code-only registration verification user-enumeration parity.
 - **MFA & JIT Org Guards:** Enforces `ADMINS_ONLY` last-factor protection on Email MFA and delegated realm admins, and restricts HRD + Enterprise SSO JIT organization membership to verified domains and newly created users only.
 - **Entra ID, EdDSA & CSP Hardening:** Validates multi-tenant Microsoft Entra ID issuers and external `EdDSA` ID tokens, tightens Chromium CSP `form-action` allowances on interactive flows, hardens OAuth2/OIDC SPA CORS preflights, and prevents `/admin` link leaks on realm-branded error pages.
+- **Audit Export & Realm Import Safety:** Neutralizes spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) before RFC 4180 quoting in Admin Console CSV audit log exports (`Cache-Control: no-store`, `X-Content-Type-Options: nosniff`), and always imports `organization_domains` as `PENDING` with `discoveryEnabled=false` and a fresh verification token (never trusting exported verification state).
 
 ### `v1.7.0`–`v1.7.3` Security Controls (`V58` & Hardening)
 
