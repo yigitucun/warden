@@ -132,20 +132,28 @@ public class WardenCspHeaderWriter implements HeaderWriter {
 		if (subPath == null) {
 			return false;
 		}
-		return switch (subPath) {
+		if (switch (subPath) {
 			case "/login",
+					"/login/discover",
+					"/login/discover/reset",
 					"/login/email",
 					"/login/email/verify",
 					"/login/magic",
 					"/login/mfa",
 					"/login/organization",
+					"/account",
+					"/account/profile",
 					"/verify-email/code",
 					"/oauth2/authorize",
 					"/oauth2/consent",
 					"/oauth2/callback-confirmation",
 					"/oauth2/device_verification" -> true;
 			default -> false;
-		};
+		}) {
+			return true;
+		}
+		return (subPath.startsWith("/account/identities/") && subPath.endsWith("/link"))
+				|| (subPath.startsWith("/broker/") && subPath.endsWith("/login"));
 	}
 
 	private static String extractRealmSubPath(HttpServletRequest request) {

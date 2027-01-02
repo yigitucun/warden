@@ -7,12 +7,10 @@ import com.yigitucun.warden.attackprotection.filter.IpBlockEnforcementFilter;
 import com.yigitucun.warden.attackprotection.filter.TurnstileLoginFilter;
 import com.yigitucun.warden.client.application.OAuth2ClientService;
 import com.yigitucun.warden.realm.application.RealmService;
-import com.yigitucun.warden.web.WardenLocalizer;
-import gg.jte.TemplateEngine;
+import com.yigitucun.warden.web.SecurityErrorResponseWriter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.context.annotation.ImportRuntimeHints;
 
 @ImportRuntimeHints(AttackProtectionRuntimeHints.class)
@@ -25,18 +23,14 @@ public class AttackProtectionConfiguration {
 			SecurityEventRecorder securityEventRecorder,
 			RealmService realmService,
 			OAuth2ClientService oauth2ClientService,
-			TemplateEngine templateEngine,
-			WardenLocalizer localizer,
-			LocaleResolver localeResolver
+			SecurityErrorResponseWriter errorResponseWriter
 	) {
 		return new IpBlockEnforcementFilter(
 				policyService,
 				securityEventRecorder,
 				realmService,
 				oauth2ClientService,
-				templateEngine,
-				localizer,
-				localeResolver
+				errorResponseWriter
 		);
 	}
 

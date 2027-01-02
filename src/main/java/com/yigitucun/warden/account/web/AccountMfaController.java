@@ -29,7 +29,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import static com.yigitucun.warden.account.web.AccountWebSupport.HX_REQUEST_HEADER;
 import static com.yigitucun.warden.account.web.AccountWebSupport.isHtmxRequest;
-import static com.yigitucun.warden.account.web.AccountWebSupport.isMfaRequiredForCurrentUser;
 
 @Controller
 @RequestMapping("/realms/{realm}/account")
@@ -129,10 +128,11 @@ public class AccountMfaController {
 			String statusMessage = this.localizer.text("account.mfa.status.enabled");
 			if (isHtmxRequest(hxRequest)) {
 				this.support.populateCommon(model, realm, user, "security", csrfToken);
+				model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
 				model.addAttribute("mfaEnabled", true);
 				model.addAttribute("mfaSetupRequired", false);
 				model.addAttribute("canDisableTotp",
-						!isMfaRequiredForCurrentUser(realm)
+						!this.support.isMfaRequiredForCurrentUser(realm)
 								|| this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP));
 				model.addAttribute("mfaSetupData", null);
 				model.addAttribute("unusedRecoveryCodes", (long) recoveryCodes.size());
@@ -166,13 +166,15 @@ public class AccountMfaController {
 		Realm realm = RealmContext.current();
 		User user = this.support.requireUserInRealm(authentication, realm);
 
-		String passwordError = verifyCurrentPasswordError(realm, user, currentPassword);
-		if (passwordError != null) {
-			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderTotpError(realm, user, passwordError, hxRequest, csrfToken, model);
+		if (this.credentialService.hasPassword(realm.id(), user.id())) {
+			String passwordError = verifyCurrentPasswordError(realm, user, currentPassword);
+			if (passwordError != null) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderTotpError(realm, user, passwordError, hxRequest, csrfToken, model);
+			}
 		}
 
-		if (isMfaRequiredForCurrentUser(realm)
+		if (this.support.isMfaRequiredForCurrentUser(realm)
 				&& !this.emailMfaService.hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.TOTP)) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
 			return renderTotpError(realm, user, this.localizer.text("account.mfa.error.lastFactorRequired"),
@@ -252,10 +254,12 @@ public class AccountMfaController {
 		Realm realm = RealmContext.current();
 		User user = this.support.requireUserInRealm(authentication, realm);
 
-		String passwordError = verifyCurrentPasswordError(realm, user, currentPassword);
-		if (passwordError != null) {
-			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderEmailMfaError(realm, user, passwordError, hxRequest, csrfToken, model);
+		if (this.credentialService.hasPassword(realm.id(), user.id())) {
+			String passwordError = verifyCurrentPasswordError(realm, user, currentPassword);
+			if (passwordError != null) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderEmailMfaError(realm, user, passwordError, hxRequest, csrfToken, model);
+			}
 		}
 
 		try {

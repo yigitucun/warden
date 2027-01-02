@@ -106,25 +106,30 @@ public class AccountSecurityController {
 		Realm realm = RealmContext.current();
 		User user = this.support.requireUserInRealm(authentication, realm);
 
-		if (currentPassword.isEmpty()) {
-			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderPasswordError(realm, user,
-					this.localizer.text("account.security.error.currentPasswordRequired"), hxRequest, csrfToken, model);
-		}
-		if (!this.credentialService.verifyPassword(realm.id(), user.id(), currentPassword)) {
-			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderPasswordError(realm, user,
-					this.localizer.text("account.security.error.currentPasswordInvalid"), hxRequest, csrfToken, model);
+		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
+		if (hasPassword) {
+			if (currentPassword.isEmpty()) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderPasswordError(realm, user, true,
+						this.localizer.text("account.security.error.currentPasswordRequired"), hxRequest, csrfToken, model);
+			}
+			if (!this.credentialService.verifyPassword(realm.id(), user.id(), currentPassword)) {
+				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
+				return renderPasswordError(realm, user, true,
+						this.localizer.text("account.security.error.currentPasswordInvalid"), hxRequest, csrfToken, model);
+			}
 		}
 		String validationError = validateNewPassword(realm, newPassword, confirmPassword);
 		if (validationError != null) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderPasswordError(realm, user, validationError, hxRequest, csrfToken, model);
+			return renderPasswordError(realm, user, hasPassword, validationError, hxRequest, csrfToken, model);
 		}
 
 		try {
 			this.credentialService.validatePassword(realm.id(), newPassword);
-			this.credentialService.assertPasswordNotReused(realm.id(), user.id(), newPassword);
+			if (hasPassword) {
+				this.credentialService.assertPasswordNotReused(realm.id(), user.id(), newPassword);
+			}
 			BreachedPasswordEvaluation hibpResult = this.breachedPasswordService.evaluate(
 					realm.id(),
 					newPassword,
@@ -134,12 +139,12 @@ public class AccountSecurityController {
 			);
 			if (hibpResult == BreachedPasswordEvaluation.BLOCKED) {
 				response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-				return renderPasswordError(realm, user,
+				return renderPasswordError(realm, user, hasPassword,
 						this.localizer.text("attackProtection.hibp.blocked"), hxRequest, csrfToken, model);
 			}
 			if (hibpResult == BreachedPasswordEvaluation.UNAVAILABLE_FAIL_CLOSED) {
 				response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
-				return renderPasswordError(realm, user,
+				return renderPasswordError(realm, user, hasPassword,
 						this.localizer.text("attackProtection.hibp.unavailable"), hxRequest, csrfToken, model);
 			}
 
@@ -164,12 +169,14 @@ public class AccountSecurityController {
 					null
 			);
 
-			String statusMessage = this.localizer.text("account.security.status.passwordChanged");
+			String statusMessage = this.localizer.text(
+					hasPassword ? "account.security.status.passwordChanged" : "account.security.status.passwordSet");
 			String warningMessage = hibpResult == BreachedPasswordEvaluation.WARN
 					? this.localizer.text("attackProtection.hibp.warning")
 					: null;
 			if (isHtmxRequest(hxRequest)) {
 				this.support.populateCommon(model, realm, user, "security", csrfToken);
+				model.addAttribute("hasPassword", true);
 				model.addAttribute("passwordErrorMessage", null);
 				model.addAttribute("passwordStatusMessage", statusMessage);
 				model.addAttribute("passwordWarningMessage", warningMessage);
@@ -183,24 +190,26 @@ public class AccountSecurityController {
 		}
 		catch (PasswordReuseException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderPasswordError(realm, user,
+			return renderPasswordError(realm, user, hasPassword,
 					this.localizer.text("account.security.error.passwordReused", ex.getHistoryCount()), hxRequest, csrfToken, model);
 		}
 		catch (PasswordPolicyViolationException ex) {
 			response.setStatus(HttpStatus.UNPROCESSABLE_CONTENT.value());
-			return renderPasswordError(realm, user, resolvePasswordPolicyError(ex), hxRequest, csrfToken, model);
+			return renderPasswordError(realm, user, hasPassword, resolvePasswordPolicyError(ex), hxRequest, csrfToken, model);
 		}
 	}
 
 	private String renderPasswordError(
 			Realm realm,
 			User user,
+			boolean hasPassword,
 			String errorMessage,
 			String hxRequest,
 			CsrfToken csrfToken,
 			Model model
 	) {
 		this.support.populateCommon(model, realm, user, "security", csrfToken);
+		model.addAttribute("hasPassword", hasPassword);
 		model.addAttribute("passwordErrorMessage", errorMessage);
 		model.addAttribute("passwordStatusMessage", null);
 		model.addAttribute("passwordWarningMessage", null);

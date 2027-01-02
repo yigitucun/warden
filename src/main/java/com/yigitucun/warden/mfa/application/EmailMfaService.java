@@ -26,6 +26,7 @@ import com.yigitucun.warden.mfa.infrastructure.EmailMfaChallengeRepository;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -48,12 +49,12 @@ public class EmailMfaService {
 	private final RealmSmtpService realmSmtpService;
 	private final EmailTemplateService emailTemplateService;
 	private final AuditLogService auditLogService;
+	private final @Nullable MfaPolicyEvaluationPort mfaPolicyEvaluationPort;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 	private final TransactionOperations readTx;
 	private final TransactionOperations writeTx;
 
-	@Autowired
 	public EmailMfaService(
 			EmailMfaChallengeRepository challengeRepository,
 			TotpMfaService totpMfaService,
@@ -72,6 +73,34 @@ public class EmailMfaService {
 				realmSmtpService,
 				emailTemplateService,
 				auditLogService,
+				null,
+				new SecureRandom(),
+				Clock.systemUTC(),
+				transactionManager
+		);
+	}
+
+	@Autowired
+	public EmailMfaService(
+			EmailMfaChallengeRepository challengeRepository,
+			TotpMfaService totpMfaService,
+			PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort,
+			UserService userService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			@Nullable MfaPolicyEvaluationPort mfaPolicyEvaluationPort,
+			PlatformTransactionManager transactionManager
+	) {
+		this(
+				challengeRepository,
+				totpMfaService,
+				passkeyEnrollmentQueryPort,
+				userService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				mfaPolicyEvaluationPort,
 				new SecureRandom(),
 				Clock.systemUTC(),
 				transactionManager
@@ -97,6 +126,7 @@ public class EmailMfaService {
 				realmSmtpService,
 				emailTemplateService,
 				auditLogService,
+				null,
 				secureRandom,
 				clock,
 				null
@@ -115,6 +145,34 @@ public class EmailMfaService {
 			Clock clock,
 			PlatformTransactionManager transactionManager
 	) {
+		this(
+				challengeRepository,
+				totpMfaService,
+				passkeyEnrollmentQueryPort,
+				userService,
+				realmSmtpService,
+				emailTemplateService,
+				auditLogService,
+				null,
+				secureRandom,
+				clock,
+				transactionManager
+		);
+	}
+
+	EmailMfaService(
+			EmailMfaChallengeRepository challengeRepository,
+			TotpMfaService totpMfaService,
+			PasskeyEnrollmentQueryPort passkeyEnrollmentQueryPort,
+			UserService userService,
+			RealmSmtpService realmSmtpService,
+			EmailTemplateService emailTemplateService,
+			AuditLogService auditLogService,
+			@Nullable MfaPolicyEvaluationPort mfaPolicyEvaluationPort,
+			SecureRandom secureRandom,
+			Clock clock,
+			PlatformTransactionManager transactionManager
+	) {
 		this.challengeRepository = challengeRepository;
 		this.totpMfaService = totpMfaService;
 		this.passkeyEnrollmentQueryPort = passkeyEnrollmentQueryPort;
@@ -122,6 +180,7 @@ public class EmailMfaService {
 		this.realmSmtpService = realmSmtpService;
 		this.emailTemplateService = emailTemplateService;
 		this.auditLogService = auditLogService;
+		this.mfaPolicyEvaluationPort = mfaPolicyEvaluationPort;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 		if (transactionManager != null) {
@@ -398,7 +457,7 @@ public class EmailMfaService {
 		if (realm == null || user == null || realm.id() == null || !realm.id().equals(user.realmId())) {
 			throw new IllegalArgumentException("Valid realm and user are required");
 		}
-		if (realm.isMfaAlwaysRequired() && !hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.EMAIL)) {
+		if (isMfaMandatoryForUser(realm, user.id()) && !hasOtherEnrolledMfaFactorExcluding(realm, user, MfaFactorType.EMAIL)) {
 			throw new IllegalStateException("Cannot disable your last remaining MFA factor while MFA is required");
 		}
 		User updated = this.userService.setEmailMfaEnabled(realm.id(), user.id(), false);
@@ -415,6 +474,20 @@ public class EmailMfaService {
 				"factor=email"
 		);
 		return updated;
+	}
+
+	@Transactional
+	public User resetForUserByAdmin(UUID realmId, UUID userId) {
+		requireIds(realmId, userId);
+		User updated = this.userService.setEmailMfaEnabled(realmId, userId, false);
+		this.challengeRepository.invalidateOpenChallenges(realmId, userId, now());
+		return updated;
+	}
+
+	private boolean isMfaMandatoryForUser(Realm realm, UUID userId) {
+		return this.mfaPolicyEvaluationPort != null
+				? this.mfaPolicyEvaluationPort.isMfaRequiredForUser(realm, userId)
+				: realm.isMfaAlwaysRequired();
 	}
 
 	public static String maskEmail(String email) {

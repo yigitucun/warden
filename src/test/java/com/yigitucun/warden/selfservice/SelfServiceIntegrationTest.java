@@ -442,7 +442,9 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 
 		// First token is now invalidated
 		mockMvc.perform(get("/realms/acme/reset-password").param("token", firstToken))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"));
 
 		// Expired token is rejected
 		jdbcClient.sql("UPDATE user_action_tokens SET expires_at = NOW() - INTERVAL '1 minute' WHERE user_id = :userId")
@@ -454,6 +456,8 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("password", NEW_PASSWORD)
 						.param("confirmPassword", NEW_PASSWORD))
 				.andExpect(status().isBadRequest())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(content().string(containsString("invalid, already used, or has expired")));
 
 		// Establish an active HTTP session and OAuth2 authorization for alice before resetting
@@ -467,13 +471,21 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 		IssuedActionToken freshReset = actionTokenService.issueToken(
 				acmeRealm.id(), alice.id(), ActionTokenType.PASSWORD_RESET);
 
+		// Valid GET /reset-password sets sensitive security headers
+		mockMvc.perform(get("/realms/acme/reset-password").param("token", freshReset.rawToken()))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"));
+
 		// Cross-realm reset attempt fails and preserves token
 		mockMvc.perform(post("/realms/globex/reset-password")
 						.with(csrf())
 						.param("token", freshReset.rawToken())
 						.param("password", NEW_PASSWORD)
 						.param("confirmPassword", NEW_PASSWORD))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isBadRequest())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"));
 
 		// Policy-violating password returns 422 without consuming token
 		mockMvc.perform(post("/realms/acme/reset-password")
@@ -482,6 +494,8 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("password", "tooweak")
 						.param("confirmPassword", "tooweak"))
 				.andExpect(status().isUnprocessableContent())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(content().string(containsString("Password does not meet realm policy")));
 
 		// Compliant password completes reset
@@ -491,6 +505,8 @@ class SelfServiceIntegrationTest extends AbstractIntegrationTest {
 						.param("password", NEW_PASSWORD)
 						.param("confirmPassword", NEW_PASSWORD))
 				.andExpect(status().is3xxRedirection())
+				.andExpect(header().string("Referrer-Policy", "no-referrer"))
+				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(redirectedUrl("/realms/acme/login?reset"));
 
 		assertThat(auditLogService.findPageByRealm(acmeRealm.id(), AuditAction.PASSWORD_RESET_COMPLETED.name(), 0, 10).items())

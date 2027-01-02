@@ -46,7 +46,8 @@ public class PgCacheInvalidationListener implements SmartLifecycle {
 			CacheInvalidationService.CACHE_REALM_WEBHOOK,
 			CacheInvalidationService.CACHE_ATTACK_PROTECTION_SETTINGS,
 			CacheInvalidationService.CACHE_SECURITY_IP_BLOCKS,
-			CacheInvalidationService.CACHE_EMAIL_TEMPLATES
+			CacheInvalidationService.CACHE_EMAIL_TEMPLATES,
+			CacheInvalidationService.CACHE_SUPER_ADMIN
 	);
 
 	private static final Logger log = LoggerFactory.getLogger(PgCacheInvalidationListener.class);

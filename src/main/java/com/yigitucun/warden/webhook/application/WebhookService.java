@@ -16,6 +16,7 @@ import com.yigitucun.warden.jwk.application.EncryptionContext;
 import com.yigitucun.warden.jwk.application.KeyEncryptionService;
 import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import com.yigitucun.warden.webhook.domain.WebhookDelivery;
+import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
 import com.yigitucun.warden.webhook.domain.WebhookEventCatalog;
 import com.yigitucun.warden.webhook.infrastructure.RealmWebhookRepository;
 import com.yigitucun.warden.webhook.infrastructure.WebhookDeliveryRepository;
@@ -33,6 +34,7 @@ public class WebhookService {
 
 	private static final int MAX_NAME_LENGTH = 128;
 	private static final int DEFAULT_RECENT_DELIVERIES_LIMIT = 50;
+	private static final int MAX_RECENT_DELIVERIES_LIMIT = 200;
 
 	private final RealmWebhookRepository webhookRepository;
 	private final WebhookDeliveryRepository deliveryRepository;
@@ -140,8 +142,20 @@ public class WebhookService {
 	}
 
 	public List<WebhookDelivery> findRecentDeliveries(UUID realmId) {
+		return findRecentDeliveries(realmId, null, null, DEFAULT_RECENT_DELIVERIES_LIMIT);
+	}
+
+	public List<WebhookDelivery> findRecentDeliveries(
+			UUID realmId,
+			@Nullable UUID webhookId,
+			@Nullable WebhookDeliveryStatus status,
+			int limit
+	) {
 		requireRealmId(realmId);
-		return executeRead(() -> this.deliveryRepository.findRecentByRealmId(realmId, DEFAULT_RECENT_DELIVERIES_LIMIT));
+		int effectiveLimit = limit <= 0
+				? DEFAULT_RECENT_DELIVERIES_LIMIT
+				: Math.min(limit, MAX_RECENT_DELIVERIES_LIMIT);
+		return executeRead(() -> this.deliveryRepository.findRecentByRealmId(realmId, webhookId, status, effectiveLimit));
 	}
 
 	public WebhookWithSecret create(UUID realmId, String name, String targetUrl, boolean enabled, List<String> eventTypes) {

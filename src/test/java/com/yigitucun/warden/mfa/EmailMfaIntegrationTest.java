@@ -11,9 +11,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.yigitucun.warden.AbstractIntegrationTest;
+import com.yigitucun.warden.api.security.AdminApiScopes;
 import com.yigitucun.warden.audit.application.AuditLogService;
 import com.yigitucun.warden.audit.domain.AuditAction;
 import com.yigitucun.warden.audit.domain.AuditLog;
+import com.yigitucun.warden.client.application.OAuth2ClientService;
+import com.yigitucun.warden.client.application.OAuth2ClientSettings;
+import com.yigitucun.warden.client.application.OAuth2ClientWithSecret;
 import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.email.application.EmailSender;
 import com.yigitucun.warden.email.application.RealmSmtpService;
@@ -37,10 +41,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -50,11 +57,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -82,6 +92,9 @@ class EmailMfaIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private RoleService roleService;
+
+	@Autowired
+	private OAuth2ClientService clientService;
 
 	@Autowired
 	private RealmSmtpService realmSmtpService;
@@ -147,6 +160,8 @@ class EmailMfaIntegrationTest extends AbstractIntegrationTest {
 
 	@AfterEach
 	void tearDown() {
+		jdbcClient.sql("DELETE FROM user_passkeys").update();
+		jdbcClient.sql("DELETE FROM oauth2_authorizations").update();
 		jdbcClient.sql("DELETE FROM email_mfa_challenges").update();
 		jdbcClient.sql("DELETE FROM user_recovery_codes").update();
 		jdbcClient.sql("DELETE FROM user_totp_credentials").update();
@@ -480,6 +495,177 @@ class EmailMfaIntegrationTest extends AbstractIntegrationTest {
 		assertThat(updated.emailVerified()).isFalse();
 		assertThat(updated.emailMfaEnabled()).isFalse();
 		assertThat(emailMfaService.isEmailMfaUsable(realmService.getByName("acme"), updated)).isFalse();
+	}
+
+	@Test
+	void adminResetMfaClearsBothTotpAndEmailMfaAndShowsButtonForEmailMfaOnlyUser() throws Exception {
+		enableSmtp(acmeRealm.id());
+		realmService.updateEmailMfaConfig(acmeRealm.id(), true, 6, 5);
+		alice = userService.setEmailMfaEnabled(acmeRealm.id(), alice.id(), true);
+		assertThat(userService.getById(acmeRealm.id(), alice.id()).emailMfaEnabled()).isTrue();
+		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
+
+		Cookie adminCookie = loginWithoutMfa("master", "admin", ADMIN_PASSWORD);
+		mockMvc.perform(get("/admin/realms/acme/users/" + alice.id() + "?tab=security").cookie(adminCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("MFA enabled")))
+				.andExpect(content().string(containsString("Reset MFA")));
+
+		mockMvc.perform(post("/admin/realms/acme/users/" + alice.id() + "/mfa/reset")
+						.cookie(adminCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("HX-Trigger", containsString("Two-factor authentication reset for user.")))
+				.andExpect(content().string(containsString("Not configured")));
+
+		assertThat(userService.getById(acmeRealm.id(), alice.id()).emailMfaEnabled()).isFalse();
+		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
+
+		// Also clear when BOTH TOTP and Email MFA are enabled
+		alice = userService.setEmailMfaEnabled(acmeRealm.id(), alice.id(), true);
+		String secret = totpMfaService.beginEnrollment(acmeRealm, alice).base32Secret();
+		totpMfaService.confirmEnrollment(acmeRealm.id(), alice.id(), totpService.generateCurrentCode(secret, Instant.now()));
+		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isTrue();
+		assertThat(userService.getById(acmeRealm.id(), alice.id()).emailMfaEnabled()).isTrue();
+
+		mockMvc.perform(post("/admin/realms/acme/users/" + alice.id() + "/mfa/reset")
+						.cookie(adminCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Not configured")));
+
+		assertThat(userService.getById(acmeRealm.id(), alice.id()).emailMfaEnabled()).isFalse();
+		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
+	}
+
+	@Test
+	void passwordlessUserCanDisableMfaFactorsAndSetInitialPasswordWithoutCurrentPassword() throws Exception {
+		enableSmtp(acmeRealm.id());
+		realmService.updateEmailMfaConfig(acmeRealm.id(), true, 6, 5);
+		Cookie aliceCookie = loginWithoutMfa("acme", "alice", USER_PASSWORD);
+
+		// Simulate SSO/passkey-only user (remove password credential while authenticated in session)
+		credentialService.deleteAllForUser(acmeRealm.id(), alice.id());
+		assertThat(credentialService.hasPassword(acmeRealm.id(), alice.id())).isFalse();
+
+		// Enroll TOTP and Email MFA
+		String setupHtml = mockMvc.perform(post("/realms/acme/account/mfa/setup")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andReturn()
+				.getResponse()
+				.getContentAsString();
+		String secret = extractBase32Secret(setupHtml);
+		mockMvc.perform(post("/realms/acme/account/mfa/confirm")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("code", totpService.generateCurrentCode(secret, Instant.now())))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("name=\"currentPassword\""))));
+
+		mockMvc.perform(post("/realms/acme/account/mfa/email/enable")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("name=\"currentPassword\""))));
+
+		// Security page omits currentPassword input in all three forms
+		mockMvc.perform(get("/realms/acme/account/security").cookie(aliceCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("name=\"currentPassword\""))))
+				.andExpect(content().string(containsString("Set password")));
+
+		// Disable TOTP without currentPassword
+		mockMvc.perform(post("/realms/acme/account/mfa/disable")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("HX-Trigger", containsString("Two-factor authentication disabled.")));
+		assertThat(totpMfaService.isMfaEnabled(acmeRealm.id(), alice.id())).isFalse();
+
+		// Disable Email MFA without currentPassword
+		mockMvc.perform(post("/realms/acme/account/mfa/email/disable")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Email MFA disabled.")));
+		assertThat(userService.getById(acmeRealm.id(), alice.id()).emailMfaEnabled()).isFalse();
+
+		// Set initial password without currentPassword -> response switches to hasPassword=true form
+		mockMvc.perform(post("/realms/acme/account/password")
+						.cookie(aliceCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("newPassword", "New-Strong-Pass-456!")
+						.param("confirmPassword", "New-Strong-Pass-456!"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("HX-Trigger", containsString("Your password has been set")))
+				.andExpect(content().string(containsString("name=\"currentPassword\"")));
+		assertThat(credentialService.hasPassword(acmeRealm.id(), alice.id())).isTrue();
+	}
+
+	@Test
+	void userApiReturnsMfaEnabledTrueForEmailMfaAndWebAuthn2faUsers() throws Exception {
+		enableSmtp(acmeRealm.id());
+		realmService.updateEmailMfaConfig(acmeRealm.id(), true, 6, 5);
+		realmService.updateMfaSettings(acmeRealm.id(), true, true, true, false, 30, MfaPolicy.NEVER);
+
+		alice = userService.setEmailMfaEnabled(acmeRealm.id(), alice.id(), true);
+		jdbcClient.sql("""
+				INSERT INTO user_passkeys (id, realm_id, user_id, credential_id, public_key_cose, sign_count, created_at)
+				VALUES (:id, :realmId, :userId, :credId, :pubKey, 0, NOW())
+				""")
+				.param("id", UUID.randomUUID())
+				.param("realmId", acmeRealm.id())
+				.param("userId", bob.id())
+				.param("credId", new byte[] { 1, 2, 3, 4 })
+				.param("pubKey", new byte[] { 5, 6, 7, 8 })
+				.update();
+
+		OAuth2ClientWithSecret apiClient = clientService.create(
+				masterRealm.id(),
+				"mfa-api-admin",
+				new OAuth2ClientSettings(
+						"MFA API Admin",
+						List.of(OAuth2ClientService.AUTH_METHOD_CLIENT_SECRET_BASIC),
+						List.of(OAuth2ClientService.GRANT_TYPE_CLIENT_CREDENTIALS),
+						List.of(),
+						List.of(),
+						List.of(AdminApiScopes.READ, AdminApiScopes.WRITE),
+						false,
+						false,
+						900,
+						3600
+				)
+		);
+		MvcResult tokenResult = mockMvc.perform(post("/realms/master/oauth2/token")
+						.with(httpBasic(apiClient.client().clientId(), apiClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("scope", AdminApiScopes.READ))
+				.andExpect(status().isOk())
+				.andReturn();
+		String apiToken = JsonMapper.builder().build()
+				.readTree(tokenResult.getResponse().getContentAsString())
+				.get("access_token").asString();
+
+		mockMvc.perform(get("/api/v1/realms/acme/users/" + alice.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.mfaEnabled").value(true));
+
+		mockMvc.perform(get("/api/v1/realms/acme/users/" + bob.id())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + apiToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.mfaEnabled").value(true));
 	}
 
 	private void enableSmtp(UUID realmId) {

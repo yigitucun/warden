@@ -19,6 +19,7 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService;
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.passkey.application.PasskeyService;
@@ -59,6 +60,7 @@ class AdminUserViewSupport {
 	private final PermissionService permissionService;
 	private final UserSessionService userSessionService;
 	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
 	private final TrustedDeviceService trustedDeviceService;
 	private final PasskeyService passkeyService;
 	private final FederatedIdentityService federatedIdentityService;
@@ -77,6 +79,7 @@ class AdminUserViewSupport {
 			PermissionService permissionService,
 			UserSessionService userSessionService,
 			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
 			TrustedDeviceService trustedDeviceService,
 			PasskeyService passkeyService,
 			FederatedIdentityService federatedIdentityService,
@@ -94,6 +97,7 @@ class AdminUserViewSupport {
 		this.permissionService = permissionService;
 		this.userSessionService = userSessionService;
 		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
 		this.trustedDeviceService = trustedDeviceService;
 		this.passkeyService = passkeyService;
 		this.federatedIdentityService = federatedIdentityService;
@@ -198,7 +202,7 @@ class AdminUserViewSupport {
 					historySize > 0 ? historySize : DEFAULT_HISTORY_PAGE_SIZE));
 			case "raw-json" -> {
 				boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
-				boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+				boolean mfaEnabled = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
 				List<String> effectiveRoleNames = this.groupService.findEffectiveRoleNamesByUser(realm.id(), user.id());
 				List<String> groupNames = this.groupService.findGroupNamesByUser(realm.id(), user.id());
 				List<AdminConnectedAccountView> connectedAccounts = loadConnectedAccounts(realm, user);
@@ -212,7 +216,7 @@ class AdminUserViewSupport {
 			case "roles" -> populateRoleAttributes(model, realm, user, roleQuery, rolePage, roleSize);
 			case "security" -> {
 				model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
-				model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+				model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()) || user.emailMfaEnabled());
 				model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 			}
 			case "connected-accounts" -> model.addAttribute("connectedAccounts", loadConnectedAccounts(realm, user));
@@ -248,7 +252,7 @@ class AdminUserViewSupport {
 		model.addAttribute("smtpEnabled", this.realmSmtpService.getOrDefaults(realm.id()).enabled());
 		model.addAttribute("hasPassword", hasPassword);
 		if ("security".equals(activeTab)) {
-			model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()));
+			model.addAttribute("mfaEnabled", this.totpMfaService.isMfaEnabled(realm.id(), user.id()) || user.emailMfaEnabled());
 			model.addAttribute("passkeys", this.passkeyService.listPasskeys(realm.id(), user.id()));
 		}
 		else {

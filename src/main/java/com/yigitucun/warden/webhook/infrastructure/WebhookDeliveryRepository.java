@@ -57,17 +57,45 @@ public class WebhookDeliveryRepository {
 	 * Lists recent deliveries for a realm, intentionally omitting the JSONB {@code payload} column.
 	 */
 	public List<WebhookDelivery> findRecentByRealmId(UUID realmId, int limit) {
-		return this.jdbcClient.sql("""
+		return findRecentByRealmId(realmId, null, null, limit);
+	}
+
+	/**
+	 * Lists recent deliveries for a realm with optional webhook and status filters,
+	 * intentionally omitting the JSONB {@code payload} column.
+	 */
+	public List<WebhookDelivery> findRecentByRealmId(
+			UUID realmId,
+			@Nullable UUID webhookId,
+			@Nullable WebhookDeliveryStatus status,
+			int limit
+	) {
+		StringBuilder sql = new StringBuilder("""
 				SELECT id, webhook_id, realm_id, event_id, event_type,
 				       status, attempt_count, next_attempt_at, last_http_status,
 				       last_error, delivered_at, created_at
 				FROM webhook_deliveries
 				WHERE realm_id = :realmId
+				""");
+		if (webhookId != null) {
+			sql.append("  AND webhook_id = :webhookId\n");
+		}
+		if (status != null) {
+			sql.append("  AND status = :status\n");
+		}
+		sql.append("""
 				ORDER BY created_at DESC, id DESC
 				LIMIT :limit
-				""")
-				.param("realmId", realmId)
-				.param("limit", limit)
+				""");
+		JdbcClient.StatementSpec spec = this.jdbcClient.sql(sql.toString())
+				.param("realmId", realmId);
+		if (webhookId != null) {
+			spec = spec.param("webhookId", webhookId);
+		}
+		if (status != null) {
+			spec = spec.param("status", status.name());
+		}
+		return spec.param("limit", limit)
 				.query(WebhookDeliveryRepository::mapSummaryRow)
 				.list();
 	}

@@ -2,14 +2,16 @@ package com.yigitucun.warden.account.web;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
+import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.domain.MfaFactorType;
 import com.yigitucun.warden.passkey.application.PasskeyService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
-import com.yigitucun.warden.role.domain.Role;
+import com.yigitucun.warden.security.application.AdminAccessService;
 import com.yigitucun.warden.web.SafeRedirectValidator;
 import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.user.application.UserService;
@@ -34,22 +36,28 @@ class AccountWebSupport {
 
 	private final RealmService realmService;
 	private final UserService userService;
+	private final CredentialService credentialService;
 	private final TotpMfaService totpMfaService;
 	private final EmailMfaService emailMfaService;
 	private final PasskeyService passkeyService;
+	private final AdminAccessService adminAccessService;
 
 	AccountWebSupport(
 			RealmService realmService,
 			UserService userService,
+			CredentialService credentialService,
 			TotpMfaService totpMfaService,
 			EmailMfaService emailMfaService,
-			PasskeyService passkeyService
+			PasskeyService passkeyService,
+			AdminAccessService adminAccessService
 	) {
 		this.realmService = realmService;
 		this.userService = userService;
+		this.credentialService = credentialService;
 		this.totpMfaService = totpMfaService;
 		this.emailMfaService = emailMfaService;
 		this.passkeyService = passkeyService;
+		this.adminAccessService = adminAccessService;
 	}
 
 	WardenUserDetails requirePrincipalInRealm(Authentication authentication, Realm realm) {
@@ -82,9 +90,10 @@ class AccountWebSupport {
 		model.addAttribute("csrfHeaderName", csrfToken.getHeaderName());
 		model.addAttribute("csrfParameterName", csrfToken.getParameterName());
 		model.addAttribute("csrfToken", csrfToken.getToken());
-		boolean adminAccess = canAccessAdminConsole(SecurityContextHolder.getContext().getAuthentication(), realm);
+		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+		boolean adminAccess = canAccessAdminConsole(authentication, realm);
 		model.addAttribute("canAccessAdminConsole", adminAccess);
-		model.addAttribute("adminConsoleUrl", adminAccess ? resolveAdminConsoleReturnUrl() : "/admin");
+		model.addAttribute("adminConsoleUrl", adminAccess ? resolveAdminConsoleReturnUrl(authentication) : "/admin");
 	}
 
 	void populateMfaAttributes(Model model, Realm realm, User user) {
@@ -94,6 +103,7 @@ class AccountWebSupport {
 		boolean emailMfaEligible = hasEmail && user.emailVerified();
 		boolean hasAnyEnrolledFactor = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
 		boolean mfaRequiredForUser = isMfaRequiredForCurrentUser(realm);
+		model.addAttribute("hasPassword", this.credentialService.hasPassword(realm.id(), user.id()));
 		model.addAttribute("mfaEnabled", mfaEnabled);
 		model.addAttribute("mfaSetupRequired", mfaRequiredForUser && !hasAnyEnrolledFactor);
 		model.addAttribute("canDisableTotp",
@@ -132,14 +142,17 @@ class AccountWebSupport {
 		}
 	}
 
-	static boolean isMfaRequiredForCurrentUser(Realm realm) {
+	boolean isMfaRequiredForCurrentUser(Realm realm) {
 		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 		List<String> authorities = authentication == null
 				? List.of()
 				: authentication.getAuthorities().stream()
 						.map(GrantedAuthority::getAuthority)
 						.toList();
-		return realm.isMfaRequiredForRoles(authorities);
+		UUID userId = (authentication != null && authentication.getPrincipal() instanceof WardenUserDetails userDetails)
+				? userDetails.getUserId()
+				: null;
+		return this.adminAccessService.isMfaRequiredForUser(realm, userId, authorities);
 	}
 
 	static boolean isHtmxRequest(String hxRequest) {
@@ -150,7 +163,7 @@ class AccountWebSupport {
 		return value != null ? value : "";
 	}
 
-	private String resolveAdminConsoleReturnUrl() {
+	private String resolveAdminConsoleReturnUrl(Authentication authentication) {
 		if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
 			HttpSession session = attributes.getRequest().getSession(false);
 			if (session != null
@@ -158,7 +171,7 @@ class AccountWebSupport {
 					&& !storedRealm.isBlank()) {
 				String trimmed = storedRealm.trim();
 				Optional<Realm> matched = this.realmService.findByName(trimmed);
-				if (matched.isPresent()) {
+				if (matched.isPresent() && this.adminAccessService.canAccessRealm(authentication, trimmed)) {
 					String candidate = "/admin/realms/" + matched.get().name();
 					String safe = SafeRedirectValidator.sanitizeRelativePath(candidate, "/admin");
 					if (safe != null) {
@@ -170,13 +183,8 @@ class AccountWebSupport {
 		return "/admin";
 	}
 
-	private static boolean canAccessAdminConsole(Authentication authentication, Realm realm) {
-		if (authentication == null || !authentication.isAuthenticated() || realm == null || !realm.isMaster()) {
-			return false;
-		}
-		String adminAuthority = "ROLE_" + Role.ADMIN_ROLE_NAME;
-		return authentication.getAuthorities().stream()
-				.anyMatch(authority -> adminAuthority.equals(authority.getAuthority()));
+	private boolean canAccessAdminConsole(Authentication authentication, Realm realm) {
+		return realm != null && realm.isMaster() && this.adminAccessService.hasAdminConsoleAccess(authentication);
 	}
 
 }

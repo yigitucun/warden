@@ -9,8 +9,12 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Properties;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 import javax.sql.DataSource;
@@ -144,40 +148,27 @@ public class DataRetentionService {
 			}
 			try {
 				int batchSize = this.properties.getBatchSize();
-				int auditLogs = purgeAuditLogs(now, batchSize, deadline, continueCheck);
-				int webhookDeliveries = purgeWebhookDeliveries(now, batchSize, deadline, continueCheck);
-				int backchannelLogoutDeliveries = purgeBackChannelLogoutDeliveries(now, batchSize, deadline, continueCheck);
-				int oauth2Authorizations = purgeOAuth2Authorizations(now, batchSize, deadline, continueCheck);
-				int oauth2RefreshTokenHistory = purgeOAuth2RefreshTokenHistory(now, batchSize, deadline, continueCheck);
-				int oauth2ClientAssertionJtis = purgeOAuth2ClientAssertionJtis(now, batchSize, deadline, continueCheck);
-				int actionTokens = purgeActionTokens(now, batchSize, deadline, continueCheck);
-				int passwordlessChallenges = purgePasswordlessChallenges(now, batchSize, deadline, continueCheck);
-				int emailMfaChallenges = purgeEmailMfaChallenges(now, batchSize, deadline, continueCheck);
-				int altchaConsumedChallenges = purgeAltchaConsumedChallenges(now, batchSize, deadline, continueCheck);
-				int trustedDevices = purgeTrustedDevices(now, batchSize, deadline, continueCheck);
-				int userSessions = purgeUserSessions(now, batchSize, deadline, continueCheck);
-				int springSessions = purgeSpringSessions(now, batchSize, deadline, continueCheck);
-				int securityIpBlocks = purgeExpiredSecurityIpBlocks(now, batchSize, deadline, continueCheck);
-				int securityMetricBuckets = purgeSecurityMetricBuckets(now, batchSize, deadline, continueCheck);
-				int securityAlerts = purgeResolvedSecurityAlerts(now, batchSize, deadline, continueCheck);
+				int[] counters = new int[16];
+				List<PurgeTask> activeTasks = buildActivePurgeTasks(now, batchSize, counters);
+				runRoundRobinBatches(activeTasks, batchSize, deadline, continueCheck);
 
 				result = new DataRetentionResult(
-						auditLogs,
-						webhookDeliveries,
-						backchannelLogoutDeliveries,
-						oauth2Authorizations,
-						oauth2RefreshTokenHistory,
-						oauth2ClientAssertionJtis,
-						actionTokens,
-						passwordlessChallenges,
-						emailMfaChallenges,
-						altchaConsumedChallenges,
-						trustedDevices,
-						userSessions,
-						springSessions,
-						securityIpBlocks,
-						securityMetricBuckets,
-						securityAlerts,
+						counters[0],
+						counters[1],
+						counters[2],
+						counters[3],
+						counters[4],
+						counters[5],
+						counters[6],
+						counters[7],
+						counters[8],
+						counters[9],
+						counters[10],
+						counters[11],
+						counters[12],
+						counters[13],
+						counters[14],
+						counters[15],
 						true
 				);
 			}
@@ -295,13 +286,34 @@ public class DataRetentionService {
 		}
 	}
 
-	private int purgeAuditLogs(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private List<PurgeTask> buildActivePurgeTasks(Instant now, int batchSize, int[] counters) {
+		List<PurgeTask> tasks = new ArrayList<>(18);
+		addAuditLogTask(tasks, now, batchSize, delta -> counters[0] += delta);
+		addWebhookDeliveryTasks(tasks, now, batchSize, delta -> counters[1] += delta);
+		addBackChannelLogoutDeliveryTasks(tasks, now, batchSize, delta -> counters[2] += delta);
+		addOAuth2AuthorizationTask(tasks, now, batchSize, delta -> counters[3] += delta);
+		addOAuth2RefreshTokenHistoryTask(tasks, now, batchSize, delta -> counters[4] += delta);
+		addOAuth2ClientAssertionJtiTask(tasks, now, batchSize, delta -> counters[5] += delta);
+		addActionTokenTask(tasks, now, batchSize, delta -> counters[6] += delta);
+		addPasswordlessChallengeTask(tasks, now, batchSize, delta -> counters[7] += delta);
+		addEmailMfaChallengeTask(tasks, now, batchSize, delta -> counters[8] += delta);
+		addAltchaConsumedChallengeTask(tasks, now, batchSize, delta -> counters[9] += delta);
+		addTrustedDeviceTask(tasks, now, batchSize, delta -> counters[10] += delta);
+		addUserSessionTask(tasks, now, batchSize, delta -> counters[11] += delta);
+		addSpringSessionTask(tasks, now, batchSize, delta -> counters[12] += delta);
+		addExpiredSecurityIpBlockTask(tasks, now, batchSize, delta -> counters[13] += delta);
+		addSecurityMetricBucketTask(tasks, now, batchSize, delta -> counters[14] += delta);
+		addResolvedSecurityAlertTask(tasks, now, batchSize, delta -> counters[15] += delta);
+		return tasks;
+	}
+
+	private void addAuditLogTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Duration maxAge = this.properties.getAuditLogMaxAge();
 		if (!isRetentionActive(maxAge)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM audit_logs
 				WHERE id IN (
 					SELECT id FROM audit_logs
@@ -311,15 +323,14 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeWebhookDeliveries(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
-		int total = 0;
+	private void addWebhookDeliveryTasks(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Duration maxAge = this.properties.getWebhookDeliveryMaxAge();
 		if (isRetentionActive(maxAge)) {
 			Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-			total += runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+			tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 					DELETE FROM webhook_deliveries
 					WHERE id IN (
 						SELECT id FROM webhook_deliveries
@@ -330,13 +341,13 @@ public class DataRetentionService {
 					""")
 					.param("cutoff", cutoff)
 					.param("batchSize", batchSize)
-					.update());
+					.update()));
 		}
 
 		Duration stalePendingMaxAge = this.properties.getWebhookDeliveryStalePendingMaxAge();
 		if (isRetentionActive(stalePendingMaxAge)) {
 			Timestamp staleCutoff = Timestamp.from(now.minus(stalePendingMaxAge));
-			total += runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+			tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 					DELETE FROM webhook_deliveries
 					WHERE id IN (
 						SELECT id FROM webhook_deliveries
@@ -347,17 +358,20 @@ public class DataRetentionService {
 					""")
 					.param("staleCutoff", staleCutoff)
 					.param("batchSize", batchSize)
-					.update());
+					.update()));
 		}
-		return total;
 	}
 
-	private int purgeBackChannelLogoutDeliveries(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
-		int total = 0;
+	private void addBackChannelLogoutDeliveryTasks(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Duration maxAge = this.properties.getBackchannelLogoutDeliveryMaxAge();
 		if (isRetentionActive(maxAge)) {
 			Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-			total += runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+			tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 					DELETE FROM oidc_backchannel_logout_deliveries
 					WHERE id IN (
 						SELECT id FROM oidc_backchannel_logout_deliveries
@@ -368,13 +382,13 @@ public class DataRetentionService {
 					""")
 					.param("cutoff", cutoff)
 					.param("batchSize", batchSize)
-					.update());
+					.update()));
 		}
 
 		Duration stalePendingMaxAge = this.properties.getBackchannelLogoutDeliveryStalePendingMaxAge();
 		if (isRetentionActive(stalePendingMaxAge)) {
 			Timestamp staleCutoff = Timestamp.from(now.minus(stalePendingMaxAge));
-			total += runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+			tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 					DELETE FROM oidc_backchannel_logout_deliveries
 					WHERE id IN (
 						SELECT id FROM oidc_backchannel_logout_deliveries
@@ -385,18 +399,17 @@ public class DataRetentionService {
 					""")
 					.param("staleCutoff", staleCutoff)
 					.param("batchSize", batchSize)
-					.update());
+					.update()));
 		}
-		return total;
 	}
 
-	private int purgeOAuth2Authorizations(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addOAuth2AuthorizationTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Duration grace = this.properties.getOauth2AuthorizationGracePeriod();
 		if (!isRetentionActive(grace)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM oauth2_authorizations
 				WHERE id IN (
 					SELECT id FROM oauth2_authorizations
@@ -421,16 +434,21 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeOAuth2RefreshTokenHistory(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addOAuth2RefreshTokenHistoryTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Duration grace = this.properties.getOauth2AuthorizationGracePeriod();
 		if (!isRetentionActive(grace)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM oauth2_refresh_token_history
 				WHERE token_hash IN (
 					SELECT token_hash FROM oauth2_refresh_token_history
@@ -440,12 +458,17 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeOAuth2ClientAssertionJtis(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addOAuth2ClientAssertionJtiTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Timestamp cutoff = Timestamp.from(now);
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM oauth2_client_assertion_jtis
 				WHERE ctid IN (
 					SELECT ctid FROM oauth2_client_assertion_jtis
@@ -456,16 +479,16 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeActionTokens(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addActionTokenTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Duration grace = this.properties.getActionTokenGracePeriod();
 		if (!isRetentionActive(grace)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM user_action_tokens
 				WHERE id IN (
 					SELECT id FROM user_action_tokens
@@ -476,16 +499,21 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgePasswordlessChallenges(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addPasswordlessChallengeTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Duration grace = this.properties.getActionTokenGracePeriod();
 		if (!isRetentionActive(grace)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(grace));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM passwordless_login_challenges
 				WHERE id IN (
 					SELECT id FROM passwordless_login_challenges
@@ -496,12 +524,12 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeEmailMfaChallenges(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addEmailMfaChallengeTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Timestamp cutoff = Timestamp.from(now);
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM email_mfa_challenges
 				WHERE id IN (
 					SELECT id FROM email_mfa_challenges
@@ -511,12 +539,17 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeAltchaConsumedChallenges(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addAltchaConsumedChallengeTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Timestamp cutoff = Timestamp.from(now);
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM altcha_consumed_challenges
 				WHERE ctid IN (
 					SELECT ctid FROM altcha_consumed_challenges
@@ -527,12 +560,12 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeTrustedDevices(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addTrustedDeviceTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Timestamp cutoff = Timestamp.from(now);
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM user_trusted_devices
 				WHERE id IN (
 					SELECT id FROM user_trusted_devices
@@ -543,16 +576,16 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeUserSessions(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addUserSessionTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		Duration maxAge = this.properties.getUserSessionMaxAge();
 		if (!isRetentionActive(maxAge)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM user_sessions
 				WHERE id IN (
 					SELECT id FROM user_sessions
@@ -563,15 +596,15 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeSpringSessions(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addSpringSessionTask(List<PurgeTask> tasks, Instant now, int batchSize, IntConsumer accumulator) {
 		if (!this.properties.isSpringSessionEnabled()) {
-			return 0;
+			return;
 		}
 		long cutoffEpochMillis = now.toEpochMilli();
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM SPRING_SESSION
 				WHERE PRIMARY_ID IN (
 					SELECT PRIMARY_ID FROM SPRING_SESSION
@@ -581,15 +614,20 @@ public class DataRetentionService {
 				""")
 				.param("cutoffEpochMillis", cutoffEpochMillis)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeExpiredSecurityIpBlocks(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addExpiredSecurityIpBlockTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		if (!this.properties.isSecurityIpBlockCleanupEnabled()) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now);
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM security_ip_blocks
 				WHERE id IN (
 					SELECT id FROM security_ip_blocks
@@ -600,16 +638,21 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeSecurityMetricBuckets(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addSecurityMetricBucketTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Duration maxAge = this.properties.getSecurityMetricBucketMaxAge();
 		if (!isRetentionActive(maxAge)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM security_metric_buckets
 				WHERE ctid IN (
 					SELECT ctid FROM security_metric_buckets
@@ -619,16 +662,21 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int purgeResolvedSecurityAlerts(Instant now, int batchSize, Instant deadline, BooleanSupplier shouldContinue) {
+	private void addResolvedSecurityAlertTask(
+			List<PurgeTask> tasks,
+			Instant now,
+			int batchSize,
+			IntConsumer accumulator
+	) {
 		Duration maxAge = this.properties.getSecurityResolvedAlertMaxAge();
 		if (!isRetentionActive(maxAge)) {
-			return 0;
+			return;
 		}
 		Timestamp cutoff = Timestamp.from(now.minus(maxAge));
-		return runBoundedBatches(batchSize, deadline, shouldContinue, () -> this.jdbcClient.sql("""
+		tasks.add(new PurgeTask(accumulator, () -> this.jdbcClient.sql("""
 				DELETE FROM security_alerts
 				WHERE id IN (
 					SELECT id FROM security_alerts
@@ -640,28 +688,34 @@ public class DataRetentionService {
 				""")
 				.param("cutoff", cutoff)
 				.param("batchSize", batchSize)
-				.update());
+				.update()));
 	}
 
-	private int runBoundedBatches(
+	private void runRoundRobinBatches(
+			List<PurgeTask> activeTasks,
 			int batchSize,
 			Instant deadline,
-			BooleanSupplier shouldContinue,
-			IntSupplier batchDelete
+			BooleanSupplier shouldContinue
 	) {
-		int total = 0;
-		for (int i = 0; i < MAX_BATCHES_PER_TABLE; i++) {
-			if (!shouldContinue.getAsBoolean() || isBudgetExhausted(deadline)) {
-				break;
-			}
-			Integer deleted = this.transactionTemplate.execute(status -> batchDelete.getAsInt());
-			int batchDeleted = deleted != null ? deleted : 0;
-			total += batchDeleted;
-			if (batchDeleted < batchSize) {
-				break;
+		outer:
+		for (int round = 0; round < MAX_BATCHES_PER_TABLE && !activeTasks.isEmpty(); round++) {
+			Iterator<PurgeTask> iterator = activeTasks.iterator();
+			while (iterator.hasNext()) {
+				PurgeTask task = iterator.next();
+				if (!shouldContinue.getAsBoolean() || isBudgetExhausted(deadline)) {
+					break outer;
+				}
+				Integer deleted = this.transactionTemplate.execute(status -> task.batchDelete().getAsInt());
+				int batchDeleted = deleted != null ? deleted : 0;
+				task.accumulator().accept(batchDeleted);
+				if (batchDeleted < batchSize) {
+					iterator.remove();
+				}
 			}
 		}
-		return total;
+	}
+
+	private record PurgeTask(IntConsumer accumulator, IntSupplier batchDelete) {
 	}
 
 	private boolean isBudgetExhausted(Instant deadline) {

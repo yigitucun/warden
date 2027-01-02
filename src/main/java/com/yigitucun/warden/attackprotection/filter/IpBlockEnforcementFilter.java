@@ -6,8 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 
 import com.yigitucun.warden.attackprotection.application.ClientKeyResolver;
@@ -21,18 +19,14 @@ import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.ProtectedEndpointMatcher;
+import com.yigitucun.warden.web.SecurityErrorResponseWriter;
 import com.yigitucun.warden.web.SecurityHeaderConstants;
-import com.yigitucun.warden.web.WardenLocaleConfiguration;
 import com.yigitucun.warden.web.WardenLocalizer;
 import gg.jte.TemplateEngine;
-import gg.jte.output.StringOutput;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.context.i18n.LocaleContext;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
@@ -61,11 +55,26 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 	private final SecurityEventRecorder securityEventRecorder;
 	private final RealmService realmService;
 	private final OAuth2ClientService oauth2ClientService;
-	private final TemplateEngine templateEngine;
-	private final WardenLocalizer localizer;
-	private final LocaleResolver localeResolver;
+	private final SecurityErrorResponseWriter errorResponseWriter;
 	private final Clock clock;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+	public IpBlockEnforcementFilter(
+			AttackProtectionPolicyService policyService,
+			SecurityEventRecorder securityEventRecorder,
+			RealmService realmService,
+			OAuth2ClientService oauth2ClientService,
+			SecurityErrorResponseWriter errorResponseWriter
+	) {
+		this(
+				policyService,
+				securityEventRecorder,
+				realmService,
+				oauth2ClientService,
+				errorResponseWriter,
+				Clock.systemUTC()
+		);
+	}
 
 	public IpBlockEnforcementFilter(
 			AttackProtectionPolicyService policyService,
@@ -81,9 +90,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 				securityEventRecorder,
 				realmService,
 				oauth2ClientService,
-				templateEngine,
-				localizer,
-				localeResolver,
+				new SecurityErrorResponseWriter(templateEngine, localizer, localeResolver),
 				Clock.systemUTC()
 		);
 	}
@@ -101,9 +108,7 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 				securityEventRecorder,
 				realmService,
 				null,
-				templateEngine,
-				localizer,
-				localeResolver,
+				new SecurityErrorResponseWriter(templateEngine, localizer, localeResolver),
 				Clock.systemUTC()
 		);
 	}
@@ -118,13 +123,29 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			LocaleResolver localeResolver,
 			Clock clock
 	) {
+		this(
+				policyService,
+				securityEventRecorder,
+				realmService,
+				oauth2ClientService,
+				new SecurityErrorResponseWriter(templateEngine, localizer, localeResolver),
+				clock
+		);
+	}
+
+	IpBlockEnforcementFilter(
+			AttackProtectionPolicyService policyService,
+			SecurityEventRecorder securityEventRecorder,
+			RealmService realmService,
+			OAuth2ClientService oauth2ClientService,
+			SecurityErrorResponseWriter errorResponseWriter,
+			Clock clock
+	) {
 		this.policyService = policyService;
 		this.securityEventRecorder = securityEventRecorder;
 		this.realmService = realmService;
 		this.oauth2ClientService = oauth2ClientService;
-		this.templateEngine = templateEngine;
-		this.localizer = localizer;
-		this.localeResolver = localeResolver;
+		this.errorResponseWriter = errorResponseWriter;
 		this.clock = clock;
 	}
 
@@ -208,7 +229,13 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 			writeOAuth2ErrorJson(response);
 		}
 		else if (prefersHtml(request)) {
-			writeHtmlErrorPage(request, response);
+			this.errorResponseWriter.writeHtmlErrorPage(
+					request,
+					response,
+					HttpStatus.TOO_MANY_REQUESTS,
+					"error.429.title",
+					"error.429.message"
+			);
 		}
 		else {
 			writeApiErrorJson(response);
@@ -269,52 +296,6 @@ public class IpBlockEnforcementFilter extends OncePerRequestFilter {
 		body.put("error", HttpStatus.TOO_MANY_REQUESTS.getReasonPhrase());
 		body.put("message", TOO_MANY_REQUESTS_MESSAGE);
 		response.getWriter().write(this.jsonMapper.writeValueAsString(body));
-	}
-
-	private void writeHtmlErrorPage(HttpServletRequest request, HttpServletResponse response) throws IOException {
-		LocaleContext previousContext = LocaleContextHolder.getLocaleContext();
-		Locale resolvedLocale = resolveLocale(request);
-		LocaleContextHolder.setLocale(resolvedLocale);
-		try {
-			String errorTitle = this.localizer.text("error.429.title");
-			String errorMessage = this.localizer.text("error.429.message");
-			StringOutput output = new StringOutput();
-			this.templateEngine.render(
-					"pages/error.jte",
-					Map.of(
-							"localizer", this.localizer,
-							"statusCode", HttpStatus.TOO_MANY_REQUESTS.value(),
-							"errorTitle", errorTitle,
-							"errorDescription", errorMessage
-					),
-					output
-			);
-			response.setContentType(MediaType.TEXT_HTML_VALUE);
-			response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-			response.getWriter().write(output.toString());
-		}
-		finally {
-			LocaleContextHolder.setLocaleContext(previousContext);
-		}
-	}
-
-	private Locale resolveLocale(HttpServletRequest request) {
-		Cookie[] cookies = request.getCookies();
-		if (cookies != null) {
-			for (Cookie cookie : cookies) {
-				if (WardenLocaleConfiguration.LANGUAGE_COOKIE_NAME.equals(cookie.getName())) {
-					return this.localeResolver.resolveLocale(request);
-				}
-			}
-		}
-		String acceptLanguage = request.getHeader(HttpHeaders.ACCEPT_LANGUAGE);
-		if (acceptLanguage != null && !acceptLanguage.isBlank()) {
-			Locale requestLocale = request.getLocale();
-			if (requestLocale != null) {
-				return requestLocale;
-			}
-		}
-		return this.localeResolver.resolveLocale(request);
 	}
 
 	private static boolean prefersHtml(HttpServletRequest request) {

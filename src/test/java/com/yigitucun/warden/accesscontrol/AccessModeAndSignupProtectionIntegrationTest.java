@@ -412,6 +412,50 @@ class AccessModeAndSignupProtectionIntegrationTest extends AbstractIntegrationTe
 	}
 
 	@Test
+	void preventUserEnumerationProvidesParityForCodeOnlyEmailVerificationSignup() throws Exception {
+		realmService.updateSelfServiceSettings(acmeRealm.id(), true, true, true);
+		realmService.updateEmailAuthSettings(acmeRealm.id(), false, true, false, false);
+		attackProtectionSettingsService.updateSignupProtection(acmeRealm.id(), false, false, true);
+
+		userService.create(acmeRealm.id(), "existingcode", "existingcode@acme.test", "Ex", "Code");
+
+		// New email -> 302 to /verify-email/code?registered=verify + prefilled email in session
+		MvcResult newSignup = mockMvc.perform(post("/realms/acme-ac/register")
+						.with(csrf())
+						.param("username", "newcodeuser")
+						.param("email", "newcodeuser@acme.test")
+						.param("password", PASSWORD)
+						.param("confirmPassword", PASSWORD))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme-ac/verify-email/code?registered=verify"))
+				.andReturn();
+		Cookie newSession = newSignup.getResponse().getCookie("SESSION");
+		assertThat(newSession).isNotNull();
+		mockMvc.perform(get("/realms/acme-ac/verify-email/code").cookie(newSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("value=\"newcodeuser@acme.test\"")));
+
+		clearInvocations(emailSender);
+
+		// Duplicate email -> IDENTICAL 302 redirect and prefilled email, and NO duplicate email sent
+		MvcResult dupSignup = mockMvc.perform(post("/realms/acme-ac/register")
+						.with(csrf())
+						.param("username", "existingcode2")
+						.param("email", "existingcode@acme.test")
+						.param("password", PASSWORD)
+						.param("confirmPassword", PASSWORD))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/acme-ac/verify-email/code?registered=verify"))
+				.andReturn();
+		Cookie dupSession = dupSignup.getResponse().getCookie("SESSION");
+		assertThat(dupSession).isNotNull();
+		mockMvc.perform(get("/realms/acme-ac/verify-email/code").cookie(dupSession))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("value=\"existingcode@acme.test\"")));
+		verify(emailSender, never()).send(any(), anyString(), anyString(), anyString(), anyString());
+	}
+
+	@Test
 	void enforcesCrossRealmIsolationForWaitlistAndAccessRules() {
 		acmeRealm = realmService.updateAccessSettings(acmeRealm.id(), AccessMode.WAITLIST, false);
 		globexRealm = realmService.updateAccessSettings(globexRealm.id(), AccessMode.WAITLIST, false);

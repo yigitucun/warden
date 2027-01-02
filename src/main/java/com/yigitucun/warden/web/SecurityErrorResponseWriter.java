@@ -3,15 +3,23 @@ package com.yigitucun.warden.web;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
+import com.yigitucun.warden.branding.application.RealmBrandingService;
+import com.yigitucun.warden.realm.application.RealmContext;
+import com.yigitucun.warden.realm.application.RealmService;
+import com.yigitucun.warden.realm.domain.Realm;
 import gg.jte.TemplateEngine;
 import gg.jte.output.StringOutput;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.i18n.LocaleContext;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpHeaders;
@@ -47,16 +55,31 @@ public class SecurityErrorResponseWriter {
 	private final TemplateEngine templateEngine;
 	private final WardenLocalizer localizer;
 	private final LocaleResolver localeResolver;
+	private final @Nullable RealmService realmService;
+	private final @Nullable RealmBrandingService realmBrandingService;
 	private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
+	@Autowired
+	public SecurityErrorResponseWriter(
+			TemplateEngine templateEngine,
+			WardenLocalizer localizer,
+			LocaleResolver localeResolver,
+			@Nullable RealmService realmService,
+			@Nullable RealmBrandingService realmBrandingService
+	) {
+		this.templateEngine = templateEngine;
+		this.localizer = localizer;
+		this.localeResolver = localeResolver;
+		this.realmService = realmService;
+		this.realmBrandingService = realmBrandingService;
+	}
 
 	public SecurityErrorResponseWriter(
 			TemplateEngine templateEngine,
 			WardenLocalizer localizer,
 			LocaleResolver localeResolver
 	) {
-		this.templateEngine = templateEngine;
-		this.localizer = localizer;
-		this.localeResolver = localeResolver;
+		this(templateEngine, localizer, localeResolver, null, null);
 	}
 
 	public void writeRetryableErrorResponse(
@@ -174,17 +197,20 @@ public class SecurityErrorResponseWriter {
 		try {
 			String errorTitle = this.localizer.text(titleKey);
 			String errorDescription = this.localizer.text(descriptionKey);
+			Map<String, Object> model = new HashMap<>();
+			model.put("localizer", this.localizer);
+			model.put("statusCode", status.value());
+			model.put("errorTitle", errorTitle);
+			model.put("errorDescription", errorDescription);
+			resolveErrorRealm(request).ifPresent(realm -> {
+				model.put("realmName", realm.name());
+				if (this.realmBrandingService != null) {
+					this.realmBrandingService.findByRealmId(realm.id())
+							.ifPresent(branding -> model.put("realmBranding", branding));
+				}
+			});
 			StringOutput output = new StringOutput();
-			this.templateEngine.render(
-					"pages/error.jte",
-					Map.of(
-							"localizer", this.localizer,
-							"statusCode", status.value(),
-							"errorTitle", errorTitle,
-							"errorDescription", errorDescription
-					),
-					output
-			);
+			this.templateEngine.render("pages/error.jte", model, output);
 			response.setContentType(MediaType.TEXT_HTML_VALUE);
 			response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 			response.getWriter().write(output.toString());
@@ -220,6 +246,22 @@ public class SecurityErrorResponseWriter {
 			return false;
 		}
 		return false;
+	}
+
+	private Optional<Realm> resolveErrorRealm(HttpServletRequest request) {
+		Optional<Realm> current = RealmContext.currentOptional();
+		if (current.isPresent()) {
+			return current.filter(Realm::enabled);
+		}
+		if (this.realmService == null) {
+			return Optional.empty();
+		}
+		String slug = ProtectedEndpointMatcher.extractRealmSlug(
+				ProtectedEndpointMatcher.extractNormalizedPath(request));
+		if (slug == null || slug.isBlank()) {
+			return Optional.empty();
+		}
+		return this.realmService.findByName(slug).filter(Realm::enabled);
 	}
 
 	private Locale resolveLocale(HttpServletRequest request) {

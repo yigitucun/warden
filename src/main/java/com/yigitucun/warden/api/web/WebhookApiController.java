@@ -2,6 +2,7 @@ package com.yigitucun.warden.api.web;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import com.yigitucun.warden.api.web.dto.WebhookApiDtos.CreateWebhookRequest;
@@ -15,12 +16,15 @@ import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.webhook.application.WebhookNotFoundException;
 import com.yigitucun.warden.webhook.application.WebhookService;
+import com.yigitucun.warden.webhook.application.WebhookValidationException;
 import com.yigitucun.warden.webhook.application.WebhookWithSecret;
 import com.yigitucun.warden.webhook.domain.RealmWebhook;
 import com.yigitucun.warden.webhook.domain.WebhookDelivery;
+import com.yigitucun.warden.webhook.domain.WebhookDeliveryStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -205,16 +209,31 @@ public class WebhookApiController {
 	}
 
 	@GetMapping("/deliveries")
-	@Operation(summary = "List recent webhook deliveries", description = "Returns recent outbound webhook delivery records for the realm, optionally filtered by webhookId.")
+	@Operation(summary = "List recent webhook deliveries", description = "Returns recent outbound webhook delivery records for the realm, optionally filtered by webhookId, status, and limit.")
 	public List<WebhookDeliveryResponse> listDeliveries(
 			@PathVariable("realm") String realmSlug,
-			@RequestParam(name = "webhookId", required = false) UUID webhookId
+			@RequestParam(name = "webhookId", required = false) UUID webhookId,
+			@RequestParam(name = "status", required = false) @Nullable String status,
+			@RequestParam(name = "limit", required = false) @Nullable Integer limit
 	) {
 		Realm realm = this.realmService.getByName(realmSlug);
-		return this.webhookService.findRecentDeliveries(realm.id()).stream()
-				.filter(delivery -> webhookId == null || webhookId.equals(delivery.webhookId()))
+		WebhookDeliveryStatus parsedStatus = parseDeliveryStatus(status);
+		int effectiveLimit = limit != null ? limit : 0;
+		return this.webhookService.findRecentDeliveries(realm.id(), webhookId, parsedStatus, effectiveLimit).stream()
 				.map(WebhookDeliveryResponse::from)
 				.toList();
+	}
+
+	private static @Nullable WebhookDeliveryStatus parseDeliveryStatus(@Nullable String status) {
+		if (status == null || status.isBlank()) {
+			return null;
+		}
+		try {
+			return WebhookDeliveryStatus.valueOf(status.trim().toUpperCase(Locale.ROOT));
+		}
+		catch (IllegalArgumentException ex) {
+			throw new WebhookValidationException("Invalid webhook delivery status: " + status.trim());
+		}
 	}
 
 	@PostMapping("/deliveries/{deliveryId}/retry")

@@ -20,6 +20,7 @@ import com.yigitucun.warden.role.application.RoleService;
 import com.yigitucun.warden.role.domain.Role;
 import com.yigitucun.warden.user.application.UserService;
 import com.yigitucun.warden.user.domain.User;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,6 +79,9 @@ class ForwardAuthIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private JdbcClient jdbcClient;
+
+	@Autowired
+	private WardenPublicUrl publicUrl;
 
 	private Realm masterRealm;
 	private Realm acmeRealm;
@@ -235,7 +239,7 @@ class ForwardAuthIntegrationTest extends AbstractIntegrationTest {
 				.andReturn();
 
 		String location = redirectResult.getResponse().getHeader(HttpHeaders.LOCATION);
-		assertThat(location).startsWith("/realms/acme/login?rd=");
+		assertThat(location).startsWith(this.publicUrl.baseUrl() + "/realms/acme/login?rd=");
 		String encodedRd = UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("rd");
 		String decodedRd = URLDecoder.decode(encodedRd, StandardCharsets.UTF_8);
 		assertThat(decodedRd).isEqualTo("https://dash.apps.acme.test/panel?org=1");
@@ -364,6 +368,9 @@ class ForwardAuthIntegrationTest extends AbstractIntegrationTest {
 						.cookie(adminSession))
 				.andExpect(status().isOk())
 				.andExpect(content().string(containsString("/realms/acme/outpost/auth")))
+				.andExpect(content().string(containsString("?mode=401")))
+				.andExpect(content().string(containsString("error_page 401")))
+				.andExpect(content().string(containsString("@warden_login")))
 				.andExpect(content().string(containsString("X-Warden-Roles")))
 				.andExpect(content().string(containsString("SERVER_SERVLET_SESSION_COOKIE_DOMAIN")))
 				.andReturn();

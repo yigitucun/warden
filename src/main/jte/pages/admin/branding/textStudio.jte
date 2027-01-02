@@ -88,7 +88,9 @@
                     <a href="/admin/realms/${realm.name()}/branding"
                        class="btn shrink-0"
                        data-variant="ghost"
-                       data-studio-back-link>
+                       data-studio-back-link
+                       aria-label="${localizer.text("admin.branding.studio.action.back")}"
+                       title="${localizer.text("admin.branding.studio.action.back")}">
                         @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                         <span class="hidden sm:inline">${localizer.localize("admin.branding.studio.action.back")}</span>
                     </a>
@@ -172,7 +174,9 @@
                         <button type="button"
                                 class="btn"
                                 data-variant="ghost"
-                                data-text-reset-all-open>
+                                data-text-reset-all-open
+                                aria-label="${localizer.text("admin.branding.textStudio.action.resetAll")}"
+                                title="${localizer.text("admin.branding.textStudio.action.resetAll")}">
                             @template.tag.icon(name = "rotate-ccw", dataIcon = "inline-start")
                             <span class="hidden 2xl:inline">${localizer.localize("admin.branding.textStudio.action.resetAll")}</span>
                         </button>

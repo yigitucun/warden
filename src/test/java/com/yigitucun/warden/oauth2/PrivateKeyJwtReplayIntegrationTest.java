@@ -196,6 +196,46 @@ class PrivateKeyJwtReplayIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void rejectsPrivateKeyJwtMissingOrBlankJtiWithoutWritingReplayRow() throws Exception {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		Realm realm = createRealm("pjwt-nojti-" + suffix);
+		RSAKey rsaKey = generateRsaJwk("pjwt-nojti-key-" + suffix);
+		String clientId = "nojti-client";
+		createPrivateKeyJwtClient(realm, clientId, rsaKey);
+
+		String audience = "http://localhost/realms/" + realm.name();
+		String missingJtiAssertion = signRsaAssertion(rsaKey, clientId, audience, null, Instant.now().plusSeconds(120));
+		String blankJtiAssertion = signRsaAssertion(rsaKey, clientId, audience, "   ", Instant.now().plusSeconds(120));
+
+		this.mockMvc.perform(post("/realms/" + realm.name() + "/oauth2/token")
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", clientId)
+						.param("client_assertion_type", CLIENT_ASSERTION_TYPE_JWT_BEARER)
+						.param("client_assertion", missingJtiAssertion)
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+
+		this.mockMvc.perform(post("/realms/" + realm.name() + "/oauth2/token")
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "client_credentials")
+						.param("client_id", clientId)
+						.param("client_assertion_type", CLIENT_ASSERTION_TYPE_JWT_BEARER)
+						.param("client_assertion", blankJtiAssertion)
+						.param("scope", "api.read"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().string(containsString("invalid_client")));
+
+		Long rows = this.jdbcClient.sql(
+				"SELECT COUNT(*) FROM oauth2_client_assertion_jtis WHERE realm_id = :realmId")
+				.param("realmId", realm.id())
+				.query(Long.class)
+				.single();
+		assertThat(rows).isZero();
+	}
+
+	@Test
 	void enforcesReplayAcrossSeparateServiceInstancesAndAllowsReuseAfterExpiryBeforeRetentionPurge() {
 		String suffix = UUID.randomUUID().toString().substring(0, 8);
 		Realm realmA = createRealm("pjwt-ha-a-" + suffix);

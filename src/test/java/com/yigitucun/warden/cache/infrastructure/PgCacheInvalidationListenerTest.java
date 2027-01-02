@@ -354,6 +354,8 @@ class PgCacheInvalidationListenerTest {
 
 		Health health = indicator.health();
 		assertThat(health.getStatus()).isEqualTo(Status.UP);
+		assertThat(PgCacheInvalidationListener.resolveNotificationCacheTag("super-admin:00000000-0000-0000-0000-000000000001"))
+				.isEqualTo(CacheInvalidationService.CACHE_SUPER_ADMIN);
 		assertThat(health.getDetails())
 				.containsEntry("enabled", false)
 				.containsEntry("connected", false)

@@ -73,8 +73,8 @@ public final class WebhookEventCatalog {
 			AuditAction.CLIENT_API_ACCESS_UPDATED.name(),
 			AuditAction.CLIENT_CONNECTIONS_UPDATED.name(),
 			AuditAction.OAUTH2_CONSENT_REVOKED.name(),
-			AuditAction.OAUTH2_DEVICE_AUTHORIZED.name(),
-			AuditAction.OAUTH2_DEVICE_DENIED.name(),
+			AuditAction.DEVICE_AUTHORIZATION_APPROVED.name(),
+			AuditAction.DEVICE_AUTHORIZATION_DENIED.name(),
 			// Realm
 			AuditAction.REALM_UPDATED.name(),
 			AuditAction.REALM_ENABLED.name(),

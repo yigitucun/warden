@@ -11,6 +11,7 @@
 @param int emailMfaCodeLength = 6
 @param int emailMfaCodeLifetimeMinutes = 5
 @param boolean canDisableEmailMfa = true
+@param boolean hasPassword = true
 @param String emailMfaErrorMessage = null
 @param String emailMfaStatusMessage = null
 
@@ -106,20 +107,22 @@
                   hx-disinherit="hx-target hx-swap"
                   class="space-y-3">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                <p class="text-sm text-muted-foreground">${localizer.localize("account.emailMfa.disable.description")}</p>
+                <p class="text-sm text-muted-foreground">${localizer.localize(hasPassword ? "account.emailMfa.disable.description" : "account.emailMfa.disable.descriptionNoPassword")}</p>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div class="max-w-xs flex-1 space-y-2">
-                        <label for="email-mfa-disable-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
-                        <input id="email-mfa-disable-password"
-                               name="currentPassword"
-                               type="password"
-                               value=""
-                               class="input w-full"
-                               placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
-                               required
-                               disabled="${!canDisableEmailMfa}"
-                               autocomplete="current-password">
-                    </div>
+                    @if(hasPassword)
+                        <div class="max-w-xs flex-1 space-y-2">
+                            <label for="email-mfa-disable-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
+                            <input id="email-mfa-disable-password"
+                                   name="currentPassword"
+                                   type="password"
+                                   value=""
+                                   class="input w-full"
+                                   placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
+                                   required
+                                   disabled="${!canDisableEmailMfa}"
+                                   autocomplete="current-password">
+                        </div>
+                    @endif
                     <button type="submit" class="btn shrink-0" data-variant="outline" disabled="${!canDisableEmailMfa}">
                         ${localizer.localize("account.emailMfa.action.disable")}
                     </button>

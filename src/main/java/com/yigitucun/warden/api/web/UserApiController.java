@@ -26,7 +26,7 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService.AdminUnlink
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
-import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.permission.application.PermissionService;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -68,7 +68,7 @@ public class UserApiController {
 	private final UserService userService;
 	private final UserLifecycleService userLifecycleService;
 	private final CredentialService credentialService;
-	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
 	private final RoleService roleService;
 	private final GroupService groupService;
 	private final PermissionService permissionService;
@@ -82,7 +82,7 @@ public class UserApiController {
 			UserService userService,
 			UserLifecycleService userLifecycleService,
 			CredentialService credentialService,
-			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
 			RoleService roleService,
 			GroupService groupService,
 			PermissionService permissionService,
@@ -95,7 +95,7 @@ public class UserApiController {
 		this.userService = userService;
 		this.userLifecycleService = userLifecycleService;
 		this.credentialService = credentialService;
-		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
 		this.roleService = roleService;
 		this.groupService = groupService;
 		this.permissionService = permissionService;
@@ -542,7 +542,7 @@ public class UserApiController {
 
 	private UserResponse toUserResponse(Realm realm, User user) {
 		boolean hasPassword = this.credentialService.hasPassword(realm.id(), user.id());
-		boolean mfaEnabled = this.totpMfaService.isMfaEnabled(realm.id(), user.id());
+		boolean mfaEnabled = this.emailMfaService.hasAnyEnrolledMfaFactor(realm, user);
 		List<String> roles = this.roleService.findRoleNamesByUser(realm.id(), user.id());
 		List<String> groups = this.groupService.findGroupNamesByUser(realm.id(), user.id());
 		List<InheritedUserRole> inheritedRoles = this.groupService.findInheritedRolesByUser(realm.id(), user.id());

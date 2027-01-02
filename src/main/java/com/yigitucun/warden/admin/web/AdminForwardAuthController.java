@@ -9,6 +9,7 @@ import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
 import com.yigitucun.warden.realm.application.RealmService;
 import com.yigitucun.warden.realm.domain.Realm;
 import com.yigitucun.warden.web.WardenLocalizer;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
@@ -36,19 +37,22 @@ public class AdminForwardAuthController {
 	private final AuditLogService auditLogService;
 	private final AdminLayoutSupport layoutSupport;
 	private final WardenLocalizer localizer;
+	private final WardenPublicUrl publicUrl;
 
 	public AdminForwardAuthController(
 			RealmService realmService,
 			RealmForwardAuthService forwardAuthService,
 			AuditLogService auditLogService,
 			AdminLayoutSupport layoutSupport,
-			WardenLocalizer localizer
+			WardenLocalizer localizer,
+			WardenPublicUrl publicUrl
 	) {
 		this.realmService = realmService;
 		this.forwardAuthService = forwardAuthService;
 		this.auditLogService = auditLogService;
 		this.layoutSupport = layoutSupport;
 		this.localizer = localizer;
+		this.publicUrl = publicUrl;
 	}
 
 	@GetMapping
@@ -146,7 +150,7 @@ public class AdminForwardAuthController {
 		model.addAttribute("endpointUrl", endpointUrl);
 		model.addAttribute("traefikSnippet", buildTraefikSnippet(endpointUrl));
 		model.addAttribute("caddySnippet", buildCaddySnippet(endpointUrl));
-		model.addAttribute("nginxSnippet", buildNginxSnippet(endpointUrl));
+		model.addAttribute("nginxSnippet", buildNginxSnippet(endpointUrl, this.publicUrl.baseUrl(), realm.name()));
 	}
 
 	private static String buildEndpointUrl(HttpServletRequest request, String realmName) {
@@ -186,22 +190,35 @@ public class AdminForwardAuthController {
 				.replace("/realms/.../outpost/auth", extractPath(endpointUrl));
 	}
 
-	private static String buildNginxSnippet(String endpointUrl) {
+	private static String buildNginxSnippet(String endpointUrl, String publicBaseUrl, String realmName) {
 		return """
 				location = /_warden_auth {
 				    internal;
-				    proxy_pass %s;
+				    proxy_pass %s?mode=401;
 				    proxy_pass_request_body off;
 				    proxy_set_header Content-Length "";
 				    proxy_set_header X-Forwarded-Proto $scheme;
 				    proxy_set_header X-Forwarded-Host $http_host;
 				    proxy_set_header X-Forwarded-Uri $request_uri;
 				}
+				location @warden_login {
+				    return 302 %s/realms/%s/login?rd=$scheme://$http_host$request_uri;
+				}
 				# In protected location:
 				# auth_request /_warden_auth;
+				# error_page 401 = @warden_login;
 				# auth_request_set $warden_user $upstream_http_x_warden_user;
+				# auth_request_set $warden_subject $upstream_http_x_warden_subject;
+				# auth_request_set $warden_email $upstream_http_x_warden_email;
 				# auth_request_set $warden_roles $upstream_http_x_warden_roles;
-				# auth_request_set $warden_groups $upstream_http_x_warden_groups;""".formatted(endpointUrl);
+				# auth_request_set $warden_groups $upstream_http_x_warden_groups;
+				# auth_request_set $warden_realm $upstream_http_x_warden_realm;
+				# proxy_set_header X-Warden-User $warden_user;
+				# proxy_set_header X-Warden-Subject $warden_subject;
+				# proxy_set_header X-Warden-Email $warden_email;
+				# proxy_set_header X-Warden-Roles $warden_roles;
+				# proxy_set_header X-Warden-Groups $warden_groups;
+				# proxy_set_header X-Warden-Realm $warden_realm;""".formatted(endpointUrl, publicBaseUrl, realmName);
 	}
 
 	private static String extractOrigin(String url) {

@@ -11,7 +11,13 @@
 @param boolean isAdmin = false
 
 !{
-    String customFavicon = realmBranding != null ? realmBranding.faviconUrl() : null;
+    String customFavicon = (realmBranding != null && realmBranding.themeConfig().hasExplicitFaviconUrl())
+            ? realmBranding.themeConfig().page().faviconUrl()
+            : (realmBranding != null ? realmBranding.faviconUrl() : null);
+    String brandingVersionQuery = (realmBranding != null && realmBranding.updatedAt() != null)
+            ? "?v=" + realmBranding.updatedAt().toEpochMilli()
+            : "";
+    boolean isRealmPage = realmName != null && !realmName.isBlank();
 }
 
 @template.layout.main(
@@ -19,12 +25,13 @@
     faviconUrl = customFavicon,
     localizer = localizer,
     head = @`
-        @if(realmName != null && !realmName.isBlank())
+        @if(isRealmPage)
             <link rel="stylesheet" href="/realms/${realmName}/branding.css">
+            <link rel="stylesheet" href="/realms/${realmName}/branding/theme.css${brandingVersionQuery}">
         @endif
     `,
     content = @`
-        <main class="min-h-screen bg-background flex flex-col items-center justify-center px-6 py-12 text-center">
+        <main class="${isRealmPage ? "wb-auth-page " : ""}min-h-screen bg-background flex flex-col items-center justify-center px-6 py-12 text-center">
             <div class="w-full max-w-md space-y-6">
                 <p class="text-7xl sm:text-8xl font-bold tracking-tight tabular-nums text-foreground leading-none">
                     ${statusCode}
@@ -39,7 +46,7 @@
                 </div>
 
                 <div class="pt-2">
-                    @if((statusCode == 403 || statusCode == 404) && accountPortalUrl != null && !accountPortalUrl.isBlank())
+                    @if(accountPortalUrl != null && !accountPortalUrl.isBlank())
                         <a href="${accountPortalUrl}" class="btn" data-variant="primary" data-size="default">
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("error.action.backToAccount")}</span>
@@ -49,7 +56,7 @@
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("error.action.backToAdmin")}</span>
                         </a>
-                    @elseif(realmName != null && !realmName.isBlank())
+                    @elseif(isRealmPage)
                         <a href="/realms/${realmName}/login" class="btn" data-variant="primary" data-size="default">
                             @template.tag.icon(name = "arrow-left", dataIcon = "inline-start")
                             <span>${localizer.localize("forgotPassword.action.backToLogin")}</span>

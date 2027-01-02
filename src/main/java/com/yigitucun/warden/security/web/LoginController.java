@@ -542,7 +542,9 @@ public class LoginController {
 		boolean noConnectionsAvailable = !connections.hasAnyAllowedConnection();
 		boolean showOrgDiscoveryLink = orgContext != null
 				&& orgContext.client() != null
-				&& orgContext.client().loginExperience() != ClientLoginExperience.INDIVIDUALS;
+				&& (orgContext.client().loginExperience() == ClientLoginExperience.BUSINESS_USERS
+						|| (orgContext.client().loginExperience() == ClientLoginExperience.BOTH
+								&& orgContext.client().showOrgPrompt()));
 		boolean allowClearOrganization = activeOrganization != null
 				&& (orgContext.client() == null
 						|| orgContext.client().loginExperience() == ClientLoginExperience.BOTH);
@@ -609,7 +611,9 @@ public class LoginController {
 		boolean passwordEnabled = connections.passwordAllowed();
 		boolean showOrgDiscoveryLink = orgContext != null
 				&& orgContext.client() != null
-				&& orgContext.client().loginExperience() != ClientLoginExperience.INDIVIDUALS;
+				&& (orgContext.client().loginExperience() == ClientLoginExperience.BUSINESS_USERS
+						|| (orgContext.client().loginExperience() == ClientLoginExperience.BOTH
+								&& orgContext.client().showOrgPrompt()));
 
 		model.addAttribute("realmName", realm.name());
 		model.addAttribute("realmDisplayName", realm.displayName() != null ? realm.displayName() : realm.name());

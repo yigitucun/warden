@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
@@ -29,6 +30,7 @@ import com.yigitucun.warden.idp.application.ExternalUserProfile;
 import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderPreset;
+import com.yigitucun.warden.jwk.application.WardenJwtDecoder;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.outbound.PinnedOutboundHttpClient;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -58,6 +61,14 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	private static final Duration JWKS_REFRESH_COOLDOWN = Duration.ofSeconds(30);
 	private static final int MAX_JWKS_RESPONSE_BYTES = 262_144;
 	private static final String USER_AGENT = "Warden-IAM";
+	private static final String MICROSOFT_ISSUER_PREFIX = "https://login.microsoftonline.com/";
+	private static final String MICROSOFT_ISSUER_SUFFIX = "/v2.0";
+	private static final String MICROSOFT_COMMON_ISSUER = "https://login.microsoftonline.com/common/v2.0";
+	private static final String MICROSOFT_ORGANIZATIONS_ISSUER = "https://login.microsoftonline.com/organizations/v2.0";
+	private static final String MICROSOFT_CONSUMERS_ISSUER = "https://login.microsoftonline.com/consumers/v2.0";
+	private static final String MICROSOFT_CONSUMER_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
+	private static final Pattern UUID_PATTERN = Pattern.compile(
+			"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
 	private static final Set<JWSAlgorithm> ALLOWED_ID_TOKEN_ALGS = Set.of(
 			JWSAlgorithm.RS256,
@@ -198,7 +209,7 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 
 		String keyId = signedJwt.getHeader().getKeyID();
 		JWKSet jwkSet = resolveJwkSet(jwkSetUri, keyId);
-		Jwt verified = decodeAndValidateIdToken(rawIdToken, jwsAlg, jwkSet, expectedIssuer, provider.clientId(), expectedNonce);
+		Jwt verified = decodeAndValidateIdToken(signedJwt, jwsAlg, jwkSet, expectedIssuer, provider.clientId(), expectedNonce);
 
 		String subject = verified.getSubject();
 		if (subject == null || subject.isBlank()) {
@@ -265,17 +276,13 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 	}
 
 	private static Jwt decodeAndValidateIdToken(
-			String rawIdToken,
+			SignedJWT signedJwt,
 			JWSAlgorithm jwsAlg,
 			JWKSet jwkSet,
 			String expectedIssuer,
 			String expectedClientId,
 			String expectedNonce
 	) {
-		DefaultJWTProcessor<SecurityContext> jwtProcessor = new DefaultJWTProcessor<>();
-		jwtProcessor.setJWSKeySelector(new JWSVerificationKeySelector<>(jwsAlg, new ImmutableJWKSet<>(jwkSet)));
-
-		NimbusJwtDecoder decoder = new NimbusJwtDecoder(jwtProcessor);
 		OAuth2TokenValidator<Jwt> claimsValidator = jwt -> {
 			if (jwt.getExpiresAt() == null) {
 				return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_id_token", "Missing exp claim", null));
@@ -302,20 +309,66 @@ public class HttpExternalOAuthClient implements ExternalOAuthClient {
 			}
 			return OAuth2TokenValidatorResult.success();
 		};
-		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+		OAuth2TokenValidator<Jwt> tokenValidator = new DelegatingOAuth2TokenValidator<>(
 				new JwtTimestampValidator(),
-				new JwtIssuerValidator(expectedIssuer),
+				createIssuerValidator(expectedIssuer),
 				claimsValidator
-		));
+		);
 
 		try {
-			return decoder.decode(rawIdToken);
+			if (JWSAlgorithm.EdDSA.equals(jwsAlg)) {
+				return WardenJwtDecoder.decodeEdDsa(signedJwt, new ImmutableJWKSet<>(jwkSet), tokenValidator);
+			}
+			DefaultJWTProcessor<SecurityContext> jwtProcessor = new DefaultJWTProcessor<>();
+			jwtProcessor.setJWSKeySelector(new JWSVerificationKeySelector<>(jwsAlg, new ImmutableJWKSet<>(jwkSet)));
+			NimbusJwtDecoder decoder = new NimbusJwtDecoder(jwtProcessor);
+			decoder.setJwtValidator(tokenValidator);
+			return decoder.decode(signedJwt.serialize());
 		}
 		catch (JwtException ex) {
 			String msg = ex.getMessage() != null ? ex.getMessage() : "OIDC ID token validation failed";
-			String reason = msg.contains("nonce") ? "nonce_mismatch" : "invalid_id_token";
+			boolean isNonceMismatch = (ex instanceof JwtValidationException jve
+					&& jve.getErrors().stream().anyMatch(e -> "nonce_mismatch".equals(e.getErrorCode())))
+					|| msg.contains("nonce");
+			String reason = isNonceMismatch ? "nonce_mismatch" : "invalid_id_token";
 			throw new FederatedAuthenticationException(reason, msg, ex);
 		}
+	}
+
+	static OAuth2TokenValidator<Jwt> createIssuerValidator(String expectedIssuer) {
+		String normalized = expectedIssuer != null ? expectedIssuer.trim() : "";
+		while (normalized.endsWith("/")) {
+			normalized = normalized.substring(0, normalized.length() - 1);
+		}
+		boolean isCommon = MICROSOFT_COMMON_ISSUER.equals(normalized);
+		boolean isOrganizations = MICROSOFT_ORGANIZATIONS_ISSUER.equals(normalized);
+		boolean isConsumers = MICROSOFT_CONSUMERS_ISSUER.equals(normalized);
+		if (!isCommon && !isOrganizations && !isConsumers) {
+			return new JwtIssuerValidator(expectedIssuer);
+		}
+		return jwt -> {
+			String tid = jwt.getClaimAsString("tid");
+			if (tid == null || tid.isBlank() || !UUID_PATTERN.matcher(tid).matches()) {
+				return OAuth2TokenValidatorResult.failure(
+						new OAuth2Error("invalid_id_token", "Microsoft ID token missing or invalid tid claim", null));
+			}
+			boolean isConsumerTenant = MICROSOFT_CONSUMER_TENANT_ID.equalsIgnoreCase(tid);
+			if (isConsumers && !isConsumerTenant) {
+				return OAuth2TokenValidatorResult.failure(
+						new OAuth2Error("invalid_id_token", "Microsoft consumers endpoint requires personal consumer tenant", null));
+			}
+			if (isOrganizations && isConsumerTenant) {
+				return OAuth2TokenValidatorResult.failure(
+						new OAuth2Error("invalid_id_token", "Microsoft organizations endpoint rejects personal consumer tenant", null));
+			}
+			String expectedTenantIssuer = MICROSOFT_ISSUER_PREFIX + tid + MICROSOFT_ISSUER_SUFFIX;
+			String actualIssuer = jwt.getClaimAsString("iss");
+			if (!expectedTenantIssuer.equals(actualIssuer)) {
+				return OAuth2TokenValidatorResult.failure(
+						new OAuth2Error("invalid_id_token", "Microsoft ID token issuer does not match tid claim", null));
+			}
+			return OAuth2TokenValidatorResult.success();
+		};
 	}
 
 	private JsonNode requestToken(

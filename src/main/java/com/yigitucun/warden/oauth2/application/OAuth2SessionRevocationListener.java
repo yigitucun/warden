@@ -38,6 +38,9 @@ public class OAuth2SessionRevocationListener {
 							event.oidcSids().getFirst()
 					);
 				}
+				if (!event.oidcSids().isEmpty()) {
+					this.oauth2AuthorizationCleanupService.revokeForSessions(event.realmId(), event.oidcSids());
+				}
 			}
 			case MULTIPLE_SESSIONS -> {
 				if (this.backChannelLogoutService != null && !event.oidcSids().isEmpty()) {
@@ -47,6 +50,9 @@ public class OAuth2SessionRevocationListener {
 							event.username(),
 							event.oidcSids()
 					);
+				}
+				if (!event.oidcSids().isEmpty()) {
+					this.oauth2AuthorizationCleanupService.revokeForSessions(event.realmId(), event.oidcSids());
 				}
 			}
 			case ALL_USER_SESSIONS -> {

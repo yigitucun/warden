@@ -15,6 +15,7 @@ import com.yigitucun.warden.forwardauth.application.RealmForwardAuthService;
 import com.yigitucun.warden.forwardauth.domain.RealmForwardAuth;
 import com.yigitucun.warden.realm.application.RealmContext;
 import com.yigitucun.warden.realm.domain.Realm;
+import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.CacheControl;
@@ -43,15 +44,18 @@ public class ForwardAuthController {
 	private final RealmForwardAuthService forwardAuthService;
 	private final ForwardAuthIdentityService forwardAuthIdentityService;
 	private final ForwardAuthPrincipalResolver principalResolver;
+	private final WardenPublicUrl publicUrl;
 
 	public ForwardAuthController(
 			RealmForwardAuthService forwardAuthService,
 			ForwardAuthIdentityService forwardAuthIdentityService,
-			ForwardAuthPrincipalResolver principalResolver
+			ForwardAuthPrincipalResolver principalResolver,
+			WardenPublicUrl publicUrl
 	) {
 		this.forwardAuthService = forwardAuthService;
 		this.forwardAuthIdentityService = forwardAuthIdentityService;
 		this.principalResolver = principalResolver;
+		this.publicUrl = publicUrl;
 	}
 
 	@RequestMapping(value = "/realms/{realm}/outpost/auth", method = { RequestMethod.GET, RequestMethod.HEAD })
@@ -123,7 +127,7 @@ public class ForwardAuthController {
 		return new ResponseEntity<>(headers, HttpStatus.OK);
 	}
 
-	private static ResponseEntity<Void> unauthenticatedResponse(
+	private ResponseEntity<Void> unauthenticatedResponse(
 			HttpServletRequest request,
 			Realm realm,
 			@Nullable String mode,
@@ -133,7 +137,7 @@ public class ForwardAuthController {
 			return noStore(HttpStatus.UNAUTHORIZED);
 		}
 		String encodedReturnUrl = URLEncoder.encode(returnUrl, StandardCharsets.UTF_8);
-		String loginUrl = "/realms/" + realm.name() + "/login?"
+		String loginUrl = this.publicUrl.baseUrl() + "/realms/" + realm.name() + "/login?"
 				+ ForwardAuthIdentityService.REDIRECT_PARAM + "=" + encodedReturnUrl;
 		HttpHeaders headers = new HttpHeaders();
 		headers.setCacheControl(CacheControl.noStore());

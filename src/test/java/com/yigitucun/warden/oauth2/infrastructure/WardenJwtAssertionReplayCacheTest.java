@@ -68,8 +68,8 @@ class WardenJwtAssertionReplayCacheTest {
 		assertThatThrownBy(() -> cache.markIfUnused(realmId, "  ", "jti-1", FIXED_NOW.plusSeconds(60)))
 				.isInstanceOf(IllegalArgumentException.class);
 
-		assertThat(cache.markIfUnused(realmId, "client-a", null, FIXED_NOW.plusSeconds(60))).isTrue();
-		assertThat(cache.markIfUnused(realmId, "client-a", "   ", FIXED_NOW.plusSeconds(60))).isTrue();
+		assertThat(cache.markIfUnused(realmId, "client-a", null, FIXED_NOW.plusSeconds(60))).isFalse();
+		assertThat(cache.markIfUnused(realmId, "client-a", "   ", FIXED_NOW.plusSeconds(60))).isFalse();
 		verify(jdbcClient, never()).sql(anyString());
 	}
 

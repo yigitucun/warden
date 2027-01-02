@@ -8,6 +8,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 
 import com.yigitucun.warden.attackprotection.application.AttackProtectionPolicyService;
 import com.yigitucun.warden.attackprotection.application.SecurityEventRecorder;
@@ -29,7 +30,9 @@ import com.yigitucun.warden.idp.domain.BrokerAuthorizationRequest;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService;
 import com.yigitucun.warden.organization.application.OrganizationAuthContextService.ResolvedOrganizationAuthContext;
+import com.yigitucun.warden.organization.application.OrganizationDomainLookup;
 import com.yigitucun.warden.organization.application.OrganizationLookup;
+import com.yigitucun.warden.organization.domain.Organization;
 import com.yigitucun.warden.ratelimit.application.RateLimitResult;
 import com.yigitucun.warden.ratelimit.application.RateLimiter;
 import com.yigitucun.warden.realm.application.RealmContext;
@@ -76,6 +79,7 @@ public class BrokerLoginController {
 	private final ClientConnectionService clientConnectionService;
 	private final @Nullable OrganizationAuthContextService organizationAuthContextService;
 	private final @Nullable OrganizationLookup organizationLookup;
+	private final @Nullable OrganizationDomainLookup organizationDomainLookup;
 	private final SecureRandom secureRandom;
 	private final Clock clock;
 
@@ -104,12 +108,12 @@ public class BrokerLoginController {
 				clientConnectionService,
 				null,
 				null,
+				null,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
 	}
 
-	@Autowired
 	public BrokerLoginController(
 			IdentityProviderService identityProviderService,
 			FederatedIdentityService federatedIdentityService,
@@ -137,6 +141,42 @@ public class BrokerLoginController {
 				clientConnectionService,
 				organizationAuthContextService,
 				organizationLookup,
+				null,
+				new SecureRandom(),
+				Clock.systemUTC()
+		);
+	}
+
+	@Autowired
+	public BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup,
+			@Nullable OrganizationDomainLookup organizationDomainLookup
+	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				rateLimiter,
+				attackProtectionPolicyService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				organizationAuthContextService,
+				organizationLookup,
+				organizationDomainLookup,
 				new SecureRandom(),
 				Clock.systemUTC()
 		);
@@ -157,6 +197,7 @@ public class BrokerLoginController {
 				externalOAuthClient,
 				loginCompletionService,
 				auditLogService,
+				null,
 				null,
 				null,
 				null,
@@ -186,6 +227,7 @@ public class BrokerLoginController {
 				loginCompletionService,
 				auditLogService,
 				rateLimiter,
+				null,
 				null,
 				null,
 				null,
@@ -224,6 +266,7 @@ public class BrokerLoginController {
 				clientConnectionService,
 				null,
 				null,
+				null,
 				secureRandom,
 				clock
 		);
@@ -245,6 +288,42 @@ public class BrokerLoginController {
 			SecureRandom secureRandom,
 			Clock clock
 	) {
+		this(
+				identityProviderService,
+				federatedIdentityService,
+				externalOAuthClient,
+				loginCompletionService,
+				auditLogService,
+				rateLimiter,
+				attackProtectionPolicyService,
+				securityEventRecorder,
+				oauth2ClientService,
+				clientConnectionService,
+				organizationAuthContextService,
+				organizationLookup,
+				null,
+				secureRandom,
+				clock
+		);
+	}
+
+	BrokerLoginController(
+			IdentityProviderService identityProviderService,
+			FederatedIdentityService federatedIdentityService,
+			ExternalOAuthClient externalOAuthClient,
+			LoginCompletionService loginCompletionService,
+			AuditLogService auditLogService,
+			RateLimiter rateLimiter,
+			AttackProtectionPolicyService attackProtectionPolicyService,
+			SecurityEventRecorder securityEventRecorder,
+			OAuth2ClientService oauth2ClientService,
+			ClientConnectionService clientConnectionService,
+			@Nullable OrganizationAuthContextService organizationAuthContextService,
+			@Nullable OrganizationLookup organizationLookup,
+			@Nullable OrganizationDomainLookup organizationDomainLookup,
+			SecureRandom secureRandom,
+			Clock clock
+	) {
 		this.identityProviderService = identityProviderService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.externalOAuthClient = externalOAuthClient;
@@ -257,6 +336,7 @@ public class BrokerLoginController {
 		this.clientConnectionService = clientConnectionService;
 		this.organizationAuthContextService = organizationAuthContextService;
 		this.organizationLookup = organizationLookup;
+		this.organizationDomainLookup = organizationDomainLookup;
 		this.secureRandom = secureRandom;
 		this.clock = clock;
 	}
@@ -407,11 +487,13 @@ public class BrokerLoginController {
 			return;
 		}
 
+		ExternalUserProfile profile;
 		User user;
 		boolean autoLinked;
+		boolean newlyCreated;
 		try {
 			String clientSecret = this.identityProviderService.decryptClientSecret(provider);
-			ExternalUserProfile profile = this.externalOAuthClient.exchangeCodeForProfile(
+			profile = this.externalOAuthClient.exchangeCodeForProfile(
 					provider,
 					clientSecret,
 					code,
@@ -423,6 +505,7 @@ public class BrokerLoginController {
 					realm, provider, profile);
 			user = resolution.user();
 			autoLinked = resolution.autoLinked();
+			newlyCreated = resolution.newlyCreated();
 		}
 		catch (FederatedAuthenticationException ex) {
 			handleFailedCallback(realm, provider, provider.alias(), ex.getAuditReason(), request, response);
@@ -463,6 +546,37 @@ public class BrokerLoginController {
 			recordFailure(realm, provider, provider.alias(), "account_locked", request);
 			redirectToLoginError(realm, request, response);
 			return;
+		}
+
+		if (newlyCreated
+				&& this.organizationAuthContextService != null
+				&& this.organizationLookup != null
+				&& this.organizationDomainLookup != null
+				&& profile.emailVerified()
+				&& profile.email() != null) {
+			ResolvedOrganizationAuthContext orgContext = this.organizationAuthContextService.resolveForClient(
+					realm, request, savedClientId);
+			if (orgContext != null && orgContext.isActive()) {
+				Organization org = orgContext.organization();
+				boolean domainMatches = this.organizationDomainLookup.discoverByEmail(realm.id(), profile.email())
+						.map(matched -> matched.id().equals(org.id()))
+						.orElse(false);
+				if (domainMatches) {
+					this.organizationLookup.ensureMemberWithOrgRoles(realm.id(), org.id(), user.id(), List.of());
+					this.auditLogService.record(
+							realm.id(),
+							user.id(),
+							user.username(),
+							AuditAction.ORGANIZATION_MEMBER_ADDED,
+							"ORGANIZATION",
+							org.publicId(),
+							request.getRemoteAddr(),
+							request.getHeader("User-Agent"),
+							"org=" + org.publicId() + " user=" + user.username()
+									+ " source=jit_sso provider=" + provider.alias()
+					);
+				}
+			}
 		}
 
 		String clientKey = ClientKeyResolver.resolveFromRequest(request, realm.id(), this.oauth2ClientService);

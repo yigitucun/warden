@@ -224,23 +224,7 @@ public class RegistrationController {
 					request.getHeader("User-Agent")
 			);
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_SUCCESS, clientKey, "signup");
-			if (hibpResult == BreachedPasswordEvaluation.WARN) {
-				redirectAttributes.addFlashAttribute(
-						"breachedPasswordWarning",
-						this.localizer.text("attackProtection.hibp.warning")
-				);
-			}
-			if (realm.emailVerificationRequired() && realm.emailVerificationCodeEnabled()) {
-				String normalized = EmailIdentifierNormalizer.normalizeEmailLenient(trimmedEmail);
-				if (normalized != null) {
-					request.getSession(true).setAttribute(PENDING_VERIFY_EMAIL_ATTR, normalized);
-				}
-				if (!realm.emailVerificationLinkEnabled()) {
-					return "redirect:/realms/" + realm.name() + "/verify-email/code?registered=verify";
-				}
-			}
-			String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
-			return "redirect:/realms/" + realm.name() + "/login" + query;
+			return completePostRegistrationRedirect(realm, trimmedEmail, hibpResult, request, redirectAttributes);
 		}
 		catch (SignupBlockedException ex) {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
@@ -258,8 +242,7 @@ public class RegistrationController {
 			this.securityEventRecorder.recordEvent(realm.id(), SecurityEventType.SIGNUP_FAILURE, clientKey, "signup");
 			RealmAttackProtection attackSettings = this.attackProtectionSettingsService.getOrDefaults(realm.id());
 			if (attackSettings.preventUserEnumeration()) {
-				String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
-				return "redirect:/realms/" + realm.name() + "/login" + query;
+				return completePostRegistrationRedirect(realm, trimmedEmail, hibpResult, request, redirectAttributes);
 			}
 			response.setStatus(HttpStatus.CONFLICT.value());
 			String errorMessage = this.localizer.text("register.error.alreadyExists");
@@ -472,6 +455,32 @@ public class RegistrationController {
 		}
 		this.registrationService.resendVerificationByEmail(realm, email, this.publicUrl.baseUrl());
 		return "redirect:/realms/" + realm.name() + "/resend-verification?sent";
+	}
+
+	private String completePostRegistrationRedirect(
+			Realm realm,
+			String trimmedEmail,
+			BreachedPasswordEvaluation hibpResult,
+			HttpServletRequest request,
+			RedirectAttributes redirectAttributes
+	) {
+		if (hibpResult == BreachedPasswordEvaluation.WARN) {
+			redirectAttributes.addFlashAttribute(
+					"breachedPasswordWarning",
+					this.localizer.text("attackProtection.hibp.warning")
+			);
+		}
+		if (realm.emailVerificationRequired() && realm.emailVerificationCodeEnabled()) {
+			String normalized = EmailIdentifierNormalizer.normalizeEmailLenient(trimmedEmail);
+			if (normalized != null) {
+				request.getSession(true).setAttribute(PENDING_VERIFY_EMAIL_ATTR, normalized);
+			}
+			if (!realm.emailVerificationLinkEnabled()) {
+				return "redirect:/realms/" + realm.name() + "/verify-email/code?registered=verify";
+			}
+		}
+		String query = realm.emailVerificationRequired() ? "?registered=verify" : "?registered";
+		return "redirect:/realms/" + realm.name() + "/login" + query;
 	}
 
 	private static void applySensitiveHeaders(HttpServletResponse response) {

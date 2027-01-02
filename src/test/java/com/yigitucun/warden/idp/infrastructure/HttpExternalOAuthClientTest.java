@@ -16,6 +16,7 @@ import com.yigitucun.warden.idp.application.FederatedAuthenticationException;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
 import com.yigitucun.warden.idp.domain.IdentityProviderProtocol;
 import com.yigitucun.warden.idp.domain.IdentityProviderType;
+import com.yigitucun.warden.jwk.application.Ed25519JcaSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -302,6 +303,195 @@ class HttpExternalOAuthClientTest {
 				oidcProvider, "secret", "code-1", "http://localhost/cb", "nonce-1", null);
 		assertThat(profile.externalUserId()).isEqualTo("ext-1");
 		assertThat(profile.email()).isEqualTo("alice@idp.test");
+	}
+
+	@Test
+	void microsoftMultiTenantIssuerValidatorEnforcesTenantAndDynamicIssuerRules() {
+		String consumerTid = "9188040d-6c67-4c5b-b112-36a304b66dad";
+		String orgTid = "11111111-2222-3333-4444-555555555555";
+		String otherTid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+		var commonValidator = HttpExternalOAuthClient.createIssuerValidator(
+				"https://login.microsoftonline.com/common/v2.0");
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + orgTid + "/v2.0", orgTid)).hasErrors()).isFalse();
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + consumerTid + "/v2.0", consumerTid)).hasErrors()).isFalse();
+		// Spoofed iss that does not match tid
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + otherTid + "/v2.0", orgTid)).hasErrors()).isTrue();
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://evil.example.com/" + orgTid + "/v2.0", orgTid)).hasErrors()).isTrue();
+		// Non-UUID tid
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/not-a-uuid/v2.0", "not-a-uuid")).hasErrors()).isTrue();
+		// Missing tid
+		assertThat(commonValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + orgTid + "/v2.0", null)).hasErrors()).isTrue();
+
+		// Trailing slash normalization
+		var commonTrailingSlash = HttpExternalOAuthClient.createIssuerValidator(
+				"https://login.microsoftonline.com/common/v2.0/");
+		assertThat(commonTrailingSlash.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + orgTid + "/v2.0", orgTid)).hasErrors()).isFalse();
+
+		// /consumers/v2.0 accepts ONLY consumer tid
+		var consumersValidator = HttpExternalOAuthClient.createIssuerValidator(
+				"https://login.microsoftonline.com/consumers/v2.0");
+		assertThat(consumersValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + consumerTid + "/v2.0", consumerTid)).hasErrors()).isFalse();
+		assertThat(consumersValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + orgTid + "/v2.0", orgTid)).hasErrors()).isTrue();
+
+		// /organizations/v2.0 rejects consumer tid
+		var orgsValidator = HttpExternalOAuthClient.createIssuerValidator(
+				"https://login.microsoftonline.com/organizations/v2.0");
+		assertThat(orgsValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + consumerTid + "/v2.0", consumerTid)).hasErrors()).isTrue();
+		assertThat(orgsValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + orgTid + "/v2.0", orgTid)).hasErrors()).isFalse();
+
+		// Single-tenant Entra ID pins exact issuer
+		String singleTenantIssuer = "https://login.microsoftonline.com/" + orgTid + "/v2.0";
+		var singleTenantValidator = HttpExternalOAuthClient.createIssuerValidator(singleTenantIssuer);
+		assertThat(singleTenantValidator.validate(jwtWithIssuerAndTid(singleTenantIssuer, orgTid)).hasErrors()).isFalse();
+		assertThat(singleTenantValidator.validate(jwtWithIssuerAndTid(
+				"https://login.microsoftonline.com/" + otherTid + "/v2.0", otherTid)).hasErrors()).isTrue();
+	}
+
+	@Test
+	void oidcVerifiesEdDsaIdTokenAndMapsBadNonceAndTamperedSignatureAndWrongIssuer() throws Exception {
+		com.nimbusds.jose.jwk.OctetKeyPair validEdKey = Ed25519JcaSupport.generateOctetKeyPair("idp-ed-1");
+		com.nimbusds.jose.jwk.OctetKeyPair rogueEdKey = Ed25519JcaSupport.generateOctetKeyPair("idp-ed-1");
+
+		String jwksJson = new com.nimbusds.jose.jwk.JWKSet(validEdKey.toPublicJWK()).toString();
+		this.server.createContext("/eddsa-jwks", exchange -> {
+			byte[] body = jwksJson.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(body);
+			}
+		});
+
+		java.util.concurrent.atomic.AtomicReference<String> nextTokenResponse = new java.util.concurrent.atomic.AtomicReference<>();
+		this.server.createContext("/eddsa-token", exchange -> {
+			exchange.getRequestBody().readAllBytes();
+			byte[] body = nextTokenResponse.get().getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(body);
+			}
+		});
+
+		IdentityProvider oidcProvider = new IdentityProvider(
+				UUID.randomUUID(),
+				UUID.randomUUID(),
+				IdentityProviderType.OIDC,
+				"oidc",
+				IdentityProviderProtocol.OIDC,
+				"eddsa-oidc",
+				"EdDSA OIDC",
+				true,
+				"oidc-client-id",
+				"enc-secret",
+				this.baseUrl,
+				this.baseUrl + "/authorize",
+				this.baseUrl + "/eddsa-token",
+				this.baseUrl + "/userinfo-ok",
+				this.baseUrl + "/eddsa-jwks",
+				"openid email profile",
+				"sub",
+				"email",
+				"name",
+				true,
+				Instant.now(),
+				Instant.now()
+		);
+
+		HttpExternalOAuthClient client = new HttpExternalOAuthClient(
+				new OutboundUrlValidator(true),
+				JsonMapper.builder().build(),
+				4096,
+				Duration.ofSeconds(5),
+				Duration.ofSeconds(5)
+		);
+		Instant now = Instant.now();
+
+		// 1. Valid EdDSA ID token succeeds
+		String validJwt = signEdDsaIdToken(validEdKey, this.baseUrl, "ext-1", "oidc-client-id", "nonce-ed", now.plusSeconds(300));
+		nextTokenResponse.set("{\"access_token\":\"tok-123\",\"id_token\":\"" + validJwt + "\"}");
+		ExternalUserProfile profile = client.exchangeCodeForProfile(
+				oidcProvider, "secret", "code-1", "http://localhost/cb", "nonce-ed", null);
+		assertThat(profile.externalUserId()).isEqualTo("ext-1");
+
+		// 2. Tampered / rogue Ed25519 signature rejected
+		String rogueJwt = signEdDsaIdToken(rogueEdKey, this.baseUrl, "ext-1", "oidc-client-id", "nonce-ed", now.plusSeconds(300));
+		nextTokenResponse.set("{\"access_token\":\"tok-123\",\"id_token\":\"" + rogueJwt + "\"}");
+		assertThatThrownBy(() -> client.exchangeCodeForProfile(
+				oidcProvider, "secret", "code-1", "http://localhost/cb", "nonce-ed", null))
+				.isInstanceOf(FederatedAuthenticationException.class)
+				.extracting(ex -> ((FederatedAuthenticationException) ex).getAuditReason())
+				.isEqualTo("invalid_id_token");
+
+		// 3. Bad nonce maps to nonce_mismatch even through EdDSA path
+		nextTokenResponse.set("{\"access_token\":\"tok-123\",\"id_token\":\"" + validJwt + "\"}");
+		assertThatThrownBy(() -> client.exchangeCodeForProfile(
+				oidcProvider, "secret", "code-1", "http://localhost/cb", "different-nonce", null))
+				.isInstanceOf(FederatedAuthenticationException.class)
+				.extracting(ex -> ((FederatedAuthenticationException) ex).getAuditReason())
+				.isEqualTo("nonce_mismatch");
+
+		// 4. Wrong issuer rejected
+		String wrongIssJwt = signEdDsaIdToken(validEdKey, "https://evil.example.com", "ext-1", "oidc-client-id", "nonce-ed", now.plusSeconds(300));
+		nextTokenResponse.set("{\"access_token\":\"tok-123\",\"id_token\":\"" + wrongIssJwt + "\"}");
+		assertThatThrownBy(() -> client.exchangeCodeForProfile(
+				oidcProvider, "secret", "code-1", "http://localhost/cb", "nonce-ed", null))
+				.isInstanceOf(FederatedAuthenticationException.class)
+				.extracting(ex -> ((FederatedAuthenticationException) ex).getAuditReason())
+				.isEqualTo("invalid_id_token");
+	}
+
+	private static org.springframework.security.oauth2.jwt.Jwt jwtWithIssuerAndTid(String issuer, String tid) {
+		Instant now = Instant.now();
+		var builder = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
+				.header("alg", "RS256")
+				.subject("ext-1")
+				.claim("iss", issuer)
+				.issuedAt(now)
+				.expiresAt(now.plusSeconds(300));
+		if (tid != null) {
+			builder.claim("tid", tid);
+		}
+		return builder.build();
+	}
+
+	private static String signEdDsaIdToken(
+			com.nimbusds.jose.jwk.OctetKeyPair key,
+			String issuer,
+			String subject,
+			String audience,
+			String nonce,
+			Instant expiresAt
+	) throws Exception {
+		com.nimbusds.jose.JWSHeader header = new com.nimbusds.jose.JWSHeader.Builder(com.nimbusds.jose.JWSAlgorithm.EdDSA)
+				.keyID(key.getKeyID())
+				.build();
+		com.nimbusds.jwt.JWTClaimsSet claims = new com.nimbusds.jwt.JWTClaimsSet.Builder()
+				.issuer(issuer)
+				.subject(subject)
+				.audience(audience)
+				.claim("nonce", nonce)
+				.issueTime(new java.util.Date())
+				.expirationTime(java.util.Date.from(expiresAt))
+				.build();
+		com.nimbusds.jose.util.Base64URL headerPart = header.toBase64URL();
+		com.nimbusds.jose.util.Base64URL payloadPart = new com.nimbusds.jose.Payload(claims.toJSONObject()).toBase64URL();
+		byte[] signingInput = (headerPart.toString() + "." + payloadPart.toString())
+				.getBytes(StandardCharsets.US_ASCII);
+		byte[] signature = Ed25519JcaSupport.sign(key, signingInput);
+		return headerPart + "." + payloadPart + "." + com.nimbusds.jose.util.Base64URL.encode(signature);
 	}
 
 	private static String signOidcIdToken(

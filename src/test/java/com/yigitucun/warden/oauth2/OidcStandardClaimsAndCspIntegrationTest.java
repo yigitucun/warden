@@ -284,16 +284,40 @@ class OidcStandardClaimsAndCspIntegrationTest extends AbstractIntegrationTest {
 		Cookie adminCookie = login("master", "admin");
 		Cookie aliceCookie = login("acme", "alice");
 
-		// Admin UI and Account Portal keep strict form-action 'self'
+		// Admin UI and Account Security keep strict form-action 'self'
 		this.mockMvc.perform(get("/admin").cookie(adminCookie))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Security-Policy", containsString("form-action 'self'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")));
 
-		this.mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+		this.mockMvc.perform(get("/realms/acme/account/security").cookie(aliceCookie))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Content-Security-Policy", containsString("form-action 'self'")))
 				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")));
+
+		// Account linking and HRD flows omit form-action 'self' while keeping baseline directives
+		this.mockMvc.perform(get("/realms/acme/account").cookie(aliceCookie))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Content-Security-Policy", not(containsString("form-action"))))
+				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")));
+
+		this.mockMvc.perform(post("/realms/acme/account/identities/" + UUID.randomUUID() + "/link")
+						.cookie(aliceCookie)
+						.with(csrf()))
+				.andExpect(header().string("Content-Security-Policy", not(containsString("form-action"))))
+				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")));
+
+		this.mockMvc.perform(post("/realms/acme/login/discover")
+						.with(csrf())
+						.param("identifier", "alice@acme.test"))
+				.andExpect(header().string("Content-Security-Policy", not(containsString("form-action"))))
+				.andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
+				.andExpect(header().string("Content-Security-Policy", containsString("frame-ancestors 'none'")));
 
 		// Login page omits form-action 'self' while keeping strict script/object/base-uri/frame-ancestors
 		this.mockMvc.perform(get("/realms/acme/login"))

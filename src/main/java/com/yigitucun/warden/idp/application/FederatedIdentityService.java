@@ -437,7 +437,7 @@ public class FederatedIdentityService {
 				timestamp,
 				timestamp
 		));
-		return new ResolutionResult(createdUser, false);
+		return new ResolutionResult(createdUser, false, true);
 	}
 
 	private String deriveUniqueUsername(
@@ -536,7 +536,12 @@ public class FederatedIdentityService {
 		return Instant.now(this.clock).truncatedTo(ChronoUnit.MICROS);
 	}
 
-	public record ResolutionResult(User user, boolean autoLinked) {
+	public record ResolutionResult(User user, boolean autoLinked, boolean newlyCreated) {
+
+		public ResolutionResult(User user, boolean autoLinked) {
+			this(user, autoLinked, false);
+		}
+
 	}
 
 	public record AdminUnlinkResult(FederatedIdentity unlinkedIdentity, boolean removedLastAuthMethod) {

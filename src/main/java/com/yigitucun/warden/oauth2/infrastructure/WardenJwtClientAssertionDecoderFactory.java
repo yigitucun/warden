@@ -9,16 +9,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSelector;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -30,6 +34,7 @@ import com.yigitucun.warden.client.domain.OAuth2ClientCredential;
 import com.yigitucun.warden.outbound.OutboundUrlValidator;
 import com.yigitucun.warden.outbound.PinnedOutboundHttpClient;
 import com.yigitucun.warden.realm.application.RealmContext;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -61,13 +66,15 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration REMOTE_JWKS_CACHE_TTL = Duration.ofMinutes(5);
+	static final Duration REMOTE_JWKS_REFRESH_COOLDOWN = Duration.ofSeconds(30);
 	private static final int MAX_REMOTE_JWKS_BYTES = 262_144; // 256 KiB
 
 	private final OAuth2ClientCredentialService credentialService;
 	private final ClientJwkSetUrlValidator jwkSetUrlValidator;
 	private final WardenJwtAssertionReplayCache replayCache;
 	private final HttpClient httpClient;
-	private final Cache<String, JWKSet> remoteJwksCache = Caffeine.newBuilder()
+	private final Clock clock;
+	private final Cache<String, CachedJwkSet> remoteJwksCache = Caffeine.newBuilder()
 			.maximumSize(500)
 			.expireAfterWrite(REMOTE_JWKS_CACHE_TTL)
 			.build();
@@ -76,7 +83,7 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 			OAuth2ClientCredentialService credentialService,
 			WardenJwtAssertionReplayCache replayCache
 	) {
-		this(credentialService, new ClientJwkSetUrlValidator(), replayCache, null);
+		this(credentialService, new ClientJwkSetUrlValidator(), replayCache, null, Clock.systemUTC());
 	}
 
 	WardenJwtClientAssertionDecoderFactory(
@@ -85,10 +92,21 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 			WardenJwtAssertionReplayCache replayCache,
 			HttpClient httpClient
 	) {
+		this(credentialService, jwkSetUrlValidator, replayCache, httpClient, Clock.systemUTC());
+	}
+
+	WardenJwtClientAssertionDecoderFactory(
+			OAuth2ClientCredentialService credentialService,
+			ClientJwkSetUrlValidator jwkSetUrlValidator,
+			WardenJwtAssertionReplayCache replayCache,
+			HttpClient httpClient,
+			Clock clock
+	) {
 		this.credentialService = credentialService;
 		this.jwkSetUrlValidator = jwkSetUrlValidator;
 		this.replayCache = replayCache;
 		this.httpClient = httpClient;
+		this.clock = Objects.requireNonNull(clock, "clock must not be null");
 	}
 
 	@Override
@@ -118,8 +136,7 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 				}
 			}
 			if (StringUtils.hasText(jwkSetUrl)) {
-				JWKSet remoteSet = fetchRemoteJwkSet(jwkSetUrl);
-				return jwkSelector.select(remoteSet);
+				return selectRemoteJwks(jwkSetUrl, jwkSelector);
 			}
 			return List.of();
 		};
@@ -132,8 +149,14 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 				JwtClientAssertionDecoderFactory.DEFAULT_JWT_VALIDATOR_FACTORY.apply(registeredClient);
 		OAuth2TokenValidator<Jwt> replayValidator = jwt -> {
 			String jti = jwt.getId();
-			if (StringUtils.hasText(jti)
-					&& !this.replayCache.markIfUnused(realmId, registeredClient.getClientId(), jti, jwt.getExpiresAt())) {
+			if (!StringUtils.hasText(jti)) {
+				return OAuth2TokenValidatorResult.failure(new OAuth2Error(
+						OAuth2ErrorCodes.INVALID_CLIENT,
+						"Client assertion must include a non-empty jti claim",
+						ERROR_URI
+				));
+			}
+			if (!this.replayCache.markIfUnused(realmId, registeredClient.getClientId(), jti, jwt.getExpiresAt())) {
 				return OAuth2TokenValidatorResult.failure(new OAuth2Error(
 						OAuth2ErrorCodes.INVALID_CLIENT,
 						"Client assertion jti has already been used",
@@ -175,16 +198,32 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 		return keys;
 	}
 
-	private JWKSet fetchRemoteJwkSet(String rawUrl) throws KeySourceException {
-		JWKSet cached = this.remoteJwksCache.getIfPresent(rawUrl);
+	private List<JWK> selectRemoteJwks(String rawUrl, JWKSelector jwkSelector) throws KeySourceException {
+		Instant now = Instant.now(this.clock);
+		CachedJwkSet cached = this.remoteJwksCache.getIfPresent(rawUrl);
 		if (cached != null) {
-			return cached;
+			List<JWK> matched = jwkSelector.select(cached.jwkSet());
+			if (!matched.isEmpty()) {
+				return matched;
+			}
+			if (cached.fetchedAt().plus(REMOTE_JWKS_REFRESH_COOLDOWN).isAfter(now)) {
+				return List.of();
+			}
 		}
+		JWKSet fresh = fetchRemoteJwkSet(rawUrl, cached, now);
+		return jwkSelector.select(fresh);
+	}
+
+	private JWKSet fetchRemoteJwkSet(String rawUrl, @Nullable CachedJwkSet previous, Instant now)
+			throws KeySourceException {
 		ResolvedJwkSetTarget target;
 		try {
 			target = this.jwkSetUrlValidator.validateAndResolveTarget(rawUrl);
 		}
 		catch (IllegalArgumentException ex) {
+			if (previous != null) {
+				this.remoteJwksCache.put(rawUrl, new CachedJwkSet(previous.jwkSet(), now));
+			}
 			throw new KeySourceException("Blocked jwk_set_url: " + ex.getMessage(), ex);
 		}
 		try {
@@ -192,14 +231,23 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 					? fetchWithHttpClient(target.uri())
 					: fetchPinned(target);
 			JWKSet jwkSet = JWKSet.parse(body).toPublicJWKSet();
-			this.remoteJwksCache.put(rawUrl, jwkSet);
+			this.remoteJwksCache.put(rawUrl, new CachedJwkSet(jwkSet, now));
 			return jwkSet;
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
+			if (previous != null) {
+				this.remoteJwksCache.put(rawUrl, new CachedJwkSet(previous.jwkSet(), now));
+			}
 			throw new KeySourceException("Interrupted while fetching remote jwk_set_url", ex);
 		}
-		catch (IOException | ParseException ex) {
+		catch (IOException | ParseException | KeySourceException ex) {
+			if (previous != null) {
+				this.remoteJwksCache.put(rawUrl, new CachedJwkSet(previous.jwkSet(), now));
+			}
+			if (ex instanceof KeySourceException kse) {
+				throw kse;
+			}
 			throw new KeySourceException("Failed to fetch or parse remote jwk_set_url", ex);
 		}
 	}
@@ -282,6 +330,9 @@ public final class WardenJwtClientAssertionDecoderFactory implements JwtDecoderF
 		catch (IllegalArgumentException ex) {
 			return null;
 		}
+	}
+
+	private record CachedJwkSet(JWKSet jwkSet, Instant fetchedAt) {
 	}
 
 	private static OAuth2AuthenticationException invalidClient(String description) {

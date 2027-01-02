@@ -17,6 +17,8 @@ import com.yigitucun.warden.credential.application.CredentialService;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedAdminValidationException;
 import com.yigitucun.warden.delegatedadmin.application.DelegatedRealmAdminService;
 import com.yigitucun.warden.delegatedadmin.domain.DelegatedAdminAccessLevel;
+import com.yigitucun.warden.mfa.application.TotpMfaService;
+import com.yigitucun.warden.mfa.application.TotpService;
 import com.yigitucun.warden.realmconfig.application.RealmExportFormat;
 import com.yigitucun.warden.realmconfig.application.RealmExportService;
 import com.yigitucun.warden.realm.application.RealmService;
@@ -91,6 +93,12 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 
 	@Autowired
 	private DelegatedRealmAdminService delegatedRealmAdminService;
+
+	@Autowired
+	private TotpMfaService totpMfaService;
+
+	@Autowired
+	private TotpService totpService;
 
 	@Autowired
 	private AuditLogService auditLogService;
@@ -192,6 +200,11 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 	@AfterEach
 	void tearDown() {
 		this.realmService.updateMfaPolicy(this.masterRealm.id(), MfaPolicy.NEVER);
+		this.realmService.updateEmailMfaConfig(
+				this.masterRealm.id(), false, Realm.DEFAULT_EMAIL_MFA_CODE_LENGTH, Realm.DEFAULT_EMAIL_MFA_CODE_LIFETIME_MINUTES);
+		this.jdbcClient.sql("DELETE FROM email_mfa_challenges").update();
+		this.jdbcClient.sql("DELETE FROM user_recovery_codes").update();
+		this.jdbcClient.sql("DELETE FROM user_totp_credentials").update();
 		this.jdbcClient.sql("DELETE FROM delegated_realm_admins").update();
 		for (Realm realm : this.realmService.findAll()) {
 			if (!realm.isMaster()) {
@@ -609,6 +622,63 @@ class DelegatedRealmAdminIntegrationTest extends AbstractIntegrationTest {
 				AuditAction.DELEGATED_ADMIN_UPDATED.name(),
 				AuditAction.DELEGATED_ADMIN_REVOKED.name()
 		);
+	}
+
+	@Test
+	void delegatedRealmAdminUnderAdminsOnlySeesConsoleLinkBannerAndCannotDisableLastFactor() throws Exception {
+		this.realmService.updateMfaPolicy(this.masterRealm.id(), MfaPolicy.ADMINS_ONLY);
+		this.realmService.updateEmailMfaConfig(this.masterRealm.id(), true, 6, 5);
+		this.userService.setEmailVerified(this.masterRealm.id(), this.delegatedAdminUser.id(), true);
+		this.delegatedRealmAdminService.grant(
+				this.realmA.id(),
+				this.delegatedAdminUser.id(),
+				DelegatedAdminAccessLevel.REALM_ADMIN,
+				this.superAdmin.id()
+		);
+
+		Cookie delegatedCookie = login(this.delegatedAdminUser.username());
+
+		// Without any MFA factor enrolled -> sees Admin Console link AND mandatory MFA banner
+		this.mockMvc.perform(get("/realms/master/account/security").cookie(delegatedCookie))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("Admin Console")))
+				.andExpect(content().string(containsString("Two-factor authentication required")));
+
+		// Session holding an unassigned realm slug falls back to /admin (not the unassigned realm)
+		this.mockMvc.perform(get("/realms/master/account/security")
+						.cookie(delegatedCookie)
+						.sessionAttr("WARDEN_ADMIN_ACTIVE_REALM", "realm-b"))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("href=\"/admin\"")))
+				.andExpect(content().string(not(containsString("href=\"/admin/realms/realm-b\""))));
+
+		// Enroll TOTP only -> cannot disable last TOTP factor
+		String secret = this.totpMfaService.beginEnrollment(this.masterRealm, this.delegatedAdminUser).base32Secret();
+		this.totpMfaService.confirmEnrollment(
+				this.masterRealm.id(),
+				this.delegatedAdminUser.id(),
+				this.totpService.generateCurrentCode(secret, java.time.Instant.now())
+		);
+		this.mockMvc.perform(post("/realms/master/account/mfa/disable")
+						.cookie(delegatedCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("currentPassword", PASSWORD))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("Cannot disable your last remaining MFA factor")));
+		assertThat(this.totpMfaService.isMfaEnabled(this.masterRealm.id(), this.delegatedAdminUser.id())).isTrue();
+
+		// Switch to Email MFA only -> cannot disable last Email MFA factor
+		this.userService.setEmailMfaEnabled(this.masterRealm.id(), this.delegatedAdminUser.id(), true);
+		this.totpMfaService.disableMfa(this.masterRealm.id(), this.delegatedAdminUser.id());
+		this.mockMvc.perform(post("/realms/master/account/mfa/email/disable")
+						.cookie(delegatedCookie)
+						.with(csrf())
+						.header("HX-Request", "true")
+						.param("currentPassword", PASSWORD))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(content().string(containsString("Cannot disable your last remaining MFA factor")));
+		assertThat(this.userService.getById(this.masterRealm.id(), this.delegatedAdminUser.id()).emailMfaEnabled()).isTrue();
 	}
 
 	private User createUser(UUID realmId, String username, String email) {

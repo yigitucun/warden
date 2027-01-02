@@ -33,6 +33,7 @@ import com.yigitucun.warden.web.WardenLocalizer;
 import com.yigitucun.warden.web.WardenPublicUrl;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -133,6 +134,7 @@ public class PasswordRecoveryController {
 			HttpServletResponse response,
 			Model model
 	) {
+		applySensitiveHeaders(response);
 		Realm realm = requirePasswordResetEnabled();
 		try {
 			this.passwordRecoveryService.verifyResetToken(realm, token);
@@ -157,6 +159,7 @@ public class PasswordRecoveryController {
 			RedirectAttributes redirectAttributes,
 			Model model
 	) {
+		applySensitiveHeaders(response);
 		Realm realm = requirePasswordResetEnabled();
 		String trimmedToken = token.trim();
 
@@ -242,6 +245,11 @@ public class PasswordRecoveryController {
 			populateResetModel(model, realm, csrfToken, request, "", false, null);
 			return "pages/reset_password";
 		}
+	}
+
+	private static void applySensitiveHeaders(HttpServletResponse response) {
+		response.setHeader("Referrer-Policy", "no-referrer");
+		response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
 	}
 
 	private static Realm requirePasswordResetEnabled() {

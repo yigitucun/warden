@@ -18,7 +18,7 @@
 
 !{
     String baseUrl = "/admin/realms/" + realm.name() + "/clients/" + client.id().toString();
-    boolean showOrgPromptSection = !ClientLoginExperience.INDIVIDUALS.name().equals(form.loginExperience());
+    boolean showOrgPromptSection = ClientLoginExperience.BOTH.name().equals(form.loginExperience());
 }
 
 <div class="space-y-6">
@@ -222,7 +222,7 @@
 
             <div class="${showOrgPromptSection ? "" : "hidden"}"
                  data-reveal-any-radio="loginExperience"
-                 data-reveal-value="BUSINESS_USERS,BOTH">
+                 data-reveal-value="BOTH">
                 <label for="settings-show-org-prompt" class="flex">
                     <span class="field" data-orientation="horizontal">
                         <span class="min-w-0">

@@ -61,7 +61,7 @@ public class WardenJwtAssertionReplayCache {
 			throw new IllegalArgumentException("clientId must not be blank");
 		}
 		if (jti == null || jti.isBlank()) {
-			return true;
+			return false;
 		}
 		Instant now = Instant.now(this.clock);
 		Instant entryExpiry = resolveExpiry(now, expiresAt);

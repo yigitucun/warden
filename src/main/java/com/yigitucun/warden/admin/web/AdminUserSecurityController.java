@@ -13,6 +13,7 @@ import com.yigitucun.warden.idp.application.FederatedIdentityService.AdminUnlink
 import com.yigitucun.warden.idp.application.IdentityProviderService;
 import com.yigitucun.warden.idp.domain.FederatedIdentity;
 import com.yigitucun.warden.idp.domain.IdentityProvider;
+import com.yigitucun.warden.mfa.application.EmailMfaService;
 import com.yigitucun.warden.mfa.application.TotpMfaService;
 import com.yigitucun.warden.mfa.application.TrustedDeviceService;
 import com.yigitucun.warden.realm.domain.Realm;
@@ -46,6 +47,7 @@ class AdminUserSecurityController {
 	private final UserSessionService userSessionService;
 	private final UserLifecycleService userLifecycleService;
 	private final TotpMfaService totpMfaService;
+	private final EmailMfaService emailMfaService;
 	private final TrustedDeviceService trustedDeviceService;
 	private final FederatedIdentityService federatedIdentityService;
 	private final IdentityProviderService identityProviderService;
@@ -58,6 +60,7 @@ class AdminUserSecurityController {
 			UserSessionService userSessionService,
 			UserLifecycleService userLifecycleService,
 			TotpMfaService totpMfaService,
+			EmailMfaService emailMfaService,
 			TrustedDeviceService trustedDeviceService,
 			FederatedIdentityService federatedIdentityService,
 			IdentityProviderService identityProviderService,
@@ -69,6 +72,7 @@ class AdminUserSecurityController {
 		this.userSessionService = userSessionService;
 		this.userLifecycleService = userLifecycleService;
 		this.totpMfaService = totpMfaService;
+		this.emailMfaService = emailMfaService;
 		this.trustedDeviceService = trustedDeviceService;
 		this.federatedIdentityService = federatedIdentityService;
 		this.identityProviderService = identityProviderService;
@@ -308,6 +312,7 @@ class AdminUserSecurityController {
 		Realm realm = this.support.getRealmOrNotFound(realmName);
 		User existing = this.support.getUserOrNotFound(realm, userId);
 		this.totpMfaService.disableMfa(realm.id(), existing.id());
+		User updated = this.emailMfaService.resetForUserByAdmin(realm.id(), existing.id());
 		this.trustedDeviceService.revokeAllDevices(realm.id(), existing.id());
 		this.auditLogService.recordForActor(
 				realm.id(),
@@ -323,7 +328,7 @@ class AdminUserSecurityController {
 			AdminLayoutModel layout = this.support.createLayout(realm, authentication, csrfToken);
 			model.addAttribute("layout", layout);
 			model.addAttribute("realm", realm);
-			model.addAttribute("user", existing);
+			model.addAttribute("user", updated);
 			model.addAttribute("mfaEnabled", false);
 			model.addAttribute("mfaStatusMessage", statusMessage);
 			return "pages/admin/users/mfaSection";

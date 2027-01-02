@@ -646,6 +646,253 @@ class HomeRealmDiscoveryIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().string(containsString("Please enter a valid email address or username.")));
 	}
 
+	@Test
+	void bothClientHidesOrgPromptWhenDisabledAndShowsWhenEnabled() throws Exception {
+		OAuth2ClientWithSecret bothClient = createOAuth2Client(this.acmeRealm.id(), "both-prompt-app", ClientLoginExperience.BOTH);
+		this.jdbcClient.sql("UPDATE oauth2_clients SET show_org_prompt = false WHERE id = :id")
+				.param("id", bothClient.client().id())
+				.update();
+		this.clientService.clearCache();
+
+		String verifier = "prompt-pkce-verifier-12345678901234567890123456789012345";
+		String challenge = codeChallenge(verifier);
+		MvcResult authorizeHidden = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/oauth2/authorize")
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", bothClient.client().clientId())
+						.queryParam("redirect_uri", REDIRECT_URI)
+						.queryParam("scope", "openid")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie hiddenSession = authorizeHidden.getResponse().getCookie("SESSION");
+		assertThat(hiddenSession).isNotNull();
+
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/login")
+						.cookie(hiddenSession)
+						.accept(MediaType.TEXT_HTML))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/login/organization"))));
+
+		this.jdbcClient.sql("UPDATE oauth2_clients SET show_org_prompt = true WHERE id = :id")
+				.param("id", bothClient.client().id())
+				.update();
+		this.clientService.clearCache();
+
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/login")
+						.cookie(hiddenSession)
+						.accept(MediaType.TEXT_HTML))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("/login/organization")))
+				.andExpect(content().string(containsString("Sign in with your organization")));
+
+		// Also verify HRD identifier-first step honors showOrgPrompt
+		this.realmService.updateHomeRealmDiscoveryEnabled(this.acmeRealm.id(), true);
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/login")
+						.cookie(hiddenSession)
+						.accept(MediaType.TEXT_HTML))
+				.andExpect(status().isOk())
+				.andExpect(content().string(containsString("/login/organization")));
+
+		this.jdbcClient.sql("UPDATE oauth2_clients SET show_org_prompt = false WHERE id = :id")
+				.param("id", bothClient.client().id())
+				.update();
+		this.clientService.clearCache();
+
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/login")
+						.cookie(hiddenSession)
+						.accept(MediaType.TEXT_HTML))
+				.andExpect(status().isOk())
+				.andExpect(content().string(not(containsString("/login/organization"))));
+	}
+
+	@Test
+	void hrdJitProvisionsOrgMembershipForNewVerifiedEmployeeAndDeniesNegativeCases() throws Exception {
+		this.realmService.updateHomeRealmDiscoveryEnabled(this.acmeRealm.id(), true);
+		OAuth2ClientWithSecret portalClient = createOAuth2Client(this.acmeRealm.id(), "jit-portal-app", ClientLoginExperience.BOTH);
+		IdentityProvider okta = createOidcIdp(this.acmeRealm.id(), "okta-jit", "Okta JIT");
+		Organization org = this.organizationService.create(this.acmeRealm.id(), "jit-corp", "JIT Corp");
+		this.organizationService.addApplication(this.acmeRealm.id(), org.id(), portalClient.client().id());
+		this.organizationService.addConnection(this.acmeRealm.id(), org.id(), ClientConnectionType.IDP, okta.id(), true);
+		verifyAndEnableDiscovery(this.acmeRealm.id(), org.id(), "jitcorp.example");
+
+		// 1. Positive case: brand-new employee with verified domain email gets JIT user + org membership + audit + org_id token
+		String verifier = "jit-pkce-verifier-1234567890123456789012345678901234567890";
+		String challenge = codeChallenge(verifier);
+		MvcResult authorizeRedirect = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/oauth2/authorize")
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", portalClient.client().clientId())
+						.queryParam("redirect_uri", REDIRECT_URI)
+						.queryParam("scope", "openid profile email")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie session = authorizeRedirect.getResponse().getCookie("SESSION");
+		assertThat(session).isNotNull();
+
+		MvcResult discover = this.mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/login/discover")
+						.cookie(session)
+						.with(csrf())
+						.param("identifier", "newemp@jitcorp.example"))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/broker/okta-jit/login"))
+				.andReturn();
+		MvcResult brokerInit = this.mockMvc.perform(get(discover.getResponse().getRedirectedUrl()).cookie(session))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String brokerState = extractQueryParam(brokerInit.getResponse().getRedirectedUrl(), "state");
+
+		when(this.externalOAuthClient.exchangeCodeForProfile(
+				eq(okta), anyString(), eq("jit-code-ok"), anyString(), any(), any()))
+				.thenReturn(new ExternalUserProfile(
+						"okta-sub-newemp", "newemp@jitcorp.example", true, "New", "Employee", "newemp"));
+
+		MvcResult callbackOk = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/broker/okta-jit/callback")
+						.cookie(session)
+						.queryParam("code", "jit-code-ok")
+						.queryParam("state", brokerState))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String backToAuthorize = callbackOk.getResponse().getRedirectedUrl();
+		assertThat(backToAuthorize).contains("/realms/" + this.acmeRealm.name() + "/oauth2/authorize");
+		Cookie authSession = callbackOk.getResponse().getCookie("SESSION");
+		assertThat(authSession).isNotNull();
+
+		User createdUser = this.userService.findByEmail(this.acmeRealm.id(), "newemp@jitcorp.example").orElseThrow();
+		assertThat(this.organizationService.isDirectMember(this.acmeRealm.id(), org.id(), createdUser.id())).isTrue();
+		assertThat(this.auditLogService
+				.findPageByRealm(this.acmeRealm.id(), AuditAction.ORGANIZATION_MEMBER_ADDED.name(), 0, 10)
+				.items())
+				.anyMatch(log -> log.details().contains("org=" + org.publicId())
+						&& log.details().contains("user=" + createdUser.username())
+						&& log.details().contains("source=jit_sso")
+						&& log.details().contains("provider=okta-jit"));
+
+		MvcResult codeRedirect = this.mockMvc.perform(get(URI.create(backToAuthorize))
+						.cookie(authSession)
+						.accept(MediaType.TEXT_HTML))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String authCode = extractQueryParam(codeRedirect.getResponse().getRedirectedUrl(), "code");
+		MvcResult tokenResponse = this.mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/oauth2/token")
+						.with(httpBasic(portalClient.client().clientId(), portalClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "authorization_code")
+						.param("code", authCode)
+						.param("redirect_uri", REDIRECT_URI)
+						.param("code_verifier", verifier))
+				.andExpect(status().isOk())
+				.andReturn();
+		Map<String, Object> tokens = JSON_MAPPER.readValue(tokenResponse.getResponse().getContentAsString(), MAP_TYPE);
+		JWTClaimsSet accessClaims = SignedJWT.parse((String) tokens.get("access_token")).getJWTClaimsSet();
+		assertThat(accessClaims.getStringClaim("org_id")).isEqualTo(org.publicId());
+
+		// 2a. Negative: existing user removed from org by admin is NOT re-added on next SSO login
+		this.organizationService.removeMember(this.acmeRealm.id(), org.id(), createdUser.id());
+		assertThat(this.organizationService.isDirectMember(this.acmeRealm.id(), org.id(), createdUser.id())).isFalse();
+		MvcResult reAuth = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/oauth2/authorize")
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", portalClient.client().clientId())
+						.queryParam("redirect_uri", REDIRECT_URI)
+						.queryParam("scope", "openid")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie removedSession = reAuth.getResponse().getCookie("SESSION");
+		MvcResult removedDiscover = this.mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/login/discover")
+						.cookie(removedSession)
+						.with(csrf())
+						.param("identifier", "newemp@jitcorp.example"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		MvcResult removedInit = this.mockMvc.perform(get(removedDiscover.getResponse().getRedirectedUrl()).cookie(removedSession))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String removedState = extractQueryParam(removedInit.getResponse().getRedirectedUrl(), "state");
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/broker/okta-jit/callback")
+						.cookie(removedSession)
+						.queryParam("code", "jit-code-ok")
+						.queryParam("state", removedState))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/login?error=organization"));
+		assertThat(this.organizationService.isDirectMember(this.acmeRealm.id(), org.id(), createdUser.id())).isFalse();
+
+		// 2b. Negative: unverified IdP email is NOT JIT-added to org
+		MvcResult unvAuth = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/oauth2/authorize")
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", portalClient.client().clientId())
+						.queryParam("redirect_uri", REDIRECT_URI)
+						.queryParam("scope", "openid")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie unvSession = unvAuth.getResponse().getCookie("SESSION");
+		MvcResult unvDiscover = this.mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/login/discover")
+						.cookie(unvSession)
+						.with(csrf())
+						.param("identifier", "unv@jitcorp.example"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		MvcResult unvInit = this.mockMvc.perform(get(unvDiscover.getResponse().getRedirectedUrl()).cookie(unvSession))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String unvState = extractQueryParam(unvInit.getResponse().getRedirectedUrl(), "state");
+		when(this.externalOAuthClient.exchangeCodeForProfile(
+				eq(okta), anyString(), eq("jit-code-unv"), anyString(), any(), any()))
+				.thenReturn(new ExternalUserProfile(
+						"okta-sub-unv", "unv@jitcorp.example", false, "Unv", "User", "unvuser"));
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/broker/okta-jit/callback")
+						.cookie(unvSession)
+						.queryParam("code", "jit-code-unv")
+						.queryParam("state", unvState))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/login?error=organization"));
+		User unvUser = this.userService.findByEmail(this.acmeRealm.id(), "unv@jitcorp.example").orElseThrow();
+		assertThat(this.organizationService.isDirectMember(this.acmeRealm.id(), org.id(), unvUser.id())).isFalse();
+
+		// 2c. Negative: mismatched domain evil@other.example is NOT JIT-added to org
+		MvcResult evilAuth = this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/oauth2/authorize")
+						.accept(MediaType.TEXT_HTML)
+						.queryParam("response_type", "code")
+						.queryParam("client_id", portalClient.client().clientId())
+						.queryParam("redirect_uri", REDIRECT_URI)
+						.queryParam("scope", "openid")
+						.queryParam("code_challenge", challenge)
+						.queryParam("code_challenge_method", "S256"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		Cookie evilSession = evilAuth.getResponse().getCookie("SESSION");
+		MvcResult evilDiscover = this.mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/login/discover")
+						.cookie(evilSession)
+						.with(csrf())
+						.param("identifier", "victim@jitcorp.example"))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		MvcResult evilInit = this.mockMvc.perform(get(evilDiscover.getResponse().getRedirectedUrl()).cookie(evilSession))
+				.andExpect(status().is3xxRedirection())
+				.andReturn();
+		String evilState = extractQueryParam(evilInit.getResponse().getRedirectedUrl(), "state");
+		when(this.externalOAuthClient.exchangeCodeForProfile(
+				eq(okta), anyString(), eq("jit-code-evil"), anyString(), any(), any()))
+				.thenReturn(new ExternalUserProfile(
+						"okta-sub-evil", "evil@other.example", true, "Evil", "User", "eviluser"));
+		this.mockMvc.perform(get("/realms/" + this.acmeRealm.name() + "/broker/okta-jit/callback")
+						.cookie(evilSession)
+						.queryParam("code", "jit-code-evil")
+						.queryParam("state", evilState))
+				.andExpect(status().is3xxRedirection())
+				.andExpect(redirectedUrl("/realms/" + this.acmeRealm.name() + "/login?error=organization"));
+		User evilUser = this.userService.findByEmail(this.acmeRealm.id(), "evil@other.example").orElseThrow();
+		assertThat(this.organizationService.isDirectMember(this.acmeRealm.id(), org.id(), evilUser.id())).isFalse();
+	}
+
 	private IdentityProvider createOidcIdp(UUID realmId, String alias, String displayName) {
 		return this.identityProviderService.create(
 				realmId,

@@ -1574,24 +1574,7 @@ public class RealmImportService {
 			if (org.thirdPartyAccessPolicy() != null && !org.thirdPartyAccessPolicy().isBlank()) {
 				ThirdPartyAccessPolicy.parse(org.thirdPartyAccessPolicy());
 			}
-			Set<String> permissionNames = new HashSet<>();
-		for (RealmConfigDocument.PermissionConfig permission : cfg.permissions()) {
-			if (permission == null || permission.name() == null || permission.name().isBlank()) {
-				throw new RealmConfigException("Permission name must not be blank");
-			}
-			String normalized;
-			try {
-				normalized = PermissionService.normalizeName(permission.name());
-			}
-			catch (IllegalArgumentException ex) {
-				throw new RealmConfigException("Invalid permission name in configuration: " + ex.getMessage(), ex);
-			}
-			if (!permissionNames.add(normalized)) {
-				throw new RealmConfigException("Duplicate permission name in configuration: " + normalized);
-			}
-		}
-
-		Set<String> roleNames = new HashSet<>();
+			Set<String> roleNames = new HashSet<>();
 			for (RealmConfigDocument.OrganizationRoleConfig rc : org.roles()) {
 				if (rc == null || rc.name() == null || rc.name().isBlank()) {
 					throw new RealmConfigException("Organization role name must not be blank for: " + normalizedName);

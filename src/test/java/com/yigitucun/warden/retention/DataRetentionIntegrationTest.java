@@ -334,6 +334,77 @@ class DataRetentionIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void roundRobinSchedulingPreventsAuditLogBacklogFromStarvingLaterTables() {
+		String suffix = UUID.randomUUID().toString().substring(0, 8);
+		Realm realm = this.realmService.create("retrr-" + suffix, "Retention RR " + suffix);
+		Instant baseNow = Instant.now();
+		Instant old120d = baseNow.minus(Duration.ofDays(120));
+		for (int i = 0; i < 16; i++) {
+			insertAuditLog(UUID.randomUUID(), realm.id(), old120d);
+		}
+		for (int i = 0; i < 3; i++) {
+			insertSpringSession(UUID.randomUUID().toString(), old120d, baseNow.minus(Duration.ofHours(2)));
+		}
+
+		DataRetentionProperties props = new DataRetentionProperties();
+		props.setBatchSize(2);
+		props.setMaxRunDuration(Duration.ofSeconds(10));
+		props.setWebhookDeliveryMaxAge(Duration.ZERO);
+		props.setWebhookDeliveryStalePendingMaxAge(Duration.ZERO);
+		props.setBackchannelLogoutDeliveryMaxAge(Duration.ZERO);
+		props.setBackchannelLogoutDeliveryStalePendingMaxAge(Duration.ZERO);
+		props.setOauth2AuthorizationGracePeriod(Duration.ZERO);
+		props.setActionTokenGracePeriod(Duration.ZERO);
+		props.setUserSessionMaxAge(Duration.ZERO);
+		props.setSecurityIpBlockCleanupEnabled(false);
+		props.setSecurityMetricBucketMaxAge(Duration.ZERO);
+		props.setSecurityResolvedAlertMaxAge(Duration.ZERO);
+		props.setSpringSessionEnabled(true);
+
+		// Active tasks: audit_logs, oauth2_client_assertion_jtis, email_mfa_challenges,
+		// altcha_consumed_challenges, user_trusted_devices, SPRING_SESSION (6 tasks).
+		// Allow exactly 6 batch checks (1 full round) before exhausting the budget.
+		AtomicInteger tick = new AtomicInteger(0);
+		Clock oneRoundClock = new Clock() {
+			@Override
+			public ZoneOffset getZone() {
+				return ZoneOffset.UTC;
+			}
+
+			@Override
+			public Clock withZone(java.time.ZoneId zone) {
+				return this;
+			}
+
+			@Override
+			public Instant instant() {
+				int step = tick.getAndIncrement();
+				if (step == 0) {
+					return baseNow;
+				}
+				if (step <= 6) {
+					return baseNow.plusSeconds(1);
+				}
+				return baseNow.plusSeconds(15);
+			}
+		};
+
+		DataRetentionService roundRobinService = new DataRetentionService(
+				this.dataSource,
+				this.jdbcClient,
+				this.transactionManager,
+				props,
+				new SimpleMeterRegistry(),
+				oneRoundClock
+		);
+
+		DataRetentionResult result = roundRobinService.runCleanup();
+		assertThat(result.lockAcquired()).isTrue();
+		assertThat(result.auditLogsDeleted()).isEqualTo(2);
+		assertThat(result.springSessionsDeleted()).isEqualTo(2);
+	}
+
+	@Test
 	void oauth2AuthorizationsMaxExpiryIndexMatchesRetentionExpression() {
 		// Force planner to avoid sequential scan on empty/small table so it selects the
 		// expression index if and only if the query expression matches V27 exactly.

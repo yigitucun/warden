@@ -10,6 +10,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +53,7 @@ import com.yigitucun.warden.security.domain.WardenUserDetails;
 import com.yigitucun.warden.security.filter.MfaEnforcementFilter;
 import com.yigitucun.warden.security.filter.UserSessionRevocationFilter;
 import com.yigitucun.warden.web.HtmxRedirectSupport;
+import com.yigitucun.warden.web.ProtectedEndpointMatcher;
 import com.yigitucun.warden.web.SecurityHeaderConstants;
 import com.yigitucun.warden.session.application.UserSessionService;
 import com.yigitucun.warden.user.application.UserService;
@@ -143,6 +145,7 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.context.annotation.ImportRuntimeHints;
@@ -238,6 +241,20 @@ public class AuthorizationServerConfiguration {
 				paths.matcher("/realms/{realm}/oauth2/authorize"),
 				paths.matcher("/realms/{realm}/oauth2/consent"),
 				paths.matcher("/realms/{realm}/oauth2/callback-confirmation")
+		);
+		RequestMatcher corsPreflightEndpoints = new OrRequestMatcher(
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/oauth2/token"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/oauth2/revoke"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/oauth2/introspect"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/oauth2/jwks"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/oauth2/device_authorization"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/.well-known/openid-configuration"),
+				paths.matcher(HttpMethod.OPTIONS, "/.well-known/oauth-authorization-server/realms/{realm}"),
+				paths.matcher(HttpMethod.OPTIONS, "/realms/{realm}/userinfo")
+		);
+		RequestMatcher corsPreflightMatcher = new AndRequestMatcher(
+				CorsUtils::isPreFlightRequest,
+				corsPreflightEndpoints
 		);
 
 		WardenJwtClientAssertionDecoderFactory jwtAssertionDecoderFactory =
@@ -449,7 +466,7 @@ public class AuthorizationServerConfiguration {
 					endpointsMatcher,
 					new org.springframework.security.web.util.matcher.NegatedRequestMatcher(deviceVerificationEndpoint)
 			);
-			http.securityMatcher(realmEndpointsMatcher);
+			http.securityMatcher(new OrRequestMatcher(realmEndpointsMatcher, corsPreflightMatcher));
 		});
 
 		RealmPrincipalEnforcementFilter realmPrincipalEnforcementFilter =
@@ -495,6 +512,7 @@ public class AuthorizationServerConfiguration {
 		http.addFilterAfter(orgAuthContextFilter, RealmConsentRedirectFilter.class);
 		http.addFilterAfter(callbackConfirmationFilter, OrganizationAuthorizationContextFilter.class);
 		http.authorizeHttpRequests(authorize -> authorize
+				.requestMatchers(corsPreflightMatcher).permitAll()
 				.requestMatchers("/realms/{realm}/oauth2/authorize")
 				.access((authenticationSupplier, context) ->
 						new AuthorizationDecision(matchesCurrentRealm(authenticationSupplier.get()))
@@ -545,28 +563,78 @@ public class AuthorizationServerConfiguration {
 
 	private static CorsConfigurationSource wardenOAuth2CorsConfigurationSource(OAuth2ClientService clientService) {
 		return request -> {
-			String origin = request.getHeader(HttpHeaders.ORIGIN);
-			if (origin == null || origin.isBlank()) {
-				return null;
-			}
 			Realm realm = RealmContext.currentOptional().orElse(null);
 			if (realm == null) {
 				return null;
 			}
-			String normalizedOrigin = origin.endsWith("/")
-					? origin.substring(0, origin.length() - 1)
-					: origin;
-			if (!clientService.findAllowedWebOriginsByRealm(realm.id()).contains(normalizedOrigin)) {
+			String normalizedPath = ProtectedEndpointMatcher.extractNormalizedPath(request);
+			String realmPrefix = "/realms/" + realm.name();
+			boolean isPublicMetadataOrJwks =
+					(realmPrefix + "/.well-known/openid-configuration").equals(normalizedPath)
+							|| ("/.well-known/oauth-authorization-server" + realmPrefix).equals(normalizedPath)
+							|| (realmPrefix + "/oauth2/jwks").equals(normalizedPath);
+			if (isPublicMetadataOrJwks) {
+				CorsConfiguration config = new CorsConfiguration();
+				config.setAllowedOrigins(List.of("*"));
+				config.setAllowedMethods(List.of("GET", "HEAD", "OPTIONS"));
+				config.setAllowedHeaders(List.of(
+						"Accept", "Content-Type", "Cache-Control", "Pragma", "If-None-Match", "If-Modified-Since"));
+				config.setAllowCredentials(false);
+				config.setMaxAge(3600L);
+				return config;
+			}
+			boolean isCorsEndpoint =
+					(realmPrefix + "/oauth2/token").equals(normalizedPath)
+							|| (realmPrefix + "/userinfo").equals(normalizedPath)
+							|| (realmPrefix + "/oauth2/revoke").equals(normalizedPath)
+							|| (realmPrefix + "/oauth2/introspect").equals(normalizedPath)
+							|| (realmPrefix + "/oauth2/device_authorization").equals(normalizedPath);
+			if (!isCorsEndpoint) {
 				return null;
+			}
+			String origin = request.getHeader(HttpHeaders.ORIGIN);
+			if (origin == null || origin.isBlank()) {
+				return null;
+			}
+			String normalizedOrigin = normalizeCorsOrigin(origin);
+			if (normalizedOrigin == null
+					|| !clientService.findAllowedWebOriginsByRealm(realm.id()).contains(normalizedOrigin)) {
+				return new CorsConfiguration();
 			}
 			CorsConfiguration config = new CorsConfiguration();
 			config.setAllowedOrigins(List.of(origin));
 			config.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
-			config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+			config.setAllowedHeaders(List.of(
+					"Authorization", "Content-Type", "Accept", "Cache-Control", "Pragma", "X-Requested-With"));
 			config.setAllowCredentials(false);
 			config.setMaxAge(3600L);
 			return config;
 		};
+	}
+
+	private static @Nullable String normalizeCorsOrigin(@Nullable String rawOrigin) {
+		if (rawOrigin == null || rawOrigin.isBlank()) {
+			return null;
+		}
+		String trimmed = rawOrigin.trim();
+		while (trimmed.endsWith("/")) {
+			trimmed = trimmed.substring(0, trimmed.length() - 1);
+		}
+		try {
+			URI uri = URI.create(trimmed);
+			if (!uri.isAbsolute() || uri.getScheme() == null || uri.getHost() == null) {
+				return null;
+			}
+			String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+			String host = uri.getHost().toLowerCase(Locale.ROOT);
+			int port = uri.getPort();
+			return port == -1
+					? scheme + "://" + host
+					: scheme + "://" + host + ":" + port;
+		}
+		catch (IllegalArgumentException ex) {
+			return null;
+		}
 	}
 
 	OAuth2TokenCustomizer<JwtEncodingContext> jwtTokenCustomizer(GroupService groupService) {

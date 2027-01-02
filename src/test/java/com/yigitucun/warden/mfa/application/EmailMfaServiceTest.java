@@ -299,6 +299,40 @@ class EmailMfaServiceTest {
 	}
 
 	@Test
+	void disableForUserEnforcesLastFactorGuardForAdminsOnlyViaMfaPolicyPort() {
+		MfaPolicyEvaluationPort policyPort = org.mockito.Mockito.mock(MfaPolicyEvaluationPort.class);
+		EmailMfaService portService = new EmailMfaService(
+				this.challengeRepository,
+				this.totpMfaService,
+				this.passkeyEnrollmentQueryPort,
+				this.userService,
+				this.realmSmtpService,
+				this.emailTemplateService,
+				this.auditLogService,
+				policyPort,
+				new SecureRandom(),
+				this.clock,
+				null
+		);
+		Realm adminsOnlyRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.ADMINS_ONLY, FIXED_NOW);
+		when(policyPort.isMfaRequiredForUser(adminsOnlyRealm, this.verifiedUser.id())).thenReturn(true);
+		when(this.totpMfaService.isMfaEnabled(adminsOnlyRealm.id(), this.verifiedUser.id())).thenReturn(false);
+		when(this.passkeyEnrollmentQueryPort.hasPasskeys(adminsOnlyRealm.id(), this.verifiedUser.id())).thenReturn(false);
+
+		assertThatThrownBy(() -> portService.disableForUser(adminsOnlyRealm, this.verifiedUser, "127.0.0.1", "UA"))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("last remaining MFA factor");
+		verify(this.userService, never()).setEmailMfaEnabled(any(), any(), eq(false));
+
+		// Admin reset bypasses last-factor guard and invalidates open challenges
+		User disabled = this.verifiedUser.withEmailMfaEnabled(false, FIXED_NOW);
+		when(this.userService.setEmailMfaEnabled(adminsOnlyRealm.id(), this.verifiedUser.id(), false)).thenReturn(disabled);
+		User resetResult = portService.resetForUserByAdmin(adminsOnlyRealm.id(), this.verifiedUser.id());
+		assertThat(resetResult.emailMfaEnabled()).isFalse();
+		verify(this.challengeRepository).invalidateOpenChallenges(adminsOnlyRealm.id(), this.verifiedUser.id(), FIXED_NOW);
+	}
+
+	@Test
 	void hasOtherEnrolledFactorCountsPasskeysWhenEnabled() {
 		Realm webauthnMfaRealm = this.realm.withMfaSettings(true, true, true, false, 30, MfaPolicy.NEVER, FIXED_NOW);
 		when(this.totpMfaService.isMfaEnabled(webauthnMfaRealm.id(), this.verifiedUser.id())).thenReturn(false);

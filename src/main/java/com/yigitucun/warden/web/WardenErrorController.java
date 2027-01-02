@@ -76,7 +76,7 @@ public class WardenErrorController implements ErrorController {
 				&& !"anonymousUser".equals(authentication.getPrincipal());
 		boolean isAdmin = isAuthenticated && this.navigationPort.isMasterAdmin(authentication);
 		String accountPortalUrl = null;
-		if (isAuthenticated && !isAdmin && (status == HttpStatus.FORBIDDEN || status == HttpStatus.NOT_FOUND)) {
+		if (isAuthenticated && !isAdmin) {
 			accountPortalUrl = this.navigationPort.resolveAccountPath(authentication);
 		}
 		model.addAttribute("accountPortalUrl", accountPortalUrl);

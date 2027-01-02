@@ -22,6 +22,7 @@
 @param boolean mfaEnabled = false
 @param boolean mfaSetupRequired = false
 @param boolean canDisableTotp = true
+@param boolean hasPassword = true
 @param boolean emailMfaRealmEnabled = false
 @param boolean emailMfaEnabled = false
 @param boolean emailMfaHasEmail = false
@@ -80,6 +81,7 @@
                 csrfToken = csrfToken,
                 mfaEnabled = mfaEnabled,
                 canDisableTotp = canDisableTotp,
+                hasPassword = hasPassword,
                 mfaSetupData = mfaSetupData,
                 unusedRecoveryCodes = unusedRecoveryCodes,
                 oneTimeRecoveryCodes = oneTimeRecoveryCodes,
@@ -100,6 +102,7 @@
                     emailMfaCodeLength = emailMfaCodeLength,
                     emailMfaCodeLifetimeMinutes = emailMfaCodeLifetimeMinutes,
                     canDisableEmailMfa = canDisableEmailMfa,
+                    hasPassword = hasPassword,
                     emailMfaErrorMessage = emailMfaErrorMessage,
                     emailMfaStatusMessage = emailMfaStatusMessage
                 )
@@ -115,7 +118,7 @@
             <section class="rounded-xl border bg-card p-5 sm:p-6 space-y-5">
                 <div class="space-y-1">
                     <h2 class="text-base font-semibold tracking-tight text-foreground">${localizer.localize("account.profile.passwordSection.title")}</h2>
-                    <p class="text-sm text-muted-foreground">${localizer.localize("account.password.subtitle")}</p>
+                    <p class="text-sm text-muted-foreground">${localizer.localize(hasPassword ? "account.password.subtitle" : "account.password.subtitleNoPassword")}</p>
                 </div>
                 <div class="border-t pt-5">
                     @template.pages.account.passwordForm(
@@ -124,6 +127,7 @@
                         realmName = realmName,
                         csrfParameterName = csrfParameterName,
                         csrfToken = csrfToken,
+                        hasPassword = hasPassword,
                         passwordErrorMessage = passwordErrorMessage,
                         passwordStatusMessage = passwordStatusMessage,
                         passwordWarningMessage = passwordWarningMessage

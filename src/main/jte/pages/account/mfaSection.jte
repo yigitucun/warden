@@ -8,6 +8,7 @@
 @param String csrfToken
 @param boolean mfaEnabled = false
 @param boolean canDisableTotp = true
+@param boolean hasPassword = true
 @param TotpSetupData mfaSetupData = null
 @param long unusedRecoveryCodes = 0
 @param List<String> oneTimeRecoveryCodes = List.of()
@@ -181,20 +182,22 @@
                   hx-disinherit="hx-target hx-swap"
                   class="space-y-3">
                 <input type="hidden" name="${csrfParameterName}" value="${csrfToken}">
-                <p class="text-sm text-muted-foreground">${localizer.localize("account.mfa.disable.description")}</p>
+                <p class="text-sm text-muted-foreground">${localizer.localize(hasPassword ? "account.mfa.disable.description" : "account.mfa.disable.descriptionNoPassword")}</p>
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <div class="max-w-xs flex-1 space-y-2">
-                        <label for="mfa-disable-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
-                        <input id="mfa-disable-password"
-                               name="currentPassword"
-                               type="password"
-                               value=""
-                               class="input w-full"
-                               placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
-                               required
-                               disabled="${!canDisableTotp}"
-                               autocomplete="current-password">
-                    </div>
+                    @if(hasPassword)
+                        <div class="max-w-xs flex-1 space-y-2">
+                            <label for="mfa-disable-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
+                            <input id="mfa-disable-password"
+                                   name="currentPassword"
+                                   type="password"
+                                   value=""
+                                   class="input w-full"
+                                   placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
+                                   required
+                                   disabled="${!canDisableTotp}"
+                                   autocomplete="current-password">
+                        </div>
+                    @endif
                     <button type="submit" class="btn shrink-0" data-variant="outline" disabled="${!canDisableTotp}">
                         ${localizer.localize("account.mfa.action.disable")}
                     </button>

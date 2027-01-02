@@ -160,6 +160,10 @@ class RateLimitingIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
 				.andExpect(content().string(containsString("429")))
 				.andExpect(content().string(containsString("Too many requests")))
+				.andExpect(content().string(containsString("href=\"/realms/acme/login\"")))
+				.andExpect(content().string(containsString("/realms/acme/branding/theme.css")))
+				.andExpect(content().string(containsString("wb-auth-page")))
+				.andExpect(content().string(not(containsString("href=\"/admin\""))))
 				.andReturn();
 
 		long retryAfter = Long.parseLong(blockedEn.getResponse().getHeader(HttpHeaders.RETRY_AFTER));

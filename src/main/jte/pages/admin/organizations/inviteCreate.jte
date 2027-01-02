@@ -125,7 +125,7 @@
                         <div class="space-y-3" data-invite-rows data-max-rows="${maxRows}">
                             @for(int i = 0; i < rows.size(); i++)
                                 !{OrgInviteRowInput row = rows.get(i);}
-                                <div class="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_13.5rem_10.5rem_auto] lg:items-end" data-invite-row>
+                                <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_auto] sm:items-end" data-invite-row>
                                     <div class="space-y-1.5">
                                         <label class="label" for="org-invite-email-${i}">${localizer.localize("admin.invitations.field.email")}</label>
                                         <input id="org-invite-email-${i}"
@@ -137,17 +137,6 @@
                                                maxlength="254"
                                                required
                                                autocomplete="email">
-                                    </div>
-                                    <div class="space-y-1.5">
-                                        <label class="label" for="org-invite-connection-${i}">${localizer.localize("admin.organizations.invitations.field.connection")}</label>
-                                        <select id="org-invite-connection-${i}" name="connectionKeys" class="select w-full">
-                                            <option value="">${localizer.localize("admin.organizations.invitations.connection.any")}</option>
-                                            @for(OrgConnectionOption option : connectionOptions)
-                                                <option value="${option.key()}" selected="${option.key().equals(row.connectionKey())}">
-                                                    ${option.label()}
-                                                </option>
-                                            @endfor
-                                        </select>
                                     </div>
                                     <div class="space-y-1.5">
                                         <label class="label" for="org-invite-role-${i}">${localizer.localize("admin.organizations.invitations.field.orgRole")}</label>

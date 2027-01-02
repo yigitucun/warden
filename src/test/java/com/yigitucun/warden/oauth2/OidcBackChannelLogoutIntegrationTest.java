@@ -488,6 +488,108 @@ class OidcBackChannelLogoutIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void singleAndMultiSessionRevocationRevokeTargetRefreshTokensAndKeepSurvivingSessionValid() throws Exception {
+		OAuth2ClientWithSecret rpClient = createOidcClient(
+				acmeRealm.id(),
+				"rp-rt-revoke",
+				"http://127.0.0.1:" + rpPort + "/bcl/rt-revoke",
+				true
+		);
+
+		Cookie session1 = login("acme", "alice", USER_PASSWORD);
+		Cookie session2 = login("acme", "alice", USER_PASSWORD);
+		Cookie session3 = login("acme", "alice", USER_PASSWORD);
+
+		Map<String, Object> tokens1 = authorizeAndExchangeTokens("acme", session1, rpClient, null);
+		Map<String, Object> tokens2 = authorizeAndExchangeTokens("acme", session2, rpClient, null);
+		Map<String, Object> tokens3 = authorizeAndExchangeTokens("acme", session3, rpClient, null);
+
+		String sid1 = SignedJWT.parse((String) tokens1.get("id_token")).getJWTClaimsSet().getStringClaim("sid");
+		String access1 = (String) tokens1.get("access_token");
+		String refresh1 = (String) tokens1.get("refresh_token");
+		String access2 = (String) tokens2.get("access_token");
+		String refresh2 = (String) tokens2.get("refresh_token");
+		String refresh3 = (String) tokens3.get("refresh_token");
+
+		UUID session1Id = userSessionService.findActiveByUser(acmeRealm.id(), aliceAcme.id()).stream()
+				.filter(s -> sid1.equals(s.oidcSid()))
+				.findFirst()
+				.orElseThrow()
+				.id();
+
+		// 1. Admin revokes ONLY session 1 (SINGLE_SESSION)
+		Cookie adminCookie = login("master", "admin", ADMIN_PASSWORD);
+		mockMvc.perform(delete("/admin/realms/acme/sessions/" + session1Id)
+						.cookie(adminCookie)
+						.with(csrf())
+						.header("HX-Request", "true"))
+				.andExpect(status().isOk());
+
+		// Session 1 refresh token fails with invalid_grant and access token introspects active=false
+		mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refresh1))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("invalid_grant"));
+		mockMvc.perform(post("/realms/acme/oauth2/introspect")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("token", access1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.active").value(false));
+
+		// Session 2 refresh token STILL works before revoke-others
+		MvcResult s2Rotate = mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refresh2))
+				.andExpect(status().isOk())
+				.andReturn();
+		Map<String, Object> s2RotatedBody = JSON_MAPPER.readValue(s2Rotate.getResponse().getContentAsString(), MAP_TYPE);
+		String refresh2Rotated = (String) s2RotatedBody.get("refresh_token");
+		String access2Rotated = (String) s2RotatedBody.get("access_token");
+
+		// 2. Account Portal revokes other sessions while keeping session 3 (MULTIPLE_SESSIONS)
+		mockMvc.perform(post("/realms/acme/account/sessions/revoke-others")
+						.cookie(session3)
+						.with(csrf()))
+				.andExpect(status().is3xxRedirection());
+
+		// Session 2 rotated refresh token & access tokens are now revoked
+		mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refresh2Rotated))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.error").value("invalid_grant"));
+		mockMvc.perform(post("/realms/acme/oauth2/introspect")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("token", access2Rotated))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.active").value(false));
+		mockMvc.perform(post("/realms/acme/oauth2/introspect")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("token", access2))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.active").value(false));
+
+		// Surviving session 3 refresh token remains valid
+		mockMvc.perform(post("/realms/acme/oauth2/token")
+						.with(httpBasic(rpClient.client().clientId(), rpClient.rawClientSecret()))
+						.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+						.param("grant_type", "refresh_token")
+						.param("refresh_token", refresh3))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.access_token").isNotEmpty());
+	}
+
+	@Test
 	void adminRevokeAllSessionsRespectsSessionRequiredAndDeduplicatesCleanly() throws Exception {
 		OAuth2ClientWithSecret rpSessionRequired = createOidcClient(
 				acmeRealm.id(),
@@ -1031,6 +1133,18 @@ class OidcBackChannelLogoutIntegrationTest extends AbstractIntegrationTest {
 			OAuth2ClientWithSecret client,
 			String nonce
 	) throws Exception {
+		Map<String, Object> tokenBody = authorizeAndExchangeTokens(realmName, sessionCookie, client, nonce);
+		String idToken = (String) tokenBody.get("id_token");
+		assertThat(idToken).isNotBlank();
+		return idToken;
+	}
+
+	private Map<String, Object> authorizeAndExchangeTokens(
+			String realmName,
+			Cookie sessionCookie,
+			OAuth2ClientWithSecret client,
+			String nonce
+	) throws Exception {
 		String verifier = "bcl-pkce-verifier-" + UUID.randomUUID() + "-0123456789";
 		String challenge = s256Challenge(verifier);
 		var req = get("/realms/" + realmName + "/oauth2/authorize")
@@ -1065,10 +1179,7 @@ class OidcBackChannelLogoutIntegrationTest extends AbstractIntegrationTest {
 				.andExpect(status().isOk())
 				.andReturn();
 
-		Map<String, Object> tokenBody = JSON_MAPPER.readValue(tokenResult.getResponse().getContentAsString(), MAP_TYPE);
-		String idToken = (String) tokenBody.get("id_token");
-		assertThat(idToken).isNotBlank();
-		return idToken;
+		return JSON_MAPPER.readValue(tokenResult.getResponse().getContentAsString(), MAP_TYPE);
 	}
 
 	private String obtainM2mToken(String realmSlug, String clientId, String secret) throws Exception {

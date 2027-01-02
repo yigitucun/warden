@@ -322,6 +322,85 @@ class WebhookAndKeyAdminApiIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	@Test
+	void deliveriesEndpointFiltersInSqlByWebhookIdStatusAndLimitAndRejectsInvalidStatus() throws Exception {
+		String readOnlyToken = obtainClientCredentialsToken(
+				"acme",
+				this.acmeAdminClient.client().clientId(),
+				this.acmeAdminClient.rawClientSecret(),
+				AdminApiScopes.READ
+		);
+
+		WebhookWithSecret hookA = this.webhookService.create(
+				this.acmeRealm.id(),
+				"Hook A",
+				"https://93.184.216.34/hook-a",
+				true,
+				List.of("LOGIN_SUCCESS")
+		);
+		WebhookWithSecret hookB = this.webhookService.create(
+				this.acmeRealm.id(),
+				"Hook B",
+				"https://93.184.216.34/hook-b",
+				true,
+				List.of("LOGIN_SUCCESS")
+		);
+
+		Instant base = Instant.now().minusSeconds(120);
+		UUID hookAFailed1 = UUID.randomUUID();
+		UUID hookAFailed2 = UUID.randomUUID();
+		UUID hookASucceeded = UUID.randomUUID();
+		insertDelivery(hookAFailed1, hookA.webhook().id(), this.acmeRealm.id(), "FAILED", base);
+		insertDelivery(hookASucceeded, hookA.webhook().id(), this.acmeRealm.id(), "SUCCEEDED", base.plusSeconds(1));
+		insertDelivery(hookAFailed2, hookA.webhook().id(), this.acmeRealm.id(), "FAILED", base.plusSeconds(2));
+
+		// Insert 55 newer deliveries on hook B so hook A falls outside a naive top-50 realm query.
+		for (int i = 0; i < 55; i++) {
+			insertDelivery(
+					UUID.randomUUID(),
+					hookB.webhook().id(),
+					this.acmeRealm.id(),
+					"SUCCEEDED",
+					base.plusSeconds(10 + i)
+			);
+		}
+
+		// webhookId=A still finds all 3 deliveries belonging to hook A
+		this.mockMvc.perform(get("/api/v1/realms/acme/webhooks/deliveries")
+						.param("webhookId", hookA.webhook().id().toString())
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + readOnlyToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(3)))
+				.andExpect(jsonPath("$[0].id").value(hookAFailed2.toString()))
+				.andExpect(jsonPath("$[1].id").value(hookASucceeded.toString()))
+				.andExpect(jsonPath("$[2].id").value(hookAFailed1.toString()));
+
+		// Case-insensitive status filtering combined with webhookId
+		this.mockMvc.perform(get("/api/v1/realms/acme/webhooks/deliveries")
+						.param("webhookId", hookA.webhook().id().toString())
+						.param("status", "failed")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + readOnlyToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(2)))
+				.andExpect(jsonPath("$[0].status").value("FAILED"))
+				.andExpect(jsonPath("$[1].status").value("FAILED"));
+
+		// limit parameter caps result size
+		this.mockMvc.perform(get("/api/v1/realms/acme/webhooks/deliveries")
+						.param("webhookId", hookB.webhook().id().toString())
+						.param("limit", "2")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + readOnlyToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$", hasSize(2)));
+
+		// Invalid status returns 400 ProblemDetail
+		this.mockMvc.perform(get("/api/v1/realms/acme/webhooks/deliveries")
+						.param("status", "NOT_A_STATUS")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + readOnlyToken))
+				.andExpect(status().isBadRequest())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+	}
+
+	@Test
 	void keyApiListsRotatesRevokesWithoutLeakingPrivateMaterialAndEnforcesRealmIsolation() throws Exception {
 		String masterRwToken = obtainClientCredentialsToken(
 				"master",
@@ -446,11 +525,14 @@ class WebhookAndKeyAdminApiIntegrationTest extends AbstractIntegrationTest {
 	}
 
 	private void insertDelivery(UUID id, UUID webhookId, UUID realmId, String status) {
-		Instant now = Instant.now();
+		insertDelivery(id, webhookId, realmId, status, Instant.now());
+	}
+
+	private void insertDelivery(UUID id, UUID webhookId, UUID realmId, String status, Instant createdAt) {
 		// Schedule next_attempt_at in the future (matching production retry backoff) so the
 		// background WebhookDeliveryWorker cannot race and claim synthetic FAILED rows before
 		// the explicit /retry endpoint test runs.
-		Instant nextAttemptAt = now.plusSeconds(300);
+		Instant nextAttemptAt = Instant.now().plusSeconds(300);
 		this.jdbcClient.sql("""
 				INSERT INTO webhook_deliveries (
 					id, webhook_id, realm_id, event_id, event_type, payload, status, attempt_count, next_attempt_at, created_at
@@ -463,7 +545,7 @@ class WebhookAndKeyAdminApiIntegrationTest extends AbstractIntegrationTest {
 				.param("eventId", UUID.randomUUID())
 				.param("status", status)
 				.param("nextAttemptAt", Timestamp.from(nextAttemptAt))
-				.param("createdAt", Timestamp.from(now))
+				.param("createdAt", Timestamp.from(createdAt))
 				.update();
 	}
 

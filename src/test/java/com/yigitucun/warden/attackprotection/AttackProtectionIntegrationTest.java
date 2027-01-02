@@ -50,6 +50,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -273,6 +274,24 @@ class AttackProtectionIntegrationTest extends AbstractIntegrationTest {
 						.param("password", USER_PASSWORD))
 				.andExpect(status().isTooManyRequests())
 				.andExpect(header().exists("Retry-After"));
+
+		// Browser HTML request from blocked IP renders realm-branded 429 linking back to realm login, never /admin
+		mockMvc.perform(post("/realms/" + this.acmeRealm.name() + "/login")
+						.with(csrf())
+						.accept(MediaType.TEXT_HTML)
+						.with(req -> {
+							req.setRemoteAddr(attackerIp);
+							return req;
+						})
+						.param("username", "alice")
+						.param("password", USER_PASSWORD))
+				.andExpect(status().isTooManyRequests())
+				.andExpect(header().exists("Retry-After"))
+				.andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+				.andExpect(content().string(containsString("href=\"/realms/" + this.acmeRealm.name() + "/login\"")))
+				.andExpect(content().string(containsString("/realms/" + this.acmeRealm.name() + "/branding/theme.css")))
+				.andExpect(content().string(containsString("wb-auth-page")))
+				.andExpect(content().string(not(containsString("href=\"/admin\""))));
 
 		// Even with an active block in master realm, /admin/** and /actuator/health are never blocked
 		this.ipBlockRepository.upsert(new SecurityIpBlock(

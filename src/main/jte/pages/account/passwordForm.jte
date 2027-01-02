@@ -7,6 +7,7 @@
 @param String realmName
 @param String csrfParameterName
 @param String csrfToken
+@param boolean hasPassword = true
 @param String passwordErrorMessage = null
 @param String passwordStatusMessage = null
 @param String passwordWarningMessage = null
@@ -44,37 +45,39 @@
 
 
     <div class="space-y-4">
-        <div class="space-y-2">
-            <label for="account-current-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
-            <div class="input-group">
-                <input id="account-current-password"
-                       name="currentPassword"
-                       type="password"
-                       value=""
-                       placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
-                       required
-                       autocomplete="current-password">
-                <button type="button"
-                        class="group btn text-muted-foreground hover:text-foreground"
-                        data-variant="ghost"
-                        data-size="icon-xs"
-                        data-align="inline-end"
-                        data-password-toggle="account-current-password"
-                        data-show-label="${showPasswordLabel}"
-                        data-hide-label="${hidePasswordLabel}"
-                        data-visible="false"
-                        aria-pressed="false"
-                        aria-label="${showPasswordLabel}"
-                        title="${showPasswordLabel}">
-                    <span class="inline-flex group-data-[visible=true]:hidden">
-                        @template.tag.icon(name = "eye")
-                    </span>
-                    <span class="hidden group-data-[visible=true]:inline-flex">
-                        @template.tag.icon(name = "eye-off")
-                    </span>
-                </button>
+        @if(hasPassword)
+            <div class="space-y-2">
+                <label for="account-current-password" class="label">${localizer.localize("account.security.field.currentPassword")}</label>
+                <div class="input-group">
+                    <input id="account-current-password"
+                           name="currentPassword"
+                           type="password"
+                           value=""
+                           placeholder="${localizer.text("account.security.field.currentPasswordPlaceholder")}"
+                           required
+                           autocomplete="current-password">
+                    <button type="button"
+                            class="group btn text-muted-foreground hover:text-foreground"
+                            data-variant="ghost"
+                            data-size="icon-xs"
+                            data-align="inline-end"
+                            data-password-toggle="account-current-password"
+                            data-show-label="${showPasswordLabel}"
+                            data-hide-label="${hidePasswordLabel}"
+                            data-visible="false"
+                            aria-pressed="false"
+                            aria-label="${showPasswordLabel}"
+                            title="${showPasswordLabel}">
+                        <span class="inline-flex group-data-[visible=true]:hidden">
+                            @template.tag.icon(name = "eye")
+                        </span>
+                        <span class="hidden group-data-[visible=true]:inline-flex">
+                            @template.tag.icon(name = "eye-off")
+                        </span>
+                    </button>
+                </div>
             </div>
-        </div>
+        @endif
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="space-y-2">
@@ -157,7 +160,7 @@
             <span>${localizer.localize("account.password.sessionNotice")}</span>
         </p>
         <button type="submit" class="btn shrink-0 self-end sm:self-auto" data-variant="primary">
-            ${localizer.localize("account.security.action.changePassword")}
+            ${localizer.localize(hasPassword ? "account.security.action.changePassword" : "account.security.action.setPassword")}
         </button>
     </div>
 </form>
